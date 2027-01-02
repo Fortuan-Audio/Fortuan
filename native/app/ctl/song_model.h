@@ -118,6 +118,8 @@ class SongModel : public Model {
   std::vector<CSection> sections() override;
   double songBeats() override;
   std::vector<CNote> clipNotes(int track, double* len, double* at) override;
+  CGrow growRead(int track, const std::string& clip) override;
+  bool growWrite(const std::string& clip, const std::vector<perform::grow::Knob>& knobs, const perform::grow::Child& v, const std::string& saved) override;
   int undoSteps(std::string* last) override;
   int redoSteps() override;
   int countIn(double* part) override;

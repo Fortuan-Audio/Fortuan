@@ -372,6 +372,7 @@ ArrMapPanel::ArrMapPanel(ArrangeScreen* s) : fS(s) {
     fWaveV->onKeep = [this] { keep(); };
     choice(p->chips, [this] { return std::string(MapWave::styleName(fWaveV->style)); },
            [this] { return pick("", fWaveV->style, MapWave::kStyles, MapWave::styleName, [this](int i) { fWaveV->style = (MapWave::Style)i; sync(true); }).kids; }, "How wave is drawn");
+    p->chips->add<MapToggle>("Strip", &fWaveV->strip, [this] { fWaveV->whole = fWaveV->strip ? MapWave::Strip : MapWave::Ahead; sync(true); }, "Whole song in a strip at foot of wave");
     p->chips->add<MapToggle>("Bars", &fWaveV->barLines, inv, "Bar lines and their numbers");
     p->chips->add<MapToggle>("Loud", &fWaveV->clipMarks, inv, "A red mark where the sound is too loud and clips");
     p->chips->add<MapToggle>("Follow", &fWaveV->follow, [this] { fWaveV->setFollow(fWaveV->follow); sync(true); },
@@ -671,6 +672,7 @@ void ArrMapPanel::look() {
 // the views take the switches; `keep`: changed by hand, so the settings remember it
 void ArrMapPanel::sync(bool byHand) {
   look();
+  fWaveV->strip = fWaveV->whole == MapWave::Strip;
   if (!trackSpec) { fSpecV->sources({}); fWatch.clear(); }
   fWaveV->changed();
   fWaveV->playheadMoved();
@@ -850,7 +852,7 @@ std::string ArrMapPanel::state() const {
     << bits({a.clipsOn, a.soundOn, a.autoOn, a.partsOn, a.nextOn, a.loopOn, a.loudOn, a.selOn, a.minutesOn, a.recentOn}) << " wave:" << (int)w.style << ',' << (int)w.place << ','
     << bits({w.barLines, w.beatLines, w.clipMarks, w.follow});
   std::snprintf(z, sizeof z, " zoom:%.4f", w.zoom);
-  o << z << " whole:" << (int)w.whole << ',' << (int)w.played << " spec:" << (int)f.style << ',' << bits({f.grid, f.hold, f.keys, trackSpec}) << " stereo:" << (int)fStereo->style << ',' << bits({fStereo->grid, fStereo->agree}) << " levels:" << (int)fLevels->style
+  o << z << " full:" << (int)w.whole << ',' << (int)w.played << " spec:" << (int)f.style << ',' << bits({f.grid, f.hold, f.keys, trackSpec}) << " stereo:" << (int)fStereo->style << ',' << bits({fStereo->grid, fStereo->agree}) << " levels:" << (int)fLevels->style
     << " ref:" << (refLine ? 1 : 0);
   return o.str();
 }
@@ -879,7 +881,7 @@ void ArrMapPanel::applyState(const std::string& s) {
   const bool before = s.find(" tall:") == std::string::npos;
   std::istringstream in(s.substr(2));
   // kept before 2 Jan 2027: the double heat wave was the standard then, so it becomes the new standard, the heat line
-  const bool old = s.find(" whole:") == std::string::npos;
+  const bool old = s.find(" whole:") == std::string::npos && s.find(" full:") == std::string::npos;
   for (std::string t; in >> t;) {
     const size_t c = t.find(':');
     if (c == std::string::npos) continue;
@@ -907,9 +909,10 @@ void ArrMapPanel::applyState(const std::string& s) {
       if (old && w.style == MapWave::Double) w.style = MapWave::Line;
       w.place = (MapWave::Place)whole(1, 4);
       bits(num(2), {&w.barLines, &w.beatLines, &w.clipMarks, &w.follow});
-    } else if (k == "whole") {
+    } else if (k == "whole" || k == "full") {  // "whole": the text of the first hours of 2 Jan 2027, when Same was the standard
       w.whole = (MapWave::Whole)whole(0, MapWave::kWholes);
       w.played = (MapWave::Played)whole(1, MapWave::kPlayed);
+      if (k == "whole" && w.played == MapWave::Same) w.played = MapWave::Heat;
     } else if (k == "zoom") zoomed(std::atof(v.c_str()));
     else if (k == "spec") { f.style = (MapSpectrum::Style)whole(0, MapSpectrum::kStyles); bits(num(1), {&f.grid, &f.hold, &f.keys, &trackSpec}); }
     else if (k == "stereo") { fStereo->style = (MapStereo::Style)whole(0, MapStereo::kStyles); bits(num(1), {&fStereo->grid, &fStereo->agree}); }

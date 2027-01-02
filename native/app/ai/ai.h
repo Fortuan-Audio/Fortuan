@@ -59,6 +59,9 @@ struct SongBridge {
   // the chosen stems as tracks, one undo step, in place of the clip they were split from ("" = a file: from the song's
   // start). said = what happened in words; false = nothing was added (said "" = no song is open)
   std::function<bool(const std::string& clip, const std::vector<StemPart>&, const std::string& name, std::string& said)> addStems;
+  // the chosen parts as layers of that clip, seen and edited in the Spectrum view (spectral/layers.h); what is in none of them
+  // goes into Other, so the layers are the whole clip. original = the clip's recording as it was split
+  std::function<bool(const std::string& clip, const StemPart& original, const std::vector<StemPart>&, std::string& said)> addLayers;
   // listening outside the song: a stem from `at` seconds, the one before stops; returns its number. hearing(number) =
   // nothing else was started or stopped since
   std::function<int(const StemPart&, double at)> hear;
