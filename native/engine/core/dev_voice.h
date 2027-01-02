@@ -37,6 +37,7 @@
 #include "../../dsp/al_dsp.h"
 #include "device.h"
 #include "note_sense.h"
+#include "part_follow.h"
 
 namespace al {
 namespace vox {
@@ -267,10 +268,11 @@ struct Voice : Processor {
     // the knobs
     std::string rg = "n", ch = "none"; double corr = 0, spd = 0, tune = 0; int key = 0; std::vector<int> sc, hsc; bool keep = true, idw = true;
     bool one = false; double note = 48;   // One note: every voiced sound is sung on this note, whatever the key says
-    // Sing it once: the notes of a learned take (song beat, length, note). While the song plays, the correction goes to the
-    // learned note of that moment, in the octave nearest to the singer, in place of the nearest note of the scale.
+    // Sing it once: the notes of a learned take (song beat, length, note). The correction goes to the learned note that is meant,
+    // in the octave nearest to the singer, in place of the nearest note of the scale: by the song's beat while it plays (early or
+    // late, the singer stays on their own note), and by the voice alone while it stands (part_follow.h)
     struct Learned { double b, l; int m; };
-    std::vector<Learned> part; const RenderContext* ctx = nullptr; double blockBeat = 0, beatsPerFrame = 0; int64_t blockStart = 0;
+    std::vector<Learned> part; uint64_t partSum = 0; PartFollow follow; const RenderContext* ctx = nullptr; double blockBeat = 0, beatsPerFrame = 0; int64_t blockStart = 0;
     // Learns your notes: while somebody sings into the track, the order of their notes is learned (note_sense.h), and a note sung
     // between two others goes to the likely one. What plays from the song is never learned from: it takes what the song kept
     // ("mem"), so an export sounds as playback does.
@@ -288,7 +290,7 @@ struct Voice : Processor {
     Smoother mixS, pitS, fmS, wvS;
     bool first = true;
     explicit Voice(RenderContext& c) : sr(c.sampleRate) {
-        ctx = &c; part.reserve(4096); keptText.reserve(NoteSense::N + 1);
+        ctx = &c; part.reserve(4096); follow.reserve(4096); keptText.reserve(NoteSense::N + 1);
         int64_t sz = 1; while (sz < sr * .36) sz <<= 1; SZ = sz; XM = sz - 1; quiet = sz;
         X.assign(sz, 0); SS.assign(sz, 0); DL.assign(sz, 0); DR.assign(sz, 0);
         dec.init(sr); int64_t ysz = 1; while (ysz < sz / dec.q + 8) ysz <<= 1; Y.assign(ysz, 0); YM = ysz - 1;
@@ -424,23 +426,18 @@ struct Voice : Processor {
     void sing() { keysNow = kev[0].h; for (int i = 1; i < kevN; i++) kev[i - 1] = kev[i]; kevN--; if (hands) voices(); }
     // "beat,length,note;..." from the app; kept in the reserved room, nothing is allocated
     void readPart(const JValue& v) {
-        part.clear();
+        uint64_t sum = 1469598103934665603ull; if (v.t == JValue::String) for (const char c : v.s) sum = (sum ^ (uint8_t)c) * 1099511628211ull;
+        if (sum == partSum) return;   // another dial moved: it goes on knowing where the singer is
+        partSum = sum; part.clear(); follow.clear();
         if (v.t != JValue::String) return;
         const char* q = v.s.c_str();
         while (*q && part.size() < part.capacity()) {
             char* e; const double b = std::strtod(q, &e); if (e == q || *e != ',') return; q = e + 1;
             const double l = std::strtod(q, &e); if (e == q || *e != ',') return; q = e + 1;
             const long m = std::strtol(q, &e, 10); if (e == q) return; q = e;
-            part.push_back({b, l, (int)m});
+            follow.add(b, l, (int)m, part.empty() || b > part.back().b + part.back().l + .5); part.push_back({b, l, (int)m});   // a phrase begins after half a beat of silence
             if (*q == ';') q++;
         }
-    }
-    // the learned note at a song beat (a little early counts: singers come in ahead); -1: none there
-    int learnedAt(double beat) const {
-        auto it = std::upper_bound(part.begin(), part.end(), beat + .12, [](double x, const Learned& n) { return x < n.b; });
-        if (it == part.begin()) return -1;
-        --it;
-        return beat < it->b + it->l + .1 ? it->m : -1;
     }
     void named(const std::string& place) override {
         live = noteSense(place, true);
@@ -515,13 +512,13 @@ struct Voice : Processor {
             else {
                 NoteSense* minds = !sense ? nullptr : live && RenderContext::sung() ? live.get() : keptAny ? &kept : nullptr;
                 const bool free = tuned && ksc.empty();   // tuned to the keys, and none is held
-                const int lm = tuned || part.empty() || !RenderContext::rolling() ? -1 : learnedAt(blockBeat + (pos - (double)blockStart) * beatsPerFrame);
+                const int lm = tuned || part.empty() ? -1 : !RenderContext::rolling() ? follow.at(m, T / sr * 1000, 1000 / (beatsPerFrame * sr)) : follow.atBeat(blockBeat + (pos - (double)blockStart) * beatsPerFrame, 1000 / (beatsPerFrame * sr), m, T / sr * 1000);
                 tg = lm >= 0 ? lm + 12 * std::round((m - lm) / 12) : free ? m : tuned ? snap(m, 0, ksc, ptg, .15) : minds ? likely(m, T / sr * 1000, *minds, minds == live.get()) : snap(m, key, sc, ptg, .15); ptg = free ? 0 : tg;
                 if (sense) { const double ms2 = T / sr * 1000; const int is = lm < 0 && minds && !tuned ? heardAs : (int)std::lround(tg); if (is != noteIs) { noteEnds(); noteIs = is; } noteMs += ms2; noteOff += ms2 * std::fabs(m - is); gapMs = 0; } const double want = free ? 0 : (tg + tune / 100 - m) * corr;
                 if (!mv[(h - 1) & M] || (spd <= .5 && !free)) sh = want; else sh += (want - sh) * (1 - std::exp(-T / sr * 1000 / (free ? std::max(20.0, spd) : spd)));
                 s2 = sh;
             }
-        } else { mm[i] = 0; ptg = 0; if (sense) rests(T / sr * 1000); }
+        } else { mm[i] = 0; ptg = 0; if (!part.empty()) follow.rest(T / sr * 1000); if (sense) rests(T / sr * 1000); }
         ms[i] = (float)s2; mt[i] = (float)tg; MK.head = h + 1; last = pos;
     }
     // character: pitch and formant in semitones

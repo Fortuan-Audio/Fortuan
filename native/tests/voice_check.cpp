@@ -245,6 +245,7 @@ int main() {
             RenderContext c; c.sampleRate = SR; vox::Voice d(c); d.init(jv(set)); if (!name.empty()) d.named(name);
             std::vector<float> l((size_t)block), rr((size_t)block); const int n = (int)(.28 * SR); long bad = 0, all = 0; RenderContext::sung() = sung;
             for (size_t i = 0; i + (size_t)block <= S.x.size(); i += (size_t)block) {
+                c.currentFrame = (double)i;
                 d.process(&S.x[i], &S.x[i], l.data(), rr.data(), block); const size_t at = i + (size_t)block - 1; const int q = (int)(at / (size_t)n), in = (int)(at % (size_t)n);
                 double m = 0; for (auto& k : d.meters()) if (k.first == "m") m = k.second;
                 if (seen) seen->push_back(m);
@@ -253,6 +254,33 @@ int main() {
             RenderContext::sung() = false; return 100.0 * bad / std::max(1L, all);
         };
         const auto base = VP({{"corr", "100"}, {"spd", "0"}, {"live", "true"}}), on = base.substr(0, base.size() - 1) + ",\"sense\":true}";
+        {   // ---- sing it once follows the singer: early, late, or with the song standing still (part_follow.h) ----
+            const Sung S = take(4711, 4, .65);
+            auto part = [&](double by, int up) { std::string p; char z[64]; for (size_t q = 0; q < S.note.size(); q++) { snprintf(z, sizeof z, "%s%.4f,%.4f,%d", q ? ";" : "", 4 + ((double)q * .28 + by) * 2, .56, S.note[q] + up); p += z; } return base.substr(0, base.size() - 1) + ",\"part\":\"" + p + "\"}"; };
+            auto at = [&](const std::string& set, bool rolls, int block = 128, std::vector<double>* seen = nullptr, int from = 0) { RenderContext::rolling() = rolls; const double w = wrong(S, set, false, "", from, 4, block, seen); RenderContext::rolling() = true; return w; };
+            const double none = at(base, true);
+            auto early = [&](double by) { return part(by - 2, 0); };   // the song starts at beat 0, the part at beat 4: two seconds back
+            const double on0 = at(early(0), true), late = at(early(-.15), true), ahead = at(early(.15), true);
+            check("sing it once: on the beat (% wrong notes)", none > 3 && on0 < none / 3, on0);
+            check("sing it once: the singer is .15 s late (% wrong)", late < none / 2, late);
+            check("sing it once: the singer is .15 s early (% wrong)", ahead < none / 2, ahead);
+            const double stands = at(part(0, 0), false, 128, nullptr, 1);
+            check("sing it once: the song stands, by the voice alone (% wrong)", stands < none / 2, stands);
+            std::vector<double> x, y; at(base, false, 128, &x); at(part(0, 6), false, 128, &y);   // a part that has nothing to do with it
+            long other = 0; for (size_t i = 0; i < x.size(); i++) other += x[i] != y[i];
+            {   // a dial moved and a tempo that breathes (pads) while the song stands: it does not lose its place
+                RenderContext c; c.sampleRate = SR; c.bpm = 120; vox::Voice a(c), b(c); a.init(jv(part(0, 0))); b.init(jv(part(0, 0))); RenderContext::rolling() = false;
+                long apart = 0, all = 0; std::vector<float> l(128), rr(128);
+                auto note = [](vox::Voice& d) { for (auto& k : d.meters()) if (k.first == "m") return k.second; return 0.; };
+                for (size_t i = 0; i + 128 <= S.x.size(); i += 128) {
+                    c.currentFrame = (double)i; c.bpm = 120; a.process(&S.x[i], &S.x[i], l.data(), rr.data(), 128);
+                    if (i % 4096 == 0) b.set(jv("{\"width\":" + std::to_string(50 + i / 4096 % 9) + "}"));
+                    c.bpm = 118 + (double)(i / 128 % 5); b.process(&S.x[i], &S.x[i], l.data(), rr.data(), 128); all++; apart += note(a) != note(b);
+                }
+                RenderContext::rolling() = true; check("sing it once: a dial and a breathing tempo leave it its place (% apart)", 100. * apart / all < 3, 100. * apart / all);
+            }
+            check("sing it once: the song stands, something else is sung: as without (% changed)", 100. * other / x.size() < 3, 100. * other / x.size());
+        }
         double plain = 0, first = 0, later = 0;
         for (uint32_t seed : {11u, 222u, 3333u, 44444u}) {
             const Sung S = take(seed * 7919, ROUNDS, .65);
