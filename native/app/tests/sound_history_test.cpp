@@ -194,7 +194,7 @@ int main(int argc, char** argv) {
     A->edited(true);
     r.app->frame().keepVersion();
   }
-  r.app->frame().commands.run("project.timeMachine");
+  r.app->frame().cmds.run("project.timeMachine");
   r.until(.5, {});
   std::function<ui::View*(ui::View*, const std::string&)> seek = [&](ui::View* v, const std::string& t) -> ui::View* {
     if (v->hidden()) return nullptr;

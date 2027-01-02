@@ -82,7 +82,7 @@ double apart(const Track& a, const Track& b, double lead, std::string& how) {
   double w = 0;
   auto say = [&](double v, double least, const std::string& t) { if (v > least && v / least > w) { w = v / least; how = t; } };
   say(std::fabs(d), kLevel, num(std::fabs(d)) + " dB " + (d > 0 ? "louder" : "quieter"));
-  say(tone, kTone, tilt > 0 ? "brighter" : "darker");
+  say(tone, kTone, std::fabs(tilt) > 10 * tone ? (tilt > 0 ? "brighter" : "darker") : "other tone");
   say(std::fabs(side), kSide, side > 0 ? "further right" : "further left");
   say(most, kMoment * 2, "played differently");
   return w;
@@ -148,7 +148,8 @@ void SoundHistory::find(std::vector<Version> line, std::function<void(const Told
   MixStore::of(fApp, MixStore::Bars).bars(fRun->a, fRun->b);
   if (fRun->b <= fRun->a) return finish(0, "No bars to compare");
   fRun->from = std::max(0., fRun->a - foresight::kLead);
-  fRun->bars = "Bars " + std::to_string(S->sigs.pos(fRun->a).bar) + " to " + std::to_string(std::max(S->sigs.pos(fRun->a).bar, S->sigs.pos(fRun->b - 1e-6).bar));
+const std::string first = S->sigs.bar(fRun->a), last = S->sigs.bar(fRun->b - .05);
+  fRun->bars = first == last ? "Bar " + first : "Bars " + first + " to " + last;
   if (fKept.size() > 60) fKept.clear();
   say("Listening…");
   wakeAt(now() + .05);
@@ -214,7 +215,7 @@ void SoundHistory::step() {
   auto ready = [&](int k) { return fRun->heard.count(k) || prepare(k); };
   if (!ready(0)) return finish(0, "This version could not be read");
   if (i < 0) {
-    if (s.hi >= n) return finish(0, fRun->bars + " sound the same in all " + std::to_string(n) + " versions");
+    if (s.hi >= n) return finish(0, fRun->bars + (fRun->bars[3] == 's' ? " sound" : " sounds") + " the same in all " + std::to_string(n) + " versions");
     Heard &is = fRun->heard[s.lo], &was = fRun->heard[s.hi];
     if (!is.r) return render(s.lo);  // it was known by its content alone
     auto names = was.names;
