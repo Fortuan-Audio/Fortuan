@@ -21,6 +21,10 @@ class IsOut(unittest.TestCase):
         self.assertFalse(is_out('mac', '1.1000', w))  # numbers, not letters
         self.assertFalse(is_out('win', '1.873', w))   # no list yet
 
+    def test_list_moved_but_latest_did_not(self):  # a publish that stopped halfway runs again
+        w = web({f'{BASE}/download/update-lists/fortuan-native-manifest-mac.json': json.dumps({'version': '1.874'})})
+        self.assertFalse(is_out('mac', '1.874', w))
+
     def test_broken_list(self):
         for text in ('<html>', '[]', '{}'):
             self.assertFalse(is_out('mac', '1.873', web({f'{BASE}/download/update-lists/fortuan-native-manifest-mac.json': text})))

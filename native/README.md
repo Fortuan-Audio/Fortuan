@@ -26,6 +26,9 @@ gives a number that is not true.
    (`native/engine/thalamus/parts/shield.inc`). The sound thread renders it (`native/engine/thalamus/parts/render.inc`).
 3. Tracks nobody plays live are rendered ahead on other processor cores (`native/engine/thalamus/parts/twobuf.inc`).
 
+A second computer can stand by: it plays the same song silently and is heard when this one stops asking for sound
+(`native/engine/thalamus/parts/twin.inc`, docs/native-ui/spare.md).
+
 ## From the window to the engine
 
 - A dial has a slot of its own: its value is in the next block (`native/engine/thalamus/parts/slots.inc`).

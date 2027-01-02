@@ -420,6 +420,7 @@ windows:
   tags: [saas-linux-small-amd64]
   resource_group: publish
   allow_failure: true
+  retry: 2   # runs again by itself; nobody has to press anything or approve on a Mac
   before_script:
     - apt-get update -q > /dev/null
     - apt-get install -y -q gh curl ca-certificates python3 > /dev/null

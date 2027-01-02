@@ -30,11 +30,13 @@ static std::string playAt(double beat, double inMs) {
     { const long long wf = (long long)std::llround(inMs * E.rate.load() / 1000.0); NPC.play(wf, E.rate.load()); E.waitFrames = wf; }   // task NP 29: the count-in set first, then the head start
     E.seekReq = (long long)std::llround(beat * framesPerBeat());   // last: the device's thread, which may take it at once, sets the wait itself when it follows Ableton Link
     E.playing = true;
+    twinSayPlay(beat, inMs);
     if (E.source.load() != 4) { stopSocket(); quiesce(); E.source = 4; }
     if (E.devGone.load()) standIn();
     return "\"ok\":true,\"beat\":" + jnum(beat);
 }
 static void stopNow(bool hush) {   // task VKS: hush ends every sound now
+    twinSayStop(hush);
     if (E.devGone.load() && E.playing.load() && !E.standing.load()) {   // the device is unplugged: its thread never runs the fade, so the transport stops here
         const int was = E.source.load(); quiesce(); E.playing = false; E.stopReq = false; E.fade = 0; E.source = was; E.outPub = -1;
         return;
@@ -43,6 +45,7 @@ static void stopNow(bool hush) {   // task VKS: hush ends every sound now
 }
 // beats; a < b when on (the command checks its numbers first)
 static void loopSet(bool on, double a, double b) {
+    twinSayLoop(on, a, b);
     const double fpb = framesPerBeat();
     if (on) { E.loopB = -1; E.loopA = std::llround(a * fpb); E.loopB = std::llround(b * fpb); } else { E.loopA = -1; E.loopB = -1; }
 }

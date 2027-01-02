@@ -240,6 +240,7 @@ static bool renderShielded(float** out, int frames, LtcStamp& ltc, bool& have) {
 // The sound card gets the ceiling after listening, room correction and any
 // dropout repair. Capture, network feeds and offline renders are upstream.
 static void render(void*, float** out, int, int frames) {
+    twinAlive();
     LtcStamp ltc; bool have = false;
     const bool monitored = renderShielded(out, frames, ltc, have);
     const double rate = E.rate.load(std::memory_order_relaxed);
