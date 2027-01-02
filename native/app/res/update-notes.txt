@@ -1,3 +1,7 @@
+v1.878 [new! Sound] Stand Still. The chord under the playhead goes on sounding while you edit. Right-click Play.
+v1.878 [new Tracks] Compare With Old Take. Sing a line and Fortuan says what differs: louder, duller, more noise. Right-click the record button.
+v1.878 [new Sound] Blind spots. The EQ shades what your room hides at your seat, once Room correction has measured it.
+v1.878 [new Playing] Even timing is a choice. Off, notes sound sooner on average but less evenly. Settings, Audio.
 v1.878 [new! Live] Live follows what you play. Play the chorus and the band goes to the chorus, at the bar you are in. Switch it on in the Live menu.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
 v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
