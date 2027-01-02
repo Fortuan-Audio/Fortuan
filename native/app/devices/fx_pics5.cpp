@@ -671,7 +671,7 @@ bool vecTwice(const DeviceDef& d, DeviceState& s, SkSize z, SkPoint p, std::vect
 // notes of the scale, and every voice of the choir and the doubler at its own note, as late as it comes. Below on the left
 // the throat: how loud a vowel is over its frequencies, before (thin) and as the Formant moves it. On the right the stage:
 // each voice from left to right, the later ones further back (dev_voice.h, Voice::configure, chr and mark).
-struct VoxOne { double late = 0, pan = 0, fm = 0, step = 0, loud = 1; bool doubler = false; };  // ms, -1..1, semitones, semitones over the lead, against the lead alone
+struct VoxOne { double late = 0, pan = 0, fm = 0, step = 0, loud = 1; bool doubler = false, key = false; };  // ms, -1..1, semitones, semitones over the lead, against the lead alone
 
 struct VoiceBox {
   static constexpr int kN = 120;
@@ -680,6 +680,7 @@ struct VoiceBox {
   float L = 10, side = 0, R, T = 26, B = 116, bT = 142, bB, fR, sL;
   double corr, speed, pitch, fm, nv, spr, wd, dbl, amt = 1, charPitch = 0, charFm = 0, size = 0, bot, top;  // size: how far the throat goes along with the notes (Tape speed)
   bool one = false;  // One note
+  bool played = false, tuned = false;  // the choir, the tuning by the keys held on another track: shown with C E G held
   std::string ch;
   ScaleNotes notes;
   double sung_[kN + 1], lead[kN + 1];
@@ -694,6 +695,8 @@ struct VoiceBox {
     const double single = std::round(v("note", 48));
     const int key = std::atoi(v.text("key", "0").c_str());
     notes = ScaleNotes(key, v.text("scaleN", "chrom"));
+    tuned = !one && v.text("scaleN", "chrom") == "played";
+    if (tuned) { notes.key = 0; notes.mask = 0x91; }
     // the character: whole octaves and a throat, from a low (0) or a high voice (1). Not said which: from the other kind
     const std::string you = v.text("rg", "n");
     const int to = ch == "man" ? 0 : ch == "woman" ? 1 : ch == "child" ? 2 : -1, from = you == "l" ? 0 : you == "h" ? 1 : to == 0 ? 1 : 0;
@@ -739,7 +742,13 @@ struct VoiceBox {
     const auto& H = it == kHarm.end() ? kHarm.at("uni") : it->second;
     const double det = v("det", 0) / 100, fsp = v("fsp", 0);
     auto frac = [](double x) { return x - std::floor(x); };
-    for (int k = 0; k < (int)nv; ++k) {
+    played = harm == "played";
+    if (played) {  // the singer, then a voice on each key held
+      const double lv = clampd(v("plev", 50), 0, 100) / 50;
+      nv = 1;
+      all.push_back({0, 0, 0, 0, std::min(1., 2 - lv)});
+      for (int k = 0; k < 3; ++k) all.push_back({spr * (frac((k + 1) * .618034) * .85 + .15), wd * (k - 1), 0, 4. * k - (k == 2), std::min(1., lv) * .6, false, true});
+    } else for (int k = 0; k < (int)nv; ++k) {
       const double u = nv > 1 ? k / (nv - 1) * 2 - 1 : 0;
       const auto [st, oct] = H[(size_t)k % H.size()];
       all.push_back({k ? spr * (frac(k * .618034) * .85 + .15) : 0, clampd(u * wd, -1, 1), k ? fsp * (frac(k * .381966) * 2 - 1) : 0, up(st) + oct + det * u, 1 / std::sqrt(nv)});
@@ -751,7 +760,8 @@ struct VoiceBox {
     }
     bot = 59.4; top = 63.4;
     for (auto& q : all)
-      for (int i : {0, kN / 3, kN}) { bot = std::min(bot, lead[i] + q.step - 1); top = std::max(top, lead[i] + q.step + 1); }
+      if (q.key) top = std::max(top, 60 + q.step + 1);
+      else for (int i : {0, kN / 3, kN}) { bot = std::min(bot, lead[i] + q.step - 1); top = std::max(top, lead[i] + q.step + 1); }
   }
   float x(double t) const { return L + 18 + (R - L - 18) * (float)(clampd(t, 0, kLen) / kLen); }  // the note names stand left of it
   double secs(float px) const { return clampd((px - L - 18) / (R - L - 18), 0, 1) * kLen; }
@@ -783,7 +793,7 @@ std::string voxSays(const DeviceDef& d, const DeviceState& s, const char* k) {  
 void voxPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   const VoiceBox M(a.d, a.s, z);
   text(c, a, voxSays(a.d, a.s, "ch"), M.word(0).left(), 13, a.col, 9.5f, 0, true);
-  text(c, a, M.one ? "On " + noteName((int)std::lround(V{a.d, a.s}("note", 48))) + " only" : voxSays(a.d, a.s, "key") + " " + voxSays(a.d, a.s, "scaleN"), M.word(1).left(), 13, withAlpha(kSoft, .95f), 9.5f);
+  text(c, a, M.one ? "On " + noteName((int)std::lround(V{a.d, a.s}("note", 48))) + " only" : M.played || M.tuned ? (*a.from ? std::string("Notes from ") + a.from : std::string("No track picked")) : voxSays(a.d, a.s, "key") + " " + voxSays(a.d, a.s, "scaleN"), M.word(1).left(), 13, withAlpha(kSoft, .95f), 9.5f);
   // ---- the notes
   const bool close = M.top - M.bot < 16;
   for (int n = (int)std::ceil(M.bot); n <= (int)std::floor(M.top); ++n) {
@@ -803,9 +813,11 @@ void voxPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
     }
     c->drawPath(b.detach(), p);
   };
-  for (size_t k = M.all.size(); k-- > 1;) line(M.lead, M.all[k].step, M.all[k].late, stroke(withAlpha(sideCol((float)M.all[k].pan), M.all[k].doubler ? .3f + .3f * (float)M.dbl : .65f), 1.2f));
+  for (size_t k = M.all.size(); k-- > 1;) if (M.all[k].key) {
+    if (M.all[k].loud > 0) hline(c, M.y(60 + M.all[k].step), M.x(.06 + M.all[k].late / 1000), M.R, stroke(withAlpha(sideCol((float)M.all[k].pan), .35f + .8f * (float)M.all[k].loud), 2));
+  } else line(M.lead, M.all[k].step, M.all[k].late, stroke(withAlpha(sideCol((float)M.all[k].pan), M.all[k].doubler ? .3f + .3f * (float)M.dbl : .65f), 1.2f));
   line(M.sung_, 0, 0, stroke(white(.36f), 1));
-  line(M.lead, M.all[0].step, 0, stroke(a.col, 2.2f));
+  if (M.all[0].loud > 0 || !M.played) line(M.lead, M.all[0].step, 0, stroke(withAlpha(a.col, M.played ? .25f + .75f * (float)M.all[0].loud : 1.f), 2.2f));
   // ---- the throat
   auto card = [&](const SkRect& r) { c->drawRRect(cornered(r, 4), fill(white(.035f))); };
   const SkRect P = M.pad();
@@ -834,7 +846,7 @@ void voxPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   // ---- the stage
   card(SkRect::MakeLTRB(M.sL, M.bT, M.R, M.bB));
   w = text(c, a, "Stage", M.sL, M.bT - 5, a.col, 9.5f, 0, true);
-  text(c, a, M.nv > 1 ? fmt("%.0f voices", M.nv) : M.dbl > 0 ? "doubled" : "one voice", M.R - 2, M.bT - 5, white(.6f), 9, 2);
+  text(c, a, M.played ? "voice per key" : M.nv > 1 ? fmt("%.0f voices", M.nv) : M.dbl > 0 ? "doubled" : "one voice", M.R - 2, M.bT - 5, white(.6f), 9, 2);
   hline(c, M.sy(0), M.sL + 5, M.R - 5, stroke(white(.1f), 1));
   vline(c, M.sx(0), M.bT + 3, M.bB - 3, stroke(white(.05f), 1));
   for (size_t k = M.all.size(); k-- > 0;) {
@@ -887,7 +899,9 @@ void voxHandles(const DeviceDef& d, const DeviceState& s, SkSize z, const PicUi&
     ring(handle("fsp", M.fx(peak * std::pow(2., .6 + v("fsp", 0) / 12)), M.fy(.42), kTone, fmt("Formant spread %.1f st", v("fsp", 0)), {"fsp"},
                 [was = v("fsp", 0)](DeviceState& s, SkPoint, SkPoint m) { s.v["fsp"] = clampd(std::round((was + m.x() * .08) * 10) / 10, 0, 4); }));
   // ---- the stage
-  PicHandle n = handle("nv", M.count().centerX(), M.count().centerY(), white(.8f), fmt("Voices %.0f", M.nv), {"nv"},
+  PicHandle n = M.played ? handle("plev", M.count().centerX(), M.count().centerY(), white(.8f), "Played voices " + pct(v("plev", 50) / 100), {"plev"},
+                       [was = v("plev", 50)](DeviceState& s, SkPoint, SkPoint m) { s.v["plev"] = clampd(std::round(was + (m.x() - m.y()) / 2), 0, 100); })
+                         : handle("nv", M.count().centerX(), M.count().centerY(), white(.8f), fmt("Voices %.0f", M.nv), {"nv"},
                        [M](DeviceState& s, SkPoint, SkPoint m) { s.v["nv"] = clampd(M.nv + std::round((m.x() - m.y()) / 10), 1, 8); });
   n.look = PicHandle::Box;
   n.box = M.count();

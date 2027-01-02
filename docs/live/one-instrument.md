@@ -76,6 +76,12 @@ Built on 2 Jan 2027, the live half (for 1.874):
   `files/record.cpp` for a take (same undo step), `ArrangeScreen::padsStep` while automation is recorded (not in Trim). On a knob with a lane
   the pads count from the lane, and 1.5 s after the last hit they let go (`Ear::stir`), so the lane plays alone and an export is the same.
   Not covered: a new song recorded while Live plays (`files/live_rec.h`).
+- **The hands sing too** (2 Jan 2027): Voice Effects takes the notes another track holds (`harm` or `scaleN` = `played`, track in `ksrcT`).
+  The bus graph hands it every key its instrument holds (`BusNode::heldNow`, after Chord and the note effects, live and from clips), and
+  keeps both tracks on one path, or the keys would be 40 ms off the voice. Measured with a made-up voice: each key in tune within 3.3
+  cents, first heard 3.6 ms after the key with Low delay, the singer untouched while no key is down. Vibrato and consonants stay the
+  singer's. Without Low delay the grains lose about 10 dB on shifts of nine half steps (Pitch does too), so the presets use Low delay.
+  Not heard by a person yet.
 - Not built: the tap timing habit for the voice, and learning from kept takes only (a turned knob is already a decision of the hand).
 
 ## Rules for every job

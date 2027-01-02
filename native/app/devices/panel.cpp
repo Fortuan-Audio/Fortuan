@@ -2724,6 +2724,14 @@ void DevicePanel::tilesPicked(const std::string& key) {
 // ---- the Volume Shaper (vol_shape.h)
 bool DevicePanel::keyed() const { return !fS.keySrc.empty() && (fD.type != "ftvs" || vshape::start(fS) != vshape::Start::Bars); }
 
+void DevicePanel::voiceKeyed(const std::string& key) {
+  if (fD.type != "voice" || fD.inst || (key != "c:harm" && key != "c:scaleN" && key != "preset")) return;
+  if (vshape::idle("voice", fS, "ksrcT") || !fS.s["ksrcT"].empty() || !fHost || !fHost->keysTrack) return;
+  const std::string from = fHost->keysTrack();
+  if (!from.empty()) { fS.s["ksrcT"] = from; sync(); }
+  else if (window()) window()->notify("Add an instrument track to play the notes on", 0);
+}
+
 void DevicePanel::volShaped(const std::string& key) {
   if (fD.type != "ftvs" || fD.inst) return;
   if (key == "c:trig") {
@@ -3554,7 +3562,9 @@ void DevicePanel::sync() {
     fKeyBtn->setText(fS.keySrc.empty() ? "Sidechain" : "Sidechain: " + fHost->sidechainName(fS));
     fKeyBtn->setOn(keyed());
   }
-  if (std::string from = fS.keySrc.empty() || !fHost || !fHost->sidechainName ? std::string() : fHost->sidechainName(fS); from != fPic->from) {
+  std::string from = fS.keySrc.empty() || !fHost || !fHost->sidechainName ? std::string() : fHost->sidechainName(fS);
+  if (!fD.inst && fD.type == "voice" && !vshape::idle(fD.type, fS, "ksrcT")) if (const ChoiceDef* ch = fD.choice("ksrcT")) from = choiceSays(ch);
+  if (from != fPic->from) {
     fPic->from = std::move(from);
     fPic->invalidate();
   }
@@ -3719,6 +3729,7 @@ void DevicePanel::emit(const std::string& k) {
   }
   if (fD.inst && fD.type == "psyb" && psyRollPicked(fS, k)) sync();  // a ready-made roll brings its steps
   if (!fD.inst && fD.type == "pcorr" && ownNotesPicked(fD, fS, k)) sync();
+  voiceKeyed(k);
   volShaped(k);
   tilesPicked(k);
   syncRemotes();

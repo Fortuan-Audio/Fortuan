@@ -233,6 +233,16 @@ struct Processor {
     const float* keyL = nullptr; const float* keyR = nullptr; int keyPos = 0;
     // task KIN: the newest note played on the track this device takes notes from (MIDI pitch, -1 = none yet), set per block by the bus graph
     int keyNote = -1;
+    // every key held on that track now, live or by a clip (the pedal holds them too), set per block like keyNote
+    struct HeldKeys {
+        uint64_t b[2] = {0, 0};
+        bool has(int p) const { return p >= 0 && p < 128 && (b[p >> 6] >> (p & 63) & 1); }
+        void add(int p) { b[(p >> 6) & 1] |= 1ull << (p & 63); }
+        void drop(int p) { b[(p >> 6) & 1] &= ~(1ull << (p & 63)); }
+        bool any() const { return b[0] | b[1]; }
+        bool operator==(const HeldKeys& o) const { return b[0] == o.b[0] && b[1] == o.b[1]; }
+    } keysHeld;
+    virtual bool wantsKeys() const { return false; }
     // ---- task NB 0.84 (BH2 E3's 'NB needs': Hawking's 'hout'): a device's SECOND OUTPUT. The bus graph points auxL/auxR at a
     // quantum-long pair (zeroed before the chain runs) only when a track takes this device's second output (scene "inputs":
     // {"from":"<track>","dev":"<fx id>"}); null otherwise. A device writes (adds) its second output at auxOutL()[i] for the call's

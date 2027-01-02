@@ -716,11 +716,25 @@ struct BusNode : Ears {
         return n;
     }
     bool liveSounds(int p) const { return liveHeld[p] || fingerOwners[p]; }
+    // the notes the instrument holds now, as it got them: after Chord and the note effects, from keys and clips alike
+    Processor::HeldKeys rung;
+    void instOn(int off, int pitch, double vel, long len) { if (pitch >= 0 && pitch < 128) rung.add(pitch); inst->noteOn(off, pitch, vel, len); }
+    void instOff(int off, int pitch) { if (pitch >= 0 && pitch < 128) rung.drop(pitch); inst->noteOff(off, pitch); }
+    Processor::HeldKeys heldNow() const {
+        if (instByp) return {};
+        Processor::HeldKeys h = rung;
+        for (const auto& x : npLv) if (x.held && x.pitch >= 0 && x.pitch < 128) h.add(x.pitch);   // notes with their own bend have their own voices
+        for (const auto& x : nx) for (int p = 0; p < 128; ++p) if (x.owners[(size_t)p]) h.add(p);
+        return h;
+    }
     bool mappedLiveKey(int p) const { return liveMapped[p] != 0; }
     void restoreLive(int off, int Q, double sr, bool chased = false) {
         for (int p = 0; p < 128; ++p) if (liveSounds(p) && !(chased && clipOwners[p])) nOn(off, p, .8, -1, Q, sr);
     }
-    void clearClips() { ++clipEpoch; clipOwners = {}; clipPhrase = {}; }
+    void clearClips() {
+        ++clipEpoch; clipOwners = {}; clipPhrase = {};
+        if (rung.any()) for (int p = 0; p < 128; ++p) if (!liveSounds(p)) rung.drop(p);   // the keys under the fingers stay
+    }
     float livePress = 0;                     // how hard the pads or keys are pressed now, 0..1 (a Pressure modulator)
     float liveVel = 0;                       // how hard that one was pressed
     bool heeds = false; double inPow = 0, inCross = 0;   // a "Your playing" modulator listens: the power and the zero crossings (a second) of what goes into its devices
@@ -870,7 +884,7 @@ struct BusNode : Ears {
     }
     void chordEmit(long at, int kind, int pitch, double vel, long len, int Q) {   // at: frames from the next process()'s start
         if (at < Q || chs.nq >= ChordState::kQ) { const int off = (int)std::max(0L, std::min(at, (long)Q - 1));
-            if (kind) inst->noteOn(off, pitch, vel, len); else inst->noteOff(off, pitch); return; }
+            if (kind) instOn(off, pitch, vel, len); else instOff(off, pitch); return; }
         chs.q[chs.nq++] = ChordState::Pend{chs.clock + at, kind, pitch, vel, len};
     }
     // ---- the note effects (Arpeggiator, MIDI Toolkit, Bouncy Notes; core/dev_midifx.h). With one of them on, every note the
@@ -1042,7 +1056,7 @@ struct BusNode : Ears {
         NOTE_TAP.put(tapId, pitch, vel, len > 0 ? len / sr : 0);
         lastNote = pitch; for (BusNode* f : fol) if (f->inst && !f->instByp) f->inst->noteOn(off, pitch, vel, len);   // task KIN
         const midi::Chord* c = noteBus ? nullptr : chordDev(); ChordState::Out& o = chs.held[pitch & 127];
-        if (!c || (c->n == 1 && c->iv[0] == 0)) { o.n = 0; inst->noteOn(off, pitch, vel, len); return; }
+        if (!c || (c->n == 1 && c->iv[0] == 0)) { o.n = 0; instOn(off, pitch, vel, len); return; }
         if (o.n) for (int i = 0; i < o.n; i++) chordEmit(off + o.d[i], 0, o.p[i], 0, -1, Q);   // the same key again: its chord ends first
         o.n = 0;
         for (int i = 0; i < c->n; i++) {
@@ -1057,7 +1071,7 @@ struct BusNode : Ears {
         NOTE_TAP.put(tapId, pitch, 0, 0);
         for (BusNode* f : fol) if (f->inst && !f->instByp) f->inst->noteOff(off, pitch);   // task KIN
         ChordState::Out& o = chs.held[pitch & 127];
-        if (!o.n) { inst->noteOff(off, pitch); return; }
+        if (!o.n) { instOff(off, pitch); return; }
         for (int i = 0; i < o.n; i++) chordEmit(off + o.d[i], 0, o.p[i], 0, -1, Q);
         o.n = 0;
     }
@@ -1066,7 +1080,7 @@ struct BusNode : Ears {
         int k = 0;
         for (int i = 0; i < chs.nq; i++) {
             const ChordState::Pend e = chs.q[i];
-            if (e.at < chs.clock + Q) { if (!instByp) { const int off = (int)std::max(0L, e.at - chs.clock); if (e.kind) inst->noteOn(off, e.pitch, e.vel, e.len); else inst->noteOff(off, e.pitch); } }
+            if (e.at < chs.clock + Q) { if (!instByp) { const int off = (int)std::max(0L, e.at - chs.clock); if (e.kind) instOn(off, e.pitch, e.vel, e.len); else instOff(off, e.pitch); } }
             else chs.q[k++] = e;
         }
         chs.nq = k; chs.clock += Q;
@@ -1451,7 +1465,7 @@ public:
         for (auto& c : masterIn) if (!auxRes(c, "the master")) return false;
         for (auto& n : nodes) for (auto& o : n.aux) { o.L.assign(quantum, 0.f); o.R.assign(quantum, 0.f); }
         auxForce.assign(nodes.size(), 0);
-        folAny = false; for (auto& n : nodes) folAny = folAny || !n.fol.empty();
+        folAny = false; for (auto& n : nodes) folAny = folAny || !n.fol.empty() || !n.kinSlots.empty();
         // task NB 1.24: pre-fader sends: their sources keep a pre-fader copy; like a second output, source and taker on one path
         for (auto& n : nodes) { n.preUsed = false; n.preL.clear(); n.preR.clear(); }
         for (auto& n : nodes) for (auto& c : n.in) if (c.pre) { if (!c.send) c.pre = false; else { nodes[c.from].preUsed = true; auxAny = true; } }
@@ -2799,7 +2813,10 @@ public:
             }
             pr->keyL = l; pr->keyR = r;
         }
-        for (auto& k : e.kinSlots) if (Processor* pr = k.first.dev(chain)) pr->keyNote = nodes[(size_t)k.second].lastNote;
+        for (auto& k : e.kinSlots) if (Processor* pr = k.first.dev(chain)) {
+            const BusNode& from = nodes[(size_t)k.second]; pr->keyNote = from.lastNote;
+            if (pr->wantsKeys()) pr->keysHeld = from.heldNow();
+        }
     }
     // The devices that ask where the song is where they stand. Racks pass their
     // input position on to their branches, adding each branch's own latency.
@@ -2872,6 +2889,8 @@ public:
             for (int ni : topo) if (live[ni]) for (auto& c : nodes[ni].in) if ((c.aux >= 0 || c.pre) && !live[c.from]) { auxForce[c.from] = 1; more = true; }   // task NB 1.24: a pre-fader send too
             // task KIN: the source calls its followers' instruments, so both are on the same path
             if (folAny) for (int ni : topo) for (const BusNode* f : nodes[ni].fol) { const int fi = (int)(f - nodes.data()); if (live[ni] != live[fi]) { auxForce[live[ni] ? fi : ni] = 1; more = true; } }
+            // a device that follows a track's notes reads them as they are played: both on the same path, or it is 40 ms off
+            if (folAny) for (int ni : topo) for (auto& k : nodes[ni].kinSlots) if (live[ni] != live[k.second]) { auxForce[live[ni] ? k.second : ni] = 1; more = true; }
             if (!more) return;
         }
     }
