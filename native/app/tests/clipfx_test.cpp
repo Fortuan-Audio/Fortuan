@@ -31,6 +31,7 @@
 #include "include/core/SkSurface.h"
 #include "include/encode/SkPngEncoder.h"
 #include "json.h"
+#include "files/files.h"
 #include "spectral/view.h"
 #include "platform/fontmgr.h"
 #include "song/song.h"
@@ -520,7 +521,8 @@ void testSongCache() {
 // ---------------------------------------------------------------------------------------------------- the app
 
 struct TestHost : Host {
-  std::string clip, dir;
+  std::string clip, dir, save;
+  void saveFileDialog(const std::string&, std::function<void(std::string)> done) override { done(save); }
   sk_sp<SkFontMgr> fm = makeSystemFontMgr();
   void requestFrame() override {}
   void setClipboardText(const std::string& s) override { clip = s; }
@@ -636,6 +638,27 @@ void testApp() {
   R.untilRendered(A, "c1");
   check(A->song()->playAs.count("c1") > 0, "App: the gain line renders on the worker; the arrangement's scene plays the render");
   R.shot("clipfx_panel_gainline");
+  {  // an export right after an edit waits for the clip's sound
+    const std::string work = fs::path(A->song()->audioDir()).parent_path().string() + "/bounce.wav";
+    fs::remove(work);
+    R.app->pointer({PointerEvent::Move, pr.left() + pr.width() * 0.3f, pr.top() + pr.height() * 0.6f, 0, 1, 0});
+    R.app->pointer({PointerEvent::Down, pr.left() + pr.width() * 0.3f, pr.top() + pr.height() * 0.6f, 0, 1, 0});
+    R.app->pointer({PointerEvent::Up, pr.left() + pr.width() * 0.3f, pr.top() + pr.height() * 0.6f, 0, 1, 0});
+    R.host.save = d + "/Right away.wav";
+    const RenderCache::State* st = F->cache().state("c1");
+    check(st && F->cache().pending(), "a new dot: the clip is rendered again");
+    R.app->fileServices().quickExport(false);
+    bool begun = false, whole = false;
+    for (int i = 0; i < 1500 && !begun; ++i) {
+      if ((begun = fs::exists(work))) { whole = st->key == st->playing && A->song()->playAs["c1"] == F->cache().fileFor(st->key); break; }
+      R.frame();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(begun && whole, "Export right after an edit: it waits for the clip's new sound");
+    for (int i = 0; i < 500 && R.app->fileServices().exporter()->busy(); ++i) { R.frame(); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+    check(R.app->fileServices().exporter()->ok(), "and then the file is made: " + R.app->fileServices().exporter()->summary());
+    R.settle();
+  }
   // Clip FX tab: + Add effect opens the menu of devices; the panels are the ones of a track
   auto fxOf = [&] { return A->song()->value().get("tracks").at(0).get("clips").at(0).get("cd").get("fx"); };
   F->selectTab(4);

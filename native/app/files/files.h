@@ -119,13 +119,15 @@ class Exporter {
   std::vector<Stem> stems() const;  // the stems it was asked for: the (first) track in each, and its file
   bool cancelled() const { return fCancel; }
   std::function<void()> onDone;
+  // false while clips of the song are still being rendered (warp, clip devices): the files are made once they are there
+  std::function<bool()> ready;
 
  private:
   struct Job { std::string name, out; std::vector<std::string> only; bool ret = false; };
   void next();
   void bounced(bool ok, const std::string& res);
   void finish(bool ok, const std::string& msg);
-  enum State { Idle, Bouncing, Processing };
+  enum State { Idle, Waiting, Bouncing, Processing };
   song::Song& fSong;
   song::Engine& fEngine;
   std::string fWork, fMain;

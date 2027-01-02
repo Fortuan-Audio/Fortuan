@@ -4409,6 +4409,12 @@ void ArrangeScreen::recFinish(double beat) {
   autoChanged();
 }
 
+bool ArrangeScreen::clipsReady() {
+  if (*fWarpPending > 0 || (clipRendersPending && clipRendersPending())) return false;
+  if (*fWarpDone > 0) prepareWarps();  // tick() takes them on its next frame; the scene asked for now has them already
+  return true;
+}
+
 void ArrangeScreen::prepareWarps() {
   if (!fSong) return;
   // until a new render is there the clip plays the one from before, not the unwarped recording

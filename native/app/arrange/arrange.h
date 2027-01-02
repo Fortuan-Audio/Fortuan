@@ -1952,6 +1952,9 @@ class ArrangeScreen : public View, public ClipsHost {
   std::shared_ptr<std::atomic<int>> fWarpDone = std::make_shared<std::atomic<int>>(0), fWarpPending = std::make_shared<std::atomic<int>>(0);
  public:
   int warpPending() const { return *fWarpPending; }
+  // every clip has its rendered sound (warp, clip devices). An export waits for it: it would else play the clip as it was recorded
+  bool clipsReady();
+  std::function<bool()> clipRendersPending;  // the clip devices' (clipfx/install.cpp)
  private:
   void refreshButtons();
   NumberField* fTempo = nullptr;
