@@ -73,11 +73,15 @@ each device came, or check the result **by ear against the other program**. Thos
 - **VST3 plug-ins**: the same plug-in is loaded with the state Live saved, when it is installed here.
 - Effects: EQ Eight, EQ Three, Compressor, Glue Compressor, Limiter, Gate, Utility, Reverb, Delay, Echo, Saturator, Redux,
   Auto Filter, Chorus-Ensemble, Phaser-Flanger, Drum Buss, Multiband Dynamics (how close: "How a rule is matched by ear").
+  Also the older Auto Filter, Overdrive, Roar, Hybrid Reverb (a hall, not its recorded room) and Channel EQ; not measured.
+- Live's synths play the nearest of ours, with wave, filter, envelope and octave: Drift, Wavetable, Analog and Meld the
+  Wavetable, Operator the FM6. Not measured; the report says "Plays another sound".
+- The Pitch MIDI effect moves the notes.
 - Racks: an Instrument or Effect Rack plays its first chain; a Drum Rack becomes a kit of 16 pads with its samples.
 
 ### Not carried yet (the report says so each time)
 
-Clip envelopes, note chance, MPE, take lanes, VST2 plug-ins without a VST3 of the same maker installed, parallel rack chains, effects inside Drum Rack pads, Live's synths as their own sound, sidechain
+Clip envelopes, note chance, MPE, take lanes, VST2 plug-ins without a VST3 of the same maker installed, parallel rack chains, effects inside Drum Rack pads, Live's synths as their own sound, other MIDI effects, sidechain
 routing, input routing, Max for Live devices.
 
 ## Bitwig Studio (30 Dec 2026)
@@ -257,9 +261,8 @@ Level: Fortuan minus Live. Spectrum: mean difference over thirds of an octave. B
 
 1. **Listening tests per device** (above). The only way to earn the word "closest".
 2. **More rules**, by how often devices appear in real sets: Auto Pan, Overdrive, Simple Delay.
-3. **Live's synths**: Operator to FM6, Wavetable and Analog to Fortuan's nearest synths, with oscillators, filter and
-   envelopes carried. Until a rule exists, an option to **render the track in Ableton** is not possible from here, so
-   the stand-in stays honest in the report.
+3. **Live's synths by ear**: compare each stand-in with Live's own export, then its LFOs and second oscillator. Electric,
+   Tension and Collision have no rule yet.
 4. **Clip envelopes** (Fortuan has them).
 5. **A "missing sounds" step**: point at a folder once, every lost sound is found there by name.
 6. **Plug-in knob automation** from an `.als` (from a `.dawproject` it is there).
