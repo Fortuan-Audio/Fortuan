@@ -9,6 +9,7 @@
 //   sw6  Best quality · 6 stems   BS-RoFormer SW
 //   quick Quick (sketch)          built in (no model): harmonic/percussive split + bands
 //   wind (inside um)              BS-RoFormer, 53 instruments (ZFTurbo): its head for wind instruments
+//   fis  (inside um)              Stem Fission v1-Small (Meta): the cleanest vocals, drums and bass
 //   kar  Karaoke: lead / backing  Mel-Band RoFormer karaoke (aufr33, viperx): one complex mask over the input
 // Native runs the models on the CPU through ONNX Runtime (onnx.h), always the fp32 files of the RoFormer models (the page
 // needed WebGPU for them; ONNX Runtime on the CPU has no 4 GB limit). The STFT/iSTFT and chunking follow the page
@@ -36,6 +37,8 @@ struct StemModel {
   int L = 0, nfft = 2048, hop = 512, ns = 1;
   bool comp = false, kara = false;
   bool wind = false;             // packed input like kara, a mask of the same shape
+  bool fission = false;          // two graphs: one listens to a picture of the sound, the other masks the spectrogram with it
+  ModelFile file2;               // fission: the second one's weights
 };
 
 const std::vector<StemModel>& stemModels();  // in the drop-down's order
@@ -45,7 +48,7 @@ struct SplitWant {
   std::string key = "um";
   std::vector<bool> keep;   // per stem, empty = all
   int quality = 1;          // Unmix: 0 Fast, 1 Balanced, 2 High
-  bool hornsFirst = false;  // Unmix: Sax & Brass before everything else (after the band was 2 to 3 dB cleaner on three songs)
+  std::vector<int> order;   // Unmix: own order of the parts (without Other), empty = the usual one, which measured cleanest
 };
 
 struct SplitProgress {
@@ -77,6 +80,9 @@ class StemSplitter {
   static bool roformer(const StemModel& m, const ModelRun& run, const Audio& in44, const std::vector<bool>& keep,
                        std::vector<Audio>& out, const std::function<void(double)>& p, const std::atomic<bool>& cancel,
                        std::string& err, double step = .75);
+  static bool fission(const StemModel& m, const ModelRun& run, const Audio& in44, const std::vector<bool>& keep,
+                      std::vector<Audio>& out, const std::function<void(double)>& p, const std::atomic<bool>& cancel,
+                      std::string& err, double step = .5);
   static void quick(const Audio& in44, const std::vector<bool>& keep, std::vector<Audio>& out, const std::atomic<bool>& cancel);
 
  private:
@@ -92,5 +98,9 @@ struct Stft {
   void forward(const float* x, float* re, float* im) const;    // x: L samples -> re/im [F*T] (f-major)
   void inverse(const float* re, const float* im, float* y) const;  // -> y: L samples
 };
+
+// What Stem Fission's listening graph sees: both channels' middle at 24 kHz as 128 mel bands, 100 pictures a second.
+// at44: any length of samples at 44100 Hz; out = samples * 80 / 147 / 240 rows of 128. Public for tests.
+std::vector<float> fissionMel(const float* at44, size_t n);
 
 }  // namespace fn::ai
