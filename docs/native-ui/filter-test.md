@@ -15,7 +15,7 @@ Three buttons on top of Settings > Audio. They set these rows, and open the outp
 | Skip slow effects | off | over 6 ms |
 
 Own settings brings back what stood there before. A row of the table changed by hand makes it Own settings. Bit-perfect is never
-touched, because it plays louder; neither is Straight to DAC, which is on for DACs by itself.
+touched, because it plays louder; neither is Straight to DAC, which is on for DACs by itself (straight-to-dac.md).
 
 ## Listening level
 Under Output volume (the Mixer's Show menu): saved once for each output (`state.audio.listenLevel`), a mark on the slider that is lit within

@@ -9,6 +9,7 @@ from urllib.request import urlopen
 sys.dont_write_bytecode = True
 import fill_lines
 import publish_system as ps
+import sign_manifest
 from keep_older import MANIFEST, sha
 from release_page import RENAME
 
@@ -305,7 +306,7 @@ def publish(gh, a):
             if 'win' in feeds:
                 combined['win'] = feeds['win']['win']
             files[MANIFEST] = Path(tmp) / MANIFEST
-            files[MANIFEST].write_text(json.dumps(combined, ensure_ascii=False, indent=1), encoding='utf-8')
+            files[MANIFEST].write_text(json.dumps(sign_manifest.sign(combined), ensure_ascii=False, indent=1), encoding='utf-8')
         for name, path in files.items():
             dest = Path(tmp) / name
             if dest != path:

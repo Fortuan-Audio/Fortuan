@@ -8,6 +8,7 @@
 // The notes of all clips stand in one list (PianoRoll::notes, Note::part), so one selection and every tool serve them all.
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
@@ -90,9 +91,13 @@ std::vector<std::string> PianoRoll::joinable(const std::vector<std::string>& ids
 void PianoRoll::setParts(const std::vector<std::string>& ids) {
   if (ids.empty()) { close(); return; }
   closeSing();
-  struct Was { std::string clip; double s; int p; };
-  std::vector<Was> picked;
-  for (int i : selected()) { const pr::Note& n = notes[(size_t)i]; picked.push_back({partAt(n.part).clipId, n.s - partAt(n.part).shift, n.p}); }
+  std::map<std::pair<std::string, int>, std::vector<double>> picked;
+  for (int i : selected()) {
+    const auto& n = notes[(size_t)i];
+    const auto& p = partAt(n.part);
+    picked[{p.clipId, n.p}].push_back(n.s - p.shift);
+  }
+  for (auto& entry : picked) std::sort(entry.second.begin(), entry.second.end());
   const std::string target = partAt(into).clipId;
   const double seen = fCanvas->x0 + songOff();
   const bool first = ids[0] != clipId;
@@ -103,9 +108,17 @@ void PianoRoll::setParts(const std::vector<std::string>& ids) {
   loadParts(ids);
   into = 0;
   for (size_t i = 0; i < parts.size(); ++i) if (parts[i].clipId == target) into = (int)i;
-  for (size_t i = 0; i < notes.size(); ++i)
-    for (const Was& w : picked)
-      if (notes[i].p == w.p && partAt(notes[i].part).clipId == w.clip && std::fabs(notes[i].s - partAt(notes[i].part).shift - w.s) < 1e-6) { sel[i] = 1; break; }
+  sel.assign(notes.size(), 0);
+  for (size_t i = 0; i < notes.size(); ++i) {
+    const auto& n = notes[i];
+    const auto& p = partAt(n.part);
+    const auto found = picked.find({p.clipId, n.p});
+    if (found == picked.end()) continue;
+    const auto& times = found->second;
+    const double s = n.s - p.shift;
+    const auto at = std::upper_bound(times.begin(), times.end(), s - 1e-6);
+    sel[i] = at != times.end() && std::fabs(s - *at) < 1e-6;
+  }
   fCanvas->x0 = seen - songOff();
   useCanvases();
   refreshBar();
@@ -391,22 +404,25 @@ int ClipTabs::at(SkPoint p) const {
 
 void ClipTabs::paint(SkCanvas* c, const Ctx& x) {
   const Theme& th = x.th;
-  constexpr float kGap = 4, kRest = 46;  // a tab without its name: the dot, the picture and the air around them
+  constexpr float kRest = 46;  // a tab without its name: the dot, the picture and the air around them
   const SkRect b = bounds();
   const SkFont f = x.text.inter(600, 11);
   const float n = (float)std::max<size_t>(1, fTabs.size());
+  const float gap = std::min(4.f, b.width() / (2 * n));
   std::vector<float> w;
   float need = 0;
-  for (const PianoRoll::Tab& t : fTabs) { w.push_back(std::min(170.f, std::ceil(utf8::width(f, t.name)) + kRest)); need += w.back() + kGap; }
-  if (need > b.width() + kGap) {  // too many: the wide ones give way
-    float most = 170;
-    while (most > 30) {
+  for (const PianoRoll::Tab& t : fTabs) { w.push_back(std::min(170.f, std::ceil(utf8::width(f, t.name)) + kRest)); need += w.back() + gap; }
+  if (need > b.width() + gap) {  // too many: the wide ones give way
+    float lo = 0, hi = 170;
+    for (int k = 0; k < 8; ++k) {
+      const float mid = (lo + hi) / 2;
       need = 0;
-      for (float q : w) need += std::min(q, most) + kGap;
-      if (need <= b.width() + kGap) break;
-      most -= 1;
+      for (float q : w) need += std::min(q, mid) + gap;
+      if (need <= b.width() + gap) lo = mid;
+      else hi = mid;
     }
-    for (float& q : w) q = std::min(q, std::min(most, (b.width() + kGap) / n - kGap));
+    const float most = std::max(lo, (b.width() + gap) / n - gap);
+    for (float& q : w) q = std::min(q, most);
   }
   const SkColor ink = th.light ? th.ink : pageC(0xffe8ebf3), quiet = th.light ? th.lab : pageC(0xff98a0b0);
   fRects.clear();
@@ -415,18 +431,17 @@ void ClipTabs::paint(SkCanvas* c, const Ctx& x) {
     const PianoRoll::Tab& t = fTabs[i];
     const SkRect r = SkRect::MakeXYWH(l, 0, w[i], b.height());
     fRects.push_back(r);
-    l = r.right() + kGap;
+    l = r.right() + gap;
+    if (r.width() < 24) {
+      c->drawRect(r, fillP(withAlpha(t.color, t.edited ? 1 : 0.6f)));
+      continue;
+    }
     const SkColor line = th.light ? SK_ColorBLACK : SK_ColorWHITE;
     c->drawRoundRect(r.makeInset(0.5f, 0.5f), 6, 6, fillP(t.edited ? mix(t.color, th.panel, 0.34f) : withAlpha(line, 0.05f)));
     c->drawRoundRect(r.makeInset(0.5f, 0.5f), 6, 6, picStroke(t.edited ? withAlpha(t.color, 0.9f) : withAlpha(line, 0.12f), 1));
     c->drawCircle(r.left() + 11, r.centerY(), 3.5f, fillP(withAlpha(t.color, t.edited ? 1 : 0.6f)));
     picIcon(c, t.edited ? Ic::Pencil : Ic::Ghost, r.right() - 13, r.centerY(), t.edited ? ink : quiet);
-    std::string s = t.name;
-    const float room = r.width() - kRest + 1;
-    if (utf8::width(f, s) > room) {
-      while (!s.empty() && utf8::width(f, s + "…") > room) utf8::pop(s);
-      s = s.empty() ? "" : s + "…";
-    }
+    const std::string s = utf8::ellipsize(f, t.name, r.width() - kRest + 1);
     utf8::draw(c, s, r.left() + 20, r.centerY() + 4, f, fillP(t.edited ? ink : quiet));
   }
   const std::string say = "Shift-click a tab to edit it too";

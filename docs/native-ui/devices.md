@@ -710,8 +710,12 @@ Duck (Sidechain, Ducker, Volume Shaper), Shaper (LFO Shaper, Multi Shaper), Filt
 Saturate), Multiband (OTT, Multiband Dynamics), Echo (Clean, Tape, Echo Tape's machines, Bounce Delay), Reverb (Room, Hall, Plate,
 Convolution, Keystone), Step FX (Steps, Tape Stop), Meter (all, Spectrum, Loudness), Analog
 (its nine sounds) and Drum designer (Kick, Snare, Clap, Hat, Tom) have a mode switch in the lower right corner of their card.
-- The song keeps the type every mode always had, so an old song has the same devices, names and sound. The browser keeps every old
-  name in its place; the search finds them by the family's name too. No type is ever changed without a click on the switch.
+- The song keeps the type every mode always had, so an old song has the same devices, names and sound. No type is ever changed
+  without a click on the switch.
+- A family is one entry in the lists, with an arrow (2 Jan 2027, Roast Room r16-nine): the arrow opens its versions under it. An
+  effect's entry is its first mode and the arrow opens the others; an instrument's entry carries the family's name (Analog, Drum
+  designer) and the arrow opens every sound. A search for a version's own name finds it; in Columns the versions stand in the next
+  column, above the presets. Push, Rack, clip effects and command search still list every one.
 - `inMode()` makes the device's value in another mode: id, place, on / off, level and side input stay, knobs both modes have keep
   their real value (`knobMoves()`: the same key, or a pair of `kSame`). Coming back to a mode brings its other settings back.
   Instruments start as the new sound does.
@@ -980,6 +984,7 @@ device goes to another track.
 - Check in the whole app: `fortuan_native_extras_test`.
   `--pictures` before `--out` runs only the controls on the pictures.
 - Pro EQ rework (22 Dec 2026, Ilja: more visual, the way the best visual EQs work): the graph is 440 wide, every band is a filled shape, the sum has a soft fill. `EqGraph::ghost` = the pointer is on the summed curve or on a marked hump (`peaks()`, found from the drawn spectrum at most twice a second, only while the pointer is over the graph): a press there and a move of 3 points makes the band (`fEqNew` in eq_panel.cpp), the same drag sets it; a hump gives a bell with a width measured from the hump. Ctrl / Cmd + drag = width. `p.eqs.gr` = the graph's gain range (6 12 24 30, `EqGraph::half`; `eqmap::y/db` take it). Slopes 12 to 96 (the engine makes one stage per 12 dB, nothing new in the sound code). The band's controls: `ShapeButton` (a `Button` with `eqShapeIcon` on it, so it is lit as every button), then only the dials the shape has, then one row of power, Solo, Dynamic, Stereo / Mid / Side, bin. `EqGraph::lean` (the lightest look) leaves the fills, the glow and the fine grid away. No timers: all of it is drawn in the frames the spectrum already asks for, or when the pointer moves.
+- Pro EQ spectral bands (2 Jan 2027): a reacting bell or shelf with `spec` (button Spectral) moves only the frequencies that stick out inside it (`eq::SpecStage` in `dev_eq.h`, on mid and side apart, measured on the sidechain when there is one); the engine is then one window (2048 frames at 48 kHz) later and compensates it. Check my mix's clash Fix can cut only while the other track plays, on everything or on the middle (a reacting band keyed to that track; `rest::Dip` in `rest/mixcheck.h`).
 - Pro EQ: `devices/eq.{h,cpp}` draws the graph (dots, selection box, live spectrum, peak line, auto gain, the moves of reacting bands), `devices/eq_panel.cpp` is its hands and menus. Settings of the analyser are the song's `p.eqs` {sp, res, tilt, rng, pk}, bands keep `sl`, `pl`, `solo`, `dyn`, `dr`, `th` as the web app wrote them. `AppCore::feedEqs()` asks 421Thalamus (`eqspec`) only for the EQs that show their graph, every 1.5 s, and nothing while the analyser is off. Slopes are 12/24/36/48 dB an octave (the old "6" sounded the same as 12). `fortuan_native_extras_test --engine 3` checks the spectrum with the real engine; it runs only that part, because the engine opens its output once per process.
 - Ducker window: `devices/duck.{h,cpp}` (`DuckWindow`, `DuckGraph`), opened with `DevicesDock::openDuck(track id, device id)` from the device's Window button or its right-click menu. It changes the song through the device's own host, so dials, automation and undo are the same as in the device. The live picture reads `Engine::deviceReports`; only Duckers on screen are asked for (`reportIds`), and it rests when the song stops. Spectral and "Only this band" are in `native/engine/core/dev_nb.h`, checked by `alduckcheck`. Swap writes two tracks as one undo step (`Song::setEffects`).
 - Play: the engine starts on its own thread, so `ArrangeScreen::tick` keeps going after `play()` until it has started (`fStarting`). Before, the playhead, clock and meters could stand still while the song sounded.
@@ -1188,3 +1193,12 @@ nothing of theirs is copied) and for Gemini's point 8 (guitar-catcher-new-year.m
   is a card of its own in the body (`DevicePanel::buildEasy`); while it shows, the picture, the parameters' card and the twin button are
   hidden. Its dials are stand-ins for the device's own (`DevicePanel::standIn`, the same as the Remote Controls').
 - It is kept as bit 16 of the shown bits (`DeviceHost::shownView`), with the song and without an undo step.
+
+## The strip of the closed panel (Ilja, 2 Jan 2027)
+- Closed (the arrow, Shift+D), the panel leaves one thin card: `FoldStrip` (devices/fold_strip.h), a child of `DevicesDock` that shows
+  while `stripShows()`. It is as wide as its devices; too many for the window: the longest names give way first, then the row scrolls.
+- In it: the track (colour, its picture, name), its devices in the order of the sound, a note or a wave where that is what flows, Add.
+  A device has its picture, name, preset or main dial, switch, level (30 a second, only its line is redrawn) and the CPU sign when it warns.
+- A click on a device opens the panel at it, a right-click its menu. A right-click beside them: `devicesMenu`, with Closed Panel (Details,
+  Names, Icons, Pictures, Arrow Only) and Open Button (Arrow, Panel, Expand, Grip). Prefs `devices.closedLook`, `devices.openButton`.
+- `foldButton()` gives the button that opens or closes the panel now: the arrow over the devices, or the strip's own.

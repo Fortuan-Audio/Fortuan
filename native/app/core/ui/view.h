@@ -195,6 +195,7 @@ class View {
   bool slides = false;       // a glass window on its way in: its picture reaches over the whole window until it stands
   std::string winId;         // name its place is remembered under; "" = describe(), else its first label
   float alpha = 1;           // whole-view opacity (fades); < 1 paints through one layer
+  bool away = false;         // keeps its place in the layout but takes no pointer; with alpha 0 it is not there to see
   // while this view is not drawn at all (alpha 0) because another one covers it: that one hears of every change in here
   View* stand = nullptr;
 
@@ -247,6 +248,7 @@ class View {
   virtual bool holdsPointer() const { return false; }  // a dial: while it is turned the pointer hides and stays in its place (Host::holdPointer)
   virtual bool dragsLayer(SkPoint local) const { return true; }  // false = a press here never moves the window (scroll bars)
   virtual void pointerAt(SkPoint win) {}         // Window::watchPointer: every move of the pointer, wherever it is
+  virtual void changed(const SkRect& win) {}     // Window::hearChanges: this part of it (window points) has to be drawn anew
   virtual void behind() {}                       // something changed in a view this one stands for (see stand)
   virtual void hoverChanged() { invalidate(); }
   virtual bool sideButtons() const { return false; }  // true: a mouse's side buttons reach it as 3, 4 ...; the others get them as the middle one
@@ -508,6 +510,7 @@ class Window {
   // Only one that is important (kMustSee) or waits for an answer (buttons, no seconds) stands in the bottom right corner,
   // stacking up. Neither lies on this band of the window (top and bottom, window points; both 0 = none): the transport bar.
   float noteAvoidTop = 0, noteAvoidBottom = 0;
+  std::function<SkRect()> noteClear;  // a row of buttons that ordinary notices step below (the Mixer's pill), in window points; empty = none
   std::function<SkRect()> noteUnder;  // the bell, in window points; none or empty = the height of the top bar
   // A plain notice about the same thing as one still showing takes its place, without a new fade: "… on" and "… off"
   // a notice with buttons. With `seconds` it is one small line that goes by itself (not while the pointer is on it): the
@@ -584,6 +587,8 @@ class Window {
   // the screen and nothing is copied. false = not in an overlay
   bool drawUnder(SkCanvas* c, const SkRect& r, float dy, const SkPaint& p);
   void overlayMoved(View* v);
+  // a view that keeps its own picture: changed() tells it what of it, or of what holds it, was asked to be redrawn
+  void hearChanges(View* v) { if (std::find(fHearers.begin(), fHearers.end(), v) == fHearers.end()) fHearers.push_back(v); }
   float pixelScale() const { return fScale * fTheme.zoom; }
   void dropOverlay(View* v);
   void forget(View* v);
@@ -756,6 +761,7 @@ class Window {
   double fLineAt = -1e9;
   sk_sp<SkColorFilter> fVeil;
   std::vector<View*> fOverlays;
+  std::vector<View*> fHearers;  // see hearChanges()
   std::vector<Shortcut> fShortcuts;
   DrawStats fStats;
   std::unique_ptr<Materials> fMat;

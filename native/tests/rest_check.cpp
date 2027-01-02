@@ -7,8 +7,10 @@
 //   - each thing that wakes it does so in the same callback, and what is heard from there on is the same, bit for bit, as in a run
 //     that never rested: Play, Play with a count-in, a jump, a key, a preview, the click;
 //   - it never rests while the song plays, something is armed, listens, measures, is exported, sounds or shows.
+//   - pads played while a file is written are not in it (2 Jan 2027).
 //   alrestcheck [folder for its scene file]
 #include <filesystem>
+#include <future>
 #include "../engine/thalamus/engine.cpp"
 
 static int bad = 0, good = 0;
@@ -52,6 +54,80 @@ static void setup(bool rest, int n, double quiet) {
     playAt(0, 0); run(1, n); stopNow(false); run(quiet, n);
 }
 
+static void playDuringLoad() {
+    setup(true, 128, 6);
+    check(RST.now, "engine rests before Play during a load");
+    E.isOpen = true;   // the test calls the output callback by hand
+    const uint32_t song = VS.song;
+    const long long start = std::llround(framesPerBeat());
+    std::future<bool> started;
+    bool ready;
+    {
+        std::lock_guard<std::mutex> busy(E.cmdM);
+        E.loadBusy = true;
+        started = std::async(std::launch::async, [song, start] {
+            const bool sent = thal::playAtOnce(1, song);
+            std::vector<float> samples;
+            block(128, &samples);
+            const bool first = E.playing && !RST.now && E.outPub == start;
+            run(0.03, 128, &samples);
+            return sent && first && loudest(samples) > 0.01f;
+        });
+        ready = started.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    }
+    const bool played = started.get();
+    check(ready && played, "Play wakes and sounds at the requested beat while the command lock is held");
+    const bool stopped = thal::stopAtOnce();
+    run(0.03, 128);
+    const bool armed = thal::playAtOnce(1, song);
+    thal::stopAtOnce();
+    block(128);
+    check(stopped && armed && !E.playing, "Stop cancels a Play waiting for the next block");
+
+    check(!thal::playAtOnce(1, song + 1), "Play for a song still loading uses the ordered path");
+    NPC.put(new al::np::CinSet());
+    check(!thal::playAtOnce(1, song), "an armed count-in uses the ordered path");
+    NPC.put(nullptr);
+
+    SceneDoc next;
+    std::string err;
+    const bool read = readScene(scenePath, next, err);
+    const bool sent = thal::playAtOnce(1, song);
+    const bool swapped = read && thal::applyScene(next, true, song + 1).rfind("\"ok\":true", 0) == 0;
+    block(128);
+    check(sent && swapped && !E.playing, "a pending Play for the old song cannot start its replacement");
+    E.loadBusy = false;
+    E.isOpen = false;
+}
+
+// "Your playing" with Shapeshift's pads on (2 Jan 2027): somebody plays the pads while a file is written. The pads are no part of
+// the file, and the file's own run leaves nothing in what the take of the song keeps (ModTape).
+struct Pads : thal::LiveSource {
+    mutable std::atomic<uint32_t> n{0}; std::atomic<bool> hit{false};
+    bool active() const override { return false; }
+    void mix(float*, float*, int, double, int64_t) override {}
+    Played played() const override { if (hit) n++; return {n.load(), 1.f, .9f}; }
+};
+static void padsDuringExport() {
+    auto pads = std::make_shared<Pads>(); thal::liveSource(pads);
+    setup(false, 128, 1);
+    const std::string lanes = R"([{"n":"lead","k":"vol","pts":[],"b":0.3,"map":[0,0.8],"mods":[{"t":"hands","pads":1,"rl":90,"mo":0.3,"d":0.6,"w":"rest-pads"}]}])";
+    auto file = [&](bool hit) {
+        const std::string out = scenePath + (hit ? ".hit.wav" : ".still.wav"); std::filesystem::remove(out); pads->hit = hit;
+        cmd("{\"cmd\":\"bounce\",\"scene\":" + jstr(scenePath) + ",\"out\":" + jstr(out) + ",\"from\":0,\"to\":8,\"tail\":0,\"auto\":" + jstr(lanes) + "}");
+        for (int i = 0; i < 6000 && E.bouncing; i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        pads->hit = false; std::ifstream f(out, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    auto w = modWatch("rest-pads", true); modTape(*w);
+    const std::string still = file(false), hit = file(true);
+    check(still.size() > 48000 && still == hit, "pads played during an export are not in the file", std::to_string(still.size()) + " and " + std::to_string(hit.size()) + " bytes");
+    check(w->tape.load()->w.load() == 0, "and the export writes nothing into the take's own record", std::to_string(w->tape.load()->w.load()) + " moves");
+    // live they still move the knob, and the take still hears of it
+    cmd("{\"cmd\":\"auto\",\"list\":" + jstr(lanes) + "}"); playAt(0, 0); pads->hit = true; run(1, 128); pads->hit = false; run(.2, 128); stopNow(false);
+    check(w->tape.load()->w.load() > 0, "live they move it, and the take hears of it");
+    cmd("{\"cmd\":\"auto\",\"list\":\"[]\"}"); thal::liveSource(nullptr);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) std::filesystem::create_directories(argv[1]);
     scenePath = std::string(argc > 1 ? argv[1] : ".") + "/rest-scene.json"; writeScene();
@@ -64,6 +140,8 @@ int main(int argc, char** argv) {
     run(0.3, 128); check(RST.now, "5.1 s after Stop it rests");
     { std::vector<float> x; run(1, 128, &x); check(loudest(x) == 0 && RST.now, "resting is silence"); }
     { bool z = true; for (int i = 0; i < 2; i++) z = z && E.mt[i].pkL == 0 && E.mt[i].rmsR == 0 && E.mt[i].luM == -70; check(z, "the tracks' meters read silence"); }
+
+    playDuringLoad();
 
     // ---- waking: the same sound from the same sample
     struct Cause { const char* name; std::function<void()> wake; bool sounds; };
@@ -136,6 +214,7 @@ int main(int argc, char** argv) {
     // ---- what it saves here (a song without a plug-in: the engine renders no track while the song stands anyway)
     auto cost = [&](bool rest) { setup(rest, 128, 9); const auto t0 = std::chrono::steady_clock::now(); run(20, 128); return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 20 * 100; };
     const double c0 = cost(false), c1 = cost(true); printf("     the callback, song stopped: %.4f %% of a core awake, %.4f %% resting\n", c0, c1);
+    padsDuringExport();
     printf("%d checks, %d failed\n", good + bad, bad); fflush(stdout);
     std::_Exit(bad ? 1 : 0);
 }

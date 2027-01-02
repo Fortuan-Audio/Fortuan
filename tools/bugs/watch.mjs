@@ -126,7 +126,9 @@ export async function open(findings, api, repo, run, now = Date.now()) {
   const bugs = prs.filter(p => p.head.ref.startsWith('bug/') && p.head.repo?.full_name === p.base.repo.full_name);
   // a finding is a branch; whoever repairs it opens the pull request. Nobody was on it yet = its newest commit is still the watch's own
   const fresh = [];
-  for (const r of await api('GET', `/repos/${repo}/git/matching-refs/heads/bug/`)) {
+  // no slash at the end: Claude's cloud refuses such a path, and the branches could never be opened from there
+  for (const r of await api('GET', `/repos/${repo}/git/matching-refs/heads/bug`)) {
+    if (!r.ref.startsWith('refs/heads/bug/')) continue;
     const c = await api('GET', `/repos/${repo}/git/commits/${r.object.sha}`);
     if (c.message.includes(OWN)) fresh.push({ ref: r.ref.replace('refs/heads/', ''), at: Date.parse(c.committer.date) });
   }
@@ -183,6 +185,8 @@ async function main([cmd, out, arg]) {
     const table = names(process.env.SYMBOLS || join(ROOT, 'build/symbols')), all = list.map(c => clean(c));
     for (const c of all) c.frames = symbolise(c.stack, c.stack.length ? await table(c) : undefined);
     console.log(`${all.length} reports`);
+    const blind = all.filter(c => c.kind === 'crash' && !c.frames.some(f => f.name));
+    if (blind.length) console.log(`${blind.length} cannot be read, no function names: ${[...new Set(blind.map(c => `${c.ver} build ${/^\d{1,9}$/.test(c.build) ? c.build : '?'} ${/^[a-z]+-(arm64|x64)$/.test(c.plat) ? c.plat : '?'}`))].join(', ')}`);
     save(out, pick(group(all), ledger()));
   } else if (cmd === 'monkey') {
     const f = monkey(readFileSync(arg, 'utf8')), b = inLedger(ledger(), f.key);

@@ -38,4 +38,14 @@ struct ScrubSound {
   std::shared_ptr<int> job;                // answers of an earlier hand are thrown away
 };
 
+// Stand still (arrange/stand_still.cpp): the moment under the playhead goes on sounding
+struct StandStill {
+  bool on = false, busy = false, told = false;
+  double beat = -1;                       // the moment that sounds, or is being made
+  fm::Value of;                           // the song it was made from
+  double again = 0;                       // the engine was not free: ask once more then
+  double asked = 0, took = 0;             // when this one was asked for, and how long it took until it sounded (seconds)
+  std::shared_ptr<int> job;               // answers of an earlier one are thrown away
+};
+
 }  // namespace fn::ui

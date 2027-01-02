@@ -111,13 +111,16 @@ class Spacer : public Box {
 };
 }  // namespace
 
-ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::make_unique<HearOne>()), fScrub(std::make_unique<ScrubSound>()), fEngine(std::move(engine)) {
+ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::make_unique<HearOne>()), fScrub(std::make_unique<ScrubSound>()), fStill(std::make_unique<StandStill>()), fEngine(std::move(engine)) {
   noteMarks = std::make_shared<NoteMarks>(this);
   fEngine->onSound = [this] { fSoundAsked = true; if (fShelfB) fShelfB->sounds(); wake(); };
   grow();
   buildTopBar();  // task WLP: the page's tab bar (frame_bars.cpp)
   buildTopSlot();
-  noteTap = [this](const std::string& t, int p, float v, bool on, double beat, int) { return fSlotRec.note(t, p, v, on, beat); };
+  noteTap = [this](const std::string& t, int p, float v, bool on, double beat, int) {
+    if (on) fPlayGoes.heard(fPartPlay, p, beat);
+    return fSlotRec.note(t, p, v, on, beat);
+  };
   // ---- body: headers | ruler + timeline
   analysers.top = add<View>();  // docked analysers: nothing there until one is
   filmBar = add<View>();  // the steps from a film to its music (video/steps.h)
@@ -695,9 +698,13 @@ void ArrangeScreen::picGo(int row, double start, double len, const PicMove& was,
     for (int i = 0; i < (int)fSong->tracks.size(); ++i) {
       m.hs1.push_back(rowHeight(i));
       const bool g0 = was0[(size_t)i], g1 = rowGone(i);
-      const float lanes = fSong->tracks[(size_t)i].hidden ? 0.f : float(fSong->tracks[(size_t)i].lanes.size());
-      if (g1 && !g0) m.hs0[(size_t)i] += lanes * was.from.laneH;
-      if (g0 && !g1) m.hs1.back() += lanes * m.end.laneH;
+      const auto lanes = [&](float full) {
+        float h = 0;
+        if (!fSong->tracks[(size_t)i].hidden) for (size_t l = 0; l < fSong->tracks[(size_t)i].lanes.size(); ++l) h += laneBase(i, (int)l, full);
+        return h;
+      };
+      if (g1 && !g0) m.hs0[(size_t)i] += lanes(was.from.laneH);
+      if (g0 && !g1) m.hs1.back() += lanes(m.end.laneH);
       m.fold[(size_t)i] = g0 || g1;
     }
     m.rows.insert(m.rows.end(), picRows.begin(), picRows.end());
@@ -899,14 +906,17 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
   if (fSong) { fSong->hearClip.clear(); fSong->listenTo.reset(); }
   *fHear = HearOne();
   *fScrub = ScrubSound();
+  standStill(false);
   boxBack.on = false;
   chop = {};
   chopN = 0;
   if (autoEd) autoEd->finish(true);
   if (fAudioBar) fAudioBar->close();
   if (inClip) inClip->close();
+  padsEnd();
+  fPadMoves.drop();
   if (playing() && !now) fEngine->stop();
-  fSlotRec.drop();
+  fSlotRec.closed();
   if (fPiano && !fPiano->clipId.empty()) fPiano->close();
   picLand();
   if (s->audioDir().empty()) { std::string e; s->writeAudio(fWorkDir + "/audio", e); }  // a new song: where its recordings go
@@ -939,6 +949,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
     fPartPlay.adopt(fSong.get(), now->part, now->number);
     liveLog.started(fPartPlay.partStart());
   } else fPartPlay.bind(fSong.get(), fEngine.get());
+  fPlayGoes.songChanged();
   fPartPlay.start = [this](double b) { play(b); };
   fPartPlay.stop = [this] { stop(); };
   fPartPlay.reload = [this] { reloadEngine(); };
@@ -1062,6 +1073,7 @@ void ArrangeScreen::songChanged(bool reload) {
   for (ArrOverview* o : fOverviews) o->drop();
   for (ArrMapPanel* m : fMaps) m->songEdited();
   fPartPlay.refresh();
+  fPlayGoes.songChanged();
   fLaunch.refresh(!reload);               // launched tracks go on with their clips, edited or not
   fClipsV->refresh();
   fLive->refresh();
@@ -1153,7 +1165,8 @@ float ArrangeScreen::roomAbove() const {
   return kAbove * viewH * std::clamp(1 - tracks / (kAboveEnd * viewH), 0.f, 1.f);
 }
 
-void ArrangeScreen::viewChanged() {
+void ArrangeScreen::viewChanged(Moved what) {
+  if (!ArrTimeline::slides) what = Moved::Any;
   ++phEpoch;
   float maxY = std::max(0.f, contentHeight() - fTimeline->frame().height() + 40);
   // to the right the view goes on freely, at every zoom: the song's end is no wall (Ilja, 22 Dec 2026)
@@ -1198,12 +1211,16 @@ void ArrangeScreen::viewChanged() {
   if (fAutoHold) fAutoHold->scrollOff.fY = -fV.y0;
   // no layout: the timeline and the headers under them are drawn again below
   fRoamX0 = std::min(0.0, fV.x0);
-  fTimeline->invalidate();
+  if (what == Moved::Place) fTimeline->slid(); else fTimeline->invalidate();
   fRuler->invalidate();
-  fHeaders->invalidate();
-  fTrackCables->moved();
-  for (ArrOverview* o : fOverviews) o->invalidate();
-  fHeaders->placeMeters();
+  // the headers go up and down with the tracks; sideways and in a zoom they stay as they are
+  if (what == Moved::Any || fV.y0 != fHeadY || (fSong && fSong->liveOn)) {
+    fHeadY = fV.y0;
+    fHeaders->invalidate();
+    fTrackCables->moved();
+    fHeaders->placeMeters();
+  }
+  for (ArrOverview* o : fOverviews) if (what == Moved::Any) o->invalidate(); else o->boxMoved();
   if (fClipDials) fClipDials->sync(false);
   if (fPiano) fPiano->syncFromArrange();
   if (fRangeBox) fRangeBox->changed();
@@ -1252,7 +1269,7 @@ void ArrangeScreen::scrollBy(double beats, float dy) {
   if (dy != 0) roamTop();
   fV.y0 += dy + fRestY;
   fRestX = 0, fRestY = 0;
-  viewChanged();
+  viewChanged(Moved::Place);
 }
 
 void ArrangeScreen::zoomAt(double f, float x) { zoomTo(f, fV.x0 + x / fV.ppb, fV.y0, false); }
@@ -1325,7 +1342,7 @@ void ArrangeScreen::zoomTo(double f, double beat, float y, bool tall) {
   if (!over && inSong) fV.x0 = std::max(0.0, fV.x0);
   else roam();
   if (tall && !collapsed) growRows(r, y, fy * h);
-  viewChanged();
+  viewChanged(tall && !collapsed ? Moved::Any : Moved::Zoom);
   if (past < 1) fSongOv->pushed(past, inX, inY, tall && !collapsed);
 }
 
@@ -1426,6 +1443,7 @@ void ArrangeScreen::pressStop() {
 }
 void ArrangeScreen::play(double beat) {
   if (!fSong) return;
+  standStill(false);
   crash::step("play");
   if (std::exchange(fPlayEnd, -1) >= 0) restLoop(false);
   const bool was = playing();
@@ -1499,6 +1517,7 @@ void ArrangeScreen::pressPlay() {
 }
 void ArrangeScreen::stop() {
   crash::step("stop");
+  standStill(false);
   if (!playing()) fEngine->hush();  // Stop again ends every tail and held note (Ilja 14 Dec 2026)
   fEngine->stop();
   finishAutoTrim();
@@ -1529,6 +1548,7 @@ void ArrangeScreen::stopPress() {
   const auto t = std::chrono::steady_clock::now();
   const bool fast = t - fStopAt < std::chrono::milliseconds(320);
   fStopAt = t;
+  standStill(false);
   if (playing()) { pressStop(); return; }
   fEngine->stop();  // pressed while stopped: ends every sound that still rings
   if (fast) home();
@@ -1826,7 +1846,7 @@ bool ArrangeScreen::tick(double now) {
   if (fMixPush) mixFollows();
   if (fSong && (pl || fWasPlaying)) {
     double b = fEngine->beat(now);
-    if (pl) { fPartPlay.update(); roundsMoved(); liveLog.follow(*fSong, fPartPlay, fSong->dragging()); } else if (fPartPlay.transport && !fStarting) { fPartPlay.transport = false; fPartPlay.stopped(); }
+    if (pl) { fPartPlay.update(); fPlayGoes.look(*fSong, fPartPlay, fEngine->bpm() / 60); roundsMoved(); liveLog.follow(*fSong, fPartPlay, fSong->dragging()); } else if (fPartPlay.transport && !fStarting) { fPartPlay.transport = false; fPartPlay.stopped(); }
     if (!pl) b = fBeat;  // stopped: the playhead stays where it was heard last
     else if (fFresh) {   // the engine's first answers after Play can still be the place where it stopped before
       if (fFreshAt < 0) fFreshAt = now;
@@ -1888,6 +1908,7 @@ bool ArrangeScreen::tick(double now) {
         if (fRec.active) recStep(fEdge);
       } else recEnd(fEdge);
     }
+    padsStep(fEdge, pl && !alone && !only);
     if (!pl && !fClipW.key.empty()) clipWriteEnd();
     // follow (the web app's five ways). "page" is one full redraw per page; the others scroll every frame while playing
     float x = float((b - fV.x0) * fV.ppb), w = timelineWidth();
@@ -1907,7 +1928,7 @@ bool ArrangeScreen::tick(double now) {
       if (std::fabs((want - fV.x0) * fV.ppb) >= 0.5) {
         fV.x0 = want;
         ++stats.follows;
-        viewChanged();
+        viewChanged(Moved::Place);
       }
     }
     if (const bool rests = pl && followRests(); rests != fFollowRests) { fFollowRests = rests; fFollowBtn->invalidate(); }
@@ -2021,7 +2042,7 @@ bool ArrangeScreen::tick(double now) {
   const bool hands = (!fPartTurns.empty() || !fKnobTurns.empty()) && stepPartTurns(now), turning = (!fTurns.empty() && stepTurns(now)) | handsStep() || hands;
   if (pl != fWasPlaying) phKick();  // the song started or ended by itself: the playhead's look follows
   fWasPlaying = pl;
-  const bool quick = quickTick(now);
+  const bool quick = quickTick(now) | stillTick(now);
   bool meterTail = false;
   for (auto& e : fMeters) if (e.l > 0 || e.r > 0) meterTail = true;
   if (fSoundAsked) { fSoundAsked = false; fListenUntil = now + 0.6; }  // task MWV: a key was played: wait for its first level
@@ -2088,7 +2109,9 @@ bool ArrangeScreen::takeReductions(double now, bool pl, float k) {
     fSign[id] = l.amount;
     fSignAt[id] = now;
     if (!l.moves.empty()) fEqMoves[id] = std::move(l.moves);
+    if (l.db >= 0) taken[id] = {l.db, l.ms, now};
   }
+  if (onTaken) onTaken(now);
   for (auto& [id, a] : fSign) {
     if (a <= 0 || (pl && now - fSignAt[id] < 0.25)) continue;  // the same fall as the bars beside the levels
     a = a * k < 0.02f ? 0 : a * k;
@@ -2539,15 +2562,21 @@ void ArrTimeline::groupBars(SkCanvas* c, const Theme& th, int i, float y, float 
 void ArrTimeline::paint(SkCanvas* c, const Ctx& x) {
   fS->liveFit();  // the window got another width
   useOverlay();
+  window()->hearChanges(this);
   c->clipRect(area());  // the view paints only inside itself (its playhead, labels and grid run past the edges)
-  const Theme& th = x.th;
-  const ArrView& v = fS->fV;
-  SkRect b = area();
   if (const SkRect q = c->getLocalClipBounds(); !window()->paintingAside() && (q.left() < 0 || q.right() > bounds().width())) {  // a level or a button of a track changed: nothing to paint under it
     const SkRect w = winRect();
     const float s = winScale();
     if (fS->fHeaders->hides(SkRect::MakeXYWH(w.left() + q.left() * s, w.top() + q.top() * s, q.width() * s, q.height() * s))) return;
   }
+  if (!paintKept(c, x)) paintSong(c, x);
+}
+
+void ArrTimeline::paintSong(SkCanvas* c, const Ctx& x) {
+  const Theme& th = x.th;
+  const ArrView& v = fS->fV;
+  const SkRect b = area();
+  c->clipRect(b);
   c->drawRect(b, fillP(th.lk ? th.lkPage : th.bg));
   song::Song* S = fS->fSong.get();
   SkRect clip = c->getLocalClipBounds();

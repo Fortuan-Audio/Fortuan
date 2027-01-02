@@ -137,6 +137,10 @@ void reaEq(const FDevice& d, Ctx& c) {
   c.say(Grade::Close, d);
 }
 
+// Our compressor adds 0.6 of its reduction at full scale by itself (dev_comp.h). Others do not unless asked, so it is
+// taken off again at the device's output
+double compAdds(double thresholdDb, double ratio) { return 0.6 * std::max(0.0, -thresholdDb) * (1 - 1 / std::max(1.0, ratio)); }
+
 // Compressor -> Compressor. Carried: threshold, ratio, attack, release, knee, make-up, dry / wet, look-ahead, peak or RMS.
 void compressor(const FDevice& d, Ctx& c) {
   Dev e("comp", false);
@@ -146,16 +150,16 @@ void compressor(const FDevice& d, Ctx& c) {
   e.num("attack", d.value("Attack", 10));
   e.num("release", d.value("Release", 100));
   e.num("knee", d.value("Knee", 6));
-  const double gain = d.value("Gain");
-  e.num("makeup", std::max(0.0, gain));
-  if (gain < 0) e.num("og", gain);
+  const double own = compAdds(dbOf(d.value("Threshold", 1)), d.value("Ratio", 4));
+  e.num("makeup", 0);
+  e.num("og", d.value("Gain") - own);
   e.num("mix", d.value("DryWet", 1) * 100);
   const int look = (int)d.value("LookAhead");
   e.num("look", look == 0 ? 0 : look == 1 ? 1 : 10);
   e.num("rms", d.value("Model") == 1 ? 100 : 0);
   Made m = e.made(d);
   m.links = {link("Threshold", "threshold", dbOf), link("Ratio", "ratio"), link("Attack", "attack"), link("Release", "release"), link("Knee", "knee"),
-             link("Gain", "makeup"), link("DryWet", "mix", [](double v) { return v * 100; })};
+             link("Gain", "og", [own](double v) { return v - own; }), link("DryWet", "mix", [](double v) { return v * 100; })};
   c.out.push_back(std::move(m));
   if (d.value("Model") == 2) c.note("Compressor in Expand mode plays as a compressor");
   if (d.value("GainCompensation") != 0) c.note("Compressor auto makeup not carried: check level");
@@ -547,6 +551,85 @@ void multiband(const FDevice& d, Ctx& c) {
   c.say(Grade::Close, d);
 }
 
+// The Auto Filter of Live 11 and before: its frequency counts in semitones (69 = 440 Hz).
+void autoFilterOld(const FDevice& d, Ctx& c) {
+  Dev e("afilt", false);
+  if (!e) return c.say(Grade::Left, d);
+  const auto hz = [](double n) { return 440 * std::pow(2.0, (n - 69) / 12); };
+  const int type = (int)d.value("FilterType"), circuit = (int)d.value("CircuitLpHp");
+  const bool steep = d.value("Slope", 1) != 0;
+  std::string t = type == 0 ? (steep ? "lp24" : "lp12") : type == 1 ? (steep ? "hp24" : "hp12") : type == 2 ? "bp" : type == 3 ? "notch" : "peak";
+  if (type == 0 && circuit == 2) t = "ms20";    // MS2
+  if (type == 0 && circuit == 4) t = "ladder";  // PRD
+  e.pick("type", t);
+  const auto q = [](double r) { return 1.4 * std::pow(30.0, std::clamp(r, 0.0, 1.25)); };
+  e.num("freq", hz(d.value("Cutoff", 135)));
+  e.num("res", q(d.value("Resonance")));
+  e.num("drive", d.value("Drive") / 24 * 100);
+  e.num("lamt", d.value("LfoAmount") / 30 * 100);
+  e.num("lrate", d.value("Lfo/Frequency", 1));
+  e.num("env", d.value("ModHub") / 127 * 100);
+  e.num("erel", d.value("Release", 200));
+  Made m = e.made(d);
+  m.links = {link("Cutoff", "freq", hz), link("Resonance", "res", q)};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
+// Overdrive and Roar -> Drive, as hard as theirs (Live's band before the drive is not carried)
+void overdrive(const FDevice& d, Ctx& c) {
+  Dev e("drive", false);
+  if (!e) return c.say(Grade::Left, d);
+  e.pick("mode", "soft");
+  e.num("drive", d.value("Drive", 50));
+  e.num("mix", d.value("DryWet", 100));
+  Made m = e.made(d);
+  m.links = {link("Drive", "drive"), link("DryWet", "mix")};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+void roar(const FDevice& d, Ctx& c) {
+  Dev e("drive", false);
+  if (!e) return c.say(Grade::Left, d);
+  e.pick("mode", "soft");
+  e.num("drive", d.value("Stage1_Shaper_Amount", 0.2) * 50);  // our drive bites far harder: set against Live's export
+  e.num("mix", d.value("Output_DryWet", 1) * 100);
+  c.out.push_back(e.made(d));
+  c.say(Grade::StandIn, d);
+}
+
+// Hybrid Reverb -> Hall. Its recorded rooms are not carried: a hall of about the same length, as wet as theirs
+void hybrid(const FDevice& d, Ctx& c) {
+  Dev e("hall", false);
+  if (!e) return c.say(Grade::Left, d);
+  e.num("decay", std::max(d.value("Algorithm_Decay", 1.5), d.value("Convolution_IrDecayTime", 0)));
+  e.num("pdl", d.value("PreDelay_Time", 0.01) * 1000);
+  e.num("mix", d.value("DryWet", 0.5) * 100);
+  Made m = e.made(d);
+  m.links = {link("DryWet", "mix", [](double v) { return v * 100; })};
+  c.out.push_back(std::move(m));
+  c.say(Grade::StandIn, d);
+}
+
+// Channel EQ -> Pro EQ: its two shelves, its bell and its low cut
+void channelEq(const FDevice& d, Ctx& c) {
+  Dev e("eq", false);
+  if (!e) return c.say(Grade::Left, d);
+  e.s.bands.clear();
+  const auto band = [&](const char* t, double f, double g, int sl) {
+    dev::Band b;
+    b.t = t, b.f = std::clamp(f, 10.0, 22000.0), b.g = std::clamp(g, -36.0, 36.0), b.q = 0.71, b.sl = sl;
+    e.s.bands.push_back(b);
+  };
+  if (d.value("HighpassOn") != 0) band("highpass", 80, 0, 12);
+  if (const double g = dbOf(d.value("LowShelfGain", 1)); std::fabs(g) > 0.05) band("lowshelf", 100, g, 12);
+  if (const double g = dbOf(d.value("MidGain", 1)); std::fabs(g) > 0.05) band("peaking", d.value("MidFrequency", 1500), g, 12);
+  if (const double g = dbOf(d.value("HighShelfGain", 1)); std::fabs(g) > 0.05) band("highshelf", 5000, g, 12);
+  e.num("out", dbOf(d.value("Gain", 1)));
+  c.out.push_back(e.made(d));
+  c.say(Grade::Close, d);
+}
+
 // ---------------------------------------------------------------- Ableton's instruments
 std::string mark() { return "snd" + fm::edits::newId() + fm::edits::newId(); }  // one word of letters and digits (trackpresets::reId swaps whole words)
 
@@ -612,6 +695,160 @@ void simpler(const FDevice& d, Ctx& c) {
   for (auto& s : d.samples) if (s.file.empty()) c.rep.missing.push_back(s.fileName);
   m.links = {link("VolumeAndPan/Volume", "gain", [g = s0.gain](double v) { return 0.6 * std::pow(10.0, (v + 12) / 20) * g; }),
              link("Pitch/TransposeKey", "tune")};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
+// Live's own synths -> the nearest of Fortuan's, with their wave, filter, envelope and octave. Not the same sound,
+// and the report says so; far nearer than one keyboard sound for all of them.
+void synthMade(Dev& e, const FDevice& d, Ctx& c, double semitones, double level) {
+  e.num("gain", level);  // set against Live's exports: ours at the start position is far louder than theirs
+  Made m = e.made(d);
+  m.shift = std::clamp((int)std::lround(semitones), -48, 48);
+  c.out.push_back(std::move(m));
+  c.note("Live's own synths play the nearest sound here: check by ear");
+  c.say(Grade::StandIn, d);
+}
+void envelope(Dev& e, double a, double dec, double s, double r, const char* ka = "a", const char* kd = "d", const char* ks = "s", const char* kr = "r") {
+  e.num(ka, a);
+  e.num(kd, dec);
+  e.num(ks, s);
+  e.num(kr, r);
+}
+
+void drift(const FDevice& d, Ctx& c) {
+  Dev e("wtab", true);
+  if (!e) return c.say(Grade::Left, d);
+  static const double wave[] = {0, 0.143, 0.22, 0.36, 0.286, 0.43, 0.57};  // sine, triangle, shark, saturated, saw, pulse, rectangle
+  e.pick("wt", "basic");
+  e.num("pos", wave[std::clamp((int)d.value("Oscillator1_Type"), 0, 6)]);
+  envelope(e, d.value("Envelope1_Attack", 0.002), d.value("Envelope1_Decay", 0.6), d.value("Envelope1_Sustain", 0.7), d.value("Envelope1_Release", 0.2));
+  e.num("cut", d.value("Filter_Frequency", 6000));
+  e.num("res", std::max(1.0, d.value("Filter_Resonance") * 12));
+  if (d.value("Envelope2_Sustain") < 0.5) e.num("fenv", std::max(0.0, d.value("Filter_ModAmount1")) * 100);
+  const double o1 = d.value("Oscillator1_Transpose"), o2 = d.value("Oscillator2_Transpose");
+  if (d.value("Mixer_OscillatorOn2", 1) != 0 && o2 < o1) e.num("sub", d.value("Mixer_OscillatorGain2", 0.5) * 60);
+  if (d.value("Mixer_NoiseOn") != 0) e.num("noise", d.value("Mixer_NoiseLevel") * 40);
+  const int voices = (int)d.value("Global_VoiceMode");
+  if (voices >= 2) e.num("uni", voices == 3 ? 4 : 2), e.num("det", 10);
+  synthMade(e, d, c, d.value("Global_Transpose") + 12 * o1, 0.5 * d.value("Global_Volume", 0.5));
+}
+
+void wavetable(const FDevice& d, Ctx& c) {
+  Dev e("wtab", true);
+  if (!e) return c.say(Grade::Left, d);
+  std::string sprite = d.str("SpriteName1");
+  std::transform(sprite.begin(), sprite.end(), sprite.begin(), [](unsigned char x) { return (char)std::tolower(x); });
+  const auto has = [&](const char* w) { return sprite.find(w) != std::string::npos; };
+  const char* wt = has("vocal") || has("formant") ? "vowel" : has("pwm") || has("pulse") ? "pwm" : has("bell") ? "bell" : has("organ") ? "organ" : has("metal") ? "metal" :
+                   has("glass") ? "glass" : has("string") || has("sitar") ? "strings" : has("sync") ? "sync" : has("growl") ? "growl" : has("digi") ? "digital" : "basic";
+  const double at = d.value("Voice_Oscillator1_Wavetables_WavePosition");
+  e.pick("wt", wt);
+  e.num("pos", std::string(wt) == "basic" ? at * 0.71 : at);
+  const std::string env = "Voice_Modulators_AmpEnvelope_";
+  envelope(e, d.value(env + "Times_Attack", 0.002), d.value(env + "Times_Decay", 0.6), d.value(env + "Sustain", 0.7), d.value(env + "Times_Release", 0.2));
+  if (d.value("Voice_Filter1_On", 1) != 0) {
+    const int type = (int)d.value("Voice_Filter1_Type");
+    e.pick("ftype", type == 1 ? "highpass" : type == 2 ? "bandpass" : "lowpass");
+    e.num("cut", d.value("Voice_Filter1_Frequency", 18000));
+    e.num("res", std::max(1.0, d.value("Voice_Filter1_Resonance") * 12));
+  } else
+    e.num("cut", 18000);
+  if (d.value("Voice_SubOscillator_On") != 0) e.num("sub", d.value("Voice_SubOscillator_Gain", 0.5) * 60);
+  if (d.value("Voice_Unison_Mode") != 0) {
+    e.num("uni", std::min(5.0, d.value("Voice_Unison_VoiceCount", 3)));
+    e.num("det", d.value("Voice_Unison_Amount", 0.3) * 40);
+  }
+  synthMade(e, d, c, d.value("Voice_Global_Transpose") + d.value("Voice_Oscillator1_Pitch_Transpose"), 0.1);
+}
+
+void analog(const FDevice& d, Ctx& c) {
+  Dev e("wtab", true);
+  if (!e) return c.say(Grade::Left, d);
+  static const double wave[] = {0, 0.286, 0.43, 0.9};  // sine, saw, square, noise-like
+  e.pick("wt", "basic");
+  e.num("pos", wave[std::clamp((int)d.value("SignalChain1/OscillatorWaveShape", 1), 0, 3)]);
+  const auto secs = [](double v) { return 0.002 * std::pow(5000.0, std::clamp(v, 0.0, 1.0)); };
+  const std::string env = "SignalChain1/Envelope.1/";  // the amplifier's
+  envelope(e, secs(d.value(env + "AttackTime")), secs(d.value(env + "DecayTime", 0.6)), d.value(env + "SustainLevel", 0.7), secs(d.value(env + "ReleaseTime", 0.5)));
+  const double open = d.value("SignalChain1/FilterCutoffFrequency", 1), byEnv = std::max(0.0, d.value("SignalChain1/FilterEnvCutoffMod"));
+  e.num("cut", 60 * std::pow(300.0, std::clamp(open + 0.3 * byEnv, 0.0, 1.0)));
+  e.num("fenv", byEnv * 60);
+  synthMade(e, d, c, d.value("Transpose") + 12 * (d.value("Octave") + d.value("SignalChain1/OscillatorOct")) + d.value("SignalChain1/OscillatorSemi"), 0.1);
+}
+
+void meld(const FDevice& d, Ctx& c) {
+  Dev e("wtab", true);
+  if (!e) return c.say(Grade::Left, d);
+  e.pick("wt", "basic");
+  e.num("pos", 0.286);
+  const std::string a = "MeldVoice_EngineA_", env = a + "AmpEnvelope_";
+  envelope(e, d.value(env + "Times_Attack", 0.002), d.value(env + "Times_Decay", 0.6), d.value(env + "Sustain", 0.7), d.value(env + "Times_Release", 0.2));
+  e.num("cut", 6000);
+  synthMade(e, d, c, d.value(a + "Oscillator_Pitch_Transpose") + 12 * d.value(a + "Oscillator_Pitch_TransposeOctaves"), 0.15);
+}
+
+// Operator -> FM6. Its four operators A to D are ours 1 to 4; its loudness envelope is A's.
+void operatorSynth(const FDevice& d, Ctx& c) {
+  Dev e("fm6", true);
+  if (!e) return c.say(Grade::Left, d);
+  const int alg = (int)d.value("Globals/Algorithm");
+  const bool allHeard = alg >= 10;
+  bool modulated = false;
+  for (int i = 0; i < 4; ++i) {
+    const std::string op = "Operator." + std::to_string(i) + "/", n = std::to_string(i + 1);
+    const bool on = d.value(op + "IsOn", 1) != 0;
+    const double vol = d.value(op + "Volume", i == 0 ? 1 : 0), coarse = d.value(op + "Tune/Coarse", 1);
+    const bool carrier = i == 0 || allHeard;
+    // how hard an operator bends another is not measured: kept moderate, so nothing turns harsh
+    e.num(("l" + n).c_str(), !on ? 0 : carrier ? (i == 0 ? 100 : vol * 100) : vol * 45);
+    e.num(("r" + n).c_str(), coarse < 0.5 ? 0.5 : coarse);
+    modulated = modulated || (!carrier && on && vol > 0.01);
+  }
+  e.num("l5", 0);
+  e.num("l6", 0);
+  e.pick("alg", allHeard ? "5" : alg == 0 ? "0" : "1");  // one stack, all heard, else two pairs
+  const std::string env = "Operator.0/Envelope/";
+  envelope(e, d.value(env + "AttackTime", 1) / 1000, d.value(env + "DecayTime", 600) / 1000, d.value(env + "SustainLevel", 1), d.value(env + "ReleaseTime", 50) / 1000,
+           "att", "dec", "sus", "rel");
+  if (modulated && d.value("Operator.1/Envelope/SustainLevel", 1) < 0.5) e.num("mf", 50);
+  synthMade(e, d, c, d.value("Globals/Transpose"), 0.7);
+}
+
+// Pitch (the MIDI effect): the track's notes move with it
+void pitcher(const FDevice& d, Ctx& c) {
+  Made m;
+  m.src = &d;
+  m.noteFx = true;
+  if (d.on) m.shift = std::clamp((int)std::lround(d.value("Pitch")), -48, 48);
+  c.out.push_back(std::move(m));
+  c.say(Grade::Same, d);
+}
+
+// Arpeggiator -> Arpeggiator. Carried: style, speed (free milliseconds become the nearest note value at the song's
+// tempo), gate, how many times it climbs. Live's synced speeds are read from its list's number: 6 and 8 are the ones
+// seen in sets, and are taken as 1/16 and 1/8
+void arpeggiator(const FDevice& d, Ctx& c) {
+  Dev e("arp", false);
+  if (!e) return c.say(Grade::Left, d);
+  static const char* kStyle[] = {"up", "down", "updownx", "downup", "updown", "downup", "conv", "div", "conv", "pinky", "pinky", "thumb", "thumb", "order", "chord", "rand", "rand", "rand"};
+  e.pick("style", kStyle[std::clamp((int)d.value("Mode"), 0, 17)]);
+  static const std::pair<const char*, double> kRate[] = {{"1/32", .125}, {"1/16", .25}, {"1/8 triplet", 1.0 / 3}, {"1/16 dotted", .375}, {"1/8", .5},
+                                                        {"1/4 triplet", 2.0 / 3}, {"1/8 dotted", .75}, {"1/4", 1}, {"1/4 dotted", 1.5}, {"1/2", 2}, {"1 bar", 4}};
+  std::string rate = "1/8";
+  if (d.value("SyncState", 1) != 0) {
+    if ((int)d.value("SyncedRate", 8) <= 6) rate = "1/16";
+  } else {
+    const double beats = std::max(1.0, d.value("FreeRate", 200)) * c.rep.tempo / 60000.0;
+    double best = 1e9;
+    for (auto& [name, b] : kRate)
+      if (const double off = std::fabs(std::log(b / beats)); off < best) best = off, rate = name;
+  }
+  e.pick("rate", rate);
+  e.num("gate", d.value("Gate", 50));
+  e.num("oct", 1 + d.value("TransposeSteps"));
+  Made m = e.made(d);
+  m.links = {link("Gate", "gate")};
   c.out.push_back(std::move(m));
   c.say(Grade::Close, d);
 }
@@ -720,6 +957,34 @@ void finish(Dev& e, std::vector<Link>& L, const FDevice& d, Ctx& c) {
   c.say(Grade::Close, d);
 }
 
+// FL Studio's Parametric EQ 2 -> Pro EQ: seven bands with their kind, place, gain and width, and the level after them
+void flEq(const FDevice& d, Ctx& c) {
+  Dev e("eq", false);
+  if (!e) return c.say(Grade::Left, d);
+  if (!d.has("Main")) { c.note(d.name + " opens flat: its settings could not be read"); }
+  e.s.bands.clear();
+  for (int i = 0; i < 7; ++i) {
+    const std::string p = "Band." + std::to_string(i) + "/";
+    const int type = (int)d.value(p + "Type");
+    if (type < 1 || type > 7) continue;  // 0 = off
+    static const char* kinds[] = {"lowpass", "bandpass", "highpass", "notch", "lowshelf", "peaking", "highshelf"};
+    dev::Band b;
+    b.t = kinds[type - 1];
+    b.f = std::clamp(20 * std::pow(1000.0, d.value(p + "Freq")), 10.0, 22000.0);
+    b.g = b.t == "peaking" || b.t == "lowshelf" || b.t == "highshelf" ? std::clamp(d.value(p + "Level"), -30.0, 30.0) : 0;
+    const double w = std::clamp(d.value(p + "Width"), 0.0, 1.0);
+    const double q = b.t == "lowshelf" || b.t == "highshelf" ? 1.2 * (1 - w) : b.t == "lowpass" || b.t == "highpass" ? std::sqrt(1 / (2 * std::max(w, 0.02))) : 1 / (3 * w + 0.01);
+    b.q = std::clamp(q, 0.1, 18.0);
+    b.sl = d.value(p + "Order") >= 1 ? 24 : 12;
+    e.s.bands.push_back(b);
+  }
+  e.num("out", d.value("Main"));
+  Made m = e.made(d);
+  m.links = {link("Main", "out")};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
 void dawEq(const FDevice& d, Ctx& c) {
   Dev e("eq", false);
   if (!e) return c.say(Grade::Left, d);
@@ -754,8 +1019,9 @@ void dawCompressor(const FDevice& d, Ctx& c) {
   take(e, L, d, "Attack", "attack", msIn(d, "Attack"));
   take(e, L, d, "Release", "release", msIn(d, "Release"));
   const double out = in + (d.has("OutputGain") ? dbIn(d, "OutputGain")(d.value("OutputGain")) : 0);
-  if (out >= 0) take(e, L, d, "OutputGain", "makeup", [in, f = dbIn(d, "OutputGain")](double v) { return f(v) + in; });
-  if (out >= 0) e.num("makeup", out); else e.num("og", out);
+  const double own = compAdds((d.has("Threshold") ? dbIn(d, "Threshold")(d.value("Threshold")) : -18) - in, d.has("Ratio") ? ratioIn(d, "Ratio")(d.value("Ratio")) : 4);
+  take(e, L, d, "OutputGain", "og", [in, own, f = dbIn(d, "OutputGain")](double v) { return f(v) + in - own; });
+  e.num("og", out - own);
   if (d.value("AutoMakeup") != 0) c.note("Compressor auto makeup not carried: check level");
   finish(e, L, d, c);
 }
@@ -872,6 +1138,7 @@ void bitwigTool(const FDevice& d, Ctx& c) {
 const std::unordered_map<std::string, Rule>& rules() {
   static const std::unordered_map<std::string, Rule> r = {
       {"ableton:Eq8", eq8},
+      {"flstudio:Fruity Parametric EQ 2", flEq},
       {"ableton:Compressor2", compressor},
       {"ableton:GlueCompressor", glue},
       {"ableton:Limiter", limiter},
@@ -888,6 +1155,18 @@ const std::unordered_map<std::string, Rule>& rules() {
       {"ableton:Echo", echo},
       {"ableton:DrumBuss", drumBuss},
       {"ableton:MultibandDynamics", multiband},
+      {"ableton:AutoFilter", autoFilterOld},
+      {"ableton:Overdrive", overdrive},
+      {"ableton:Roar", roar},
+      {"ableton:Hybrid", hybrid},
+      {"ableton:ChannelEq", channelEq},
+      {"ableton:Drift", drift},
+      {"ableton:InstrumentVector", wavetable},
+      {"ableton:UltraAnalog", analog},
+      {"ableton:InstrumentMeld", meld},
+      {"ableton:Operator", operatorSynth},
+      {"ableton:MidiPitcher", pitcher},
+      {"ableton:MidiArpeggiator", arpeggiator},
       {"ableton:Tuner", tuner},
       {"ableton:SpectrumAnalyzer", spectrum},
       {"ableton:OriginalSimpler", simpler},
@@ -919,10 +1198,19 @@ void one(const FDevice& d, bool wantsInstrument, Ctx& c, int depth) {
   // racks: one chain is that chain; several chains in parallel have no place yet, the first that plays is taken
   if (!d.chains.empty() && depth < 6) {
     const FChain* use = nullptr;
-    for (auto& ch : d.chains) if (!ch.mute && !ch.devices.empty() && (!d.instrument || firstInstrument(ch.devices))) { use = &ch; break; }
+    if (!d.instrument && d.chains.size() > 1)  // a chain with nothing in it is the untouched sound: the others only add to it
+      for (auto& ch : d.chains) if (!ch.mute && ch.devices.empty() && ch.vol > 0.05) { use = &ch; break; }
+    if (!use) for (auto& ch : d.chains) if (!ch.mute && !ch.devices.empty() && (!d.instrument || firstInstrument(ch.devices))) { use = &ch; break; }
     if (!use) for (auto& ch : d.chains) if (!ch.devices.empty()) { use = &ch; break; }
     if (d.chains.size() > 1) c.note(d.instrument ? "Instrument Rack with layers plays its first layer" : "Effect Rack with parallel chains plays its first chain");
-    if (use) { chainInto(use->devices, wantsInstrument, c, depth + 1); return; }
+    if (use) {
+      chainInto(use->devices, wantsInstrument, c, depth + 1);
+      if (std::fabs(use->vol - 1) > 0.01) {  // the chain's own fader
+        Dev e("util", false);
+        if (e) { e.num("gain", dbOf(use->vol)); c.out.push_back(e.made(d)); }
+      }
+      return;
+    }
     return c.say(Grade::Left, d);
   }
   if (d.instrument && wantsInstrument) {  // an instrument without a rule yet: the notes are heard on Soft keys

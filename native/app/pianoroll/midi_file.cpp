@@ -15,6 +15,7 @@ namespace fn::pr {
 
 namespace {
 constexpr int TPQ = 480;
+constexpr uint32_t kMaxDelta = 0x0fffffff;
 void be32(std::string& o, uint32_t v) { for (int i = 3; i >= 0; --i) o += char((v >> (8 * i)) & 0xff); }
 void be16(std::string& o, uint32_t v) { o += char((v >> 8) & 0xff); o += char(v & 0xff); }
 void vlq(std::string& o, uint32_t v) {
@@ -65,7 +66,16 @@ std::string chunk(const std::vector<Ev>& in, const std::string& name) {
   std::string d;
   if (!name.empty()) { vlq(d, 0); d += "\xff\x03"; vlq(d, (uint32_t)name.size()); d += name; }
   uint32_t last = 0;
-  for (const Ev& e : ev) { vlq(d, e.t - last); last = e.t; d += e.bytes; }
+  for (const Ev& e : ev) {
+    while (e.t - last > kMaxDelta) {
+      vlq(d, kMaxDelta);
+      d.append("\xff\x01\0", 3);  // an empty text event advances the clock across a long gap
+      last += kMaxDelta;
+    }
+    vlq(d, e.t - last);
+    last = e.t;
+    d += e.bytes;
+  }
   vlq(d, 0);
   d += std::string("\xff\x2f\x00", 3);
   std::string o = "MTrk";
@@ -95,6 +105,7 @@ std::string midiFile(const song::Song& s, const std::vector<std::string>& ids) {
         int v = std::clamp((int)std::lround(n.v * 127), 1, 127);
         if (n.raw.isObj() && n.raw.get("nex").isObj()) {
           moved.push_back(n);
+          trimExpression(moved.back(), a, b);
           moved.back().s = sb;
           moved.back().l = eb - sb;
           ++count;
@@ -147,14 +158,24 @@ std::vector<MidiNote> readMidi(const std::string& b, double* bpm, MidiTime* time
   MidiTime tm;
   size_t p = 14;
   for (int tr = 0; tr < ntr && p + 8 <= b.size(); ++tr) {
-    uint32_t len = u8(p + 4) << 24 | u8(p + 5) << 16 | u8(p + 6) << 8 | u8(p + 7);
-    size_t q = p + 8, end = std::min(b.size(), q + len);
-    uint32_t t = 0;
+    uint32_t len = uint32_t(u8(p + 4)) << 24 | u8(p + 5) << 16 | u8(p + 6) << 8 | u8(p + 7);
+    size_t q = p + 8;
+    const size_t end = q + std::min<size_t>(len, b.size() - q);
+    auto readVlq = [&](uint32_t& v) {
+      v = 0;
+      for (int i = 0; i < 4 && q < end; ++i) {
+        const uint8_t c = u8(q++);
+        v = (v << 7) | (c & 0x7f);
+        if (!(c & 0x80)) return true;
+      }
+      return false;
+    };
+    uint64_t t = 0;
     uint8_t run = 0;
-    std::map<int, std::vector<std::pair<int, uint32_t>>> on;  // channel and key: velocity, tick
+    std::map<int, std::vector<std::pair<int, uint64_t>>> on;  // channel and key: velocity, tick
     const size_t first = r.size();
     std::vector<int> chOf;                                    // of each of this track's notes
-    struct Move { uint32_t t; int kind; float v; };           // 0 bend (-1..1), 1 pressure, 2 slide
+    struct Move { uint64_t t; int kind; float v; };           // 0 bend (-1..1), 1 pressure, 2 slide
     std::vector<Move> moves[16];
     int range[16], hi[16], lo[16];
     std::fill(range, range + 16, 48);
@@ -163,14 +184,17 @@ std::vector<MidiNote> readMidi(const std::string& b, double* bpm, MidiTime* time
     bool mpe = false;                                         // it says so
     while (q < end) {
       uint32_t d = 0;
-      while (q < end) { uint8_t c = u8(q++); d = d << 7 | (c & 0x7f); if (!(c & 0x80)) break; }
+      if (!readVlq(d) || q == end) break;
       t += d;
       uint8_t st = u8(q);
       if (st & 0x80) ++q; else st = run;
-      if (st == 0xff) {
-        uint8_t ty = u8(q++);
-        uint32_t l = 0;
-        while (q < end) { uint8_t c = u8(q++); l = l << 7 | (c & 0x7f); if (!(c & 0x80)) break; }
+      if (st == 0xff || st == 0xf0 || st == 0xf7) {
+        run = 0;
+        if (st == 0xff && q == end) break;
+        const uint8_t ty = st == 0xff ? u8(q++) : 0;
+        uint32_t l;
+        if (!readVlq(l) || l > end - q) break;
+        if (ty == 0x2f) break;
         if (ty == 0x51 && l >= 3) {
           const int us = u8(q) << 16 | u8(q + 1) << 8 | u8(q + 2);
           if (us > 0) tm.tempo.push_back({t / double(tpq), 60e6 / us, false, 0});
@@ -179,15 +203,18 @@ std::vector<MidiNote> readMidi(const std::string& b, double* bpm, MidiTime* time
         q += l;
         continue;
       }
+      if (st < 0x80 || st >= 0xf0) break;
       run = st;
-      uint8_t k = u8(q), v = u8(q + 1);
-      const int ch = st & 15, key = ch << 7 | (k & 127);
-      q += (st & 0xf0) == 0xc0 || (st & 0xf0) == 0xd0 ? 1 : 2;
+      const size_t data = (st & 0xf0) == 0xc0 || (st & 0xf0) == 0xd0 ? 1 : 2;
+      if (data > end - q) break;
+      const uint8_t k = u8(q++), v = data == 2 ? u8(q++) : 0;
+      if ((k | v) & 0x80) break;
+      const int ch = st & 15, key = ch << 7 | k;
       if ((st & 0xf0) == 0x90 && v) on[key].push_back({v, t});
       else if (((st & 0xf0) == 0x80 || (st & 0xf0) == 0x90) && !on[key].empty()) {
         auto [vel, t0] = on[key].front();
         on[key].erase(on[key].begin());
-        r.push_back({tr, t0 / double(tpq), (t - t0) / double(tpq), k, vel});
+        r.push_back({tr, t0 / double(tpq), std::max<uint64_t>(1, t - t0) / double(tpq), k, vel});
         chOf.push_back(ch);
       } else if ((st & 0xf0) == 0xe0) moves[ch].push_back({t, 0, (float)(((v & 127) << 7 | (k & 127)) - 8192) / 8192.f});
       else if ((st & 0xf0) == 0xd0) moves[ch].push_back({t, 1, .45f + .55f * (k & 127) / 127.f});
@@ -222,7 +249,7 @@ std::vector<MidiNote> readMidi(const std::string& b, double* bpm, MidiTime* time
       if (!pressed) n.press.clear();
       r[i].raw = files::exprOf(n);
     }
-    p = p + 8 + len;
+    p = end;
   }
   auto byBeat = [](const auto& x, const auto& y) { return x.b < y.b; };
   std::stable_sort(tm.tempo.begin(), tm.tempo.end(), byBeat);

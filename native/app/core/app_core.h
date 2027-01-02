@@ -217,6 +217,7 @@ class AppCore {
   void placesPump();
   void placesDrag(const places::Drag& d, int phase, SkPoint win);  // 1 it moves, 2 let go, 3 given up
   void soundDrag(const std::string& path, const std::string& name, int phase, SkPoint win);  // a sample out of the Samples tab or a list
+  void heardRecord(double rate, double sec);
   void hearFile(const std::string& path);  // through 421Thalamus's preview voice
   // the Browser's Stash tab (core/app_stash.cpp): clips kept out of the song
   struct StashTab;
@@ -226,6 +227,7 @@ class AppCore {
   void wireAccount();
   void dropAccount();
   void accountPump();
+  std::function<void()> fCommunityPump;  // community/window.h: what the server answered there
   // the Browser's Splice tab (core/app_splice.cpp)
   struct SpliceTab;
   std::shared_ptr<SpliceTab> fSplice;
@@ -297,6 +299,7 @@ class AppCore {
   float lastScale() const { return fScale; }
   // stage 15: analysis and AI (assistant, Generate, stems, sample listening, Cortex models, mix checks)
   ai::AiServices* ai() const { return fAi.get(); }
+  std::function<void(SkPoint)> watchPress;  // every left or right press, for the tutorial report (lessons/report.h)
   smp::SamplesFeature* samples() const { return fSamples; }
   sim::SimilarFeature* similar() const { return fSimilar; }  // similar sounds (native/app/similar)
   // stage 16: export, Save As, import audio, recording, the hand-over from the Electron app

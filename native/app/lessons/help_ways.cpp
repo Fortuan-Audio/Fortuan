@@ -6,6 +6,8 @@
 
 #include <string>
 
+#include "ai/ai.h"
+
 #include "keyboard/key_piano.h"
 #include "lessons/guide.h"
 #include "lessons/path.h"
@@ -20,7 +22,7 @@ const char* wayName(int way) {
   return N[way >= 0 && way < kWays ? way : 0];
 }
 
-const Explain* explainOf(const Runner& R) {
+const Explain* explainFor(const std::string& check) {
   static const Explain E[] = {
     {"playing", "Play song", "▶ button with ring", "Click it once, or press Space", "Song starts and playhead moves",
      "Track: one row, one instrument. Play: starts song. Playhead: line showing where song is."},
@@ -91,10 +93,10 @@ const Explain* explainOf(const Runner& R) {
     {"se.write", "Make your file", "Export button in window", "Click it, choose a folder", "Your file plays in any player",
      "WAV, MP3: kinds of sound file."},
   };
-  if (!R.les || !roundOf(R.les->id)) return nullptr;
-  for (auto& e : E) if (std::string(e.check) == R.step().check) return &e;
+  for (auto& e : E) if (std::string(e.check) == check) return &e;
   return nullptr;
 }
+const Explain* explainOf(const Runner& R) { return R.les && roundOf(R.les->id) ? explainFor(R.step().check) : nullptr; }
 
 void beforeAlone(Runner& R) {
   const std::string c = R.step().check;
@@ -112,9 +114,51 @@ void setWay(int w) {
   Runner* R = runner();
   if (!running() || R->ended || !explainOf(*R)) return;
   R->way = (w % kWays + kWays) % kWays;
+  R->seen |= 1u << R->way;
   R->lost = LostNone;
   R->app.frame().prefs.set("lessons.way", frame::Json(R->way));
   if (R->way == Hand && !R->ok && !R->hand.on) showMe();
+}
+
+// ---- chat
+namespace {
+const char* const kQuestions[3] = {"What do I do now?", "Where is it?", "What do these words mean?"};
+void openChat(Runner& R) {
+  ai::AiServices* ai = R.app.ai();
+  if (!ai) return;
+  ai::Skill s;
+  s.id = "lesson";
+  s.title = "Tutorial";
+  s.chips = {kQuestions[0], kQuestions[1], kQuestions[2]};
+  s.local = chatAnswer;
+  s.sys = chatContext;
+  ai->skills.add(std::move(s), true);
+  ai->openAssistant();
+}
+}  // namespace
+std::string chatAnswer(const std::string& question) {
+  Runner* R = runner();
+  const Explain* e = running() && !R->ended ? explainOf(*R) : nullptr;
+  if (!e) return "";
+  // letters alone count: a spoken question comes with its own commas and marks
+  const auto letters = [](const std::string& t) {
+    std::string o;
+    for (char c : lower(t)) if (c >= 'a' && c <= 'z') o += c;
+    return o;
+  };
+  const std::string q = letters(question);
+  if (q == letters(kQuestions[0])) return std::string(e->goal) + ": " + e->act + ". You hear: " + e->hear + ".";
+  if (q == letters(kQuestions[1])) return std::string(e->find) + ". Still lost > Can't find it shows a map.";
+  if (q == letters(kQuestions[2])) return e->words;
+  return "";
+}
+std::string chatContext() {
+  Runner* R = runner();
+  const Explain* e = running() && !R->ended ? explainOf(*R) : nullptr;
+  if (!e) return "";
+  return std::string("The person is new to music programs and is doing the tutorial \"") + R->les->title + "\", step \"" + R->step().title + "\". The lesson says: " +
+         e->goal + ". Where: " + e->find + ". Do: " + e->act + ". Heard: " + e->hear + ". Words: " + e->words +
+         " Answer about this step in at most two short sentences. Keep technical terms as they are. The written lesson stays in charge; do not change the song unless asked.";
 }
 
 // ---- Still lost
@@ -177,6 +221,7 @@ void lost(LostAt what) {
     case LostHear: noteLost(*R, "hear"); hearing(*R); break;
     case LostWord: noteLost(*R, "word"); say(*R, LostWord, explainOf(*R)->words); break;
     case LostView: noteLost(*R, "view"); putBack(*R); break;
+    case LostChat: R->lost = LostNone; openChat(*R); break;
     default: break;
   }
 }

@@ -176,6 +176,24 @@ static void ovsQuantum(BusGraph* g, long long pf, bool keep) {
 }
 static int64_t blockDue(int64_t askedNs, int frames);
 static int64_t blockNs();   // parts/shield.inc: when the card asked for this block
+static void startPlayback(double beat, long long wait) {
+    E.outPub = -1;
+    E.modQ = 0;   // Free modulators start again
+    E.waitFrames = wait;
+    E.seekReq = std::llround(beat * framesPerBeat());   // Link may change both the place and wait
+    E.playing = true;
+}
+static void takePlayRequest() {
+    double beat = E.playBeat.load(std::memory_order_relaxed);
+    if (beat < 0 || !E.graph) return;
+    if (exportInWay() || (E.bouncing.load() && E.bounceShares.load())) return;
+    // Stop can cancel an untouched request or see that this callback has taken it.
+    if (!E.playBeat.compare_exchange_strong(beat, Eng::TAKING_PLAY)) return;
+    NPC.skip();
+    startPlayback(beat, 0);
+    double taking = Eng::TAKING_PLAY;
+    E.playBeat.compare_exchange_strong(taking, Eng::NO_PLAY);
+}
 static void renderProject(float* L, float* R, int frames) {
     E.madeN = 0;
     BusGraph* g = E.graph;
@@ -413,6 +431,7 @@ static void renderBlock(float** out, int frames) {
         src = E.source.load(); E.inSpin.store(0);
         if (src == 4) E.stWaits++; else if (!BRG.open.load()) { E.stGaps++; cut = E.playing.load(std::memory_order_relaxed); }
     }
+    if (src == 4) takePlayRequest();   // before Link and before a sleeping engine can return
     const bool link = src == 4 && linkBegin(frames);   // Ableton Link (parts/link.inc): a relaxed load when it is off
     if (src != 4 || !E.monWant.load(std::memory_order_relaxed)) HG.idle();
     HG.guardedBlock = src == 4 && E.qRead < E.qFill && HG.guardedQuantum;
@@ -500,6 +519,10 @@ static void renderBlock(float** out, int frames) {
     }
     if (PVW.playing()) {   // task NGP2: previews, past every meter, whether the song plays or not; held at full scale
         PVW.mix(out[0], out[1], frames, E.rate.load());
+        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = std::max(-1.f, std::min(1.f, out[c][i]));
+    }
+    if (HLD.active()) {   // a moment of the song that stands still, past every meter; held at full scale
+        HLD.mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed));
         for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = std::max(-1.f, std::min(1.f, out[c][i]));
     }
     if (SCR.active()) {   // the song under the hand, past every meter; held at full scale

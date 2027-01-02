@@ -42,6 +42,8 @@ struct BrowseItem {
   bool fav = false;
   unsigned tags = 0;               // tagBit()s
   int id = -1;                     // Own: its number on its page
+  signed char arrow = 0;           // Device: it has versions behind an arrow (1 shut, 2 open)
+  bool version = false;            // one of the versions an open arrow shows, set in under its device
 };
 
 inline constexpr SkColor kStarCol = 0xffffd166;  // colour: a favourite's star is the same yellow everywhere
@@ -107,7 +109,7 @@ class BrowseList : public ui::View {
     std::string name;
     SkColor color = 0xff8a93a6;
     std::vector<BrowseItem> items;
-    int count() const { return (int)std::count_if(items.begin(), items.end(), [](const BrowseItem& it) { return !it.soon; }); }  // what is coming does not count
+    int count() const { return (int)std::count_if(items.begin(), items.end(), [](const BrowseItem& it) { return !it.soon && !it.version; }); }  // what is coming does not count, nor the versions an arrow opened
   };
   explicit BrowseList(ItemPics* pics) : fPics(pics) {}
   void set(std::vector<Section> s);
@@ -129,11 +131,12 @@ class BrowseList : public ui::View {
   SkRect row(int i) const;         // local points
   SkRect star(int i) const;
   SkRect dot(int i) const;
+  SkRect arrow(int i) const;       // empty: it has no versions
   std::function<void(int i, int clicks)> onClick;
   std::function<void()> onLet;             // the press of a click is over (it was no drag)
   bool pressed() const { return fGrab.held; }
   std::function<void(const BrowseItem&, int phase, SkPoint win)> onDrag;  // held and moved: 1 it moves, 2 let go
-  std::function<void(int i)> onStar;
+  std::function<void(int i)> onStar, onArrow;
   std::function<void(int i, SkPoint at)> onDot, onMenu;  // window points
   void paint(SkCanvas* c, const ui::Ctx& x) override;
   bool pointer(const PointerEvent& e, SkPoint p) override;

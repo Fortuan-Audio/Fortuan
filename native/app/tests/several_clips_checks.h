@@ -211,6 +211,143 @@ void severalClipsChecks(T t) {
   R->dropTab(a);
   settle(0.2);
   check(tabs->hidden() && R->clipId == b, "with one tab left the row goes away");
+  // The tool windows can stay open while the clip in the editor changes.
+  {
+    auto tap = [&](ui::View* top, const std::string& title) {
+      auto find = [&](auto&& recurse, ui::View* v) -> ui::Button* {
+        if (!v || v->hidden()) return nullptr;
+        if (v->describe() == title) return static_cast<ui::Button*>(v);  // no RTTI: the one thing of this name is its button
+        for (auto& child : v->children())
+          if (auto* b = recurse(recurse, child.get())) return b;
+        return nullptr;
+      };
+      auto* button = find(find, top);
+      if (!button || !button->onClick) return false;
+      button->onClick();
+      return true;
+    };
+    S->setClipNotes(a, {mk(0, 1, 60), mk(1, 1, 64), mk(2.0625, 1, 67)}, false, "Groove test notes");
+    R->openClips({a});
+    R->openFeel(0);
+    frame();
+    auto* feel = R->toolWindow(ui::PianoRoll::WFeel);
+    auto timing = [&](auto&& recurse, ui::View* v) -> ui::Slider* {
+      if (!v || v->hidden()) return nullptr;
+      if (v->describe() == "Slider" && static_cast<ui::Slider*>(v)->name() == "Timing") return static_cast<ui::Slider*>(v);
+      for (auto& child : v->children())
+        if (auto* slider = recurse(recurse, child.get())) return slider;
+      return nullptr;
+    };
+    auto* slider = timing(timing, feel);
+    const size_t groovesBefore = S->value().get("grooves").size();
+    check(slider && tap(feel, "+ From this clip"), "find Feel groove extraction and Timing");
+    if (slider) {
+      slider->setValue(.75f, true);
+      if (slider->onDone) slider->onDone();
+    }
+    check(S->value().get("grooves").size() == groovesBefore + 1 && same(starts(a), {0, 1, 2.109375}),
+          "Timing applies the just-extracted groove before the tiles repaint");
+    settle(.2);
+    while (steps() > st) A->undo();
+    R->selectAll();
+    R->onlyClip(b);
+    check(R->selCount() == 0, "selection follows clip identity when switching between equally sized note lists");
+    check(tap(R->toolWindow(ui::PianoRoll::WFeel), "Revert"), "find Feel Revert");
+    const auto reverted = S->clipNotes(b);
+    check(same(starts(b), {0, 4, 6}) && !reverted.empty() && reverted[0].p == 48, "Feel Revert never puts a different clip's notes into this one");
+    while (steps() > st) A->undo();
+
+    R->openClips({a, b});
+    check(S->moveClips({{b, at + 16}}, false, false), "move the earlier clip past the other while Feel stays open");
+    R->loadNotes();
+    check(tap(R->toolWindow(ui::PianoRoll::WFeel), "Revert"), "find Feel Revert after moving a clip");
+    check(same(starts(a), {0, 1, 2.1}) && same(starts(b), {0, 4, 6}), "Feel Revert keeps each note at its original beat within its clip after a clip moves");
+    while (steps() > st) A->undo();
+
+    R->into = 1;
+    const int scale = R->scale, root = R->root;
+    R->scale = 1;
+    R->root = 0;
+    check(tap(R->toolWindow(ui::PianoRoll::WFeel), "Chords"), "find Feel Chords tab");
+    frame();
+    A->locate(at + 2);
+    const double lastLen = R->lastLen;
+    R->lastLen = 1;
+    const int offs = A->engine().notesOff;
+    check(tap(R->toolWindow(ui::PianoRoll::WFeel), "I  C"), "find the C chord");
+    check(same(starts(a), {0, 1, 2.1}) && same(starts(b), {0, 2, 2, 2, 4, 6}), "Feel inserts a chord in the active clip at the song playhead");
+    check(A->engine().notesOff == offs, "Feel chord preview remains on after the click");
+    settle(.4);
+    check(A->engine().notesOff >= offs + 3, "Feel chord preview releases its notes");
+    R->scale = 0;
+    R->keyPicked();
+    frame();
+    const auto seq = S->store().seq();
+    check(!tap(R->toolWindow(ui::PianoRoll::WFeel), "I  C") && S->store().seq() == seq, "changing to Chromatic removes diatonic chord buttons");
+    R->scale = scale;
+    R->root = root;
+    R->lastLen = lastLen;
+    R->openFeel(0);
+    while (steps() > st) A->undo();
+
+    S->setChords({{at + 2, 2, 0, "maj"}, {at + 4, 2, 7, "maj"}});
+    R->openClips({a, b});
+    R->into = 1;
+    R->openChords();
+    frame();
+    check(tap(R->chordsWindow(), "Into open clip"), "find Into open clip");
+    check(same(starts(a), {0, 1, 2.1}) && same(starts(b), {2, 2, 2, 4, 4, 4}),
+          "writing chord-lane notes replaces only the active clip and respects its beat offset");
+    R->openChords();
+    while (steps() > st) A->undo();
+    settle(.2);
+
+    const std::string later = make(rows[2], at + 40, 4, {mk(0, 1, 48)});
+    R->openClips({a, later});
+    const auto length = R->lengthItems();
+    check(!length.empty() && length.back().label == "As long as its notes (1 bar)", "fit length only uses notes in the clip being resized");
+
+    R->onlyClip(a);
+    auto& quant = R->quant();
+    quant.rebase();
+    R->notes[0].ql = .12;
+    R->notes[0].v += .0008;
+    const double velocity = R->notes[0].v;
+    const auto rebase = quant.rebase();
+    check(rebase == ui::QuantEdit::Notes && quant.base[0].ql == .12 && quant.base[0].v == velocity,
+          "Quantize adopts a changed played length and fine velocity before the next edit");
+
+    std::vector<pr::Note> large;
+    for (int i = 0; i < 25000; ++i) large.push_back(mk(i * .125, .1, 60));
+    S->setClipNotes(a, std::move(large), false, "Large clip");
+    R->loadNotes();
+    R->selectAll();
+    const auto before = std::chrono::steady_clock::now();
+    R->joinClip(later);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+    check(R->several() && R->selCount() == 25000 && ms < 1500, "joining a second clip restores a large selection within the time budget");
+    R->close();
+    while (steps() > st) A->undo();
+
+    R->openClips({a});
+    const SkRect oldSize = R->winRect();
+    R->setWin(SkRect::MakeXYWH(oldSize.left(), oldSize.top(), 400, oldSize.height()), false);
+    std::vector<std::string> ghosts;
+    for (int i = 0; i < 180; ++i) ghosts.push_back(S->addMidiClip(rows[2], at + 40 + i * 4, 4));
+    for (const auto& id : ghosts) R->addTab(id);
+    settle(.2);
+    bool ordered = tabs->count() >= 181;
+    float right = 0;
+    for (int i = 0; i < tabs->count(); ++i) {
+      const auto rect = tabs->rect(i);
+      ordered &= rect.width() > 0 && rect.left() >= right;
+      right = rect.right();
+    }
+    check(ordered, "many ghost tabs in a narrow editor have positive nonoverlapping widths");
+    R->setWin(oldSize, false);
+    R->close();
+    while (steps() > st) A->undo();
+  }
   // ---- repeats and linked copies are one clip
   R->close();
   settle(0.3);

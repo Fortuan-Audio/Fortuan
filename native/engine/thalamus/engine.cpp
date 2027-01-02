@@ -673,6 +673,8 @@ static al::pv::Preview PVW;
 static al::ref::Reference RFT;
 #include "../mix/pv_scrub.h"   // the song's sound under the hand (the Listen tool on the ruler)
 static al::pv::Scrub SCR;
+#include "../mix/pv_hold.h"   // one moment of the song that stands still
+static al::pv::Hold HLD;
 static std::atomic<thal::LiveSource*> gLiveSource{nullptr};   // the pads that play a song (liveSource)
 // a source of the app's own instead of the song: past the master's stages, straight to the output (thal::pullPlay)
 struct Pull {
@@ -1084,11 +1086,28 @@ std::string play(double beat, double inMs) {
     std::lock_guard<std::mutex> l(E.cmdM);
     return playAt(beat, inMs);
 }
+bool playAtOnce(double beat, uint32_t song, bool appLoading) {
+    if (twin::S.role.load() != 0) return false;   // the helper computer hears of every Play on the command thread
+    if ((!appLoading && !E.loadBusy.load()) || !(beat >= 0 && beat <= 1e7)) return false;
+    // The graph swap also takes valM. Never wait for it, or publish a beat for the song it replaces.
+    std::unique_lock<std::mutex> l(valM, std::try_to_lock);
+    if (!l.owns_lock() || song != VS.song || !E.graph || E.source.load() != 4 ||
+        !E.isOpen.load() || E.devGone.load() || std::fabs(E.graph->sr - E.rate.load()) > 0.5 ||
+        exporting() || (E.bouncing.load() && E.bounceShares.load()) ||
+        NPC.pending.load() || NPC.next.load() || E.hushReq.load()) return false;
+    double pending = E.playBeat.load();
+    if (pending == Eng::TAKING_PLAY) return false;
+    E.stopReq = false;
+    NPG.release();   // as playAt does
+    return E.playBeat.compare_exchange_strong(pending, beat);
+}
 void stop(bool hush) { if (twin::holds()) return; std::lock_guard<std::mutex> l(E.cmdM); RestPoke rp; stopNow(hush); }
-void stopAtOnce(bool hush) {   // only the flags the device's thread reads; an unplugged device needs stop()
-    if (E.devGone.load() || twin::holds()) return;
+bool stopAtOnce(bool hush) {
+    if (twin::holds()) return true;   // it stops with the computer it follows
+    if (E.devGone.load()) { E.playBeat = Eng::NO_PLAY; return false; }
     RestPoke rp;
-    if (hush) E.hushReq = true; else if (E.playing.load()) E.stopReq = true;
+    requestStop(hush);
+    return twin::S.role.load() == 0;   // the helper computer hears of it from stop()
 }
 // what sounds, as plain calls (thalamus.h). The first five hold the command lock, the others are atomics
 std::string launch(const std::string& track, const al::JValue& node, double atBeat) {
@@ -1210,6 +1229,7 @@ void referencePlay(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<
     auto* S = new al::pv::Sound(); S->sL = std::move(L); S->sR = std::move(R); S->rate = rate; S->at = at;
     RFT.pv.play(S);
 }
+void previewHold(bool on) { PVW.hold = on; RFT.pv.hold = on; }
 void referenceLevel(bool on, float gain) { RFT.gain = std::max(0.f, std::min(16.f, gain)); RFT.on = on; }
 void mixTrim(float gain) { RFT.trim = std::max(0.f, std::min(1.f, gain)); }
 void previewStop() { std::lock_guard<std::mutex> l(gPreviewLock); PVW.stop(); }
@@ -1227,6 +1247,8 @@ void liveSource(std::shared_ptr<LiveSource> s) {
     gLiveSource.store(s.get(), std::memory_order_release);
     if (s) keep.push_back(std::move(s));
 }
+void holdSound(std::vector<float> L, std::vector<float> R, double rate) { std::lock_guard<std::mutex> l(gPreviewLock); HLD.sound(std::move(L), std::move(R), rate); }
+void holdStop() { std::lock_guard<std::mutex> l(gPreviewLock); HLD.stop(); }
 void scrubStop() { std::lock_guard<std::mutex> l(gPreviewLock); SCR.stop(); }
 static al::sptest::Want roomWant(const RoomTest& t) {
     al::sptest::Want w; w.on = t.on; w.again = t.again; w.sound = t.sound;

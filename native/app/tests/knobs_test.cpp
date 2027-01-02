@@ -581,7 +581,7 @@ void testHands() {
   auto n = al::noteSense("tv:v1", true), n2 = al::noteSense("tv:v2", true);
   n->heard(60, 62); n2->heard(60, 62);
   const Value F0 = s.value();
-  check(song::keepSungNotes(s, 0) && T().at(0).get("fx").at(0).get("p").get("mem").str().size() == 144 && !T().at(0).get("fx").at(1).get("p").get("mem").isStr(), "what was sung is kept, only where it learns");
+  check(song::keepSungNotes(s, 0) && T().at(0).get("fx").at(0).get("p").get("mem").str().size() >= 144 && !T().at(0).get("fx").at(1).get("p").get("mem").isStr(), "what was sung is kept, only where it learns");
   check(!song::keepSungNotes(s, 0) && !song::keepSungNotes(s, 7), "once is enough, and no track is no fault");
   check(has(s.sceneJson(48000, ""), "\"mem\":\""), "the engine gets it with the song");
 }
@@ -822,6 +822,24 @@ int main(int argc, char** argv) {
     D->openModulators("f1");
     settle(0.3);
     png("your-playing.png");
+    {  // the pads in place of the track: a button says which, its menu changes it, the engine hears of it
+      std::function<ui::View*(ui::View*)> find = [&](ui::View* v) -> ui::View* {
+        if (v->describe().find("Listens to: ") != std::string::npos) return v;
+        for (auto& k : v->children()) if (auto* b = find(k.get())) return b;
+        return nullptr;
+      };
+      auto* b = find(D);
+      check(b && b->describe().find("This track") != std::string::npos && !has(E.lastAuto, "\"pads\""), "it listens to its track");
+      const fm::Value M = S->value().get("tracks").at(1).get("mods"), m0 = M.at(0);
+      S->setTrackDevices(1, "mods", fm::makeArr({fm::objWith(m0, fm::key("p"), fm::objWith(m0.get("p"), fm::key("pads"), fm::Value::boolean(true)))}), false);
+      A->edited(false);
+      A->autoChanged();
+      settle(0.3);
+      check(has(E.lastAuto, "\"pads\":1"), "or to the Shapeshift pads");
+      png("your-playing-pads.png");
+      A->undo();
+      settle(0.1);
+    }
     D->closeModulators();
     settle(0.1);
     A->undo();

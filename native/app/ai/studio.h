@@ -58,6 +58,7 @@ struct VariantSet {
   Value off;                                    // the song before
   std::vector<Variant> v;
   int cur = 0;                                  // -1 = off
+  bool keepOff = false;                         // the user's own song stays on until one is chosen
 };
 
 // a list of things to fix (the mix, against a reference, the energy of the arrangement): numbered, each done and taken back alone

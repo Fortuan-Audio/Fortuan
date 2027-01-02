@@ -805,6 +805,17 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fFrame->prefs.define("devices.slimChannel", frame::Json(false));  // the channel panel beside the devices is folded
   fDevices->strip()->setSlim(fFrame->prefs.flag("devices.slimChannel"));
   fDevices->strip()->onSlim = [this](bool on) { fFrame->prefs.set("devices.slimChannel", frame::Json(on)); };
+  fFrame->prefs.define("devices.closedLook", frame::Json((double)dev::FoldStrip::Details));  // the strip of the closed panel (devices/fold_strip.h)
+  fFrame->prefs.define("devices.openButton", frame::Json((double)dev::FoldStrip::Arrow));
+  fDevices->setStripLook((int)fFrame->prefs.number("devices.closedLook"), (int)fFrame->prefs.number("devices.openButton"));
+  fDevices->saveStripLook = [this](int look, int open) {
+    fFrame->prefs.set("devices.closedLook", frame::Json((double)look));
+    fFrame->prefs.set("devices.openButton", frame::Json((double)open));
+  };
+  fDevices->trackPicture = [this](SkCanvas* c, const std::string& id, const SkRect& r, SkColor col) {
+    song::Song* s = fArr->song();
+    if (const int i = s ? s->trackIndex(id) : -1; i >= 0) ui::drawTrackIcon(c, s->tracks[(size_t)i], r, col);
+  };
   fFrame->prefs.define("devices.hiddenSketches", frame::Json(std::string()));  // drawings of + Add effect that are never used (add_sketch.h)
   fDevices->setHiddenSketches(fFrame->prefs.text("devices.hiddenSketches"));
   fDevices->saveHiddenSketches = [this](const std::string& ids) { fFrame->prefs.set("devices.hiddenSketches", frame::Json(ids)); };
@@ -962,6 +973,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return l;
   };
   fArr->pianoRoll()->micInput = [this] { return fFrame->prefs.text("audio.input"); };
+  fArr->pianoRoll()->micTaken = [this] { return fAi && fAi->micOn; };  // the assistant listens
   fArr->pianoRoll()->onKey = [this](int root, const std::string& scale) {  // the key belongs to the song; a MIDI Toolkit set to it hears it at once
     song::Song* s = fArr->song();
     if (!s) return;
@@ -1176,6 +1188,11 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     int t, c;
     if (s && ai() && s->findClip(id, t, c)) ai()->openSplit(s->wavPath(s->tracks[(size_t)t].clips[(size_t)c].buf), id);
   };
+  spectral::findHook() = [this](const spectral::FindAsk& q) {
+    if (!ai() || q.sound->empty()) return;
+    auto side = [&](size_t c) { return std::shared_ptr<const std::vector<float>>(q.sound, &(*q.sound)[std::min(c, q.sound->size() - 1)]); };
+    ai()->openFind({q.clip, q.layer, q.layerName, {"", 0, side(0), side(1), q.sr}, {q.t0, q.t1, q.f0, q.f1}});
+  };
   midiwin::install(*fFrame, fUi, fArr);  // task NGP: Capture and Chord Match commands
   fClipFx = clipfx::install(fFrame->cmds, fUi, *fArr);  // task NGP clipfx: clip devices, renders, Remove silence, Bounce
   // stage 8: undo (the song model's store) and the Mixer's commands, in the one registry (menus, palette, shortcuts)
@@ -1331,6 +1348,27 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   if (bench::fortuanOS()) B("help.heatTest", "Heat Test, 4 Minutes…", [this] { fB1->start("heat", false); }, "fans hot watts performance test");
   fB1->silent = [this](bool on) { if (fSound) fSound->hush(on); rest::syncHold(on); };
   B("help.benchmarkStop", "Stop benchmark", [this] { fB1->stopRun(); }, "performance test cancel");
+  {  // the one Performance test window (frame/perf.cpp): its tests, and the reports feedback/trouble.cpp collects
+    auto about = [](const std::vector<bench::StepDef>& steps, int songs) {
+      double s = 0;
+      for (auto& d : steps) s += d.seconds;
+      return ", about " + std::to_string(std::max(1, (int)std::lround(songs * (s + 10) / 60))) + " min";
+    };
+    frame::PerfPage& p = fFrame->perfPage;
+    p.tests = {"Quick: light song" + about(bench::steps(), 1), "Full: light, normal, heavy songs" + about(bench::steps(), 3)};
+    if (bench::fortuanOS()) p.tests.push_back("Heat, silent" + about(bench::heatSteps(), 1));
+#if defined(__APPLE__)
+    p.canTrace = true;
+#endif
+    p.run = [this](int test, bool trace) {
+      if (test == 2) fFrame->cmds.run("help.heatTest");
+      else if (test == 1) fFrame->cmds.run(trace ? "help.benchmarkTrace" : "help.benchmark");
+      else fB1->start("light", trace);
+    };
+    p.found = [this] { return feedback::foundLine(*this); };
+    p.foundText = [this] { return feedback::foundText(*this); };
+    p.sendFound = [this] { feedback::sendFound(*this, true); };
+  }
   fAi = std::make_unique<ai::AiServices>(fUi, *fFrame, songBridge());
   // the assistant's tabs and cards follow the selection and the song
   fArr->onTrackShown = [this, was = fArr->onTrackShown] { if (was) was(); if (fAi) fAi->songMoved(); };
@@ -1476,6 +1514,7 @@ ai::SongBridge AppCore::songBridge() {
   b.startLoop = [this](const std::string& g, const ai::MusicKey& k, int bars, uint32_t seed) { return tpl::startLoop(*this, {g, k, bars, seed}); };
   b.setBpm = [this](double v) { fArr->setBpm(v); };
   b.playing = [this] { return fArr->playing(); };
+  b.dropouts = [this] { return fArr->engine().dropouts(); };
   b.selectedTrack = [this] { return fArr->song() ? fArr->selTrack : -1; };
   b.edited = [this] { fArr->edited(true); };
   b.compareRange = [this]() -> std::pair<double, double> {
@@ -1498,6 +1537,13 @@ ai::SongBridge AppCore::songBridge() {
     if (t == (int)s->tracks.size()) fArr->selectMaster(); else fArr->selectTrack(t);
   };
   b.selectedClips = [this] { return fArr->selected(); };
+  fArr->onWays = [this](const char* words) {
+    ai::AiServices* A = ai();
+    if (!A || A->assistant.busy()) return false;
+    A->openAssistant();
+    A->assistant.send(words);
+    return true;
+  };
   b.markedRange = [this](song::RangeSel& r) {
     double a, z;
     if (!fArr->song() || !fArr->timeRange(a, z)) return false;
@@ -1695,6 +1741,42 @@ ai::SongBridge AppCore::songBridge() {
     said = std::to_string(L.v.size()) + " layers in the Spectrum view. The clip sounds the same until you change one";
     return true;
   };
+  b.addLayer = [this](const std::string& clip, const std::string& from, const ai::StemPart& whole, const ai::StemPart& part, std::string& said) {
+    if (from.empty()) return fAi->bridge.addLayers(clip, whole, {part}, said);
+    said.clear();
+    song::Song* s = fArr->song();
+    spectral::SpectralModel* m = spectral::installedModel();
+    int t = 0, c = 0;
+    if (!s || !m || !s->findClip(clip, t, c)) { said = "Clip is no longer there"; return false; }
+    if (s->tracks[(size_t)t].frozen) { said = "Unfreeze track first, then add layers"; return false; }
+    frame::Json sp = m->sp(clip);
+    spectral::Layers L = spectral::parseLayers(sp, s->tracks[(size_t)t].clips[(size_t)c].buf);
+    const int i = L.find(from);
+    const auto now = i < 0 ? nullptr : m->layerSound(clip)(L.v[(size_t)i].buf);
+    if (!now || now->empty() || (*now)[0].size() != whole.L->size() || (*now)[0] != *whole.L) { said = "The layer has changed. Mark the sound and find it again"; return false; }
+    std::vector<float> rl = *whole.L, rr = *whole.R;
+    for (size_t k = 0; k < std::min(rl.size(), part.L->size()); ++k) { rl[k] -= (*part.L)[k]; rr[k] -= (*part.R)[k]; }
+    std::string err;
+    spectral::Layer q = L.v[(size_t)i];  // as loud as the layer it comes from, so that the clip sounds the same
+    q.name = part.name;
+    q.key.clear();
+    for (char ch : part.name) if (std::isalnum((unsigned char)ch)) q.key += (char)std::tolower((unsigned char)ch);
+    if (q.key.empty() || L.find(q.key) >= 0) q.key += "l" + std::to_string(L.v.size());
+    for (int n = 2; std::any_of(L.v.begin(), L.v.end(), [&](const spectral::Layer& x) { return x.name == q.name; }); ++n) q.name = part.name + " " + std::to_string(n);
+    q.color = 0xff000000u | part.color;
+    q.buf = s->addAudio(*part.L, *part.R, whole.rate, err);
+    const std::string rest = s->addAudio(rl, rr, whole.rate, err);
+    if (q.buf.empty() || rest.empty()) { said = "Could not keep layers: " + err; return false; }
+    L.v[(size_t)i].buf = rest;
+    L.v.insert(L.v.begin() + i, std::move(q));
+    sp.set("ly", spectral::layersJson(L));
+    m->setSp(clip, sp, "Take " + part.name + " out");
+    m->heard(false);
+    spectral::editorSongChanged(m);
+    if (!spectral::currentEditor()) spectral::openSpectral(fUi, *m, clip);
+    said = part.name + " is a layer of its own now. The clip sounds the same until you change one";
+    return true;
+  };
   b.hear = [this](const ai::StemPart& p, double at) {
     song::Engine& e = fArr->engine();
     e.previewStop();
@@ -1707,6 +1789,19 @@ ai::SongBridge AppCore::songBridge() {
     return e.previewsPlayed + e.previewStops == n;
   };
   b.hush = [this] { fArr->engine().previewStop(); };
+  b.mic = [this](bool on, std::function<void(bool, const std::string&)> done) {
+    song::Engine& e = fArr->engine();
+    if (!on) { e.hear(false, "", nullptr); return; }
+    if (auto* r = fArr->pianoRoll(); r && r->sing()) { done(false, "Sing to notes has the microphone. Close it, then speak."); return; }
+    std::string uid = fFrame->prefs.text("audio.input");
+    if (uid == "computer" || uid == "link") uid.clear();  // a voice comes in through a microphone
+    if (e.microphone(true) <= 0) { done(false, "Allow the microphone for Fortuan, then press Speak again."); return; }
+    e.hear(true, uid, [done](bool ok, const std::string&) { done(ok, ok ? "" : "Microphone did not open. Check input in Settings > Audio."); });
+  };
+  b.micTake = [this](std::vector<float>& x) {
+    std::vector<song::Engine::HearBlock> blocks;
+    return fArr->engine().hearTake(x, blocks);
+  };
   return b;
 }
 
@@ -2738,6 +2833,7 @@ void AppCore::pointer(const PointerEvent& e) {
   if (fDesktops && fDesktops->sliding() && !fUi.captured() && (e.kind == PointerEvent::Down || e.kind == PointerEvent::Move)) return;
   touched();
   if (fArr) fArr->acted(fUi.now());
+  if (watchPress && e.kind == PointerEvent::Down) watchPress({e.x, e.y});
   if (fArr && e.kind == PointerEvent::Down) fArr->picLand();  // the zoom into a clip gives way at once
   if (fPicker && fPicker->pointer(e)) return;  // the Tool Picker: its button, and everything while it is open
   if (heldPointer) heldPointer(e, false);
@@ -2989,7 +3085,7 @@ void AppCore::command(Command c, bool byKey) {
     case Command::BringBack: fFrame->cmds.run("project.openAutosave"); break;
     case Command::SaveTemplate: fFrame->cmds.run("project.saveTemplate"); break;
     case Command::Performance: fFrame->cmds.tap("view.performance"); break;
-    case Command::Benchmark: fFrame->cmds.run("help.benchmark"); break;
+    case Command::Benchmark: fFrame->cmds.tap("view.performance"); break;
     case Command::BenchmarkTrace: fFrame->cmds.run("help.benchmarkTrace"); break;
     case Command::CheckUpdates: fFrame->cmds.tap("help.checkUpdates"); break;
     case Command::About: fFrame->cmds.tap("app.about"); break;

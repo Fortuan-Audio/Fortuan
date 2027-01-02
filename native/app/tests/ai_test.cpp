@@ -17,9 +17,15 @@
 #include <set>
 #include <thread>
 
+#include "scene.h"
 #include "samples/sound_model.h"
+#include "ai/measure.h"
+#include "ai/own_tools.h"
+#include "frame/settings_look.h"
 #include "ai/ai.h"
 #include "ai/chat_parts.h"
+#include "edits.h"
+#include "ai/find.h"
 #include "ai/gen_maker.h"
 #include "ai/studio.h"
 #include "ai/team.h"
@@ -286,6 +292,36 @@ void skillsTest(const std::string& dir, const std::string& out) {
     check(text(p("trans", "bl")) == "true" && p("clip", "os").str() == "4x" && text(p("limit", "tp")) == "true" && p("deess", "mode").str() == "split", "an effect added by the assistant works as a new one does");
   }
 
+  {  // a bar number is the ruler's: in 3/4, bar 9 starts on beat 24
+    s->setSigMap({{0, 3, 4, 0}}, false);
+    const std::string said = ask("Riser and crash into bar 9");
+    check(said.find("bar 9") != std::string::npos, "3/4: the answer names bar 9 -> " + said.substr(0, 120));
+    double end = -1;  // the riser leads into the bar
+    const Value tracks = root().get("tracks");
+    for (size_t t = 0; t < tracks.size(); ++t)
+      for (size_t c = 0; c < tracks.at(t).get("clips").size(); ++c) {
+        const Value clip = tracks.at(t).get("clips").at(c);
+        if (clip.get("name").str() == "riser") end = clip.get("start").num() + clip.get("len").num();
+      }
+    check(std::fabs(end - 24) < 1e-6, "3/4: the riser ends on beat 24, where the ruler shows bar 9 (ends at " + std::to_string(end) + ")");
+    reset();
+    s->setSigMap({{0, 4, 4, 0}}, false);
+    reset();
+  }
+
+  {  // one swing for the song: written drums and the arpeggiator effect follow it
+    s->setSwing(62);
+    const std::string said = ask("Write house drums, 4 bars, at bar 17");
+    check(said.find("62 % swing") != std::string::npos, "written drums take the song's swing -> " + said.substr(0, 140));
+    Edit e(root());
+    e.addFx(0, "arp", "", {});
+    const std::string scene = text(fm::scene::Builder(e.build()).build());
+    check(scene.find("\"swing\":48") != std::string::npos, "the arpeggiator effect takes it too (62 as drum machines count is 48 of its own)");
+    s->setSwing(50);
+    check(root().get("swing").isNull(), "straight leaves nothing in the song");
+    reset();
+  }
+
   {  // "more of this": what sets the marked part apart is offered to carry on by itself
     Edit e(start);
     const int t = e.addInstrument("pad", "Riser");
@@ -315,6 +351,50 @@ void skillsTest(const std::string& dir, const std::string& out) {
     ai->bridge.markedRange = marked;
     while (text(root()) != before && r.app->arrangement()->undo()) {}
     reset();
+  }
+
+  {  // clicked as a person does it: the range menu's entries open their versions, the own song stays until one is chosen
+    ui::Window& W = r.win();
+    for (const auto& [entry, title] : {std::pair<const char*, const char*>{"Keep Going Into Drop", "Keep going"}, {"Other Ways", "Other ways"}}) {
+      a.clear();
+      std::string row;
+      for (const auto& t : s->tracks) if (t.name == "Bass") row = t.id + "|";
+      const std::string was = text(root());  // the bass, its first four bars
+      r.app->arrangement()->setRange({0, 16, row, row});
+      r.settle();
+      r.app->arrangement()->rangeMenu({400, 200});
+      r.settle();
+      ui::View* item = nullptr;
+      for (ui::View* l : W.layers()) if (!item) item = r.find(l, entry);
+      check(item != nullptr, std::string("the range menu has ") + entry);
+      if (!item) continue;
+      const SkRect at = item->winRect();
+      r.press({at.centerX(), at.centerY()});
+      r.waitJobs(60);
+      const std::string said = a.messages().empty() ? std::string() : a.messages().back().text;
+      check(said.find(title) != std::string::npos && said.find("Your own is on") != std::string::npos && text(root()) == was, std::string(entry) + " offers versions: " + said.substr(0, 200));
+      r.shot(std::string("versions-") + (entry[0] == 'K' ? "keep-going" : "other-ways"));
+      ui::View* b = nullptr;
+      std::function<void(ui::View*)> walk = [&](ui::View* v) {
+        if (v->hidden()) return;
+        if (!b && v->describe().rfind("A  ", 0) == 0) b = v;  // "A  Echo"
+        for (auto& k : v->children()) walk(k.get());
+      };
+      walk(W.root());
+      for (ui::View* l : W.layers()) walk(l);
+      check(b != nullptr, std::string(entry) + " has a button for A");
+      if (b) {
+        const SkRect br = b->winRect();
+        r.press({br.centerX(), br.centerY()});
+        r.waitJobs(60);
+        check(text(root()) != was, std::string(entry) + ": pressing A puts that version on");
+        r.app->arrangement()->undo();
+        check(text(root()) == was, std::string(entry) + ": one undo brings the own song back");
+      }
+      r.app->arrangement()->setRange({});
+      r.closeAll();
+      reset();
+    }
   }
 
   {  // one song key everywhere: what was chosen wins over what the notes suggest
@@ -385,11 +465,20 @@ void skillsTest(const std::string& dir, const std::string& out) {
       const size_t steps = s->store().undoSteps().size() - before;
       const bool local = said.find("Add an API key") == std::string::npos && said.find("no network") == std::string::npos;
       const bool list = m.phrase.rfind("Ways", 0) == 0 || m.phrase.rfind("List", 0) == 0 || m.phrase.rfind("What", 0) == 0 || m.phrase == "Stage check";  // it only reads
+      // "keep going" offers its ways and leaves the song as it is until one is heard
+      const bool offers = said.find("Your own is on") != std::string::npos;
       std::string why;
       if (!local) why += " not answered";
-      if (steps != (list ? 0u : 1u)) why += " " + std::to_string(steps) + " undo steps";
+      if (steps != (list || offers ? 0u : 1u)) why += " " + std::to_string(steps) + " undo steps";
+      if (offers) {
+        if (text(root()) != was) why += " changed before a choice";
+        ask("hear A");
+        if (text(root()) == was) why += " A changes nothing";
+        ask("off");
+        if (text(root()) != was) why += " off does not bring it back";
+      }
       if (overlaps(root())) why += " clips overlap";
-      if (a.canUndo() != (steps == 1)) why += " undo button wrong";
+      if (!offers && a.canUndo() != (steps == 1)) why += " undo button wrong";
       if (steps) { a.undoLast(); if (text(root()) != was) why += " undo leaves something"; }
       check(why.empty(), "\"" + m.phrase + "\"" + why + " -> " + said.substr(0, 160));
       if (std::getenv("FN_VERBOSE")) std::printf("  [%s / %s] %s\n    %s\n", m.tab.c_str(), m.section.c_str(), m.phrase.c_str(), said.c_str());
@@ -500,9 +589,73 @@ void skillsTest(const std::string& dir, const std::string& out) {
     said = ask("What does the " + name + " sound like?");
     check(!name.empty() && said.find("I listened to " + name + ",") == 0, "hearing one named track -> " + said.substr(0, 120));
   }
+  auto twice = [&](double within) {  // a track with two notes of a pitch at one place, or a bass note that runs into the next one
+    std::string bad;
+    if (const auto* set = ai->studio->set())
+      for (auto& v : set->v)
+        for (auto& t : listOf(v.song.get("tracks")))
+          for (auto& c : listOf(t.get("clips"))) {
+            const auto ns = notesOf(c);
+            for (size_t i = 0; i < ns.size(); ++i)
+              for (size_t j = 0; j < ns.size(); ++j)
+                if (i != j && ((ns[i].p == ns[j].p && i < j && std::fabs(ns[i].s - ns[j].s) < .05) || (within > 0 && textOf(c.get("name")).rfind("Bass lock", 0) == 0 && ns[j].s >= ns[i].s && ns[i].s + ns[i].l > ns[j].s + within))) bad = v.name + " in " + textOf(t.get("name"));
+          }
+    return bad;
+  };
   ask("Lock bass to kick");
   check(ai->studio->set() && text(root()) != startText, "bass lock gives versions");
+  check(twice(.01).empty(), "no bass note runs into the next one (" + twice(.01) + ")");
   reset();
+  {  // snares a beat apart
+    Edit e(start);
+    const int t = e.addInstrument("drums", "Backbeat");
+    std::vector<GNote> n = hits({1, 2}, 8, 38);
+    for (auto& k : hits({0, 3}, 8, 36)) n.push_back(k);
+    e.addClip(t, 0, 32, "Backbeat", n);
+    s->restore(e.build(), "Backbeat");
+    r.app->arrangement()->edited(true);
+    r.settle();
+    r.app->arrangement()->select({s->tracks[(size_t)t].clips[0].id}, false);
+    ask("Make a B version");
+    check(ai->studio->set() && !ai->studio->set()->v.empty() && twice(0).empty(), "a B version plays no hit twice (" + twice(0) + ")");
+    reset();
+  }
+  {  // the loop begins in the middle of every clip
+    Edit e(start);
+    fm::ObjBuilder l;
+    l.set(fm::key("a"), vNum(16));
+    l.set(fm::key("b"), vNum(32));
+    e.setTop("loopRange", l.build());
+    std::set<std::string> had;
+    for (auto& t : s->tracks) if (!t.clips.empty()) had.insert(t.id);
+    s->restore(e.build(), "Loop later");
+    r.app->arrangement()->edited(true);
+    ask("Arrange my loop");
+    std::string lost;
+    size_t pads = 0;
+    for (auto& t : s->tracks) { if (had.count(t.id) && t.clips.empty()) lost += t.name + " "; if (t.name == "Pads") pads = t.clips.size(); }
+    check(s->endBeat > 64 && lost.empty() && pads > 1, "a clip that began before the loop is arranged too, never lost (empty now: " + lost + ")");
+    reset();
+  }
+  {  // which track
+    const ToolDef* set = ai->skills.tool("set_track");
+    check(set != nullptr, "the tool that sets a track");
+    auto pan = [&](const char* json) { set->run(Json::parse(json)); int at = -1; for (size_t i = 0; i < s->tracks.size(); ++i) if (std::fabs(s->tracks[i].pan) > .01) at = (int)i; while (text(root()) != startText && r.app->arrangement()->undo()) {} return at; };
+    int pads = -1;
+    for (size_t i = 0; i < s->tracks.size(); ++i) if (s->tracks[i].name == "Pads") pads = (int)i;
+    if (set) {
+      check(pan(R"({"track":"Pads","pan":0.5})") == pads, "a track by its name");
+      check(pan(R"({"track":"2","pan":0.5})") == 2 && pan(R"({"track":2,"pan":0.5})") == 2, "by its number, also as text");
+      check(pan(R"({"track":"","pan":0.5})") == -1 && pan(R"({"track":1e30,"pan":0.5})") == -1, "without one nothing changes");
+    }
+  }
+  {  // the export check belongs to the song it measured
+    const std::string said = ask("Export check");
+    s->setBpm(s->bpm + 1);
+    const std::string now = text(root()), fix = ask("Fix the export");
+    check(said.rfind("Export check (", 0) == 0 && fix.find("changed since") != std::string::npos && text(root()) == now, "a check of another song fixes nothing in this one -> " + said.substr(0, 60) + " / " + fix.substr(0, 90));
+    reset();
+  }
   const double end0 = s->endBeat;
   ask("Arrange my loop");
   r.settle(1);
@@ -572,6 +725,77 @@ void talkTest() {
 }
 
 }  // namespace
+
+// ---------------------------------------------------------------- the song's chords and style, read from its tracks
+static void songReadTests() {
+  struct N { double s, l; int p; };
+  auto trk = [](const char* name, const char* preset, const std::vector<N>& ns, double len) {
+    std::vector<pr::Note> v;
+    for (auto& n : ns) { pr::Note x; x.s = n.s; x.l = n.l; x.p = n.p; x.v = .8f; v.push_back(x); }
+    fm::Value clip = fm::emptyObj(), inst = fm::emptyObj(), t = fm::emptyObj();
+    auto put = [](fm::Value& o, const char* k, fm::Value x) { o = fm::objWith(o, fm::key(k), x); };
+    put(clip, "id", fm::Value::str(fm::edits::newId()));
+    put(clip, "start", fm::Value::num(0));
+    put(clip, "len", fm::Value::num(len));
+    put(clip, "notes", song::Song::notesValue(v));
+    put(inst, "preset", fm::Value::str(preset));
+    put(t, "id", fm::Value::str(fm::edits::newId()));
+    put(t, "name", fm::Value::str(name));
+    put(t, "inst", inst);
+    put(t, "clips", fm::makeArr({clip}));
+    return t;
+  };
+  auto open = [](song::Song& s, double bpm, std::vector<fm::Value> tracks) {
+    fm::Value o = fm::objWith(fm::emptyObj(), fm::key("bpm"), fm::Value::num(bpm));
+    o = fm::objWith(o, fm::key("tracks"), fm::makeArr(std::move(tracks)));
+    return s.openValue(o, "read");
+  };
+  // Am F C G, one a bar, then a bar of bare fifths, then a silent bar, then Am
+  std::vector<N> pad, bass, drums;
+  const std::vector<std::vector<int>> ch = {{57, 60, 64}, {53, 57, 60}, {60, 64, 67}, {55, 59, 62}};
+  const int root[4] = {33, 29, 36, 31};
+  for (int b = 0; b < 4; ++b) {
+    for (int p : ch[(size_t)b]) pad.push_back({b * 4.0, 4, p});
+    for (int q = 0; q < 16; ++q) if (q % 4) bass.push_back({b * 4 + q * .25, .25, root[b]});
+  }
+  pad.push_back({16, 4, 57});
+  pad.push_back({16, 4, 64});
+  for (int p : ch[0]) pad.push_back({24, 4, p});
+  for (int i = 0; i < 28; ++i) drums.push_back({(double)i, .25, 36});
+  for (int i = 0; i < 28; ++i) drums.push_back({i + .5, .25, 42});
+  song::Song s;
+  check(open(s, 145, {trk("Pad", "keys", pad, 28), trk("Bass", "sub", bass, 28), trk("Drums", "drums", drums, 28)}), "a song to read opens");
+  const auto c = gen::songChords(s);
+  std::string said;
+  for (auto& k : c) said += pr::chordName(k.r, k.q) + (k.u ? "?" : "") + "@" + std::to_string((int)k.b) + " ";
+  std::printf("   chords: %s\n", said.c_str());
+  check(c.size() == 6 && said == "Am@0 F@4 C@8 G@12 " + pr::chordName(c[4].r, c[4].q) + "?@16 Am@24 ", "the song's chords: four heard clearly, bare fifths marked, the silent bar empty: " + said);
+  check(s.setChords(c, "x") && s.chords().size() == c.size() && s.chords()[4].u && !s.chords()[0].u, "the ? is kept with the song's chord lane");
+  auto style = gen::styleFor(s);
+  check(style.genre == "Psytrance" && style.why == "145 BPM, psy bass", "145 with a psy bass: " + style.genre + " / " + style.why);
+  song::Song h;
+  open(h, 124, {trk("Drums", "drums", drums, 28), trk("Bass", "sub", {{.5, .4, 33}, {1.5, .4, 33}, {2.5, .4, 33}, {3.5, .4, 33}, {4.5, .4, 33}, {5.5, .4, 33}, {6.5, .4, 33}, {7.5, .4, 33}}, 8)});
+  style = gen::styleFor(h);
+  check(style.genre == "House" && style.why == "124 BPM, kick on every beat", "124 with a kick on every beat: " + style.genre + " / " + style.why);
+  check(gen::songChords(*std::make_unique<song::Song>()).empty(), "an empty song has no chords");
+  open(h, 174, {trk("Drums", "drums", {{0, .25, 36}, {2.5, .25, 36}, {4, .25, 36}, {6.5, .25, 36}}, 8)});
+  style = gen::styleFor(h);
+  check(style.genre == "Drum & bass" && style.why == "174 BPM, broken beat", "174 broken: " + style.genre + " / " + style.why);
+  open(h, 90, {trk("Log drum", "sub", {{0, 1, 33}}, 4)});
+  style = gen::styleFor(h);
+  check(style.genre == "Amapiano", "a name in the song says its style: " + style.genre + " / " + style.why);
+  if (const char* p = std::getenv("FN_READ_SONG")) {  // by hand: what a real song gets
+    std::string err;
+    song::Song r;
+    if (r.open(p, err)) {
+      const auto st = gen::styleFor(r);
+      std::printf("   %s: %s (%s)\n   chords:", p, st.genre.c_str(), st.why.c_str());
+      for (auto& k : gen::songChords(r)) std::printf(" %s%s@%g+%g", pr::chordName(k.r, k.q).c_str(), k.u ? "?" : "", k.b / 4 + 1, k.l / 4);
+      std::printf("\n");
+      for (auto& t : r.tracks) { size_t n = 0; for (auto& x : t.clips) n += x.notes.size(); std::printf("     track %s: %zu notes\n", t.name.c_str(), n); }
+    } else std::printf("   cannot open: %s\n", err.c_str());
+  }
+}
 
 // ---------------------------------------------------------------- the Generate window (gen_maker, generate_window)
 static void generateTests(const fs::path& root, const std::string& out) {
@@ -678,7 +902,7 @@ static void generateTests(const fs::path& root, const std::string& out) {
   auto chord = [&](double b, std::vector<int> ps) { for (int p : ps) { pr::Note n; n.s = b; n.l = 4; n.p = p; src.push_back(n); } };
   for (int i = 0; i < 4; ++i) { chord(i * 16, {57, 60, 64}); chord(i * 16 + 4, {53, 57, 60}); chord(i * 16 + 8, {55, 59, 62}); chord(i * 16 + 12, {57, 60, 64}); }
   for (int i = 4; i < 8; ++i) { chord(i * 16, {52, 56, 59}); chord(i * 16 + 4, {57, 61, 64}); chord(i * 16 + 8, {59, 63, 66}); chord(i * 16 + 12, {52, 56, 59}); }
-  const Heard h = hearNotes(src, 0, 0, 128);
+  const gen::Heard h = hearNotes(src, 0, 0, 128);
   const Found f = find(h, 1, false);
   check(f.keys.size() == 32 && f.keys[2].minor && f.keys[2].r == 9 && !f.keys[28].minor && f.keys[28].r == 4, "Match hears the key change (" + keyText(f) + ")");
   check(f.chords.size() == 32 && pr::chordName(f.chords[1].r, f.chords[1].q) == "F" && pr::chordName(f.chords[30].r, f.chords[30].q) == "B", "Match hears a chord per bar");
@@ -702,7 +926,7 @@ static void generateTests(const fs::path& root, const std::string& out) {
     q.start = 0;
     q.len = 16;
     q.lane.clear();
-    Heard hh = hearNotes({src.begin(), src.begin() + 6}, 0, 0, 16);  // it rests in the second half
+    gen::Heard hh = hearNotes({src.begin(), src.begin() + 6}, 0, 0, 16);  // it rests in the second half
     const auto n = make(s, q, &hh);
     check(!n.empty() && inKey(n), std::string("Match makes a ") + mk + " in the key (" + std::to_string(n.size()) + " notes)");
   }
@@ -966,33 +1190,167 @@ static void generateTests(const fs::path& root, const std::string& out) {
   kind("Drums");
   press(g, "Cancel");
   check(!r.win().hasLayer(g) && notes().size() == stored.size() && notes()[0].p == stored[0].p && !on, "the Cancel button puts the clip back as well");
+  {  // what goes away while it plays
+    const auto openClip = ai->bridge.openClip;
+    const auto song = ai->bridge.song;
+    auto clips = [&] { size_t n = 0; for (auto& t : S->tracks) n += t.clips.size(); return n; };
+    ai->bridge.openClip = [] { return std::string(); };
+    const size_t c0 = clips();
+    reopen();
+    press(g, "New take");
+    const size_t c1 = clips();
+    S->setBpm(97);
+    shut();
+    check(c1 == c0 + 1 && clips() == c0 && S->bpm == 97, "a clip it made goes away again at closing, also after another edit (" + std::to_string(c0) + ", " + std::to_string(c1) + ", " + std::to_string(clips()) + ")");
+    reopen();
+    press(g, "New take");
+    ai->bridge.song = []() -> song::Song* { return nullptr; };
+    press(g, "Apply");
+    ai->bridge.song = song;
+    check(true, "Apply after the song was closed does no harm");
+    if (r.win().hasLayer(ai->generateView)) shut();
+    ai->bridge.openClip = openClip;
+  }
   g = ai->openGenerate();
   r.settle();
   check(g == ai->openGenerate() && part(g, "Style: House"), "Generate opens once and keeps its settings");
   r.closeAll();
 }
 
+// Find Instrument (ai/find.h): who explains the marked sound best, with a stand-in for the model; and its file
+void findTest(const fs::path& root) {
+  Audio a;
+  a.sr = 44100;
+  const size_t n = 44100 * 4;
+  for (int c = 0; c < 2; ++c) {
+    a.ch.emplace_back(n, 0.f);
+    for (size_t i = 0; i < n * 3 / 4; ++i) a.ch[(size_t)c][i] = .2f * (float)std::sin(6.283185 * 300 * (double)i / 44100) + .2f * (float)std::sin(6.283185 * 5000 * (double)i / 44100);
+  }
+  auto nr = [](const char* k) { size_t i = 0; while (std::string(instruments()[i].key) != k) ++i; return (int64_t)i; };
+  const int64_t cello = nr("cello"), flute = nr("flute"), horn = nr("french-horn");
+  const ModelRun model = [&](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& r, std::string&) {
+    const int T = (int)x[0].second->shape[1], F = (int)x[0].second->shape[2] / 4;
+    const int64_t who = x[1].second->ints[0];
+    Tensor m;
+    m.shape = {T, F, 2, 2};
+    m.data.assign((size_t)T * (size_t)F * 4, 0.f);
+    for (int t = 0; t < T; ++t)
+      for (int f = 0; f < F; ++f)
+        for (int c = 0; c < 2; ++c) {
+          const double hz = f * 44100.0 / 2048;
+          m.data[((size_t)t * 2 * (size_t)F + 2 * (size_t)f + (size_t)c) * 2] = who == cello ? hz < 1000 : who == flute ? (hz > 1000 ? .5f : 0.f) : who == horn ? (hz > 1000 ? 1.f : 0.f) : 0.f;
+        }
+    r = {std::move(m)};
+    return true;
+  };
+  const std::atomic<bool> no{false}, yes{true};
+  std::vector<Audio> o;
+  std::vector<FoundPart> f;
+  std::string err;
+  const bool high = findInstruments(model, a, {1, 2, 4000, 6000}, o, f, nullptr, no, err);
+  check(instruments().size() == 53 && high && f.size() == 2 && f[0].key == "french-horn" && f[0].share > .99 && f[1].key == "flute" && std::fabs(f[1].share - .75) < .01,
+        "Find Instrument: the one that explains the marked sound comes first, others after it, the silent ones not at all");
+  double want = 0, off = 0;
+  for (size_t i = 22050; high && i < 88200; ++i) {
+    const double w = .2 * std::sin(6.283185 * 5000 * (double)i / 44100);
+    want += w * w;
+    off += (o[0].ch[1][i] - w) * (o[0].ch[1][i] - w);
+  }
+  check(high && o.size() == 2 && o[0].frames() == n && off < want * 1e-3, "and it is heard alone, in its place");
+  check(findInstruments(model, a, {1, 2, 200, 400}, o, f, nullptr, no, err) && f.size() == 1 && f[0].key == "cello", "another mark in the same seconds finds another instrument");
+  check(!findInstruments(model, a, {3.5, 3.9, 200, 400}, o, f, nullptr, no, err) && err.find("nothing sounds") == 0 &&
+        !findInstruments(model, a, {1, 2, 200, 400}, o, f, nullptr, yes, err) && err == "stopped", "a silent mark says so, and Stop ends it");
+  check(findFrom({20, 22, 0, 0}, 60) > 15.9 && findFrom({20, 22, 0, 0}, 60) < 16.1 && findFrom({1, 2, 0, 0}, 60) == 0 && findFrom({59, 60, 0, 0}, 60) > 50 && findFrom({1, 2, 0, 0}, 4) == 0, "it listens to the ten seconds around the mark, inside the sound");
+  const fs::path bad = root / "find-bad";
+  fs::create_directories(bad);
+  std::ofstream(bad / "all53.ckpt") << "not a model";
+  check(!unpackAll((bad / "all53.ckpt").string(), (bad / "stems").string(), no, err) && err.find("damaged") != std::string::npos, "a damaged model file is said: " + err);
+  SplitWant w;
+  w.key = "find";
+  ModelStore store((bad / "none").string(), nullptr);
+  double mb = 0;
+  check(!StemSplitter(store, "linux-x64").ready(w, &mb) && mb > 1300 && stemModel("one:cello") && stemModel("one:cello")->ns == 1 && !stemModel("one:nobody"), "its one big download is said before");
+  fs::remove_all(bad);
+}
+
 // Unmix (ai/unmix.h): the order, parts that add up to the song, and a split beside the app that can never take it down
 void unmixTest(const std::string&, const fs::path& root) {
   using V = std::vector<int>;
-  check(unmixOrder(1, true) == V{kHorns, kVocals, kDrums, kBass, kGuitar, kPiano, kOther} &&
-        unmixOrder(1, false) == V{kVocals, kDrums, kBass, kGuitar, kPiano, kHorns, kOther}, "Sax & Brass first puts them at the top of the list, else after the band");
-  auto models = [](const std::vector<bool>& keep, int q, bool first) { std::string s; for (auto& k : unmixPlan(keep, q, first)) s += k.model + (k.mean ? "+ " : " "); return s; };
-  check(models({}, 0, false) == "n6 wind " && models({}, 1, false) == "sw6 wind " && models({}, 1, true) == "wind sw6 " && models({}, 2, true) == "wind sw6 vox+ " && models({}, 2, false) == "sw6 wind sw6 vox+ ",
-        "Fast, Balanced and High use their own models: " + models({}, 2, false));
-  check(models({false, true, false, false, false, false, true}, 1, false) == "sw6 " && models({false, true, false, false, false, false, true}, 2, false) == "sw6 " &&
-        models({false, false, false, false, false, false, true}, 1, true).empty() && models({false, false, false, false, false, true, false}, 1, true) == "wind ", "parts that are not ticked cost no work");
+  check(unmixOrder() == V{kSynth, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kHorns, kStrings, kOther} &&
+            unmixOrder({kHorns, kVocals, kSnare, kHorns, 99}) == V{kSynth, kHorns, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kStrings, kOther},
+        "the usual order has the horns after the band, the kit under Drums; an own order keeps every part, and Other last");
+  auto models = [](const std::vector<bool>& keep, int q, const V& order) { std::string s; for (auto& k : unmixPlan(keep, q, order)) s += k.model + " "; return s; };
+  const V first{kHorns, kVocals, kDrums, kBass, kGuitar, kPiano};
+  check(models({}, 0, {}) == "n6 wind " && models({}, 1, {}) == "sw6 wind " && models({}, 1, first) == "wind sw6 " && models({}, 2, first) == "wind fis sw6 " && models({}, 2, {}) == "sw6 wind fis sw6 ",
+        "Fast, Balanced and High use their own models: " + models({}, 2, {}));
+  check(models({false, true, false, false, false, false, true}, 1, {}) == "sw6 " && models({false, true, false, false, false, false, true}, 2, {}) == "fis " &&
+        models({false, false, false, false, false, false, true}, 1, first).empty() && models({false, false, false, false, false, true, false}, 1, first) == "sw6 wind ", "parts that are not ticked cost no work of their own");
+  {  // drums moved to the top: alone first, the rest of the band in one pass without them, the horns without both
+    const auto p = unmixPlan({}, 1, {kDrums, kVocals, kBass, kGuitar, kPiano, kHorns});
+    check(p.size() == 3 && p[0].parts == V{kDrums} && p[0].minus.empty() && p[1].parts == V{kVocals, kBass, kGuitar, kPiano} && p[1].minus == V{kDrums} &&
+          p[2].model == "wind" && p[2].minus == V{kDrums, kVocals, kBass, kGuitar, kPiano}, "a part that is moved up is taken out before the others hear the song");
+    const auto q = unmixPlan({}, 1, {kVocals, kHorns, kDrums, kBass, kGuitar, kPiano});
+    check(q.size() == 3 && q[1].parts == V{kHorns} && q[1].minus == V{kVocals} && q[2].minus == V{kVocals, kHorns}, "the horns between the vocals and the band");
+    check(unmixPlan({}, 2, {kVocals, kDrums, kBass, kGuitar, kPiano, kHorns}).size() == 4, "the usual order given by hand is the usual plan");
+  }
+  {  // kick and snare come out of Drums, strings out of the same pass as the horns
+    std::vector<bool> k(kUnmixParts, false);
+    k[kKick] = k[kSnare] = true;
+    const auto p = unmixPlan(k, 1);
+    check(p.size() == 2 && p[0].parts == V{kDrums} && p[1].parts == V{kKick, kSnare} && p[1].from == kDrums && p[1].minus.empty(), "the kit: the drums first, then kick and snare out of them");
+    k.assign(kUnmixParts, true);
+    const auto q = unmixPlan(k, 2);
+    check(q.size() == 6 && q[0].parts == V{kSynth} && q[0].minus.empty() && q[1].minus == V{kSynth} && q[2].parts == V{kHorns, kStrings} && std::count(q[2].minus.begin(), q[2].minus.end(), (int)kSynth) == 1 &&
+          q[3].model == "fis" && q[3].minus == V{kHorns, kStrings, kSynth} && q[5].from == kDrums, "all twelve in High: the synth first, or piano and guitar take it");
+    SplitWant w;
+    w.keep = k;
+    check(modelsFor(w).size() == 7 && modelsFor(w)[0]->key == "synth" && modelsFor(w)[2]->key == "wind", "each instrument has a file of its own");
+    {  // the work looks for each half of an instrument where unpacking puts it
+      const fs::path place = root / "models-paths";
+      fs::remove_all(place);
+      ModelStore store(place.string(), nullptr);
+      const StemModel &wind = *stemModel("wind"), &kick = *stemModel("kick");
+      std::map<std::string, std::string> at;
+      for (auto& [k, p] : modelPaths(store, {&wind, &kick, stemModel("sw6")})) at[k] = p;
+      auto lay = [&](const std::string& name, size_t n) {
+        fs::create_directories(fs::path(name).parent_path());
+        std::ofstream(name).put('x');
+        fs::resize_file(name, n);
+      };
+      lay(at["trunk"] + "/trunk.bin", 52657544);
+      lay(at["trunk"] + "/trunk.onnx", 9);
+      lay(at["kick"] + "/head.bin", 24729616);
+      lay(at["kick"] + "/head.onnx", 9);
+      check(at.size() == 4 && haveModel(store, kick) && !haveModel(store, wind), "what instruments share is looked for where it is put: " + at["trunk"]);
+      fs::remove_all(place);
+    }
+  }
   { SplitWant w; w.quality = 2; check(modelsFor(w).size() == 3, "a model that works twice is downloaded once"); }
   // stand-in models: each gives a fixed share of what it hears, so the outcome is known
   Audio in = tone(220, 9, .4, 44100, 1500);
   for (size_t i = 0; i < in.frames(); ++i) in.ch[1][i] *= .6f;
   std::vector<std::string> opened;
-  const ModelOpen open = [&](const StemModel& m, std::string&) -> ModelRun {
+  const ModelOpen open = [&](const StemModel& m, const std::vector<bool>& keep, std::string&) -> ModelRun {
     opened.push_back(m.key);
-    return [&m](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string&) {
+    return [&m, want = std::count(keep.begin(), keep.end(), true)](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string&) {
       if (m.wind) {  // a mask of a quarter
         Tensor t = *x[0].second;
         for (size_t i = 0; i < t.data.size(); i += 2) { t.data[i] = .25f; t.data[i + 1] = 0; }
+        o.assign((size_t)want, t);  // one for each instrument that is asked for
+        return true;
+      }
+      if (m.fission) {
+        Tensor t;
+        {  // a mask of a tenth for every stem and both channels
+          const size_t n = x[0].second->count() / 4;
+          double q[4] = {};  // the song's right side is .6 of its left: real and imaginary of one side stand together
+          for (size_t i = 0; i < 4 * n; ++i) q[i / n] += (double)x[0].second->data[i] * x[0].second->data[i];
+          const bool sides = q[0] + q[1] > 0 && std::fabs((q[2] + q[3]) / (q[0] + q[1]) - .36) < 1e-3;
+          const bool right = x[1].first == "mel" && x[1].second->shape == std::vector<int64_t>{1, 800, 128} && sides;
+          t.shape = {1, 16, x[0].second->shape[2], x[0].second->shape[3]};
+          t.data.assign(16 * n, 0.f);
+          if (right) std::fill(t.data.begin(), t.data.begin() + (long)(8 * n), .1f);
+        }
         o = {t};
         return true;
       }
@@ -1024,6 +1382,36 @@ void unmixTest(const std::string&, const fs::path& root) {
     w.keep[kHorns] = true;
     o.clear();
     check(runSplit(w, in, open, o, [](int, int, double) {}, no, err) && std::fabs(share(kHorns) - .125) < 1e-3 && o[kVocals].ch.empty() && o[kDrums].ch.empty(), "only the horns: as clean, and the band stays in Other");
+  }
+  {  // own order, in sound: drums first (a tenth), then vocals a tenth of the nine that are left; every part still adds up
+    std::vector<Audio> o;
+    SplitWant w;
+    w.order = {kDrums, kVocals, kBass, kGuitar, kPiano, kHorns};
+    const bool ok = runSplit(w, in, open, o, [](int, int, double) {}, no, err);
+    auto share = [&](int part) { double a = 0, b = 0; for (size_t i = 44100; i < in.frames() - 44100; ++i) { a += (double)o[(size_t)part].ch[1][i] * in.ch[1][i]; b += (double)in.ch[1][i] * in.ch[1][i]; } return a / b; };
+    check(ok && std::fabs(share(kDrums) - .1) < 1e-3 && std::fabs(share(kVocals) - .09) < 1e-3 && std::fabs(share(kHorns) - .25 * (1 - .1 - 4 * .09)) < 1e-3, "own order: each pass hears the song without the parts above it " + err);
+  }
+  {  // what Stem Fission listens to, against the numbers of Meta's own code (the middle and both ends)
+    std::vector<float> x(44100);
+    for (int i = 0; i < 44100; ++i) { const double t = i / 44100.; x[(size_t)i] = (float)(.3 * std::sin(2 * M_PI * 220 * t) + .1 * std::sin(2 * M_PI * (500 * t + 3000 * t * t))); }
+    const auto m = fissionMel(x.data(), x.size());
+    const struct { int t, b; double v; } want[] = {{0, 5, 1.9825997}, {0, 90, -1.0614891}, {50, 7, 2.5550613}, {50, 70, -3.6670433}, {99, 3, 1.6857418}, {99, 100, -.8760442}};
+    double off = m.size() == 12800 ? 0 : 9;
+    for (auto& w : want) if (off < 9) off = std::max(off, std::fabs(m[(size_t)w.t * 128 + (size_t)w.b] - w.v));
+    check(off < 1e-3, "Stem Fission hears the song as it does in Meta's own program, off by " + std::to_string(off));
+  }
+  {  // the kit, in sound: drums a tenth of the song, kick and snare a quarter of the drums each, Drums keeps the other half
+    std::vector<Audio> o;
+    SplitWant w;
+    w.keep.assign(kUnmixParts, false);
+    w.keep[kDrums] = w.keep[kKick] = w.keep[kSnare] = w.keep[kStrings] = true;
+    const bool ok = runSplit(w, in, open, o, [](int, int, double) {}, no, err);
+    auto share = [&](int part) { double a = 0, b = 0; for (size_t i = 44100; i < in.frames() - 44100; ++i) { a += (double)o[(size_t)part].ch[1][i] * in.ch[1][i]; b += (double)in.ch[1][i] * in.ch[1][i]; } return a / b; };
+    check(ok && std::fabs(share(kKick) - .025) < 1e-3 && std::fabs(share(kSnare) - .025) < 1e-3 && std::fabs(share(kDrums) - .05) < 1e-3 && std::fabs(share(kStrings) - .125) < 1e-3 && o[kToms].ch.empty() && o[kHorns].ch.empty(),
+          "kick and snare are taken out of Drums, and all still add up " + err);
+    w.keep[kDrums] = false;
+    o.clear();
+    check(runSplit(w, in, open, o, [](int, int, double) {}, no, err) && std::fabs(share(kKick) - .025) < 1e-3 && o[kDrums].ch.empty(), "only the kick: what is left of the drums stays in Other");
   }
   // memory: the rule, and what this computer says
   const uint64_t G = 1ull << 30;
@@ -1340,6 +1728,7 @@ int main(int argc, char** argv) {
     check(e < 1e-4, "STFT -> iSTFT gives the input back (max error " + std::to_string(e) + ")");
   }
   unmixTest(argv[0], root);
+  findTest(root);
   check(stemModels().size() == 7 && stemModel("n4") && stemModel("kar") && stemModel("quick"), "seven stem choices in the drop-down");
   {
     const StemModel& m = *stemModel("n4");
@@ -1499,6 +1888,7 @@ int main(int argc, char** argv) {
     }
     SongKey sk = songKeyFromNotes({{57, 1}, {60, 1}, {64, 1}, {57, 1}, {59, 1}, {60, 2}, {62, 1}, {64, 2}, {65, 1}, {67, 1}, {69, 2}}, 120);
     check(sk.root >= 0, "song key from its notes: " + keyName(sk.root, sk.mode));
+    if (loop) { SongKey none = sk; none.bpm = 0; check(SampleLibrary::fits(loop->a, none).tempo == -1, "Fits this song: no tempo, no answer about it"); }
     if (loop) { Fit f = SampleLibrary::fits(loop->a, sk); check(f.tempo == 1, "Fits this song: the 120 BPM loop matches (" + f.why + ")"); }
     SampleLibrary back;
     back.load(lib.save());
@@ -1544,6 +1934,8 @@ int main(int argc, char** argv) {
     check(!std::memcmp(hd, "MThd", 4), "MIDI file header");
   }
 
+  songReadTests();
+  if (std::getenv("FN_READ_SONG")) return gFails ? 1 : 0;
   generateTests(root, out);
 
   // ---- Sing to notes
@@ -1562,7 +1954,76 @@ int main(int argc, char** argv) {
     check(n.size() >= 3 && n[0].p == 60 && n[n.size() - 1].p == 67, "Sing to notes: C E G heard (" + ps + ")");
   }
 
+  {  // how loud it was sung is heard too
+    Audio a;
+    a.sr = 44100;
+    a.ch.assign(1, {});
+    for (double g : {.0316, .5}) {
+      for (size_t i = 0; i < 44100 / 2; ++i) a.ch[0].push_back((float)(g * std::sin(2 * kPi * 440 * i / 44100)));
+      for (size_t i = 0; i < 8820; ++i) a.ch[0].push_back(0);
+    }
+    const auto n = singToNotes(a, 120);
+    check(n.size() >= 2 && n.front().v < .5 && n.back().v > .7, "Sing to notes: a quiet note stays quiet (" + (n.empty() ? "none" : std::to_string(n.front().v) + ", " + std::to_string(n.back().v)) + ")");
+  }
+  check(spreadOf(Audio{}) == 0 && !rideOf(Audio{}, .5, 6).ok, "a file with nothing in it has no loudness range");
+
   // ---- assistant with a fake AI
+  {  // cancelled work stays cancelled, whatever is given after it
+    Jobs jobs(2);
+    std::atomic<bool> in{false}, go{false}, a{false}, b{true};
+    jobs.run([&](Jobs::Cancel c) -> std::function<void()> { in = true; while (!go) std::this_thread::yield(); a = c.load(); return nullptr; });
+    while (!in) std::this_thread::yield();
+    jobs.cancelAll();
+    jobs.run([&](Jobs::Cancel c) -> std::function<void()> { b = c.load(); return nullptr; });
+    go = true;
+    jobs.wait();
+    check(a && !b, "jobs: what was cancelled stays so when new work comes, and the new work runs");
+  }
+  {  // an answer that comes after Stop or Clear, and Undo in the song before Undo in the assistant
+    struct SlowHttp : FakeHttp {
+      std::atomic<int> let{0}, out{0};
+      HttpResponse send(const HttpRequest& q) override { const int n = ++out; while (let < n) std::this_thread::yield(); return FakeHttp::send(q); }
+    } http;
+    MemoryKeyStore keys;
+    Jobs jobs(1);
+    Skills sk;
+    int steps = 1, undone = 0;
+    Skill k;
+    k.id = "t";
+    k.tools.push_back({"do_it", "x", Json::object(), [&](const Json&) { ++steps; return std::string("did"); }});
+    sk.add(k);
+    Assistant as(&http, &keys, jobs, sk);
+    as.undoSteps = [&] { return (size_t)steps; };
+    as.undo = [&] { --steps; ++undone; return true; };
+    as.setKey("sk-ant-api03-" + std::string(40, 'a'));
+    const std::string tool = R"({"content":[{"type":"tool_use","id":"1","name":"do_it","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}})",
+                      two = R"({"content":[{"type":"text","text":"second"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}})";
+    auto until = [&](auto f) { for (int i = 0; i < 2000 && !f(); ++i) { jobs.pump(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); } };
+    http.answers = {tool, two};
+    as.send("first");
+    until([&] { return http.out == 1; });
+    as.stop();
+    as.send("second");
+    http.let = 100;
+    jobs.wait();
+    check(steps == 1 && as.messages().back().text == "second", "an answer to a stopped question is not read, the next question gets its own");
+    http.let = http.out.load();
+    http.answers = {tool, two};
+    as.send("third");
+    until([&] { return http.out == 3; });
+    as.clear();
+    check(!as.busy(), "Clear ends the thinking too");
+    http.let = 100;
+    jobs.wait();
+    check(steps == 1 && as.messages().empty(), "and its answer changes nothing afterwards");
+    http.answers = {tool, two};
+    as.send("fourth");
+    until([&] { return !as.busy(); });
+    const bool could = steps == 2 && as.canUndo();
+    --steps;  // Undo in the song
+    const bool took = as.undoLast();
+    check(could && !took && undone == 0 && steps == 1, "undone in the song already: the assistant's Undo takes nothing else back");
+  }
   {  // a job being picked up counts as busy: otherwise the pump stops and its result never arrives (a stuck Split, 22 Dec)
     Jobs jobs(2);
     int missed = 0;
@@ -1682,6 +2143,84 @@ int main(int argc, char** argv) {
     check(as.held() == 0 && as.helper() == 0, "team: a second press lets go");
     as.hold((int)team().size());
     check(as.held() == 0, "team: a place that is not there cannot be held");
+  }
+
+  // ---- Fortuan's own model: its commands on a made-up song, the self-test cases, and the helper with a fake server
+  {
+    const fm::Value song = ownTestSong();
+    std::vector<std::string> ids;
+    const std::string state = ownState(song, ids);
+    check(ids.size() == 5 && state.rfind("{\"groups\": {}, \"key\": ", 0) == 0 && state.find("\"volume\": -3") != std::string::npos,
+          "own model: the song is written as it learned it");
+    check(state.find("\"mid_freq\": ") != std::string::npos && state.find("\"decay\": ") != std::string::npos, "own model: device dials are listed");
+    for (const OwnCase& c : ownCases()) {
+      const std::string right = c.right == "ask" ? R"([{"tool":"ask","question":"Which?"}])" : c.right;
+      check(ownRight(song, c, right), "own model: right calls pass: " + c.request);
+      check(!ownRight(song, c, R"([{"tool":"set_tempo","bpm":99}])"), "own model: wrong calls fail: " + c.request);
+    }
+    Json calls;
+    check(ownParse("```json\n[{\"tool\":\"mute\",\"track\":\"vocal\",\"on\":true}]\n```", calls) && ownRun(song, calls, ids).did.size() == 1,
+          "own model: a track by name, the list inside other text");
+    check(!ownParse("sure!", calls), "own model: no list is no answer");
+    ownParse(R"([{"tool":"set_volume","track":9,"db":-3},{"tool":"set_param","track":2,"device":"EQ","param":"low_gain","value":3}])", calls);
+    const OwnDone d = ownRun(song, calls, ids);
+    check(d.missed.size() == 1 && d.did.size() == 1 && !d.song.sameNode(song), "own model: what cannot be done is said, the rest is done");
+    std::vector<std::string> i2;
+    check(ownState(d.song, i2).find("\"low_gain\": 3") != std::string::npos, "own model: the EQ's low shelf moved");
+    ownParse(R"([{"tool":"duplicate_clip","track":3,"clip":"A","times":2}])", calls);
+    check(ownState(ownRun(song, calls, ids).song, i2).find("\"C\": {\"end_bar\": 24") != std::string::npos, "own model: two more copies of the clip");
+    {  // bars are the song's own: three beats long in 3/4, and the ruler's numbers after a change
+      auto with = [&](const char* json) { Edit x(song); fm::Value v; std::string bad; fm::json::read(json, v, bad); for (const char* k : {"sigN", "sigD", "sigs"}) if (!v.get(k).isNull()) x.setTop(k, v.get(k)); return x.build(); };
+      auto looped = [&](const fm::Value& s) { Json l; ownParse(R"([{"tool":"set_loop","start_bar":5,"end_bar":8}])", l); return ownRun(s, l, ids).song; };
+      const fm::Value waltz = looped(with(R"({"sigN":3,"sigD":4})")), turns = looped(with(R"({"sigN":4,"sigD":4,"sigs":[{"b":8,"n":3,"d":4}]})"));
+      auto at = [](const fm::Value& s, const char* k) { return s.get("loopRange").get(k).num(); };
+      check(at(waltz, "a") == 12 && at(waltz, "b") == 24, "own model: bars 5 to 8 in 3/4 are beats 12 to 24");
+      check(at(turns, "a") == 14 && at(turns, "b") == 26, "own model: and follow a change to 3/4 at bar 3");
+      const std::string w = ownState(waltz, i2);
+      check(w.find("\"loop\": [5, 8]") != std::string::npos && w.find("\"end_bar\": 11") != std::string::npos, "own model: it reads the same bars");
+    }
+    {  // a copy never lands on a clip it was not told about: it reads only the first eight
+      Edit x(song);
+      for (int k = 1; k < 9; ++k) x.addClip(2, k * 32, 32, "Lead", {{0, 1, 60, .8}});
+      const fm::Value nine = x.build();
+      Json l;
+      ownParse(R"([{"tool":"duplicate_clip","track":3,"clip":"H","times":1}])", l);
+      const OwnDone o = ownRun(nine, l, ids);
+      check(o.did.empty() && o.missed.size() == 1, "own model: no copy over the ninth clip");
+    }
+#if !defined(_WIN32)
+    Jobs jobs(1);
+    FakeHttp http;
+    http.answers = {"{}", R"({"choices":[{"message":{"content":"[{\"tool\":\"set_tempo\",\"bpm\":145}]"}}]})"};
+    Brain brain(jobs, &http, (root / "brain").string());
+    brain.program = {"/bin/sh", "-c", "sleep 30", "x"};
+    std::string said, err = "none";
+    brain.ask("Song state: {}\nRequest: faster", [&](std::string a, std::string e, double) { said = a; err = e; });
+    jobs.wait();
+    check(err.empty() && said.find("145") != std::string::npos, "own model: helper started, asked, answered (" + err + ")");
+    bool keyed = false;
+    if (http.seen.size() == 2) for (auto& h : http.seen[1].headers) keyed |= h.first == "Authorization" && h.second.size() > 30;
+    check(keyed && http.seen[1].url.rfind("http://127.0.0.1:", 0) == 0, "own model: only on this computer, behind a key");
+    check(brain.running(), "own model: the helper stays for the next question");
+    brain.unload();
+    check(!brain.running(), "own model: and ends when told");
+    // a helper that cannot run (no memory, a broken file, its port taken) is noticed at once, and the next question starts a new one
+    FakeHttp silent;
+    Brain dead(jobs, &silent, (root / "brain").string());
+    dead.program = {"/bin/sh", "-c", "exit 1", "x"};
+    err = "none";
+    dead.ask("Song state: {}\nRequest: faster", [&](std::string, std::string e, double) { err = e; });
+    for (int i = 0; i < 500 && err == "none"; ++i) { jobs.pump(); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    check(err == "Model stopped while loading" && !dead.running(), "own model: a helper that ends by itself is noticed within 5 s (" + err + ")");
+    dead.unload();
+    jobs.wait();
+    dead.program = {"/bin/sh", "-c", "sleep 30", "x"};
+    silent.answers = {"{}", R"({"choices":[{"message":{"content":"[]"}}]})"};
+    err = "none";
+    dead.ask("Song state: {}\nRequest: faster", [&](std::string, std::string e, double) { err = e; });
+    jobs.wait();
+    check(err.empty() && dead.running(), "own model: and the next question starts it again (" + err + ")");
+#endif
   }
 
   // ---- the app's screens
@@ -1853,8 +2392,8 @@ int main(int argc, char** argv) {
         for (auto k : {PointerEvent::Move, PointerEvent::Down, PointerEvent::Up}) { e.kind = k; w.pointer(e); r.settle(0.1); }
       };
       auto open = [&](const std::string& button) { click(part(g, button)); r.settle(); return w.hasLayer(g) && w.topLayer() != g ? w.topLayer() : nullptr; };
-      ui::View* m = open("Style: House");
-      check(m && part(g, "Style: House"), "Generate stays open while the Genre menu is open");
+      ui::View* m = open("Style: ");
+      check(m && part(g, "Style: "), "Generate stays open while the Genre menu is open");
       r.shot("generate-genre-menu");
       click(m ? part(m, "Phonk") : nullptr);
       check(m && w.topLayer() == g && part(g, "Style: Phonk"), "picking Phonk closes only the menu, and Generate shows Phonk");
@@ -1886,7 +2425,7 @@ int main(int argc, char** argv) {
     ui::View* sp = ai->openSplit((root / "song.wav").string());
     r.settle();
     r.shot("split");
-    {  // Unmix: the switch moves Sax & Brass to the top, row by row, and only Other needs no model
+    {  // Unmix: a drag moves Sax & Brass to the top, row by row, and only Other needs no model
       std::function<ui::View*(ui::View*, const std::function<bool(ui::View*)>&)> first = [&](ui::View* v, const std::function<bool(ui::View*)>& is) -> ui::View* {
         if (v->hidden()) return nullptr;
         if (is(v)) return v;
@@ -1896,11 +2435,28 @@ int main(int argc, char** argv) {
       auto starts = [](std::string s) { return [s](ui::View* v) { return v->describe().rfind(s, 0) == 0; }; };
       auto click = [&](float x, float y) { r.app->pointer({PointerEvent::Down, x, y, 0, 1, 0}); r.app->pointer({PointerEvent::Up, x, y, 0, 1, 0}); };
       ui::View* list = first(sp, starts("unmix parts"));
-      ui::View* sw = first(sp, [](ui::View* v) { return v->tip.rfind("Try this when a sax", 0) == 0; });
-      check(list && sw && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Unmix opens with its seven parts, the horns after the band");
-      const SkRect s = sw->winRect(), l = list->winRect();
-      click(s.centerX(), s.centerY());
-      check(list->describe() == "unmix parts: Sax & Brass, Vocals, Drums, Bass, Guitar, Piano, Other,", "the switch puts Sax & Brass first: " + list->describe());
+      ui::View* usual = first(sp, starts("Usual order"));
+      check(list && !usual && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Unmix opens with its seven parts, the horns after the band");
+      const SkRect l = list->winRect();
+      auto drag = [&](int from, int to, bool drop) {
+        const float x = l.left() + 100, a = l.top() + 25.f * from + 12, b = l.top() + 25.f * to + 12;
+        r.app->pointer({PointerEvent::Down, x, a, 0, 1, 0});
+        for (int k = 1; k <= 6; ++k) { r.app->pointer({PointerEvent::Move, x, a + (b - a) * k / 6, 0, 1, 0}); r.frame(); }
+        if (!drop) { r.settle(); r.shot("split-drag"); }
+        r.app->pointer({PointerEvent::Up, x, b, 0, 1, 0});
+      };
+      drag(6, 0, true);
+      check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Other cannot be dragged, and a drag ticks nothing off");
+      drag(0, 6, true);
+      check(list->describe() == "unmix parts: Drums, Bass, Guitar, Piano, Sax & Brass, Vocals, Other,", "nothing goes under Other: " + list->describe());
+      r.settle(1);
+      usual = first(sp, starts("Usual order"));
+      check(usual != nullptr && first(sp, starts("Own order: 3 passes")) != nullptr, "an own order says how many passes it takes");
+      if (usual) static_cast<ui::Button*>(usual)->onClick();
+      check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other," && !first(sp, starts("Usual order")), "Usual order puts them back");
+      r.settle(1);
+      drag(5, 0, false);
+      check(list->describe() == "unmix parts: Sax & Brass, Vocals, Drums, Bass, Guitar, Piano, Other,", "dragged to the top, Sax & Brass come first: " + list->describe());
       const double was = r.now;
       while (r.now < was + .1) r.frame();
       check(r.app->needsFrame(r.now + 1 / 60.0), "the rows are on their way");
@@ -1926,6 +2482,37 @@ int main(int argc, char** argv) {
       r.settle();
       check(!list->parent()->hidden() && go->describe() == "Split", "Split again brings them back");
       ai->lastSplitInfo.clear();
+      {  // the parts that start unticked: shown by More, the kit goes where Drums goes
+        ui::View* more = first(sp, starts("More: kick"));
+        if (auto* u = first(sp, starts("Usual order"))) static_cast<ui::Button*>(u)->onClick();
+        r.settle(1);
+        const SkRect a = list->winRect();
+        for (int i = 0; i < 6; ++i) click(a.left() + 100, a.top() + 25 * i + 12);
+        const float h7 = list->bounds().height();
+        if (more) static_cast<ui::Button*>(more)->onClick();
+        r.settle(1);
+        check(more && more->hidden() && list->bounds().height() == h7 + 5 * 25 && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "More shows five more parts, unticked");
+        const SkRect b = list->winRect();
+        click(b.left() + 120, b.top() + 25 * 3 + 12);
+        check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is ticked: " + list->describe());
+        r.shot("split-more");
+        auto drag2 = [&](int from, int to) {
+          const float x = b.left() + 120, at = b.top() + 25.f * from + 12, end = b.top() + 25.f * to + 12;
+          r.app->pointer({PointerEvent::Down, x, at, 0, 1, 0});
+          for (int k = 1; k <= 6; ++k) { r.app->pointer({PointerEvent::Move, x, at + (end - at) * k / 6, 0, 1, 0}); r.frame(); }
+          r.app->pointer({PointerEvent::Up, x, end, 0, 1, 0});
+        };
+        drag2(3, 0);
+        check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "the kit stays under Drums");
+        r.settle(1);
+        drag2(2, 0);
+        check(list->describe() == "unmix parts: Drums, Kick, Vocals, Bass, Guitar, Piano, Sax & Brass, Other,", "Drums take their kit along: " + list->describe());
+        r.settle(1);
+        if (auto* u = first(sp, starts("Usual order"))) static_cast<ui::Button*>(u)->onClick();
+        r.settle(1);
+        click(b.left() + 120, b.top() + 25 * 3 + 12);
+        check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is off again");
+      }
     }
     // pick Quick and run it through the screen's own button path
     {
@@ -1983,6 +2570,24 @@ int main(int argc, char** argv) {
         button(3)->onClick();
         r.settle(mixA.seconds() / 2 + .3);
         check(button(3)->describe() == "▶", "at its end it stops by itself");
+        {  // two results: the one before (only Other, from Unmix) against this one
+          auto* two = static_cast<frame::SegRow*>(r.find(sp, "choice result"));
+          check(two && two->value() == "new", "after a second split both results are there, the new one shown");
+          button(0)->onClick();
+          r.settle(.5);
+          const int p1 = en.previewsPlayed;
+          if (two) two->pick("last");
+          r.waitJobs();
+          check(!r.find(sp, "lane Drums") && r.find(sp, "lane Other") && en.previewsPlayed == p1 + 1 && en.previewAt > .3 && button(0)->describe() == "■",
+                "the last result goes on from the same place (" + std::to_string(en.previewAt) + " s)");
+          r.shot("split-compare");
+          two = static_cast<frame::SegRow*>(r.find(sp, "choice result"));
+          check(two && two->value() == "last", "and the switch says which one it is");
+          if (two) two->pick("new");
+          r.waitJobs();
+          check(r.find(sp, "lane Drums") && button(0)->describe() == "■", "back to the new one");
+          button(0)->onClick();
+        }
         for (size_t i = 1; i < 5; ++i) if (!toggle(i)->on()) { toggle(i)->setOn(true); toggle(i)->onChange(true); }
         // two of the four, then all of them
         for (size_t i : {2, 4}) { toggle(i)->setOn(false); toggle(i)->onChange(false); }
@@ -2079,11 +2684,34 @@ int main(int argc, char** argv) {
   talkTest();
   skillsTest((root / "skills").string(), out);
 
+  {  // speech: the picture of the sound and the words from their ids (the model itself is below, and in lessons_test)
+    const std::vector<float> mel = speechMel(mono(tone(1000, 1, .5, 16000)));
+    check(mel.size() == (size_t)kSpeechMels * kSpeechFrames, "speech: 80 x 3000");
+    auto at = [&](int m, int t) { return mel[(size_t)m * kSpeechFrames + (size_t)t]; };
+    int loud = 0;
+    for (int m = 1; m < kSpeechMels; ++m) if (at(m, 50) > at(loud, 50)) loud = m;
+    check(loud > 25 && loud < 30 && at(loud, 50) > at(loud, 2000) + 1.9f, "speech: 1 kHz in its band, silence after it (" + std::to_string(loud) + ")");
+    const auto v = speechVocab(R"({"What":0,"\u0120is":1,"\u0120Mute":2,"?":3,"<|endoftext|>":50257})");
+    check(v.size() == 4 && speechText({0, 1, 2, 3, 50257}, v) == "What is Mute?", "speech: the words from their ids");
+  }
+
   // ---- optional: a real model through ONNX Runtime
+  // FN_SPEECH_DIR = a models folder holding whisper-base-q8 (speech.h), FN_SPEECH_WAV = somebody asking a question
   if (const char* lib = std::getenv("FN_ORT_LIB")) {
     std::string err;
     OnnxRuntime* rt = OnnxRuntime::load(lib, err);
     check(rt != nullptr, "ONNX Runtime loads (" + (rt ? rt->version() : err) + ")");
+    if (const char* dir = std::getenv("FN_SPEECH_DIR"); rt && dir && std::getenv("FN_SPEECH_WAV")) {
+      ModelStore store(dir, nullptr);
+      Speech speech(store, "linux-x64");
+      Audio in;
+      readWav(std::getenv("FN_SPEECH_WAV"), in, err);
+      std::string said;
+      const auto t0 = std::chrono::steady_clock::now();
+      const bool ok = speech.hear(in, said, nullptr, no, err);
+      std::printf("     heard in %d ms: \"%s\"\n", (int)ms(t0), said.c_str());
+      check(ok && !said.empty(), "Whisper reads it " + err);
+    }
     const char* model = std::getenv("FN_STEM_MODEL");
     const char* wav = std::getenv("FN_STEM_WAV");
     if (rt && model && wav) {
@@ -2109,6 +2737,69 @@ int main(int argc, char** argv) {
       }
     }
   }
+
+#if !defined(_WIN32)
+  // ---- Fortuan's own model in the chat: a sentence changes the song as one step, Undo keeps it as a lesson, the self-test runs
+  {
+    auto* before = testHttp;
+    testHttp = []() -> std::unique_ptr<Http> { return std::make_unique<FakeHttp>(); };
+    const std::string dir = (root / "own-state").string();
+    {
+      Rig r(dir, out);
+      testHttp = before;
+      AiServices* ai = r.app->ai();
+      r.app->newSong("");
+      r.settle(0.5);
+      ai->brain->program = {"/bin/sh", "-c", "sleep 60", "x"};
+      ai->assistant.settings.provider = "fortuan";
+      song::Song* s = ai->studio->song();
+      FakeHttp* fake = static_cast<FakeHttp*>(ai->http.get());
+      check(s != nullptr && fake != nullptr, "own chat: a song and a stand-in server");
+      if (s && fake) {
+        s->restore(ownTestSong(), "test song");
+        const size_t steps = s->history().undoSteps().size();
+        auto says = [](const std::string& c) {
+          Json m = Json::object(), ch = Json::object(), top = Json::object(), list = Json::array();
+          m.set("content", c);
+          ch.set("message", m);
+          list.push(ch);
+          top.set("choices", list);
+          return top.dump();
+        };
+        auto settled = [&] { for (int i = 0; i < 400 && ai->assistant.busy(); ++i) { r.waitJobs(); } };
+        fake->answers = {"{}", says(R"([{"tool":"mute","track":5,"on":true},{"tool":"set_tempo","bpm":140}])")};
+        ai->openAssistant("");
+        ai->assistant.send("Lose the singer and push it to 140");
+        ai->kick();
+        settled();
+        const auto& m = ai->assistant.messages();
+        check(s->tracks.size() == 5 && s->tracks[4].mute && std::fabs(s->bpm - 140) < .01, "own chat: both commands done");
+        check(s->history().undoSteps().size() == steps + 1, "own chat: as one undo step (" + std::to_string(s->history().undoSteps().size() - steps) + ")");
+        check(!m.empty() && m.back().own && m.back().undoable, "own chat: the answer can be undone and marked wrong");
+        r.shot("assistant-own-model");
+        ai->ownWrong();
+        check(!s->tracks[4].mute && std::fabs(s->bpm - 128) < .01, "own chat: That Was Wrong takes it back");
+        std::ifstream miss(dir + "/own-ai/misses.jsonl");
+        const std::string kept((std::istreambuf_iterator<char>(miss)), {});
+        check(kept.find("marked wrong") != std::string::npos && kept.find("push it to 140") != std::string::npos, "own chat: and keeps the lesson here");
+        fake->answers.clear();
+        for (const OwnCase& c : ownCases()) {
+          fake->answers.push_back("{}");  // it asks whether the helper is up before every question
+          fake->answers.push_back(says(c.right == "ask" ? R"([{"tool":"ask","question":"Which?"}])" : c.right));
+        }
+        const auto was = s->store().root();
+        ai->assistant.send("Test yourself");
+        ai->kick();
+        settled();
+        const std::string n = std::to_string(ownCases().size());
+        check(!m.empty() && m.back().text.find(n + " of " + n + " right") != std::string::npos, "own chat: self-test counts (" + (m.empty() ? "" : m.back().text) + ")");
+        check(s->store().root().sameNode(was), "own chat: the self-test leaves the song alone");
+        r.shot("assistant-self-test");
+      }
+    }
+    testHttp = before;
+  }
+#endif
 
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;

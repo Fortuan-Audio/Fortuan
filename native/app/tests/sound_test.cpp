@@ -648,7 +648,7 @@ int main(int argc, char** argv) {
   check(r.until(3, [&] { return r.named(call) != nullptr; }) && r.named("Use AudioLab null output 2"), "Check output device: 16 kHz is said, with a better output");
   if (View* l = r.named(call)) {
     const SkRect n = l->parent()->winRect();
-    check(n.height() <= 40 && n.right() > 1260 && n.bottom() > 880, "It is one low line in the corner (" + std::to_string((int)n.width()) + " x " + std::to_string((int)n.height()) + ")");
+    check(n.height() <= 40 && n.right() > 1260 && n.top() > 24 && n.bottom() < 120, "It is one low line at the top right (" + std::to_string((int)n.width()) + " x " + std::to_string((int)n.height()) + ")");
   }
   r.shot(out + "/output-note.png");
   check(r.until(8, [&] { return !r.named(call); }), "It goes by itself, without a click");
@@ -808,7 +808,35 @@ int main(int argc, char** argv) {
       const int at = frames;
       check(r.until(5, [&] { return rate() == 44100 && songRate() == 44100; }) && frames - at < 9600, "Listening source ended: the song's rate is back");
     }
+    {  // a record while the song stands (Roast Room r19): its own rate, and the song's again at its end or when the song starts
+      bool heard = true;
+      P.reset("audio.sampleRate");
+      r.until(5, [&] { SP->look(); return rate() == 44100 && SP->direct().state == 3; });
+      r.run(0.5);
+      check(SP->recordRate(96000, [&] { return heard; }) && r.until(5, [&] { return rate() == 96000; }) && line("96 kHz, as the record") && SP->direct().state == 3, "Record: the DAC takes its rate, the line says so: " + SP->directLine());
+      r.page();
+      r.shot(out + "/record.png");
+      check(SP->recordRate(96000, [&] { return heard; }) && rate() == 96000, "Record: the next one of that rate, nothing moves");
+      A->play(0);
+      check(r.until(5, [&] { return rate() == 44100 && A->playing(); }) && SP->atRecord() == 0, "Record: the song starts, its rate is back first");
+      check(!SP->recordRate(96000, [&] { return heard; }) && rate() == 44100, "Record: while you work nothing moves");
+      A->stop();
+      r.until(5, [&] { SP->look(); return !A->playing() && SP->direct().state == 3; });
+      check(SP->recordRate(48000, [&] { return heard; }) && r.until(5, [&] { return rate() == 48000; }), "Record: 48 kHz");
+      heard = false;
+      check(r.until(9, [&] { return SP->atRecord() == 0 && rate() == 44100 && songRate() == 44100; }), "Record: some seconds after its end the song's rate is back");
+      check(!SP->recordRate(12345, [&] { return true; }) && SP->atRecord() == 0, "Record: a rate the DAC does not have changes nothing");
+      P.set("audio.sampleRate", Json("48000"));
+      r.until(5, [&] { return rate() == 48000; });
+      check(!SP->recordRate(96000, [&] { return true; }) && rate() == 48000, "Record: a sample rate of your own stays");
+      P.reset("audio.sampleRate");
+      r.run(0.5);
+      P.set("audio.sampleRate", Json("44100"));
+      r.until(5, [&] { return rate() == 44100; });
+      check(line("44.1 kHz"), "Record: and back");
+    }
     P.set("audio.direct", Json("mixed"));
+    check(P.text("audio.direct") == "auto" && P.text("audio.directHow") == "mixed", "Direct: a choice of an earlier version goes to Details");
     { const bool ok = line("Only Fortuan") && yes("exclusive") && !yes("unmixed"); check(ok, "Direct, system makes numbers: " + SP->directLine()); }
     P.set("audio.direct", Json("off"));
     { const bool ok = line("Shared") && !yes("exclusive") && SP->direct().why == "Straight to DAC is off" && now().get("onTheWire").find("24-bit integer") == 0; check(ok, "Direct off: shared again, and not left at a format nobody else can play in: " + now().get("onTheWire")); }
@@ -834,6 +862,7 @@ int main(int argc, char** argv) {
     P.set("audio.output", Json("al-null-1"));
     check(line("Direct"), "Direct: the chosen device again");
     P.reset("audio.direct");
+    P.reset("audio.directHow");
     P.set("audio.profile", Json("scarlett"));
     check(line("Shared") && !yes("exclusive"), "Direct: an interface stays shared by itself, so other programs are heard");
   }
@@ -1179,6 +1208,10 @@ int main(int argc, char** argv) {
       const int before = reads;
       A->cpuMeter()->look();
       check(before == 1 && r.until(3, [&] { return reads > before; }), "the CPU box asked to look right after a reading takes one more a second later");
+      r.run(5);  // the few readings after it
+      const int settled = reads;
+      r.run(3);
+      check(reads == settled, "and then it rests: nothing more is read while nothing plays");
       A->cpuMeter()->read = read;
     }
     const int was = wakes();

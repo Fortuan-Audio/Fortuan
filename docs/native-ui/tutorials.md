@@ -63,7 +63,7 @@ Add it to one of the three text files: id, title, minutes, goal, then its steps 
 
 It works in an empty song, a song with one piano track and a normal song; the ring stands where that very press does the step. Then run:
 
-`fortuan_native_lessons_test --only words,course,mouse,mouseEmpty,mousePiano,look,alone0 --out DIR`
+`fortuan_native_lessons_test --only words,course,habits,mouse,mouseEmpty,mousePiano,look,alone0 --out DIR`
 
 - `mouse`, `mouseEmpty`, `mousePiano` do every action only by pressing where the ring stands.
 - `alone0` to `alone5` do Show me and Do it for me in six different songs.
@@ -80,3 +80,28 @@ from loop to song, levels, save and export. The order follows what the welcome p
 line ties a term to it. Help fades: a hand shows the move the first time, a ring the second time, and from then on the
 marks wait for Help or eight quiet seconds. Arrows between explanations and "Still lost?" work in every round; "Try alone"
 in the first five.
+
+## Friend test (lessons/report.h)
+
+Each action notes on this computer how long it took, presses away from the marks, pauses over 20 seconds, "Do it for me",
+giving up and "Still lost". "Tutorial report" at the end of the Tutorials list shows the hardest steps first, with Copy.
+Teach mode (Settings, Developer) adds "Like" beside the ways of explaining and a line for the step in one's own words.
+Nothing is sent and no song, voice or chat is in it.
+
+## Asking (help_ways.cpp)
+
+"Still lost?" > "Ask a question" opens the Engineers window. It is told which step the person is on. Three questions are
+answered from the lesson itself, without any AI; anything else goes to the AI the person set up.
+
+## Asking by voice (ai/speech.h, ai/speak_button.h)
+
+"Speak" beside the assistant's field: press, ask, and the words stand in the field. Nothing is sent until Send. It stops by
+itself after a pause. Whisper base reads the sound on this computer (about 85 MB with ONNX Runtime, downloaded once).
+
+## After the first day (lessons/habits.h)
+
+- Warm-up: at a later start, a small card offers the last action done by hand, without help, about 30 seconds. Once a day;
+  after two "Not now" it stays away.
+- Words I've met: in the Tutorials list. A word shows its place in the app.
+- Pause after 1, 3 or 5 actions, and Quiet view (all but the step is dimmed, everything can still be pressed): in the
+  Tutorials list. Both off as standard.

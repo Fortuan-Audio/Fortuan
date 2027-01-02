@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NUI stage 15): sample listening engine (listen.h).
 #include "ai/listen.h"
+#include "song/song_key.h"
 
 #include "../../dsp/al_level.h"
 
@@ -24,8 +25,6 @@ namespace fn::ai {
 
 namespace {
 const char* kNote[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-const double kMaj[12] = {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88};
-const double kMin[12] = {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
 
 struct Word { const char* n; double SampleInfo::*k; double t; int d; };
 const Word kWords[] = {{"bright", &SampleInfo::br, .62, 1}, {"dark", &SampleInfo::br, .3, -1}, {"punchy", &SampleInfo::pu, .6, 1},
@@ -117,6 +116,10 @@ SampleInfo analyse(const Audio& in, const std::string& name) {
     }
   }
   a.ch = al::aj::chroma(L, n, in.sr);
+  if (in.ch.size() > 1) {  // both sides: what plays on the right alone counts too
+    const auto r = al::aj::chroma(R, n, in.sr);
+    for (size_t i = 0; i < a.ch.size() && i < r.size(); ++i) a.ch[i] = (a.ch[i] + r[i]) / 2;
+  }
   al::aj::Key K = al::aj::key(L, in.ch.size() > 1 ? R : nullptr, n, in.sr);
   if (K.ok && a.nz <= .45) { a.keyRoot = K.r; a.keyMode = K.m; }
   a.peaks = peaksOf(in);
@@ -127,21 +130,8 @@ SongKey songKeyFromNotes(const std::vector<std::pair<int, double>>& notes, doubl
   SongKey k;
   k.bpm = bpm;
   if (notes.size() < 8) return k;
-  double h[12] = {};
-  for (auto& [p, l] : notes) h[((p % 12) + 12) % 12] += std::min(4.0, l > 0 ? l : .25);
-  double best = -2;
-  for (int r = 0; r < 12; ++r)
-    for (int m = 0; m < 2; ++m) {
-      const double* P = m ? kMin : kMaj;
-      double mp = 0, mc = 0;
-      for (int i = 0; i < 12; ++i) { mp += P[i]; mc += h[(i + r) % 12]; }
-      mp /= 12; mc /= 12;
-      double A = 0, B = 0, D = 0;
-      for (int i = 0; i < 12; ++i) { const double u = P[i] - mp, v = h[(i + r) % 12] - mc; A += u * v; B += u * u; D += v * v; }
-      const double c = A / std::sqrt(B * D > 0 ? B * D : 1);
-      if (c > best) { best = c; k.root = r; k.mode = m; }
-    }
-  if (best < .55) k.root = -1;
+  const song::HeardKey h = song::keyFromNotes(notes);
+  if (h.fit >= .55) { k.root = h.root; k.mode = h.minor ? 1 : 0; }
   return k;
 }
 
@@ -172,7 +162,7 @@ Fit SampleLibrary::fits(const SampleInfo& a, const SongKey& song) {
       why.push_back(keyName(a.keyRoot, a.keyMode) + (ks >= .6 ? " fits " : " clashes with ") + kn);
     }
   }
-  if (a.bpm > 0 && a.kind != "one-shot") {
+  if (a.bpm > 0 && song.bpm > 0 && a.kind != "one-shot") {
     double r = song.bpm / a.bpm;
     while (r > 1.5) r /= 2;
     while (r < .75) r *= 2;

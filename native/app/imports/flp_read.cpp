@@ -9,12 +9,15 @@
 // Here every channel that plays becomes a track, a mixer insert that several channels go to becomes a group around them.
 #include "imports/flp_read.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <vector>
 
 #include "imports/common.h"
+#include "imports/plug_state.h"
 
 namespace fs = std::filesystem;
 
@@ -49,36 +52,80 @@ struct Item { uint32_t pos = 0, len = 0; int base = 20480, index = 0, track = 0,
 struct Track { std::string name; uint32_t color = 0; bool on = true; };
 struct Arrangement { std::string name; std::string playlist; std::vector<Item> items; std::map<int, Track> tracks; };
 struct Slot { Plug plug; bool on = true; };
-struct Insert { std::string name; uint32_t color = 0; std::vector<Slot> slots; double vol = 12800, pan = 0; };
+struct Insert { std::string name; uint32_t color = 0; std::vector<Slot> slots; double vol = 12800, pan = 0; std::string route; };  // route: a byte for each insert it goes to
+// an automation clip: dots of a curve (beats from its start, 0 .. 1, how the line INTO the dot bends), the part of the
+// target's range it covers, and what it turns
+struct Dot { double x = 0, v = 0, tension = 0; int curve = 0; };
+struct Link { int param = 0, dest = 0; };
+struct Auto { std::vector<Dot> dots; std::vector<Link> links; double lo = 0, hi = 1; };
+struct Use { double start = 0, len = 0, from = 0; };  // one place of an automation clip in the playlist
 struct Marker { uint32_t pos = 0; int type = 0; std::string name; };
 
 double faderGain(double v) { return v <= 0 ? 0 : std::pow(v / 12800.0, 2.89); }  // 80 % = -5.6 dB, 125 % = +5.6 dB
 double channelGain(double v) { return v <= 0 ? 0 : std::pow(v / 12800.0, 1.5); }
 
-// what a wrapped plug-in's event holds: VST2 or VST3, its number, its name
+std::string hexOf(const std::string& b) {
+  static const char* h = "0123456789ABCDEF";
+  std::string o;
+  for (unsigned char c : b) { o += h[c >> 4]; o += h[c & 15]; }
+  return o;
+}
+
+// what a wrapped plug-in's event holds: records of a number, a length and that many bytes. 51 the VST2 letters, 52 the
+// VST3 class id (in Windows' byte order, on a Mac too), 53 the settings, 54 the name, 58 the CLAP id. The settings say
+// themselves which kind they are: a VST3's are parts (3 the sound, 2 the window, 4 the parameters' ids in FL's order),
+// a VST2's are a marker and then the block the plug-in wrote, an Audio Unit's are its property list
 void wrapped(const std::string& d, FDevice& out) {
-  uint32_t code = 0;
-  std::string guid, name;
+  std::string code, guid, name, st, clap;
   for (size_t at = 4; at + 12 <= d.size();) {
     const uint32_t id = le(d, at, 4);
     const uint64_t n = le(d, at + 4, 4);
     if (le(d, at + 8, 4) != 0 || n > d.size() - at - 12) break;
     const std::string v = d.substr(at + 12, (size_t)n);
-    if (id == 51) code = le(v, 0, 4);
+    if (id == 51) code = v;
     else if (id == 52) guid = v;
+    else if (id == 53) st = v;
     else if (id == 54) name = v.c_str();
+    else if (id == 58) clap = v.c_str();
     at += 12 + (size_t)n;
   }
   if (!name.empty()) out.name = name;
-  if (guid.size() == 16 && code == 0) {
+  const bool vst3 = st.size() >= 80 && le(st, 0, 4) == 1 && le(st, 4, 4) == 1 && le(st, 8, 4) == 0x40;
+  if (vst3 || (st.empty() && guid.size() == 16 && le(code, 0, 4) == 0)) {
     out.plugFormat = "vst3";
-    static const char* h = "0123456789ABCDEF";
-    for (unsigned char c : guid) { out.plugId += h[c >> 4]; out.plugId += h[c & 15]; }
+    if (guid.size() == 16) {
+      for (int a : {0, 1, 2}) { const int from = a == 0 ? 0 : a == 1 ? 4 : 6, len = a == 0 ? 4 : 2; std::reverse(guid.begin() + from, guid.begin() + from + len); }
+      out.plugId = hexOf(guid);
+    }
+    for (size_t at = 80; vst3 && at + 12 <= st.size();) {
+      const uint32_t id = le(st, at, 4);
+      const uint64_t n = le(st, at + 4, 4);
+      if (le(st, at + 8, 4) != 0 || n > st.size() - at - 12) break;
+      if (id == 3) out.plugState = st.substr(at + 12, (size_t)n);
+      else if (id == 2) out.plugControl = st.substr(at + 12, (size_t)n);
+      else if (id == 4) out.text["flparams"] = st.substr(at + 12, (size_t)n);
+      at += 12 + (size_t)n;
+    }
+  } else if (!clap.empty()) {
+    out.plugFormat = "clap";
+    out.plugId = clap;
+    if (st.size() > 4 && le(st, 0, 4) == 0) out.plugState = st.substr(4);
+  } else if (st.size() > 18 && st.compare(12, 6, "bplist") == 0) {
+    out.plugFormat = "au";
+    out.plugState = st.substr(12, (size_t)std::min<uint64_t>(le(st, 4, 4), st.size() - 12));
   } else {
     out.plugFormat = "vst2";
-    out.plugId = std::to_string(code);
+    const uint32_t c = le(code, 0, 4);
+    out.plugId = std::to_string(c);
+    // -9, a byte (8 = one block, not a list of numbers), then the block's length; -2 there: the length follows, and 8 zeros
+    if (c && st.size() > 13 && le(st, 0, 4) == 0xfffffff7u && (st[4] & 8)) {
+      size_t from = 13;
+      uint64_t n = le(st, 5, 4);
+      if (n == 0xfffffffeu) { n = le(st, 9, 4); from = 21; }
+      if (from <= st.size() && n && n <= st.size() - from) out.plugState = vst2Bank(c, 1, st.substr(from, (size_t)n));
+    }
   }
-  out.text["state"] = "unread";  // FL keeps a plug-in's settings in a wrapping of its own
+  if (out.plugState.empty() && out.plugControl.empty()) out.text["state"] = "unread";
 }
 
 FDevice device(const Plug& p, bool on, bool instrument) {
@@ -90,7 +137,74 @@ FDevice device(const Plug& p, bool on, bool instrument) {
     d.kind = "daw:plugin";
     wrapped(p.data, d);
   } else d.kind = "flstudio:" + p.internal;
+  // Parametric EQ 2: after 4 bytes, seven numbers each of level (1/100 dB), place, width, kind and slope, then the level
+  if (p.internal == "Fruity Parametric EQ 2" && p.data.size() >= 148) {
+    auto at = [&](int i) { return (int32_t)le(p.data, 4 + (size_t)i * 4, 4); };
+    for (int i = 0; i < 7; ++i) {
+      const std::string b = "Band." + std::to_string(i) + "/";
+      d.num[b + "Level"] = at(i) / 100.0;
+      d.num[b + "Freq"] = at(7 + i) / 65536.0;
+      d.num[b + "Width"] = at(14 + i) / 65536.0;
+      d.num[b + "Type"] = at(21 + i);
+      d.num[b + "Order"] = at(28 + i);
+    }
+    d.num["Main"] = at(35) / 100.0;
+  }
   return d;
+}
+
+// how far a line has come at part x of its way: FL bends it by the tension of the dot it goes to (below 0: slow at first)
+double bent(double x, double tension) {
+  const double k = -tension * 6;
+  return std::fabs(k) < 0.05 ? x : std::expm1(k * x) / std::expm1(k);
+}
+
+double valueAt(const std::vector<Dot>& d, double x) {
+  if (d.empty()) return 0;
+  if (x <= d.front().x) return d.front().v;
+  for (size_t i = 1; i < d.size(); ++i)
+    if (x < d[i].x) {
+      if (d[i].curve == 2) return d[i - 1].v;
+      return d[i - 1].v + (d[i].v - d[i - 1].v) * bent((x - d[i - 1].x) / (d[i].x - d[i - 1].x), d[i].tension);
+    }
+  return d.back().v;
+}
+
+// a clip's curve as dots in the song: conv makes the target's unit from 0 .. 1. fine: conv or a bend is no straight line
+std::vector<FPt> series(const Auto& a, std::vector<Use> uses, const std::function<double(double)>& conv, bool curved) {
+  std::vector<FPt> out;
+  std::sort(uses.begin(), uses.end(), [](const Use& x, const Use& y) { return x.start < y.start; });
+  auto unit = [&](double v) { return conv(a.lo + v * (a.hi - a.lo)); };
+  for (size_t u = 0; u < uses.size() && out.size() < 20000; ++u) {
+    const Use& use = uses[u];
+    double len = use.len;
+    if (u + 1 < uses.size()) len = std::min(len, uses[u + 1].start - use.start);
+    if (len <= 0) continue;
+    const double x0 = use.from, x1 = use.from + len;
+    auto put = [&](double x, double v, bool hold) { out.push_back({use.start + (x - x0), unit(v), hold}); };
+    double x = x0;
+    put(x0, valueAt(a.dots, x0), false);
+    for (size_t i = 1; i < a.dots.size(); ++i) {
+      const Dot &p = a.dots[i - 1], &q = a.dots[i];
+      if (q.x <= x0 || p.x >= x1) continue;
+      const double from = std::max(p.x, x0), to = std::min(q.x, x1);
+      if (q.curve == 2) {
+        if (!out.empty()) out.back().hold = true;
+        if (to == q.x) put(to, q.v, false);
+        x = to;
+        continue;
+      }
+      if ((curved || std::fabs(q.tension) > 0.01) && std::fabs(q.v - p.v) > 1e-4) {
+        const int n = (int)std::clamp(std::ceil((to - from) * 8), 2.0, 48.0);
+        for (int k = 1; k < n; ++k) { const double at = from + (to - from) * k / n; put(at, valueAt(a.dots, std::min(at, q.x - 1e-9)), false); }
+      }
+      put(to, to == q.x ? q.v : valueAt(a.dots, to), false);
+      x = to;
+    }
+    if (x < x1 - 1e-9) put(x1, valueAt(a.dots, x1), false);
+    out.back().hold = true;  // it stays there until the next clip
+  }
+  return out;
 }
 
 struct Reader {
@@ -104,8 +218,13 @@ struct Reader {
   std::map<int, Arrangement> arrs;
   std::vector<Insert> inserts;
   std::vector<Marker> markers;
-  int current = 0, masterPitch = 0;
-  size_t automation = 0, slides = 0;
+  int current = 0;
+  size_t slides = 0;
+  std::map<int, Auto> autos;                    // by the automation channel
+  std::map<int, std::vector<Use>> uses;         // where each lies
+  std::map<int, std::vector<Link>> links;       // what each turns
+  bool newMixer = false;                        // FL 24.2 on counts the mixer's places from 0x7000
+  std::map<std::string, int> lost;              // automation that could not be carried, by what it turns
 
   std::string text(const std::string& v) const {
     std::string o;
@@ -132,6 +251,7 @@ struct Reader {
       const int id = (uint8_t)d[at++];
       uint32_t v = 0;
       std::string s;
+      if (id == 172 && version >= 25) { at += 3; continue; }  // FL 25: three bytes, not four
       if (id < 64) { v = le(d, at, 1); at += 1; }
       else if (id < 128) { v = le(d, at, 2); at += 2; }
       else if (id < 192) { v = le(d, at, 4); at += 4; }
@@ -174,6 +294,29 @@ struct Reader {
         case 203: (inMixer ? slot : ch ? ch->plug : slot).name = text(s); break;
         case 213: (inMixer ? slot : ch ? ch->plug : slot).data = s; break;
         case 128: (inMixer ? slot : ch ? ch->plug : slot).color = colorOf(v); break;
+        // automation: an automation channel's curve, and (before the channels) what each of them turns
+        case 234:
+          if (ch && s.size() >= 21) {
+            Auto& a = autos[ch->iid];
+            a.dots.clear();
+            double x = 0;
+            const uint32_t n = std::min<uint32_t>(le(s, 17, 4), 5000);
+            for (uint32_t i = 0; i < n && 21 + (size_t)i * 24 + 24 <= s.size(); ++i) {
+              const size_t o = 21 + (size_t)i * 24;
+              double dx = 0, val = 0;
+              float t = 0;
+              std::memcpy(&dx, &s[o], 8);
+              std::memcpy(&val, &s[o + 8], 8);
+              std::memcpy(&t, &s[o + 16], 4);
+              if (!std::isfinite(dx) || !std::isfinite(val) || !std::isfinite(t) || dx < 0 || dx > 1e6) break;
+              x += dx;
+              a.dots.push_back({x, std::clamp(val, 0.0, 1.0), std::clamp((double)t, -1.0, 1.0), (uint8_t)s[o + 20]});
+            }
+          }
+          break;
+        case 227:
+          if (s.size() >= 12) links[(int)le(s, 2, 2)].push_back({(int)le(s, 8, 2), (int)le(s, 10, 2)});
+          break;
         // patterns
         case 65: pat = &patterns[(int)v]; break;
         case 193: if (pat) pat->name = text(s); break;
@@ -212,12 +355,15 @@ struct Reader {
           }
           slot = Plug();
           break;
+        case 235: ins.route = s; break;
         case 147: inserts.push_back(ins); ins = Insert(); slot = Plug(); break;
         case 225:  // the mixer's numbers, 12 bytes each
+          for (size_t i = 0; i + 12 <= s.size(); i += 12)
+            if ((uint8_t)s[i + 4] == 192 && le(s, i + 6, 2) >= 0x7000) newMixer = true;
           for (size_t i = 0; i + 12 <= s.size(); i += 12) {
-            const int what = (uint8_t)s[i + 4], where = (int)le(s, i + 6, 2), n = (where >> 6) & 127, sl = where & 63;
+            const int what = (uint8_t)s[i + 4], where = (int)le(s, i + 6, 2), n = insertOf(where), sl = where & 63;
             const int32_t val = (int32_t)le(s, i + 8, 4);
-            if (n >= (int)inserts.size()) continue;
+            if (n < 0 || n >= (int)inserts.size()) continue;
             if (what == 192) inserts[n].vol = val;
             else if (what == 193) inserts[n].pan = val;
             else if (what == 0 && sl < (int)inserts[n].slots.size()) inserts[n].slots[sl].on = val != 0;
@@ -230,9 +376,25 @@ struct Reader {
 
   double beats(double ticks) const { return ticks / ppq; }
 
+  // which mixer insert and slot a place number means: (insert << 6) + slot from a start that moved in FL 24.2
+  int insertOf(int where) const {
+    if (!newMixer) return where >= 0x2000 && where < 0x4000 ? (where - 0x2000) >> 6 : -1;
+    if ((where & ~63) == 0xED40) return (int)inserts.size() - 1;
+    return where >= 0x7000 ? (where - 0x7000) >> 6 : -1;
+  }
+
   void playlists(Arrangement& a) {
-    // an item is 32 bytes, from FL 21 on 60
-    const size_t size = version >= 21 && a.playlist.size() % 60 == 0 ? 60 : a.playlist.size() % 32 == 0 ? 32 : 60;
+    // an item is 32 bytes, from FL 21 on 60, from FL 25 on 80, from FL 26 on 88. A pattern's start number is at
+    // byte 4 of each: the size is the one at which it is there every time
+    const std::string& pl = a.playlist;
+    size_t size = version >= 26 ? 88 : version >= 25 ? 80 : version >= 21 ? 60 : 32;
+    auto fits = [&](size_t n) {
+      if (pl.empty() || pl.size() % n) return false;
+      for (size_t i = 0; i < pl.size(); i += n) if (le(pl, i + 4, 2) != 20480) return false;
+      return true;
+    };
+    if (!fits(size))
+      for (size_t n : {32, 60, 80, 88}) if (fits(n)) { size = n; break; }
     for (size_t i = 0; i + size <= a.playlist.size() && a.items.size() < 100000; i += size) {
       const std::string& s = a.playlist;
       Item it;
@@ -299,7 +461,12 @@ struct Reader {
         } else {
           auto i = channels.find(it.index);
           if (i == channels.end()) continue;
-          if (i->second.type == 5) { ++automation; continue; }
+          if (i->second.type == 5) {
+            float from = 0;  // here in beats
+            std::memcpy(&from, &it.from, 4);
+            if (!muted(it)) uses[it.index].push_back({start, len, std::isfinite(from) && from > 0 ? (double)from : 0});
+            continue;
+          }
           FClip c;
           c.midi = false;
           c.start = start;
@@ -335,35 +502,81 @@ struct Reader {
     }
 
     // ---- the channels and their mixer inserts
-    std::map<int, int> users;
-    for (auto& [iid, ch] : channels) if (clips.count(iid) && ch.insert > 0) ++users[ch.insert];
+    // where an insert goes on: the mixer insert that is its bus, 0 = the Master
+    auto next = [&](int n) {
+      const std::string& r = inserts[n].route;
+      if (r.empty() || r[0]) return 0;
+      for (int k = 1; k < (int)r.size() && k < (int)inserts.size(); ++k) if (r[k] && k != n) return k;
+      return 0;
+    };
     auto effects = [&](const Insert& in, std::vector<FDevice>& out) {
       for (const Slot& s : in.slots) if (!s.plug.internal.empty()) out.push_back(device(s.plug, s.on, false));
     };
-    std::map<int, int> group;  // insert -> the index of its group
+    const bool silent = clips.empty();  // nothing is arranged yet: every channel still opens, as an empty track
+    if (silent) {
+      for (auto& [iid, ch] : channels) if (ch.type != 5) clips[iid];
+      P.notes.push_back("no notes or sound clips in this project yet");
+    }
+    std::map<int, std::vector<int>> trackOf;             // channel -> its tracks
+    std::map<std::pair<int, int>, std::pair<int, int>> slotAt;  // insert, slot -> track (-1 Master), device
+    std::map<int, int> insertTrack;                       // insert -> the track that has its level
+    auto slotsOf = [&](int n, const Insert& in, const std::vector<FDevice>& out, int track) {
+      int at = (int)out.size();
+      for (const Slot& s : in.slots) at -= s.plug.internal.empty() ? 0 : 1;
+      for (int sl = 0; sl < (int)in.slots.size(); ++sl) if (!in.slots[sl].plug.internal.empty()) slotAt[{n, sl}] = {track, at++};
+    };
+    std::map<int, int> group;  // insert -> the index of its group (a bus, or an insert several tracks share)
+    // how many tracks and buses go into each insert
+    std::map<int, int> users;
+    {
+      std::map<int, bool> seen;
+      for (auto& [iid, ch] : channels) {
+        if (!clips.count(iid) || ch.insert <= 0 || ch.insert >= (int)inserts.size()) continue;
+        ++users[ch.insert];
+        for (int n = ch.insert; !seen[n]; ) {
+          seen[n] = true;
+          const int to = next(n);
+          if (!to) break;
+          users[to] += 2;  // a bus is a group, also when one thing goes in
+          n = to;
+        }
+      }
+    }
+    std::function<int(int, int)> bus = [&](int n, int deep) -> int {
+      if (auto g = group.find(n); g != group.end()) return g->second;
+      const Insert& in = inserts[n];
+      FTrack g;
+      g.kind = FTrack::Group;
+      g.id = "flins" + std::to_string(n);
+      g.name = !in.name.empty() ? in.name : "Insert " + std::to_string(n);
+      g.color = in.color;
+      g.vol = faderGain(in.vol);
+      g.pan = std::clamp(in.pan / 6400, -1.0, 1.0);
+      effects(in, g.devices);
+      const int at = (int)P.tracks.size();
+      group[n] = insertTrack[n] = at;
+      slotsOf(n, in, g.devices, at);
+      P.tracks.push_back(std::move(g));
+      if (const int to = next(n); to && deep < 16) { const int up = bus(to, deep + 1); 
+        int q = up;  // an insert that leads back to itself stays outside
+        for (int k = 0; q >= 0 && q != at && k < 64; ++k) q = P.tracks[q].parent;
+        if (q != at) P.tracks[at].parent = up; }
+      return at;
+    };
     for (auto& [iid, ch] : channels) {
       auto mine = clips.find(iid);
       if (mine == clips.end()) continue;
       const Insert* in = ch.insert > 0 && ch.insert < (int)inserts.size() ? &inserts[ch.insert] : nullptr;
       const bool shared = in && users[ch.insert] > 1;
-      if (shared && !group.count(ch.insert)) {
-        FTrack g;
-        g.kind = FTrack::Group;
-        g.id = "flins" + std::to_string(ch.insert);
-        g.name = !in->name.empty() ? in->name : "Insert " + std::to_string(ch.insert);
-        g.color = in->color;
-        g.vol = faderGain(in->vol);
-        g.pan = std::clamp(in->pan / 6400, -1.0, 1.0);
-        effects(*in, g.devices);
-        group[ch.insert] = (int)P.tracks.size();
-        P.tracks.push_back(std::move(g));
-      }
+      if (shared) bus(ch.insert, 0);
       FTrack t;
       t.id = "flch" + std::to_string(iid);
       bool notes = false, sound = false;
       for (auto& c : mine->second) (c.midi ? notes : sound) = true;
       t.kind = notes ? FTrack::Midi : FTrack::Audio;
       t.name = !ch.plug.name.empty() ? ch.plug.name : in && !in->name.empty() ? in->name : !ch.plug.internal.empty() ? ch.plug.internal : "Channel " + std::to_string(iid + 1);
+      if (t.name == "Fruity Wrapper")  // a channel nobody renamed: the plug-in's own name
+        if (const std::string own = device(ch.plug, true, true).name; !own.empty()) t.name = own;
       t.color = ch.plug.color;
       t.mute = !ch.on;
       t.vol = channelGain(ch.vol);
@@ -390,6 +603,7 @@ struct Reader {
         t.vol *= faderGain(in->vol);
         t.pan = std::clamp(t.pan + in->pan / 6400, -1.0, 1.0);
         effects(*in, t.devices);
+        if (const int to = next(ch.insert); to) t.parent = bus(to, 0);
       }
       // a channel with both notes and sound clips: the clips go to a track of their own
       FTrack extra;
@@ -401,18 +615,141 @@ struct Reader {
         for (auto& c : mine->second) if (!c.midi) extra.clips.push_back(c);
       }
       for (auto& c : mine->second) if (c.midi == notes) t.clips.push_back(std::move(c));
+      if (!shared && in) { insertTrack[ch.insert] = (int)P.tracks.size(); slotsOf(ch.insert, *in, t.devices, (int)P.tracks.size()); }
+      trackOf[iid].push_back((int)P.tracks.size());
+      if (notes && sound) trackOf[iid].push_back((int)P.tracks.size() + 1);
       P.tracks.push_back(std::move(t));
       if (notes && sound) P.tracks.push_back(std::move(extra));
     }
     if (!inserts.empty()) {
       P.masterVol = std::clamp(faderGain(inserts[0].vol), 0.0, 4.0);
       effects(inserts[0], P.masterDevices);
+      slotsOf(0, inserts[0], P.masterDevices, -1);
     }
+    automate(trackOf, insertTrack, slotAt);
+    inOrder();
+    // buses nothing plays into (they only take sends): their effects stay behind
+    int left = 0;
+    for (int n = 1; n < (int)inserts.size(); ++n)
+      if (!insertTrack.count(n) && users.count(n) == 0)
+        for (const Slot& s : inserts[n].slots) if (!s.plug.internal.empty()) { ++left; break; }
+    if (left) P.notes.push_back("effects on " + std::to_string(left) + (left == 1 ? " mixer insert" : " mixer inserts") + " no channel goes into (send buses)");
     for (const Marker& m : markers) if (m.type == 0) P.markers.push_back({beats(m.pos), m.name, 0});
     std::stable_sort(P.markers.begin(), P.markers.end(), [](const FMarker& x, const FMarker& y) { return x.b < y.b; });
-    if (automation) P.notes.push_back(std::to_string(automation) + (automation == 1 ? " automation clip" : " automation clips"));
+    std::string gone;
+    for (auto& [what, n] : lost) gone += (gone.empty() ? "" : ", ") + what + (n > 1 ? " \xc3\x97" + std::to_string(n) : "");
+    if (!gone.empty()) P.notes.push_back("automation of " + gone);
     if (slides) P.notes.push_back("slide notes play as notes");
     P.notes.push_back("sends between mixer inserts: check levels");
+  }
+
+  // each group directly before what is in it
+  void inOrder() {
+    std::vector<int> order, at(P.tracks.size(), -1);
+    std::function<void(int)> add = [&](int parent) {
+      for (int i = 0; i < (int)P.tracks.size(); ++i)
+        if (P.tracks[i].parent == parent && at[i] < 0) { at[i] = (int)order.size(); order.push_back(i); add(i); }
+    };
+    add(-1);
+    for (int i = 0; i < (int)P.tracks.size(); ++i) if (at[i] < 0) { at[i] = (int)order.size(); order.push_back(i); }
+    std::vector<FTrack> out;
+    for (int i : order) {
+      out.push_back(std::move(P.tracks[i]));
+      if (out.back().parent >= 0) out.back().parent = at[out.back().parent];
+    }
+    P.tracks = std::move(out);
+  }
+
+  // every automation clip that lies in the playlist, on the knob it turns
+  void automate(const std::map<int, std::vector<int>>& trackOf, const std::map<int, int>& insertTrack,
+                const std::map<std::pair<int, int>, std::pair<int, int>>& slotAt) {
+    int serial = 0;
+    for (auto& [iid, where] : uses) {
+      auto a = autos.find(iid);
+      auto l = links.find(iid);
+      if (a == autos.end() || a->second.dots.empty()) continue;
+      if (auto c = channels.find(iid); c != channels.end()) {  // its part of the target's range is where a channel keeps pan and level
+        a->second.lo = std::clamp(c->second.pan / 12800.0, 0.0, 1.0);
+        a->second.hi = std::clamp(c->second.vol / 12800.0, 0.0, 1.0);
+      }
+      if (l == links.end()) { ++lost["unlinked knobs"]; continue; }
+      for (const Link& k : l->second) {
+        const bool plug = (k.param & 0x8000) != 0;
+        const int n = k.param & 0x7fff;
+        auto put = [&](std::vector<FAuto>& to, const std::string& target, const std::function<double(double)>& conv, bool curved) {
+          FAuto f;
+          f.target = target;
+          f.pts = series(a->second, where, conv, curved);
+          if (!f.pts.empty()) to.push_back(std::move(f));
+        };
+        // a plug-in's parameter n: FL counts them in its own order, the VST3 settings say which id each one is
+        auto knob = [&](FDevice& d, std::vector<FAuto>& to) {
+          if (d.kind == "flstudio:Fruity Parametric EQ 2") {
+            if (n != 35) { ++lost["EQ band sweeps"]; return; }
+            d.knob["flpeq"] = "Main";
+            put(to, "flpeq", [](double v) { return v * 36 - 18; }, false);
+            return;
+          }
+          const std::string ids = d.str("flparams");
+          if (d.plugFormat != "vst3" || ids.size() < 4 || (uint32_t)n >= le(ids, 0, 4) || 4 + (size_t)n * 4 + 4 > ids.size()) {
+            ++lost[d.kind == "daw:plugin" ? "plug-in knobs (not VST3)" : d.name + " knobs"];
+            return;
+          }
+          const std::string target = "flp" + std::to_string(++serial);
+          d.knob[target] = "p" + std::to_string(le(ids, 4 + (size_t)n * 4, 4));
+          put(to, target, [](double v) { return v; }, false);
+        };
+        if (k.dest < 0x1000) {  // a channel
+          auto t = trackOf.find(k.dest);
+          if (t == trackOf.end()) { ++lost["silent channels"]; continue; }
+          const Channel& ch = channels[k.dest];
+          if (plug) {
+            FTrack& tr = P.tracks[t->second.front()];
+            if (!tr.devices.empty() && tr.devices.front().instrument) knob(tr.devices.front(), tr.autos);
+            else ++lost["instrument knobs"];
+          } else if (n == 0 || n == 1) {
+            for (int i : t->second) {
+              FTrack& tr = P.tracks[i];
+              // the track's level also holds its insert's: keep that part
+              const double rest = channelGain(ch.vol) > 0 ? tr.vol / channelGain(ch.vol) : 1;
+              const double panRest = tr.pan - std::clamp((ch.pan - 6400) / 6400, -1.0, 1.0);
+              if (n == 0) put(tr.autos, "vol", [rest](double v) { return channelGain(v * 12800) * rest; }, true);
+              else put(tr.autos, "pan", [panRest](double v) { return std::clamp(v * 2 - 1 + panRest, -1.0, 1.0); }, false);
+            }
+          } else ++lost[n == 4 ? "channel pitch" : "other channel knobs"];
+        } else if (k.dest == 0x4000) {  // the song itself
+          if (k.param != 5) { ++lost[k.param == 2 ? "master pitch" : "song knobs"]; continue; }
+          const std::vector<FPt> pts = series(a->second, where, [](double v) { return 10 + v * 512; }, false);
+          if (pts.empty()) continue;
+          for (const FPt& q : pts)
+            if (q.b <= 1e-9) P.bpm = q.v;
+            else P.tempo.push_back({q.b, q.v, !q.hold});
+          P.tempoRamp0 = !pts.front().hold;
+        } else {
+          const int ins = insertOf(k.dest), sl = k.dest & 63;
+          if (ins < 0 || ins >= (int)inserts.size()) { ++lost["other knobs"]; continue; }
+          if (plug) {
+            auto s = slotAt.find({ins, sl});
+            if (s == slotAt.end()) {
+              if (sl < (int)inserts[ins].slots.size() && !inserts[ins].slots[sl].plug.internal.empty()) ++lost["effects on send buses"];
+              continue;  // else the slot is empty: it turns nothing in FL either
+            }
+            const auto [track, dev] = s->second;
+            std::vector<FDevice>& chain = track < 0 ? P.masterDevices : P.tracks[track].devices;
+            if (dev >= 0 && dev < (int)chain.size()) knob(chain[dev], track < 0 ? P.masterAutos : P.tracks[track].autos);
+          } else if (n == 0x1fc0 || n == 0x1fc1) {
+            auto t = insertTrack.find(ins);
+            if (t == insertTrack.end()) { ++lost[ins == 0 ? "Master level or pan" : "send bus level or pan"]; continue; }
+            FTrack& tr = P.tracks[t->second];
+            const Insert& in = inserts[ins];
+            const double rest = faderGain(in.vol) > 0 ? tr.vol / faderGain(in.vol) : 1;
+            const double panRest = tr.pan - std::clamp(in.pan / 6400, -1.0, 1.0);
+            if (n == 0x1fc0) put(tr.autos, "vol", [rest](double v) { return faderGain(v * 16000) * rest; }, true);
+            else put(tr.autos, "pan", [panRest](double v) { return std::clamp(v * 2 - 1 + panRest, -1.0, 1.0); }, false);
+          } else ++lost[n == 0x1f01 ? "effect mix" : n == 0x1f00 ? "effect on/off" : n >= 0x1f40 && n < 0x1fc0 ? "send levels" : "mixer EQ and other mixer knobs"];
+        }
+      }
+    }
   }
 
   // FL writes "%FLStudioFactoryData%/..." for its own sounds
@@ -453,7 +790,7 @@ bool readFlStudio(const std::string& path, Project& out, std::string& err, bool 
   r.ppq = ppq;
   r.parse(d, 22);
   r.run();
-  if (out.tracks.empty()) { err = "has nothing that plays"; return false; }
+  if (out.tracks.empty()) { err = "has no channels"; return false; }
   return true;
 }
 

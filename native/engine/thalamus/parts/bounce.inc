@@ -17,6 +17,7 @@ static bool wavFloatHeader(FILE* f, int sr, uint32_t frames) {
 // ONE render of the mixer. "bg":true: a render that steps aside: low thread priority, refused ("busy") while the song plays,
 // records, or keys were played in the last seconds, and given up as soon as somebody presses Play or a key, loads a project,
 // records or exports (bounceYield).
+// "soon":true: a short one somebody waits for (Stand still): a key played just now does not hold it back.
 // "only":"master" (Foresight, app/rest/foresight.h): the Master alone, and what each second of sound cost; no track is listened to,
 // so the pass is quick and its cost is the song's own. "last":true: it never stops another render in the background ("busy").
 static int64_t threadNs() {   // the time this thread really worked; Windows counts that in steps of 15 ms, too coarse
@@ -144,7 +145,7 @@ static void bounceRender(BounceRun& r, int threads, bool bg, BounceShare& share)
 }
 static std::string bounceStart(const Msg& m, const std::string& re) {
     const bool seal = !m.str("seal").empty(); const std::string measure = seal ? m.str("seal") : m.str("measure"); const bool bg = m.flag("bg");   // tasks NTE and W1-E: made while the song stands; whatever the user does next wins
-    if (bg && (E.playing.load() || E.recRun.load() || E.monLive.load() || steadyNs() - E.liveLastNs.load() < 3000000000LL))
+    if (bg && (E.playing.load() || E.recRun.load() || E.monLive.load() || (!m.flag("soon") && steadyNs() - E.liveLastNs.load() < 3000000000LL)))
         return "\"ok\":false,\"playing\":true,\"busy\":true,\"error\":\"playing\"";
     if (m.flag("last") && E.bouncing.load()) return "\"ok\":false,\"busy\":true,\"error\":\"busy\"";
     bounceYield();   // an earlier one in the background makes way
@@ -184,7 +185,7 @@ static std::string bounceStart(const Msg& m, const std::string& re) {
         }
         if (usePg) { AS = resolveGraph(pgArg ? m.str("pgraph") : E.pgText, g, XTu.get(), amiss, aerr); if (!AS) return "\"ok\":false,\"error\":" + jstr("pgraph: " + aerr); }
         else { AS = resolveAuto(hasAuto ? autoText : E.autoText, g, amiss, aerr, XTu.get()); if (!AS) return "\"ok\":false,\"error\":" + jstr("auto: " + aerr); }
-        return ""; };
+        AS->offline = true; return ""; };
         if (const std::string bad = resolve(g.get()); !bad.empty()) return bad;
         mgFlags(nullptr, AS);
         Eng::AutoSet* const AS1 = AS; ParamTable* XT = XTu.release();   // freed by the export's thread (or below, when it does not start)

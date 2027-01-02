@@ -281,6 +281,11 @@ notes, no pitch outside the key or the clip, nothing louder, the first note of e
 moves (a knob known by its name only may do anything on a plug-in). Wild is off, and when pads were kept only
 those are offered. It promises no surprises, not that every pad sounds good. Knobs with automation are never moved.
 
+**Drop** (the fourth upper button) puts the drop moves on the same pads, the ones "Keep going into drop" offers, here on one clip:
+Echo (the last beat echoes on and fades), Returns (drops out until the clip goes on), Thinner (off-beats left out, softer) and Goes On
+(what leads up to it comes again). Each row up reaches further back from the clip's end, or from the first section end inside it; Live
+keeps to one bar. They play only the clip's own hits, never louder, and Live has them whether or not variations were kept.
+
 It hears the song around the clip (`ctl/song_model_grow.cpp`). A bass line (half its notes below E3) keeps its notes on the kick hits
 of the drum tracks, in every variation. Phrases are four bars counted from the section's start: changes gather toward each phrase's end,
 and the Answer and Wild columns add a kit fill there, four hits where a section ends (never in Live). A clip that stops inside a phrase,

@@ -26,6 +26,9 @@
 // any call size, which addedLatency tells the graph (delay compensation). A changed shape is
 // redesigned at most every 3 partitions and crossfaded over one partition; switching the mode fades the old path out
 // over 128 frames (and the FIR's input in), so the switch does not click.
+// Spectral bands (2 Jan 2027): a dynamic bell or shelf with 'spec' does not move as a whole. Its move (same detector, same
+// Range and Threshold) goes only into the frequencies that stick out of their surroundings inside the band, measured on the
+// key when there is one: SpecStage after the chain, one window (2048 frames at 48 kHz) late, which addedLatency tells.
 #pragma once
 #include <memory>
 #include <algorithm>
@@ -37,13 +40,14 @@
 #include "../../dsp/al_biquad.h"
 #include "../../dsp/al_fft.h"
 #include "../../dsp/al_mix.h"
+#include "dev_stft.h"
 #include "device.h"
 #include "eqs_spec.h"   // task EQS S1: the live spectrum (pre and post) for the page's display
 
 namespace al {
 namespace eq {
 
-struct Band { bool on = false, dyn = false, solo = false; std::string t, pl; double f = 1000, g = 0, q = 1, sl = 12; };
+struct Band { bool on = false, dyn = false, solo = false, spec = false; std::string t, pl; double f = 1000, g = 0, q = 1, sl = 12; };
 // one matched stage: type t (0 peaking, 1 lowshelf, 2 highshelf, 3 lowpass, 4 highpass, 5 bandpass, 6 notch, 7 allpass)
 struct Matched {
     double c[5] = {1, 0, 0, 0, 0};   // b0 b1 b2 a1 a2 (a0 = 1)
@@ -220,6 +224,93 @@ struct LinFir {
 
 inline double jnum(const JValue& x) { return Params::toNumber(x); }
 
+// a band that works on single frequencies: on, dynamic, marked, and a shape with one place (no cut, no tilt)
+inline bool isSpec(const Band& b) { return b.on && b.dyn && b.spec && (b.t == "peaking" || b.t == "lowshelf" || b.t == "highshelf"); }
+
+// The spectral bands' stage: per bin, mid and side apart, how far the bin sticks out of its surroundings (a third of an
+// octave either way, on a level smoothed over 30 ms) times the band's shape times the band's dynamic move.
+struct SpecStage : stft::Stft {
+    static constexpr int MAX = 32;
+    struct Slot { int type = 0; double f = 1000, q = 1, m = 0, s = 0; };   // m, s: the move in dB now, on mid and on side (0: not there)
+    Slot slot[MAX]; int used = 0;
+    std::vector<double> kin[2], kre[2], kim[2], pw[2], sum[2], gdb[2];
+    const float* kL = nullptr; const float* kR = nullptr; int ki = 0; bool kOn = false;
+    int age = 0;   // frames since it started: the dry sound stands in until the first window is through
+    explicit SpecStage(RenderContext& c) : stft::Stft(c) {
+        for (int k = 0; k < 2; k++) { kin[k].assign(N, 0); kre[k].assign(N, 0); kim[k].assign(N, 0); pw[k].assign(NH, 0); sum[k].assign(NH + 1, 0); gdb[k].assign(NH, 0); }
+    }
+    void restart() {
+        for (int k = 0; k < 2; k++) { std::fill(inb[k].begin(), inb[k].end(), 0.0); std::fill(outb[k].begin(), outb[k].end(), 0.0); std::fill(kin[k].begin(), kin[k].end(), 0.0);
+            std::fill(pw[k].begin(), pw[k].end(), 0.0); std::fill(gdb[k].begin(), gdb[k].end(), 0.0); }
+        wp = cnt = age = 0;
+    }
+    // in place; kl null: measured on the sound itself
+    void run(float* l, float* r, const float* kl, const float* kr, int n) {
+        kOn = kl != nullptr;
+        for (int done = 0; done < n;) {
+            const int m = std::min(n - done, 128);
+            float dry[2][128];
+            const bool young = age < N + 128;
+            if (young) { std::copy(l + done, l + done + m, dry[0]); std::copy(r + done, r + done + m, dry[1]); }
+            kL = kl ? kl + done : nullptr; kR = kr ? kr + done : kL; ki = 0;
+            process(l + done, r + done, l + done, r + done, m);
+            if (young) {
+                for (int i = 0; i < m; i++) {
+                    const float u = (float)dsp::clampd((age + i - N) / 128.0, 0, 1);
+                    l[done + i] = dry[0][i] + (l[done + i] - dry[0][i]) * u;
+                    if (r != l) r[done + i] = dry[1][i] + (r[done + i] - dry[1][i]) * u;
+                }
+                age += m;
+            }
+            done += m;
+        }
+    }
+    void sample(double, double) override { if (kL) { kin[0][wp] = kL[ki]; kin[1][wp] = kR[ki]; ki++; } }
+    void spectra() override {
+        if (kOn) both(kin, kre, kim);
+        std::vector<double>* xr = kOn ? kre : re; std::vector<double>* xi = kOn ? kim : im;
+        const double hs = (double)H / sr, cp = 1 - std::exp(-hs / .03), att = 1 - std::exp(-hs / .01), rel = 1 - std::exp(-hs / .08);
+        for (int c = 0; c < 2; c++) {
+            const double sg = c ? -1 : 1;   // c 0 = mid, 1 = side
+            for (int k = 0; k < NH; k++) {
+                const double a = .5 * (xr[0][k] + sg * xr[1][k]), b = .5 * (xi[0][k] + sg * xi[1][k]);
+                double v = pw[c][k] + (a * a + b * b - pw[c][k]) * cp;
+                if (!(v >= 1e-30 && v < 1e30)) v = 0;
+                pw[c][k] = v; sum[c][k + 1] = sum[c][k] + v;
+            }
+        }
+        for (int k = 0; k < NH; k++) {
+            const double fk = std::max(1, k) * sr / N;
+            const int lo = std::max(0, std::min(k - 4, (int)(k * .8))), hi = std::min(NH - 1, std::max(k + 4, (int)(k * 1.25)));
+            double g[2] = {1, 1};
+            for (int c = 0; c < 2; c++) {
+                const double mean = (sum[c][hi + 1] - sum[c][lo]) / (hi - lo + 1);
+                const double over = mean > 1e-18 ? 10 * std::log10(pw[c][k] / mean + 1e-12) : 0;
+                const double prot = dsp::clampd((over - 2) / 7, 0, 1);
+                double tg = 0;
+                if (prot > 0) for (int i = 0; i < used; i++) {
+                    const Slot& s = slot[i]; const double mv = c ? s.s : s.m;
+                    if (mv == 0) continue;
+                    const double u = fk / s.f;
+                    double w;
+                    if (s.type == 1) w = 1 / (1 + u * u * u * u);
+                    else if (s.type == 2) w = u * u * u * u / (1 + u * u * u * u);
+                    else { const double x = s.q * (u - 1 / u); w = 1 / (1 + x * x); }
+                    tg += mv * w * prot;
+                }
+                double& now = gdb[c][k];
+                now += (tg - now) * (std::fabs(tg) > std::fabs(now) ? att : rel);
+                if (std::fabs(now) < 1e-4) now = 0;
+                else g[c] = std::pow(10, dsp::clampd(now, -30, 30) / 20);
+            }
+            if (g[0] == 1 && g[1] == 1) continue;
+            const double mr = .5 * (re[0][k] + re[1][k]) * g[0], mi = .5 * (im[0][k] + im[1][k]) * g[0];
+            const double sr_ = .5 * (re[0][k] - re[1][k]) * g[1], si = .5 * (im[0][k] - im[1][k]) * g[1];
+            re[0][k] = mr + sr_; im[0][k] = mi + si; re[1][k] = mr - sr_; im[1][k] = mi - si;
+        }
+    }
+};
+
 struct ProEQ : Processor {
     double sr;
     std::vector<Band> bands;
@@ -241,12 +332,20 @@ struct ProEQ : Processor {
     // task EQS S1 (alengine 0.80): the live spectrum. The playing project's EQ with its page id (p._nbid) gets a ring (eqs_spec.h);
     // while the page shows its display, process() copies its input and output there (reads only: the sound is the same)
     RenderContext* eqsC = nullptr; std::shared_ptr<eqs::Ring> eqsR; eqs::Writer eqsW;
-    void ready() override { room(); if (Params::truthy(p.at("lin"))) bring(p.v); if (!eqsC || !eqsC->taps || eqsR) return; const JValue& id = p.at("_nbid"); if (id.t == JValue::String && !id.s.empty()) eqsR = eqs::attach(id.s); }
+    void ready() override { room(); bring(p.v); if (!eqsC || !eqsC->taps || eqsR) return; const JValue& id = p.at("_nbid"); if (id.t == JValue::String && !id.s.empty()) eqsR = eqs::attach(id.s); }
     bool worklet() const override { return false; }
     // linear phase is 2048 frames late: the graph lines the other tracks up with it (the web page used to send that delay)
-    int addedLatency() const override { return Params::truthy(p.at("lin")) ? 2048 : 0; }
+    // spectral bands add one window
+    static bool wantsSpec(const JValue& bands) {
+        for (const JValue& x : bands.a) {
+            const std::string& t = x["t"].s;
+            if (Params::truthy(x["on"]) && Params::truthy(x["dyn"]) && Params::truthy(x["spec"]) && (t == "peaking" || t == "lowshelf" || t == "highshelf")) return true;
+        }
+        return false;
+    }
+    int addedLatency() const override { return (Params::truthy(p.at("lin")) ? 2048 : 0) + (wantsSpec(p.at("bands")) ? 2048 * (sr > 128000 ? 4 : sr > 64000 ? 2 : 1) : 0); }
     int maxAddedLatency() const override { return addedLatency(); }
-    int lookAhead() const override { return Params::truthy(p.at("lin")) ? 2048 : 0; }
+    int lookAhead() const override { return addedLatency(); }
 
     static bool has(const std::string& s, const char* sub) { return s.find(sub) != std::string::npos; }
     static bool isPass(const std::string& t) { return has(t, "pass") && t != "bandpass"; }                 // /pass/.test(t)&&t!=='bandpass'
@@ -264,7 +363,7 @@ struct ProEQ : Processor {
         const JValue& a = p.at("bands");
         for (const JValue& x : a.a) {
             Band b;
-            b.on = Params::truthy(x["on"]); b.dyn = Params::truthy(x["dyn"]); b.solo = Params::truthy(x["solo"]);
+            b.on = Params::truthy(x["on"]); b.dyn = Params::truthy(x["dyn"]); b.solo = Params::truthy(x["solo"]); b.spec = Params::truthy(x["spec"]);
             b.t = x["t"].t == JValue::String ? x["t"].s : "";
             b.pl = Params::truthy(x["pl"]) && x["pl"].t == JValue::String ? x["pl"].s : "st";                     // b.pl||'st'
             const JValue& sl = x["sl"]; b.sl = Params::truthy(sl) ? jnum(sl) : 12;                                // b.sl||12
@@ -302,11 +401,14 @@ struct ProEQ : Processor {
     struct Lin { std::unique_ptr<LinFir> fir[3]; std::vector<std::vector<double>> lm; };
     std::atomic<Lin*> brought{nullptr}; bool sentLin = false;   // sentLin: the sending thread's
     static Lin* makeLin() { Lin* l = new Lin(); for (auto& f : l->fir) f.reset(new LinFir()); l->lm.assign(16, std::vector<double>(LinFir::NB)); return l; }
+    std::atomic<SpecStage*> broughtSpec{nullptr}; bool sentSpec = false;
+    std::unique_ptr<SpecStage> spec; bool specOn = false;
     void bring(const JValue& np) override {
+        if (!sentSpec && eqsC && wantsSpec(np["bands"])) { sentSpec = true; delete broughtSpec.exchange(new SpecStage(*eqsC), std::memory_order_acq_rel); }
         if (sentLin || !Params::truthy(np["lin"])) return;
         sentLin = true; delete brought.exchange(makeLin(), std::memory_order_acq_rel);
     }
-    ~ProEQ() override { delete brought.load(); delete hold; }
+    ~ProEQ() override { delete brought.load(); delete broughtSpec.load(); delete hold; }
     Lin* hold = nullptr;   // the emptied box: let go with the device
     void takeLin() {
         if (hold || lfir[0]) return;
@@ -388,6 +490,11 @@ struct ProEQ : Processor {
         }
         dets.swap(nd);
         setStages();
+        bool sp = false; for (const Band& b : bands) sp = sp || isSpec(b);
+        if (sp && !spec) spec.reset(broughtSpec.exchange(nullptr, std::memory_order_acq_rel));
+        if (sp && !spec && eqsC) spec.reset(new SpecStage(*eqsC));   // not sent ahead
+        if (sp && !specOn && spec) spec->restart();
+        specOn = sp && spec;
         double au = 0;
         if (Params::truthy(p.at("auto")) && !stages.empty()) {
             const int n = 48;
@@ -410,7 +517,7 @@ struct ProEQ : Processor {
         outGain = (float)js::pow(10, ((Params::truthy(o) ? Params::toNumber(o) : 0) + au) / 20);   // (p.out||0)
     }
 
-    double dynOf(const Stage& st) const { if (st.dyn) for (const Det& d : dets) if (d.bi == st.bi && d.ch == st.ch) return d.nv; return 0; }
+    double dynOf(const Stage& st) const { if (st.dyn && !isSpec(bands[st.bi])) for (const Det& d : dets) if (d.bi == st.bi && d.ch == st.ch) return d.nv; return 0; }
     void setStages() { for (Stage& st : stages) st.q->set(st.t, sr, st.f, st.qq, st.g + (st.t <= 2 ? dynOf(st) : 0)); }
     // measure the dynamic bands for this block on the key (when set) or on the chain's input, then move their stages
     void detect(char ch, const float* a, const float* b, int n) {
@@ -515,6 +622,19 @@ struct ProEQ : Processor {
             }
         } else if (outGain != 1.f) { gainFixed(outGain, oL, oL, n); if (!monoOut) gainFixed(outGain, oR, oR, n); }
         if (monoOut) std::copy(oL, oL + n, oR);
+        if (specOn) {
+            spec->used = 0;
+            const int solo = soloIndex();
+            for (size_t i = 0; i < bands.size() && spec->used < SpecStage::MAX && solo < 0; i++) {
+                const Band& b = bands[i];
+                if (!isSpec(b)) continue;
+                SpecStage::Slot& s = spec->slot[spec->used++];
+                s.type = b.t == "lowshelf" ? 1 : b.t == "highshelf" ? 2 : 0; s.f = std::max(10.0, b.f); s.q = std::max(.1, b.q); s.m = s.s = 0;
+                for (const Det& d : dets) if (d.bi == (int)i) { if (d.ch != 's') s.m = d.nv; if (d.ch != 'm') s.s = d.nv; }
+            }
+            spec->run(oL, monoOut ? oL : oR, keyL ? keyL + keyPos : nullptr, keyR ? keyR + keyPos : nullptr, n);
+            if (monoOut) std::copy(oL, oL + n, oR);
+        }
         eqsW.post(eqsR.get(), oL, oR, n);   // task EQS S1
         if (!dets.empty() && (drN += n) >= 1024) { drN = 0; drSeq++; }
     }

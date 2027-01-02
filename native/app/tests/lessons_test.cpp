@@ -21,6 +21,7 @@
 #include <string>
 #include <thread>
 
+#include "ai/ai.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
@@ -32,11 +33,13 @@
 #include "include/core/SkSurface.h"
 #include "include/encode/SkPngEncoder.h"
 #include "json.h"
+#include "lessons/habits.h"
 #include "lessons/find.h"
 #include "lessons/guide.h"
 #include "lessons/help_ways.h"
 #include "lessons/lessons.h"
 #include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/pics.h"
 #include "lessons/runner.h"
 #include "mixer/mixer.h"
@@ -549,6 +552,12 @@ int main(int argc, char** argv) {
     shot("help-word");
     check(button("Back to step") && lessons::lostAt() == lessons::LostNone, "and back");
     button("Still lost?");
+    check(button("Ask a question"), "a question can be asked");
+    check(!lessons::chatAnswer("what do i do now?").empty() && lessons::chatAnswer("make it louder").empty() && lessons::chatContext().find("Your first sound") != std::string::npos, "the chat knows the step and answers without AI");
+    if (app->ai()) { app->ai()->assistant.send("What do I do now?"); settle(.3); check(app->ai()->assistant.messages().back().text.find("Play song") == 0, "its answer comes at once: " + app->ai()->assistant.messages().back().text); }
+    for (ui::View* l : app->ui().layers()) if (l != layer("tutorial") && !l->winId.empty()) { app->ui().closeLayer(l); break; }
+    settle(.5);
+    button("Still lost?");
     A->toggleMixer();
     settle(.5);
     check(button("Mine looks different") && A->mixer()->hidden(), "what was opened on top is closed: " + lessons::lostSays());
@@ -592,6 +601,111 @@ int main(int argc, char** argv) {
     lessons::quick = false;
   }
 
+  // after the first day (habits.h): words, short rounds, quiet view, the warm-up; and a question by voice (ai/speak_button.h)
+  if (part("habits")) {
+    lessons::quick = true;
+    lessons::goesOn = true;
+    clean(lessonSong());
+    auto& P = app->frame().prefs;
+    P.set("lessons.progress", frame::Json("{}"));
+    P.set("lessons.done", frame::Json("{}"));
+    P.set("lessons.recall", frame::Json("{}"));
+    check(lessons::wordsMet(*app).empty() && !lessons::warmUpDue(*app), "nothing met, nothing to warm up");
+    P.set("lessons.pause", frame::Json(1));
+    P.set("lessons.quiet", frame::Json(true));
+    check(lessons::start("lm.firstSound"), "round 1 starts");
+    settle(1);
+    shot("habits-quiet");
+    A->play(A->cursor());
+    settle(2);
+    check(lessons::stepOk() && lessons::stepIndex() == 0 && R->resting, "Pause after 1: it waits");
+    shot("habits-pause");
+    check(button("Go on") && lessons::stepIndex() == 1 && !R->resting, "Go on goes on");
+    P.set("lessons.pause", frame::Json(0));
+    A->stop();
+    lessons::jump(2);
+    settle(.5);
+    A->toggleTrack(0, "mute");
+    settle(.5);
+    check(lessons::stepOk(), "the drum track is muted by hand");
+    const auto words = lessons::wordsMet(*app);
+    bool mute = false;
+    for (auto& w : words) mute = mute || (w.term == "Mute (M)" && !w.means.empty() && w.lesson == "lm.firstSound");
+    check(words.size() >= 4 && mute, "words met: " + std::to_string(words.size()));
+    lessons::end();
+    check(!lessons::warmUpDue(*app), "not the same day");
+    frame::Json r = frame::Json::parse(P.text("lessons.recall"));
+    r.set("day", frame::Json(0));
+    P.set("lessons.recall", frame::Json(r.dump()));
+    check(lessons::warmUpDue(*app), "the next day it is due");
+    lessons::openWords(*app);
+    settle(.5);
+    shot("habits-words");
+    app->ui().closeLayer(layer("help.words"));
+    C.run("help.lessons");
+    settle(.5);
+    shot("habits-list");
+    app->ui().closeLayer(layer("help.lessons"));
+    clean(lessonSong());
+    check(lessons::offerWarmUp(*app) && layer("help.warmUp"), "the card comes");
+    settle(.5);
+    shot("habits-warm-card");
+    check(!lessons::warmUpDue(*app), "asked once a day");
+    ui::View* tryIt = find(layer("help.warmUp"), "Try");
+    if (tryIt) press(centre(tryIt->winRect()));
+    settle(.8);
+    check(lessons::running() && lessons::alone() && !lessons::stepOk() && !layer("help.warmUp"), "Try: that one action, without help");
+    shot("habits-warm");
+    A->toggleTrack(0, "mute");
+    settle(3);
+    check(!lessons::running(), "done: it closes by itself" + std::string(lessons::running() ? " (" + lessons::liveLine() + ")" : ""));
+    P.set("lessons.quiet", frame::Json(false));
+
+    // "Speak": the words land in the field, nothing is sent
+    if (app->ai()) {
+      clean(lessonSong());
+      int step = 0;
+      app->ai()->speech.words = {"mute", "\xC4\xA0" "drums"};
+      app->ai()->speech.encRun = [](const std::vector<std::pair<std::string, const ai::Tensor*>>&, std::vector<ai::Tensor>& o, std::string&) { o.assign(1, {}); o[0].shape = {1, 1, 1}; o[0].data = {0}; return true; };
+      app->ai()->speech.decRun = [&step](const std::vector<std::pair<std::string, const ai::Tensor*>>& in, std::vector<ai::Tensor>& o, std::string&) {
+        const int64_t n = in[0].second->shape[1], V = 51865;
+        o.assign(1, {});
+        o[0].shape = {1, n, V};
+        o[0].data.assign((size_t)(n * V), 0);
+        // the language, then "mute", " drums", the end
+        const int want = n == 1 ? 50259 : n == 4 ? 0 : n == 5 ? 1 : 50257;
+        o[0].data[(size_t)((n - 1) * V + want)] = 5;
+        ++step;
+        return true;
+      };
+      app->ai()->openAssistant();
+      settle(.5);
+      ui::View* chat = app->ai()->assistantView;
+      ui::View* speak = find(chat, "Speak");
+      check(speak != nullptr, "Speak stands beside the field");
+      const size_t said = app->ai()->assistant.messages().size();
+      auto& H = A->engine().heard;
+      H.rate = 16000;  // the stand-in engine has a microphone
+      if (speak) {
+        press(centre(speak->winRect()));
+        settle(.2);
+        check(app->ai()->micOn && find(chat, "Done"), "it listens");
+        for (int i = 0; i < 16000; ++i) H.x.push_back((float)(.3 * std::sin(i * .2)));
+        H.blocks.push_back({16000, 0});
+        settle(.3);
+        shot("habits-listening");
+        if (ui::View* done = find(chat, "Done")) press(centre(done->winRect()));
+        app->ai()->jobs.wait();
+        settle(.3);
+        check(!app->ai()->micOn && step == 4 && app->ai()->assistant.messages().size() == said, "read, and not sent (" + std::to_string(step) + ")");
+        shot("habits-spoken");
+        check(find(chat, "Speak") != nullptr, "ready for the next");
+      }
+    }
+    lessons::goesOn = false;
+    lessons::quick = false;
+  }
+
   // the first rounds (path.h): order by what they know, every action can be done and is explained, help fades
   if (part("rounds")) {
     lessons::quick = true;
@@ -629,6 +743,34 @@ int main(int argc, char** argv) {
     lessons::end();
     app->frame().prefs.set("lessons.done", frame::Json("{}"));
     lessons::quick = false;
+  }
+
+  // the friend-test report and teach mode (report.h)
+  if (part("rounds")) {
+    lessons::clearReport(*app);
+    app->frame().prefs.set("lessons.done", frame::Json("{}"));
+    app->frame().prefs.set("developer.teach", frame::Json(true));
+    clean(lessonSong());
+    check(lessons::reportText(*app) == "Nothing noted yet.", "an empty report says so");
+    check(lessons::start("lm.firstSound"), "round 1 for the report");
+    settle(1);
+    press({700, 40});
+    settle(.2);
+    check(button("Explain another way") && button("Like"), "teach mode: a way can be marked");
+    lessons::setWay(0);
+    button("Close tutorial");
+    settle(.3);
+    const std::string r = lessons::reportText(*app);
+    check(r.find("wrong press") != std::string::npos && r.find("gave up") != std::string::npos && r.find("liked Steps") != std::string::npos, "the report has the wrong press, the giving up and the mark: " + r);
+    app->frame().cmds.run("help.lessons");
+    lessons::openReport(*app);
+    settle(.4);
+    check(layer("help.report") != nullptr, "the report opens");
+    shot("report");
+    if (ui::View* l = layer("help.report")) app->ui().closeLayer(l);
+    if (ui::View* l = layer("help.lessons")) app->ui().closeLayer(l);
+    app->frame().prefs.set("developer.teach", frame::Json(false));
+    lessons::end();
   }
 
   // going on: inside a step by itself, at its end only by the arrow, never while the mouse is down

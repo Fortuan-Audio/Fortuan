@@ -5,9 +5,12 @@
 // screen are guide.cpp, the hand hand.cpp, where things are places.cpp, the list and the ? menu help_menu.cpp.
 #include "lessons/lessons.h"
 
+#include "lessons/habits.h"
+
 #include "lessons/guide.h"
 #include "lessons/help_ways.h"
 #include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/runner.h"
 #include "video/scorer.h"
 
@@ -110,6 +113,8 @@ void Runner::leaveStep() {
 }
 void Runner::stepIn() {
   leaveAct();
+  if (resting) sitting = 0;  // gone on by hand
+  resting = false;
   ok = was = false;
   lost = LostNone;
   if (aloneLater) { aloneLater = false; alone = true; }
@@ -121,6 +126,8 @@ void Runner::stepIn() {
   fade = std::min(2, timesDone(*this, step().check));
   since = now();
   asked = byHand = false;
+  touched = since;
+  seen = way >= 0 ? 1u << way : 0;
   if (w && w->enter) w->enter(*this);
   if (w && std::find(entered.begin(), entered.end(), w) == entered.end()) entered.push_back(w);
   const StepDef& st = step();
@@ -154,10 +161,13 @@ void Runner::pass() {
   while (!pk.empty() && pk.front().first < t - 3) pk.pop_front();
   if (!ok && !hand.on && check(step().check)) {
     ok = true; turn = stay = false; did.insert(i); okAt = t;
-    if (!byHand) noteDone(*this, step().check);  // their own doing: less help next time
+    if (!byHand) { noteDone(*this, step().check); noteRight(*this); noteRecall(*this); ++sitting; }  // their own doing: less help next time
   }
+  if (warm && ok && t - okAt >= 1.5) { endWarmUp(*this); return; }  // the warm-up is one action
+  // "Pause after": enough for one go, and something is left to go on with
+  if (const int pause = pauseAfter(app); pause > 0 && !warm && ok && !resting && sitting >= pause && i + 1 < (int)les->steps.size()) resting = true;
   // on to the next action, once its tick was seen. Not in the middle of a drag, nor over an open menu
-  if (ok && goesOn && !stay && !hand.on && t - okAt >= (was ? .4 : step().rest) && !app.ui().captured() && !app.ui().menuOpen(guide))
+  if (ok && goesOn && !resting && !stay && !hand.on && t - okAt >= (was ? .4 : step().rest) && !app.ui().captured() && !app.ui().menuOpen(guide))
     if (const int k = nextHere(); k >= 0) { jump(k); return; }
   show();
 }
@@ -206,6 +216,8 @@ bool start(const std::string& id, int at) {
   R->alone = R->tried = R->nextAlone;
   R->nextAlone = R->aloneLater = false;
   R->helped = 0;
+  R->warm = R->resting = false;
+  R->sitting = 0;
   if (R->way < 0) R->way = std::clamp((int)R->app.frame().prefs.number("lessons.way"), 0, kWays - 1);
   for (int k = 0; k < R->i; ++k) R->did.insert(k);  // gone on with later
   R->ended = R->finished = R->answered = false;
@@ -229,6 +241,7 @@ void end() {
 }
 void close() {
   if (!running()) return;
+  if (!gRun->ended) noteGaveUp(*gRun);
   if (!gRun->ended && (!gRun->added().empty() || gRun->filmAdded())) { gRun->leaveStep(); gRun->ended = true; gRun->show(); return; }  // asks what to do with them first
   end();
 }
@@ -242,6 +255,7 @@ std::string liveLine() { return running() ? gRun->live(gRun->step().check) : "";
 bool doIt() {
   if (!running() || gRun->ended || !gRun->step().fix) return false;
   gRun->byHand = true;
+  noteHandDid(*gRun);
   return gRun->startHand(false);
 }
 bool showMe() {
@@ -249,6 +263,11 @@ bool showMe() {
   return gRun->startHand(true);
 }
 bool faded() { return running() && !gRun->ended && gRun->faded(); }
+std::string Runner::seenWays() const {
+  std::string s;
+  for (int k = 0; k < kWays; ++k) if (seen & 1u << k) s += (s.empty() ? "" : ", ") + std::string(wayName(k));
+  return s;
+}
 bool handBusy() { return running() && gRun->hand.on; }
 void next() {
   if (!running() || gRun->ended) return;
@@ -341,10 +360,12 @@ Runner* install(AppCore& app) {
   gRun = new Runner(app);  // lives with the app (one per process; tests make one app)
   frame::AppFrame& F = app.frame();
   F.prefs.define("lessons.progress", frame::Json("{}"));
+  F.prefs.define("lessons.report", frame::Json("{}"));  // where they got stuck (report.h)
   F.prefs.define("lessons.done", frame::Json("{}"));  // how often each action was done by the person (path.h)
   F.prefs.define("lessons.lost", frame::Json("{}"));  // where "Still lost" was asked, and how
   F.prefs.define("lessons.way", frame::Json(0));      // the way of explaining last picked
   frame::Registry& R = F.cmds;
+  defineHabits(app);
   auto C = [&](const std::string& id, const std::string& title, const std::string& kw, std::function<void()> run) {
     if (R.find(id)) return;
     frame::CommandDef d;
@@ -358,6 +379,7 @@ Runner* install(AppCore& app) {
   AppCore* ap = &app;
   C("help.lessons", "Tutorials…", "learn lesson tutorial course", [ap] { openList(*ap); });
   C("help.tour", "Look around", "tour tutorial start help welcome guided", [] { start("lm.lookAround"); });
+  app.watchPress = [](SkPoint at) { if (gRun && gRun->les) notePress(*gRun, at); };
   C("help.menu", "Help menu", "question mark search help", [ap] { openHelpMenu(*ap); });
   for (auto& l : all()) {
     std::string id = l.id;

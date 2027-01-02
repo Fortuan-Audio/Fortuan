@@ -9,14 +9,14 @@
   $from = if ($env:FORTUAN_FROM) { $env:FORTUAN_FROM } else { 'https://github.com/@REPO@/releases/download/@TAG@' }
   $file = Join-Path ([IO.Path]::GetTempPath()) 'Fortuan-Windows-Setup.exe'
   try {
-    Write-Host 'Downloading Fortuan @VERSION@'
+    Write-Host 'Downloading Fortuan'
     Invoke-WebRequest "$from/Fortuan-Windows-Setup.exe" -OutFile $file -UseBasicParsing
     if ((Get-FileHash $file -Algorithm SHA256).Hash -ne '@SUM_WIN@') { throw 'The download is damaged. Nothing was changed.' }
     Write-Host 'Installing'
     $p = Start-Process $file -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "The installer ended with $($p.ExitCode)." }
-    Write-Host 'Fortuan @VERSION@ is installed.'
-    $app = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{1D1F54B1-8C46-4AAA-A85C-72A0E8ABECE4}_is1').InstallLocation
-    Start-Process (Join-Path $app 'Fortuan Native.exe')
+    $is = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{1D1F54B1-8C46-4AAA-A85C-72A0E8ABECE4}_is1'
+    Write-Host "Fortuan $($is.DisplayVersion) is installed."   # a release may carry the Windows installer of an earlier version along
+    Start-Process (Join-Path $is.InstallLocation 'Fortuan Native.exe')
   } finally { Remove-Item $file -ErrorAction SilentlyContinue }
 }

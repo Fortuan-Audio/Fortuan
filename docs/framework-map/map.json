@@ -158,6 +158,7 @@
      "name": "Playback",
      "sub": "clips, tempo, warping by kind and piece",
      "list": [
+      "Play starts while an edit loads",
       "Dropout shield: a late block is carried over"
      ],
      "code": [
@@ -265,6 +266,7 @@
       "Linux: ALSA",
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
+      "DAC takes the record's rate while you listen",
       "Upsampling to DAC, off at start",
       "One choice: Best sound, Playing live, Own",
       "Two filters compared blind",
@@ -402,7 +404,7 @@
      "name": "Your own devices",
      "sub": "patch, front, device file",
      "list": [
-      "Device Workshop: build instrument, effect, note effect",
+      "Device Builder: build instrument, effect, note effect",
       "Note steps, sound and effects in one device",
       "Steps or cables, own formulas and sounds",
       "Whole devices as modules",
@@ -430,6 +432,20 @@
      "sub": "levels, clashes, Start my mix"
     },
     {
+     "id": "chain",
+     "kind": "work",
+     "icon": "check",
+     "name": "Master chain",
+     "sub": "hear each effect, see the cuts",
+     "about": false,
+     "code": [
+      "native/app/rest/chain_win.cpp",
+      "native/engine/core/dev_md.h"
+     ],
+     "now": "Hear the Master without its effects, then one at a time, at the same loudness. One list of what every clipper and limiter takes off, how long the Clipper's cuts last, and a blind test of each. One export writes a Club and a Streaming master.",
+     "next": "Measure how long a limiter's cuts last too."
+    },
+    {
      "id": "foresight",
      "kind": "work",
      "icon": "check",
@@ -442,6 +458,62 @@
      ],
      "now": "While nothing plays, the song is rendered quietly. It finds where the Master clips, how loud the song is and which bars are too heavy. An edit renders only the parts it is heard in.",
      "next": "Use the same quiet render to have an export ready at once."
+    },
+    {
+     "id": "playgoes",
+     "kind": "work",
+     "icon": "music",
+     "name": "Live follows you",
+     "sub": "play a part, the band goes there",
+     "about": false,
+     "code": [
+      "native/app/song/part_ear.h",
+      "native/app/song/play_goes.cpp"
+     ],
+     "now": "With Live on, your last bars are compared with every part of the song. A clear match sends the band there at the next bar line, at the bar you are in. In 200 pop songs it found the right part within two bars 9 times out of 10.",
+     "next": "Try it with a person at the keys."
+    },
+    {
+     "id": "still",
+     "kind": "work",
+     "icon": "music",
+     "name": "Stand still",
+     "sub": "a chord that stays while you edit",
+     "about": false,
+     "code": [
+      "native/app/arrange/stand_still.cpp",
+      "native/dsp/al_hold.h",
+      "native/engine/mix/pv_hold.h"
+     ],
+     "now": "The chord under the playhead goes on sounding, and edits are heard in it. In 200 made-up moments the chord was right 189 times.",
+     "next": "Sounds of plug-ins that play live."
+    },
+    {
+     "id": "sametake",
+     "kind": "work",
+     "icon": "mic",
+     "name": "Same as last time",
+     "sub": "what differs from the old take",
+     "about": false,
+     "code": [
+      "native/app/ai/take_compare.h",
+      "native/app/files/same_take.cpp"
+     ],
+     "now": "Sing a line and Fortuan says in words what differs from the old take. Closer or further is told only when the room gives it away.",
+     "next": "Tuning."
+    },
+    {
+     "id": "blind",
+     "kind": "work",
+     "icon": "speaker",
+     "name": "Blind spots",
+     "sub": "what your room hides",
+     "about": false,
+     "code": [
+      "native/app/core/blind_spots.h"
+     ],
+     "now": "What Room correction measured is shaded in the EQ, and the bass notes of the song that fall into a hole are named. In three recorded rooms a note was predicted within 3 dB.",
+     "next": "Try it in a real room."
     },
     {
      "id": "soundhist",
@@ -483,6 +555,19 @@
       "tools/listening"
      ],
      "note": "Measures a track or the song and, with the sound search model, says what it sounds like. The assistant asks it."
+    },
+    {
+     "id": "ownmodel",
+     "kind": "work",
+     "icon": "chat",
+     "name": "Own model",
+     "sub": "commands, on this computer",
+     "code": [
+      "native/app/ai/own_model.cpp",
+      "native/app/ai/own_tools.cpp",
+      "native/app/ai/own_chat.cpp"
+     ],
+     "note": "A small trained model does plain commands without internet. It runs apart from the sound."
     },
     {
      "id": "similar",
@@ -549,6 +634,7 @@
       "native/app/ai/team.cpp",
       "native/app/ai/screens.cpp",
       "native/app/ai/chat_parts.cpp",
+      "native/app/ai/speech.cpp",
       "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],
@@ -603,9 +689,10 @@
      "status": "building",
      "code": [
       "login",
-      "native/app/account"
+      "native/app/account",
+      "native/app/community"
      ],
-     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys."
+     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys. The website has the account page and a community closed to invited people: forum, shared presets and previews. The app has the same community in its own window (File > Community)."
     },
     {
      "id": "daily-run",

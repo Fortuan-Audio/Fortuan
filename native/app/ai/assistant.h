@@ -22,7 +22,7 @@ namespace fn::ai {
 using frame::Json;
 
 struct Provider {
-  std::string id, name, kind, base, model, hint, site;  // kind "anthropic" | "openai"
+  std::string id, name, kind, base, model, hint, site;  // kind "anthropic" | "openai" | "plan" | "own"
   int key = 1;                                          // 0 none, 1 needed, 2 optional
   bool free = false;
   std::vector<std::string> models;
@@ -70,6 +70,7 @@ struct ChatMsg {
   bool undoable = false;            // the answer changed the song (one undo per answer)
   double usd = 0;
   std::shared_ptr<Card> card;       // what stands under it (ai/cards.h)
+  bool own = false;                 // Fortuan's own model said it: the chat offers "That Was Wrong"
 };
 
 struct AssistantSettings {
@@ -101,6 +102,9 @@ class Assistant {
   std::function<void()> planStop;    // the user pressed Stop
   std::function<void()> planForget;  // the conversation was cleared
   void planSays(const std::string& text);
+  // "Fortuan's own" (ai/own_model.h) is not called from here either: the app asks it, and answers with planSays or ownSays, then planEnded
+  std::function<void(const std::string& text)> ownAsk;
+  void ownSays(const std::string& text);
   void planEnded(const std::string& err);
   bool busy() const { return fBusy; }
   // The team (ai/team.h): who answers, and the one a press holds (0 = none: the question picks)
@@ -173,6 +177,7 @@ class Assistant {
   std::vector<Json> fConv;                   // the conversation in the Claude format (content blocks)
   std::string fSystem, fSysNow;              // the system text this conversation started with, and the newest one
   std::string fLocal;                        // what happened without the AI since its last answer
+  int fAsk = 0;                              // the newest request; an answer to an older one is not read
   size_t fSteps = 0, fAfter = 0;             // undo steps when the answer began, and after its newest change
   bool fOpen = false;
   fm::Value fBefore;                         // the song when the answer began (fSteps)

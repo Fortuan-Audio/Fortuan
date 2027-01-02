@@ -19,6 +19,8 @@ namespace fn::ai {
 // ---- providers (desktop/as-assistant.js PROVIDERS, 6 Dec 2026)
 const std::vector<Provider>& providers() {
   static const std::vector<Provider> P = {
+      // Fortuan's own model: on this computer, part of the app, only the commands it was trained on
+      {"fortuan", "Fortuan's own (on this computer)", "own", "", "fortuan-4b", "", "", 0, true, {"fortuan-4b"}},
       {"claude", "Claude (Anthropic API)", "anthropic", "https://api.anthropic.com/v1", "claude-opus-5-6", "sk-ant-…", "platform.claude.com", 1, false,
        {"claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"}},
       // the user's own Claude Code, signed in by them: no key, nothing sent from here. No model = its own default
@@ -167,6 +169,13 @@ void Assistant::planSays(const std::string& text) {
   told();
 }
 
+void Assistant::ownSays(const std::string& text) {
+  if (!fPlan || text.empty()) return;
+  fMsgs.push_back({"assistant", text});
+  fMsgs.back().own = true;
+  told();
+}
+
 void Assistant::planEnded(const std::string& err) {
   if (!fPlan) return;
   if (!err.empty()) fMsgs.push_back({"error", err});
@@ -177,7 +186,7 @@ void Assistant::planEnded(const std::string& err) {
 }
 
 void Assistant::clear() {
-  if (fPlan) stop();
+  if (fBusy) stop();
   if (planForget) planForget();
   dropWait();
   fMsgs.clear();
@@ -194,6 +203,7 @@ void Assistant::clear() {
 
 void Assistant::stop() {
   fStopped = true;
+  ++fAsk;
   if (fPlan) {
     fPlan = false;
     if (planStop) planStop();
@@ -260,7 +270,7 @@ bool Assistant::undoLast() {
   for (auto it = fMsgs.rbegin(); it != fMsgs.rend(); ++it)
     if (it->undoable) {
       // the newest step has to be the answer's own: a later change by hand is not taken back from here
-      if (undoSteps && undoSteps() > fAfter) {
+      if (undoSteps && undoSteps() != fAfter) {
         fMsgs.push_back({"tool", "The song was changed by hand after that answer. Undo in the song goes back one step at a time.", "undo"});
         told();
         return false;
@@ -351,6 +361,16 @@ void Assistant::send(const std::string& text) {
       fBusy = true;
     } else if (!skill.empty()) localDone(a);
     else endChange();
+    told();
+    return;
+  }
+  if (settings.provider == "fortuan") {
+    if (!ownAsk) {
+      fMsgs.push_back({"error", "Model is not on this computer yet."});
+    } else {
+      fPlan = fBusy = true;
+      ownAsk(text);
+    }
     told();
     return;
   }
@@ -494,6 +514,7 @@ HttpRequest Assistant::post(const std::string& body, std::string& key) const {
 
 bool Assistant::ask(const std::string& text, std::function<void(std::string, std::string)> done) {
   loadUsage();
+  if (settings.provider == "fortuan") { done("", "Fortuan's own model only does commands. Pick another AI in assistant"); return false; }
   if (settings.provider == "claude-plan") { done("", "This needs an AI with a key. Pick one in assistant"); return false; }
   const char* no = !fHttp ? "This copy of Fortuan cannot go online" : !hasKey() ? "Set up an AI in assistant first"
                  : fMonthUsd >= settings.stopUsd ? "Monthly stop is reached. Raise it in assistant" : nullptr;
@@ -546,10 +567,11 @@ void Assistant::request() {
   std::string key;
   const HttpRequest r = post(requestBody().dump(), key);
   Http* http = fHttp;
-  fJobs.run([this, http, r, key](Jobs::Cancel) -> std::function<void()> {
+  const int mine = ++fAsk;
+  fJobs.run([this, http, r, key, mine](Jobs::Cancel) -> std::function<void()> {
     HttpResponse res = http->send(r);
-    return [this, res, key] {
-      if (fStopped) return;
+    return [this, res, key, mine] {
+      if (fStopped || mine != fAsk) return;  // stopped or cleared meanwhile, and maybe another question is out
       std::string err;
       if (res.status == 0) err = res.err.empty() ? "no answer from the AI (offline?)" : redact(res.err, key);
       bool done = err.empty() ? handleResponse(res.status, res.body, err) : true;

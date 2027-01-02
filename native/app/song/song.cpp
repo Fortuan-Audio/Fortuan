@@ -1015,6 +1015,12 @@ void Song::setBpm(double b, bool live) {
   t.commit();
   if (live) fLive = true;
 }
+void Song::setSwing(double percent) {
+  fm::Tx t = fStore.begin("Song swing");
+  if (percent > 50) t.set({fm::Seg::key(fm::key("swing"))}, Value::num(std::min(percent, 75.0)));
+  else if (t.root().get("swing").isNum()) t.erase({}, fm::key("swing"));
+  t.commit();
+}
 void Song::setLoop(bool on, double a, double b, bool live) {
   if (liveOn) return;  // the Live page is the loop
   fm::Tx t = tx("Loop", live);
@@ -1531,7 +1537,16 @@ Value Song::sceneLive(double sr, const std::string& audioDir) const {
     }
     now = fm::objWith(now, fm::key("tracks"), fm::makeArr(std::move(ts)));
   }
+  const bool ear = !chainEar.held.expired();
+  if (ear && !chainEar.off.empty()) {
+    const Value F = now.get("mfx");
+    std::vector<Value> xs;
+    for (size_t k = 0; k < F.size(); ++k)
+      xs.push_back(chainEar.off.count(std::string(F.at(k).get("id").str())) ? fm::objWith(F.at(k), fm::key("on"), Value::boolean(false)) : F.at(k));
+    now = fm::objWith(now, fm::key("mfx"), fm::makeArr(std::move(xs)));
+  }
   Value sc = listenInScene(sceneFrom(playSides ? now : withoutSides(now), sr, audioDir, playOnly || !playClips.empty() ? &playClips : nullptr));
+  if (ear && chainEar.gain != 1 && sc.get("master").isNum()) sc = fm::objWith(sc, fm::key("master"), Value::num(sc.get("master").num() * chainEar.gain));
   if (fair.empty() && even.empty() && mpeTracks.empty()) return sc;
   Value N = sc.get("nodes");
   std::vector<Value> out;

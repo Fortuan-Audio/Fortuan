@@ -363,7 +363,10 @@ void ArrangeScreen::rangeMenu(SkPoint at) {
       if (ok) edited(true);
       if (window()) window()->notify(said, 0);
     };
-    add("Keep Going Into Drop", [carry] { carry(false); });
+    add("Keep Going Into Drop", [this, carry] {
+      if (!onWays || !onWays("Keep going into the drop")) carry(false);  // the versions, the user's own kept on
+    });
+    if (!sel.tracks.empty()) add("Other Ways", [this] { if (onWays) onWays("Other ways for this part"); });
     add("Keep Rising Into Drop", [carry] { carry(true); });
   }
   if (!rangeSel().tracks.empty()) {

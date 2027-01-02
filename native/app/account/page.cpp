@@ -9,7 +9,7 @@
 namespace fn::account {
 using namespace ui;
 
-Page::Page(std::shared_ptr<Client> c) : fHold(std::move(c)), fC(*fHold) {
+Page::Page(std::shared_ptr<Client> c, std::function<void()> community) : fHold(std::move(c)), fCommunity(std::move(community)), fC(*fHold) {
   gap(10).padding(4, 4);
   fId = fC.watchId();
   fC.watch[fId] = [this] { if (window()) wakeAt(window()->now()); };  // never inside a button's own click
@@ -20,6 +20,16 @@ Page::Page(std::shared_ptr<Client> c) : fHold(std::move(c)), fC(*fHold) {
 Page::~Page() { fC.watch.erase(fId); }
 
 void Page::wake(double) {
+  if (fOpen) {  // Settings stays on top of everything, so it makes way
+    fOpen = false;
+    ui::Window* w = window();
+    auto go = fCommunity;
+    View* top = this;
+    while (top->parent() && !w->hasLayer(top)) top = top->parent();
+    if (w->hasLayer(top)) w->closeLayer(top);  // this page is gone from here on
+    if (go) go();
+    return;
+  }
   build();
   relayout();
 }
@@ -102,13 +112,18 @@ void Page::build() {
 }
 
 void Page::coming() {
+  View* c = add<View>();
+  c->row().alignItems(1).gap(8);
+  c->add<Button>("Open Community", [this] {
+    fOpen = true;
+    if (window()) wakeAt(window()->now());
+  });
+  c->add<Label>("Forum, shared sounds and presets", 1, Label::Mut)->oneLine().shrink(1);
   add<SoonRow>("Synced setup", "Layouts, shortcuts, controllers");
   add<SoonRow>("Playing style", "Backed up, moves with you");
   add<SoonRow>("Lesson progress", "Tutorials and tasks");
   add<SoonRow>("Phone pairing", "Phone or Fold");
-  add<SoonRow>("Sharing", "Presets, sounds, device setups");
   add<SoonRow>("Work together", "Songs with other people");
-  add<SoonRow>("Community", "Forums, listening, remixes");
   add<SoonRow>("Proof of authorship", "Dated record of your songs");
   add<SoonRow>("Early builds", "Test first and vote");
   add<SoonRow>("Bug news", "Hear when yours is fixed");

@@ -11,7 +11,9 @@ export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 trap '' PIPE   # the window that shows how far it is may go away: the work goes on
 DISK=/run/fortuan/disk; U=$DISK/data/update; W=/run/fortuan/update; NAME=Fortuan-OS-MacBook.img.xz
 FROM=https://api.github.com/repos/Fortuan421/Fortuan/releases/latest
-[ -r $W/from ] && FROM=$(cat $W/from)   # the check in the virtual machine; /run/fortuan belongs to root
+# GitLab keeps the same list and image (tools/own-system/to_gitlab.py), for when GitHub is down or behind
+ALSO=https://gitlab.com/api/v4/projects/90964595/packages/generic/updates/latest/fortuan-os-release.json
+[ -r $W/from ] && { FROM=$(cat $W/from); ALSO=; }   # the check in the virtual machine; /run/fortuan belongs to root
 . /usr/lib/fortuan-system/two-places
 no() { echo "WHY=$1"; exit 10; }
 mkdir -p $W; chmod 700 $W
@@ -38,9 +40,18 @@ open_start() {
   mountpoint -q $S || no "The start part of this disk does not open."
   [ -d $E ] || no "The start part of this disk is not as expected."
 }
+tag_of() { jq -r '.tag_name // empty' "$1" 2>/dev/null | sed -n 's/^fortuan-\([0-9][0-9.]*\)-.*/\1/p'; }
+ask() {   # every place is asked; the newest answer is left in $R
+  local from v best=; rm -f "${R:?}"
+  for from in "$FROM" $ALSO; do
+    curl -fsSL "$@" --connect-timeout 10 --max-time 30 --proto '=https,file' "$from" -o $R.one || continue
+    v=$(tag_of $R.one)
+    if [ -n "$v" ] && { [ -z "$best" ] || older "$best" "$v"; }; then best=$v; mv $R.one $R; elif [ ! -e $R ]; then mv $R.one $R; fi
+  done
+  rm -f "${R:?}.one"; [ -e $R ]
+}
 newest() {   # NEW, SIZE, SUM, URL of the newest release
-  ask() { curl -fsSL "$@" --connect-timeout 10 --max-time 30 --proto '=https,file' "$FROM" -o $R; }
-  ask || { /usr/lib/fortuan-system/share net > /dev/null 2>&1 && ask --retry 3 --retry-delay 3 --retry-all-errors; } || no "GitHub can't be reached. Check the Wi-Fi."
+  ask || { /usr/lib/fortuan-system/share net > /dev/null 2>&1 && ask --retry 3 --retry-delay 3 --retry-all-errors; } || no "GitHub and GitLab can't be reached. Check the Wi-Fi."
   NEW=$(jq -r '.tag_name // empty' $R | sed -n 's/^fortuan-\([0-9][0-9.]*\)-.*/\1/p')
   read -r SIZE SUM URL < <(jq -r --arg n $NAME '.assets[]? | select(.name == $n) | "\(.size) \(.digest // "none") \(.browser_download_url)"' $R)
   [ -n "$NEW" ] || no "The newest version could not be read."

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/blind_spots.h"
 #include "core/note_name.h"
 #include "core/text.h"
 #include "core/ui/theme.h"
@@ -128,7 +129,7 @@ std::string eqBandText(const Band& b) {
   if (eqHasGain(b)) t += " · " + std::string(b.g > 0 ? "+" : "") + num(b.g, 1) + " dB";
   if (eqIsPass(b)) t += " · " + std::to_string(b.sl) + " dB/oct";
   else if (b.t != "tilt") t += " · Q " + num(b.q, 2);
-  if (b.dyn) t += " · dyn " + num(b.dr, 0) + " dB";
+  if (b.dyn) t += (b.spec ? " · spectral " : " · dyn ") + num(b.dr, 0) + " dB";
   return t;
 }
 
@@ -380,6 +381,16 @@ void EqGraph::draw(SkCanvas* c, const SkRect& in, const PicArgs& a) {
     if (named && std::fabs(db) > .01) word((db > 0 ? "+" : "") + std::to_string((int)db), in.left() + 2, y - 2, withAlpha(0xffffd27a, .55f));
   }
 
+  // blind spots: what the room hides at your seat (core/blind_spots.h). A change made there is a change you hardly hear
+  if (const auto seat = blind::here())
+    for (const blind::Zone& z : seat->quiet) {
+      const float x0 = eqmap::x(in, z.lo), x1 = std::max(eqmap::x(in, z.hi), x0 + 2);
+      const bool hot = std::any_of(sel.begin(), sel.end(), [&](int i) { return i >= 0 && i < (int)s.bands.size() && s.bands[(size_t)i].f >= z.lo && s.bands[(size_t)i].f <= z.hi; });
+      c->drawRect({x0, in.top(), x1, in.bottom()}, fill(withAlpha(a.th.ink, hot ? .16f : .08f)));
+      const std::string t = hot ? "Hard to hear at your seat" : x1 - x0 > wide("Blind spot", false) + 6 ? "Blind spot" : "";
+      if (!t.empty()) word(t, std::min(x0 + 3, in.right() - wide(t, hot) - 3), in.top() + 10, withAlpha(a.th.ink, hot ? .9f : .5f), hot);
+    }
+
   // the spectrum: before the EQ as a grey shape, after it as a line over a light fill, then the peak line
   auto an = s.s.find("an");
   const std::string mode = an == s.s.end() ? "post" : an->second;
@@ -472,12 +483,12 @@ void EqGraph::draw(SkCanvas* c, const SkRect& in, const PicArgs& a) {
     const std::vector<SkPoint> sum = line(fSum, out);
     if (!lean) {
       // light at the picture's top and bottom, nearly none at the middle line
-      auto glow = [&](float y) {
+      auto shade = [&](float y) {
         const float span = y < zero ? zero - in.top() : in.bottom() - zero;
         const float t = std::clamp(std::fabs(y - zero) / std::max(1.f, span), 0.f, 1.f);
         return withAlpha(0xffffd27a, .01f + .13f * t);
       };
-      ui::areaUnder(c, sum.data(), sum.size(), zero, glow);
+      ui::areaUnder(c, sum.data(), sum.size(), zero, shade);
       if (!ui::flatLook()) ui::polyline(c, sum, 5, withAlpha(0xffffd27a, .2f));
     }
     ui::polyline(c, sum, 2, 0xffffd27a);

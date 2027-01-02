@@ -64,7 +64,10 @@ std::string optionText(const std::string& value, const std::string& label);
 std::map<std::string, int>& inputChannels();
 // Rows that say what is going on now, by id: the read-out of an Info row, the button of an Action row (else "Open…"), the
 // line under the label (else the row's hint). Read when the page opens and twice a second while such a row is on screen.
-struct SettingLive { std::function<std::string()> value, button, hint; };
+struct SettingLive {
+  std::function<std::string()> value, button, hint;
+  std::function<bool()> works = nullptr;  // a choice whose first option carries a sign: it works now
+};
 std::map<std::string, SettingLive>& settingLive();
 std::function<void()>& settingsClosed();
 // the keys that do what a row does, written beside it (Ilja, 31 Dec 2026: "the user should be able to know that we have this"); "" = none

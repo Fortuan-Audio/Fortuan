@@ -366,6 +366,8 @@ void Window::fitZoom() {
 void Window::invalidateFrom(const View* v, const SkRect& r) {
   if (onInvalid) onInvalid(v, r);
   keptStale(v, r);  // also what a glass window hides: it comes back into sight later
+  for (View* h : fHearers)
+    for (const View* p = h; p; p = p->fParent) if (!v || p == v) { h->changed(r); break; }
   if (v && (fWinGlass || fPartGlass) && behindGlass(v, r)) return;
   if (v && split()) {  // a window behind the Mixer: what the Mixer hides of it is not drawn (a level that moves there costs nothing)
     const View* top = v;
@@ -516,7 +518,7 @@ void Window::invalidateWin(const SkRect& r) {
                      SkRect::Intersects(d, n.makeOutset(16, 0));
       // rectangles that only touch stay apart when their box would hold much more than they do: the gaps between the floating
       // devices are redrawn without the devices
-      const bool over = SkRect::Intersects(d, n), near = !over && SkRect::Intersects(d, n.makeOutset(2, 2)) && area(j) <= 1.3f * (area(n) + area(d));
+      const bool over = SkRect::Intersects(d, n), near = !over && SkRect::Intersects(d, n.makeOutset(2, 2)) && area(j) <= 1.3f * (area(n) + area(d)) && area(j) - area(n) - area(d) < 20000;  // never for a big part that nothing changed in (the track headers between the ruler and the song)
       if (over || near || (sameRow && area(j) <= 1.8f * (area(n) + area(d)))) {
         n = j;
         fDirty.erase(fDirty.begin() + i);
@@ -560,6 +562,7 @@ bool Window::beat(double t) {
 }
 
 void Window::invalidateAll() {
+  for (View* h : fHearers) h->changed(SkRect::MakeWH(1e6f, 1e6f));
   fAllDirty = true;
   fKept.all = true;
   fDirty.clear();
@@ -801,6 +804,7 @@ void Window::layoutAll() {
   // notices: ordinary ones go down from under the bell, the important and waiting ones go up from the bottom right
   const SkRect bell = noteUnder ? noteUnder() : SkRect::MakeEmpty();
   float down = (bell.isEmpty() ? 40 : bell.bottom()) + 8, up = fSize.height() - 12;
+  const SkRect clear = noteClear ? noteClear() : SkRect::MakeEmpty();
   const bool band = noteAvoidBottom > noteAvoidTop;
   for (auto it = fToasts.rbegin(); it != fToasts.rend(); ++it)
     for (auto& l : fLayers)
@@ -813,10 +817,29 @@ void Window::layoutAll() {
         }
         const bool corner = std::any_of(fSaid.begin(), fSaid.end(), [&](const Said& s) { return s.v == *it && s.corner; });
         float y = corner ? up - h : down;
+        if (!corner && !clear.isEmpty() && y < clear.bottom() + 4 && y + h > clear.top() - 4 && clear.right() > fSize.width() - w - 16) y = clear.bottom() + 8;  // never over its buttons
         if (band && y < noteAvoidBottom + 4 && y + h > noteAvoidTop - 4) y = corner ? noteAvoidTop - 8 - h : noteAvoidBottom + 8;  // past the band
         for (auto& o : fLayers) {  // over a window that asks for it (its place as last laid out)
           const SkRect f = o.v->fFrame;
           if (o.v->noNotes && !f.isEmpty() && y < f.bottom() + 4 && y + h > f.top() - 4 && f.right() > fSize.width() - w - 16 && f.top() - 8 - h > 4) y = f.top() - 8 - h;
+        }
+        // never over a button of an open window (Together's Send, a table's Delete): below it, while there is room
+        if (!corner) {
+          const float x = fSize.width() - w - 12, from = y;
+          float under = 0;
+          std::function<void(const View*)> look = [&](const View* v) {
+            if (v->fHidden) return;
+            const SkRect r = v->enterPresses() ? v->winRect() : SkRect::MakeEmpty();
+            if (!r.isEmpty() && r.intersects(SkRect::MakeXYWH(x, y, w, h))) under = std::max(under, r.bottom());
+            for (auto& k : v->children()) look(k.get());
+          };
+          do {
+            under = 0;
+            for (auto& o : fLayers)
+              if (std::find(fToasts.begin(), fToasts.end(), o.v.get()) == fToasts.end()) look(o.v.get());
+            if (under > 0) y = under + 4;
+          } while (under > 0 && y + h < fSize.height() - 4);
+          if (y + h > fSize.height() - 4) y = from;  // a window full of buttons: the notice keeps its usual place
         }
         y = std::max(4.f, std::min(y, fSize.height() - h - 4));
         l.at = {fSize.width() - w - 12, y};
@@ -1005,7 +1028,7 @@ void Window::useOverlay(View* v) {
   if (std::find(fOverlays.begin(), fOverlays.end(), v) == fOverlays.end()) fOverlays.push_back(v);
 }
 
-void Window::dropOverlay(View* v) { fOverlays.erase(std::remove(fOverlays.begin(), fOverlays.end(), v), fOverlays.end()); }
+void Window::dropOverlay(View* v) { std::erase(fHearers, v); fOverlays.erase(std::remove(fOverlays.begin(), fOverlays.end(), v), fOverlays.end()); }
 
 bool Window::shown(const View* v) const {
   for (; v; v = v->fParent) if (v->fHidden || v->alpha <= 0.004f) return false;
@@ -1459,6 +1482,7 @@ void Window::paintMarks(SkCanvas* c, double now) {
     const SkColor cs[] = {0, 0, SkColorSetA(SK_ColorBLACK, (U8CPU)std::lround(200 * a))};
     const float pos[] = {0, 0.45f, 1};
     SkPaint p;
+    // no glow: all but the pointer gets darker, "Show pointer"
     p.setShader(SkGradientShader::MakeRadial(fPtr, 130, cs, pos, 3, SkTileMode::kClamp));
     c->drawRect(SkRect::MakeWH(fSize.width(), fSize.height()), p);
   }
@@ -1640,13 +1664,13 @@ sk_sp<SkImage> Window::still() const { return fBacking ? fBacking->makeImageSnap
 
 View* Window::hitIn(View* v, SkPoint p) const {
   const SkRect f = v->widened(v->fFrame, v->fScale);
-  if (v->fHidden || !f.contains(p.x(), p.y())) return nullptr;
+  if (v->fHidden || v->away || !f.contains(p.x(), p.y())) return nullptr;
   const SkPoint me{(p.x() - v->fFrame.x()) / v->fScale, (p.y() - v->fFrame.y()) / v->fScale};
   SkPoint q{me.x() - v->scrollOff.x(), me.y() - v->scrollOff.y()};
   for (auto it = v->fKids.rbegin(); it != v->fKids.rend(); ++it)
     if (View* h = hitIn(it->get(), q)) return h;
   for (auto& k : v->fKids)  // beside every control: a small one that reaches out this far
-    if (k->hitPad > 0 && !k->fHidden && !k->fFrame.contains(q.x(), q.y()) && k->fFrame.makeOutset(k->hitPad, k->hitPad).contains(q.x(), q.y())) return k.get();
+    if (k->hitPad > 0 && !k->fHidden && !k->away && !k->fFrame.contains(q.x(), q.y()) && k->fFrame.makeOutset(k->hitPad, k->hitPad).contains(q.x(), q.y())) return k.get();
   return v->hitSelf(me) ? v : nullptr;
 }
 

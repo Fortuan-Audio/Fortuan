@@ -17,6 +17,7 @@
 #include "ai/studio.h"
 #include "devices/catalog.h"
 #include "edits.h"
+#include "frame/frame.h"
 #include "scene.h"
 #include "song/arrange_time.h"
 #include "song/carry.h"
@@ -29,8 +30,8 @@ namespace {
 
 using fm::key;
 constexpr double kEps = 1e-6;
-double beatOfBar(int bar) { return (bar - 1) * 4.0; }
-int barOf(double beat) { return (int)std::lround(std::floor(beat / 4 + kEps)) + 1; }
+// bar numbers are the ruler's, whatever the time signature
+const song::SigMap& sigsIn(Studio& st) { static const song::SigMap four; return st.song() ? st.song()->sigs : four; }
 bool hasNotes(const Value& c) { return c.get("notes").isArr() && c.get("notes").size() > 0; }
 bool muted(const Value& c) { return fm::scene::truthy(c.get("mute")); }
 double startOf(const Value& c) { return numOf(c.get("start")); }
@@ -110,7 +111,7 @@ const std::pair<const char*, const char*> kParts[] = {
 
 // one part of a transition into beat X, style 0..2; returns what it did ("" + skip = why not)
 std::string trPart(Studio& st, Edit& e, const std::string& part, double X, int style, const TrAsk& q, const std::string& hint, std::string& skip) {
-  const int bar = barOf(X);
+  const int bar = sigsIn(st).number(X);
   if (part == "fill" || part == "crash") {
     const int t = drumTrack(st, e);
     if (t < 0) { skip = "no drum kit track"; return ""; }
@@ -192,8 +193,8 @@ std::string transitions(Studio& st, TrAsk q) {
   song::Song* s = st.song();
   if (!s) return "Open a song first.";
   const Edit base(s->value());
-  if (q.bar < 2) { const auto [a, b] = loopOf(base); q.bar = b > a ? std::max(2, barOf(b)) : 9; }
-  const double X = beatOfBar(q.bar);
+  if (q.bar < 2) { const auto [a, b] = loopOf(base); q.bar = b > a ? std::max(2, s->sigs.number(b)) : 9; }
+  const double X = s->sigs.startOfNumber(q.bar);
   static const std::vector<std::string> combos[] = {{"fill", "crash", "reverse"}, {"sweep", "gap"}, {"tape", "impact"}};
   static const char* names[] = {"Fill, crash and reverse tail", "Filter sweep and silence", "Tape stop and impact"};
   VariantSet set;
@@ -253,7 +254,7 @@ std::string bassLock(Studio& st, const BassAsk& q) {
   if (!s) return "Open a song first.";
   Edit base(s->value());
   const auto [la, lb] = loopOf(base);
-  double a = q.bar > 0 ? beatOfBar(q.bar) : lb > la ? std::floor(la / 4 + kEps) * 4 : 0;
+  double a = q.bar > 0 ? s->sigs.startOfNumber(q.bar) : lb > la ? std::floor(la / 4 + kEps) * 4 : 0;
   double b = a + std::clamp(q.bars > 0 ? q.bars : lb > la ? (int)std::lround((lb - la) / 4) : 8, 1, 32) * 4.;
   auto bassy = [&](int i) { const std::string r = roleOf(base.tracks[(size_t)i]); return base.kind(i) == "inst" && (r == "bass" || r == "sub"); };
   int t = q.track.empty() ? -1 : base.track(q.track);
@@ -280,7 +281,7 @@ std::string bassLock(Studio& st, const BassAsk& q) {
   const int bars = (int)std::lround((b - a) / 4);
   if (bars > 128) return "Bass clips under that range are " + std::to_string(bars) + " bars long. Set the loop over the part to lock, or split the clip, and ask again.";
   const std::vector<double> hits = kickHits(base, a, b);
-  if (hits.size() < 2) return "I need a kick pattern to lock to: there are no kick hits in bars " + std::to_string(barOf(a)) + " to " + std::to_string(barOf(b) - 1) + ". Write drums first, for example “write house drums”.";
+  if (hits.size() < 2) return "I need a kick pattern to lock to: there are no kick hits in bars " + std::to_string(s->sigs.number(a)) + " to " + std::to_string(s->sigs.number(b) - 1) + ". Write drums first, for example “write house drums”.";
   std::vector<SongNote> old;
   double vel = 0;
   for (auto& c : over) if (!muted(c)) for (auto& n : notesOf(c)) { old.push_back(n); vel += n.v; }
@@ -334,7 +335,7 @@ std::string bassLock(Studio& st, const BassAsk& q) {
           if (!clash) out.push_back({at, .2, pit(ks[j]) + (j == nk - 1 && j > 0 ? 7 : 0), vel});
         }
       }
-      if (kind == "push" && ks[1] - ks[0] >= 1) out.push_back({ks[0] + .5, std::min(ks[1] - ks[0] - .6, .75), pit(ks[0]), vel});
+      if (kind == "push" && ks[1] - ks[0] >= 1) out.push_back({ks[0] + .5, std::min(ks[1] - ks[0] - .8, .75), pit(ks[0]), vel});
     }
     for (auto& n : out) n.s -= a;
     return out;
@@ -427,8 +428,8 @@ std::vector<GNote> varyDrums(const std::string& kind, const Value& track, const 
   std::map<int, int> count;
   for (auto& n : src) ++count[n.p];
   const int sn = padOf(track, "s"), ch = padOf(track, "h"), oh = padOf(track, "o"), kk = padOf(track, "k");
-  auto freeHit = [&](int p, double s) { for (auto& n : src) if (n.p == p && std::abs(n.s - s) < .05) return false; return true; };
   std::vector<GNote> out = src;
+  auto freeHit = [&](int p, double s) { for (auto* of : {&src, (const std::vector<GNote>*)&out}) for (auto& n : *of) if (n.p == p && std::abs(n.s - s) < .05) return false; return true; };
   if (kind == "ghost") {
     if (!kit) {  // one sound: accents on the beat, ghosts between
       for (auto& n : out) { const double f = n.s - std::floor(n.s); n.v = std::clamp(n.v * (f < .02 ? 1.1 : std::abs(f - .5) < .02 ? .8 : .55), .05, 1.); }
@@ -535,7 +536,7 @@ std::string variation(Studio& st, const std::string& clipId, const std::vector<s
   }
   if (set.v.empty()) return drums ? "Drum variations: ghost, thin, turn." : "Variations: rhythm, invert, octave.";
   st.did(set.title, "A loop that repeats unchanged for 16 bars stops being heard after about 4. A B version keeps the sound and the feel, so it still belongs, but moves something.");
-  return st.make(std::move(set), "B is at bar " + std::to_string(barOf(at)) + ", right after the original" + (room ? "." : " (on a new track, the place was taken)."));
+  return st.make(std::move(set), "B is at bar " + std::to_string(sigsIn(st).number(at)) + ", right after the original" + (room ? "." : " (on a new track, the place was taken)."));
 }
 
 // ==================================================================================================== shared spaces
@@ -671,14 +672,18 @@ std::string arrange(Studio& st, const std::string& words, int startBar) {
   const Style& A = styleFor(words, st.bpm());
   const double L = b - a;
   const bool fresh = N <= 32;  // a short song is rebuilt from bar 1, a long one keeps what it has and gets the arrangement after its end
-  const double start = startBar > 0 ? beatOfBar(startBar) : fresh ? 0 : std::ceil(end / 16) * 16;
+  const double start = startBar > 0 ? s->sigs.startOfNumber(startBar) : fresh ? 0 : std::ceil(end / 16) * 16;
   double total = 0;
   for (auto& x : A.secs) total += x.bars * 4;
   if (startBar > 0) for (int t : T) if (!freeAt(e, t, start, start + total)) return "Bars " + std::to_string(startBar) + " to " + std::to_string(startBar + (int)(total / 4) - 1) + " are not empty on " + e.name(t) + ".";
   struct Part { Value clip; double rel, len; };
   std::map<int, std::vector<Part>> mat;
   for (int t : T) {
-    for (auto& c : listOf(e.tracks[(size_t)t].get("clips"))) if (!muted(c) && startOf(c) >= a - kEps && startOf(c) < b - kEps) mat[t].push_back({c, startOf(c) - a, std::min(numOf(c.get("len")), b - startOf(c))});
+    for (auto c : listOf(e.tracks[(size_t)t].get("clips"))) {
+      if (muted(c) || startOf(c) >= b - kEps || endOf(c) <= a + kEps) continue;
+      if (startOf(c) < a - kEps) { Value before, in; song::cutClipValue(c, a - startOf(c), before, in); c = in; }  // it began earlier: the piece inside the loop
+      mat[t].push_back({c, startOf(c) - a, std::min(numOf(c.get("len")), b - startOf(c))});
+    }
     if (fresh && !startBar) e.editClips(t, [](std::vector<Value>& cs) { cs.clear(); });
   }
   static const char* colors[] = {"#5aa9e6", "#7fc8a9", "#f2b880", "#e07a5f", "#b48ead", "#88c0d0", "#d08770", "#a3be8c"};
@@ -713,6 +718,7 @@ std::string arrange(Studio& st, const std::string& words, int startBar) {
                 const double u = q / len, div = u < .5 ? 1 : u < .75 ? .5 : .25;
                 for (double y = 0; y < 1 - kEps; y += div) roll.push_back({at + q + y, .15, snare, .45 + .5 * (q + y) / len});
               }
+              c = dropNotes(c, [&](double q, int pp) { for (auto& n : roll) if (pp == snare && std::abs(n.s - q) < .05) return true; return false; });  // no hit twice
               c = addNotes(c, roll);
             }
           }
@@ -762,7 +768,7 @@ std::string arrange(Studio& st, const std::string& words, int startBar) {
   for (auto& p : placed) list.push_back(p.name + " " + fmtNum(p.len / 4));
   st.did(std::string(A.name) + " arrangement", "Parts come in 8, 16 or 32 bars so listeners feel the changes: no kick or bass in breakdowns, the kick out in the last bar of a build, a snare roll that speeds up, a riser into each drop and an impact and crash on its first beat.");
   st.commit(e.build(), std::string(A.name) + " arrangement");
-  return "Arranged your " + fmtNum(L / 4) + "-bar loop as " + A.name + " (" + fmtNum(total / 4) + " bars" + (fresh && !startBar ? "" : " from bar " + std::to_string(barOf(start))) + "): " + joinText(list) +
+  return "Arranged your " + fmtNum(L / 4) + "-bar loop as " + A.name + " (" + fmtNum(total / 4) + " bars" + (fresh && !startBar ? "" : " from bar " + std::to_string(s->sigs.number(start))) + "): " + joinText(list) +
          ". Risers, impacts, a snare roll and filter sweeps are in; one undo takes it all back." + st.why();
 }
 
@@ -810,6 +816,15 @@ Value carried(const song::Song& s, const song::RangeWork& w) {
   return e.build();
 }
 
+// what was chosen before comes first, and what was asked for before that
+void chosenFirst(Studio& st, std::vector<Variant>& v, const std::string& asked) {
+  const frame::Json picks = st.ai.frame.prefs.get("carry.picks");
+  std::stable_sort(v.begin(), v.end(), [&](const Variant& x, const Variant& y) {
+    auto rank = [&](const Variant& o) { return (o.id == asked ? 1e9 : 0) + picks.getNum(o.id); };
+    return rank(x) > rank(y);
+  });
+}
+
 std::string carry(Studio& st, const WishAsk& q) {
   song::Song* s = st.song();
   if (!s) return "Open a song first.";
@@ -818,22 +833,60 @@ std::string carry(Studio& st, const WishAsk& q) {
   const double until = q.until > r.b ? q.until : song::carryUntil(*s, r.b);
   VariantSet set;
   set.kind = "carry";
-  set.title = "Keep going into bar " + std::to_string(barOf(r.b));
+  set.title = "Keep going into bar " + std::to_string(s->sigs.number(r.b));
   set.off = s->value();
   std::string said, why;
+  set.keepOff = true;
+  // each way beside the user's own, which stays on
+  auto other = [&](bool (*how)(song::RangeWork&, const song::RangeSel&, double), const char* name, const char* note, const char* id) {
+    song::RangeWork w(*s, set.off);
+    if (how(w, r, until)) set.v.push_back({name, note, id, carried(*s, w)});
+  };
+  other(song::carryEcho, "Echo", "only the last beat echoes into it", "echo");
+  other(song::carryBack, "Comes back", "silent at first, then back", "back");
+  other(song::carryThin, "Thinner", "fewer notes, softer", "thin");
   for (const bool rise : {false, true}) {
-    song::RangeWork w(*s, s->value());
+    song::RangeWork w(*s, set.off);
     song::CarryDone d;
     if (!song::carryOn(w, r, until, rise, d)) { why = d.why; break; }
     if (!rise) said = song::carrySaid(*s, d, r.b, false);
-    if (rise && !d.lanes) break;  // no knob moves: both versions would sound the same
-    set.v.push_back({rise ? "Keep rising" : "Hold build", rise ? "the knobs keep moving for half the way, then hold" : "everything stays where the build ended",
+    if (rise && !d.lanes) break;  // no knob moves: it would sound as All The Way
+    set.v.push_back({rise ? "Keep rising" : "All the way", rise ? "the knobs keep moving for half the way, then hold" : "everything stays where the build ended",
                      rise ? "rise" : "hold", carried(*s, w)});
   }
   if (set.v.empty()) return why;
-  if (q.rising && set.v.size() > 1) std::swap(set.v[0], set.v[1]);  // A is the one that is on: what was asked for
+  chosenFirst(st, set.v, q.rising ? "rise" : "");
   st.did("Carried build over", "The drop usually resets the sound. Carrying one part straight through keeps the flow while the rest changes around it.");
   return st.make(std::move(set), said) + st.why();
+}
+
+// "other ways": the marked part done differently, in place, one idea each, heard beside the user's own
+std::string otherWays(Studio& st) {
+  song::Song* s = st.song();
+  song::RangeSel r;
+  if (!s) return "Open a song first.";
+  if (!st.ai.bridge.markedRange || !st.ai.bridge.markedRange(r) || r.tracks.empty()) return "Mark a part first: drag a range over its tracks.";
+  const Edit base(s->value());
+  std::set<int> drums;
+  for (int t : r.tracks)
+    if (t < (int)base.tracks.size() && (isKit(base.tracks[(size_t)t]) || isDrumRole(roleOf(base.tracks[(size_t)t])))) drums.insert(t);
+  VariantSet set;
+  set.kind = "ways";
+  set.title = "Other ways";
+  set.off = s->value();
+  set.keepOff = true;
+  struct Way { const char *id, *name, *note; };
+  static const Way ways[] = {{"breath", "Breath", "last beat silent"}, {"back", "Comes back", "silent first half"},
+                             {"thin", "Thinner", "finest notes out, softer"},
+                             {"octave", "Octave up", "second half higher"},
+                             {"jump", "Jumps", "a few notes an octave up"}, {"swap", "Swapped hits", "a few drum hits trade places"}};
+  for (const Way& k : ways) {
+    song::RangeWork w(*s, set.off);
+    if (song::otherWay(w, r, k.id, drums)) set.v.push_back({k.name, k.note, k.id, carried(*s, w)});
+  }
+  if (set.v.empty()) return "Nothing to change in the marked part: it has no notes.";
+  chosenFirst(st, set.v, "");
+  return st.make(std::move(set), "");
 }
 
 // what sets the marked part apart from the stretch before it (at the song's start: after it), each ready to carry on alone
@@ -927,6 +980,7 @@ std::string rule(Studio& st, const std::string& text) {
       q.rising = rx(s, "\\bkeeps? (?:on )?(?:rising|building|climbing)\\b");
       return carry(st, q);
     }
+    if (rx(s, "\\bother ways\\b")) return otherWays(st);
     if (rx(s, "\\bmore of (?:this|that|it)\\b|\\b(?:i )?(?:like|love) this(?: part)?\\b.*\\b(?:more|longer|again)\\b|\\bmake this (?:part )?longer\\b")) return moreOfThis(st);
   }
   const bool mixy = rx(s, "\\bsidechain|\\bduck|\\bpump|\\bglue\\b");
@@ -991,7 +1045,7 @@ void addArrangeSkills(Studio& st) {
   Skill s;
   s.id = "arrange";
   s.title = "Arranging";
-  s.menu = {{"Arrange", "Marked part", "Keep going into drop"}, {"Arrange", "Marked part", "Keep rising into drop"}, {"Arrange", "Marked part", "More of this"},
+  s.menu = {{"Arrange", "Marked part", "Keep going into drop"}, {"Arrange", "Marked part", "Keep rising into drop"}, {"Arrange", "Marked part", "More of this"}, {"Arrange", "Marked part", "Other ways for this part"},
             {"Arrange", "Transitions", "Transition into bar 17"}, {"Arrange", "Transitions", "Add a 2 bar fill into bar 9"}, {"Arrange", "Transitions", "Filter sweep into bar 17"},
             {"Arrange", "Transitions", "Silence gap before bar 17"}, {"Arrange", "Transitions", "Tape stop and fill into bar 17"}, {"Arrange", "Transitions", "Riser and crash into bar 17"},
             {"Arrange", "Variations", "Make a B version"}, {"Arrange", "Variations", "Make a B version with a rhythm shift"}, {"Arrange", "Variations", "Make a B version with inverted chords"},
@@ -1005,7 +1059,7 @@ void addArrangeSkills(Studio& st) {
     std::string marked;
     song::RangeSel r;
     if (S->song() && S->ai.bridge.markedRange && S->ai.bridge.markedRange(r)) {
-      marked = " The user has marked bars " + std::to_string(barOf(r.a)) + " to " + std::to_string(barOf(r.b - kEps)) + " on:";
+      marked = " The user has marked bars " + std::to_string(sigsIn(*S).number(r.a)) + " to " + std::to_string(sigsIn(*S).number(r.b - kEps)) + " on:";
       for (int t : r.tracks) if (t < (int)S->song()->tracks.size()) marked += " " + S->song()->tracks[(size_t)t].name + ";";
       marked += " \"this\" means that part.";
     }
@@ -1018,8 +1072,8 @@ void addArrangeSkills(Studio& st) {
        [S](const Json& in) {
          WishAsk q;
          const int f = (int)in.getNum("from_bar", 0), t = (int)in.getNum("to_bar", 0), u = (int)in.getNum("until_bar", 0);
-         if (f > 0 && t > f) q.a = beatOfBar(f), q.b = beatOfBar(t);
-         if (u > 1) q.until = beatOfBar(u);
+         if (f > 0 && t > f) q.a = sigsIn(*S).startOfNumber(f), q.b = sigsIn(*S).startOfNumber(t);
+         if (u > 1) q.until = sigsIn(*S).startOfNumber(u);
          q.tracks = S->trackArgs(in, "tracks");
          q.rising = argOn(in, "rising");
          return carry(*S, q);

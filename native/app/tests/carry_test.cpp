@@ -135,6 +135,75 @@ int main() {
       check(flat, (std::string("no reset on ") + pid).c_str());
     }
   }
+  {
+    // the other ways: the own song's notes up to the drop never change
+    auto s = load();
+    RangeSel r{0, 32, {0}, {}};
+    auto starts = [](RangeWork& w, double a, double b) {
+      int n = 0;
+      for (const fm::Value& c : w.clips(0)) {
+        const fm::Value ns = c.get("notes");
+        const double at = c.get("start").num() - (c.get("off").isNum() ? c.get("off").num() : 0);
+        for (size_t i = 0; i < ns.size(); ++i) {
+          const double t = at + ns.at(i).get("s").num();
+          n += t >= std::max(a, c.get("start").num()) - 1e-6 && t < std::min(b, c.get("start").num() + c.get("len").num()) - 1e-6;
+        }
+      }
+      return n;
+    };
+    RangeWork back(*s, s->value());
+    check(carryBack(back, r, 64) && starts(back, 32, 48) == 0 && starts(back, 48, 64) > 0, "comes back: silent first, then there again");
+    check(starts(back, 0, 28) == 28, "comes back: the build is as it was");
+    RangeWork echo(*s, s->value());
+    check(!carryEcho(echo, r, 64), "echo: the drop's own notes on the track are not covered");
+    // without them: the last beat comes again, fading, from the next beat on (the last note ends a little before it)
+    const std::string line =
+        "{\"bpm\":128,\"tracks\":[{\"id\":\"syn\",\"name\":\"Line\",\"kind\":\"inst\",\"clips\":["
+        "{\"id\":\"c1\",\"name\":\"Build\",\"start\":0,\"len\":32,\"notes\":[{\"p\":60,\"s\":30,\"l\":0.5,\"v\":0.8},{\"p\":62,\"s\":31.5,\"l\":0.4,\"v\":0.8}]}]}]}";
+    fm::Value L;
+    check(fm::json::read(line.c_str(), L, err), "the echo song reads");
+    auto q = std::make_unique<Song>();
+    check(q->openValue(L, "echo"), "the echo song opens");
+    RangeWork w(*q, q->value());
+    check(carryEcho(w, r, 64) && w.clips(0).size() == 2, "echo: offered");
+    const fm::Value c = w.clips(0).back(), ns = c.get("notes");
+    check(std::fabs(c.get("start").num() - 32) < 1e-6 && ns.size() == 8 && ns.at(7).get("v").num() < ns.at(0).get("v").num() / 4, "echo: starts at the drop and fades");
+  }
+  {
+    // other ways for the marked part itself: one idea each, nothing outside it changes
+    auto s = load();
+    auto notes = [](RangeWork& w, double a, double b, double* top = nullptr) {
+      int n = 0;
+      for (const fm::Value& c : w.clips(0)) {
+        const fm::Value ns = c.get("notes");
+        for (size_t i = 0; i < ns.size(); ++i) {
+          const double at = c.get("start").num() + ns.at(i).get("s").num();
+          if (at < a - 1e-6 || at >= b - 1e-6) continue;
+          ++n;
+          if (top) *top = std::max(*top, ns.at(i).get("p").num());
+        }
+      }
+      return n;
+    };
+    const RangeSel r{16, 32, {0}, {}};
+    RangeWork breath(*s, s->value());
+    check(otherWay(breath, {8, 24, {0}, {}}, "breath", {}) && notes(breath, 23, 24) == 0 && notes(breath, 0, 32) == 30, "breath: the last beat is silent");
+    check(!otherWay(breath, r, "breath", {}), "no breath where the last beat is silent already");
+    RangeWork back(*s, s->value());
+    check(otherWay(back, r, "back", {}) && notes(back, 16, 24) == 0 && notes(back, 24, 31) == 7 && notes(back, 0, 16) == 16, "comes back: silent first half");
+    RangeWork oct(*s, s->value());
+    double top = 0;
+    check(otherWay(oct, r, "octave", {}) && notes(oct, 24, 31, &top) == 7 && top == 75, "octave: the second half is up");
+    RangeWork none(*s, s->value());
+    check(!otherWay(none, r, "octave", {0}) && !otherWay(none, r, "thin", {}), "no octave for drums, nothing to thin in quarter notes");
+    RangeWork jump(*s, s->value());
+    double high = 0;
+    check(otherWay(jump, r, "jump", {}) && notes(jump, 16, 31, &high) == 15 && high >= 72, "jumps: the same notes, a few an octave up");
+    RangeWork swap(*s, s->value());
+    check(otherWay(swap, r, "swap", {0}) && notes(swap, 16, 32) == 15 && notes(swap, 17.5, 17.6) == 1 && notes(swap, 16, 17) == 1, "swapped hits: same count, the downbeat stays");
+    RangeWork wrong(*s, s->value());
+    check(!otherWay(wrong, r, "swap", {}) && !otherWay(wrong, r, "jump", {0}), "swaps are for drums, jumps are not");
+  }
   std::printf("%d failed\n", gFails);
   return gFails ? 1 : 0;
 }

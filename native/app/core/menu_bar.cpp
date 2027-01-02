@@ -52,6 +52,7 @@ const BarLine kBar[] = {
     fixed("Save As…", Command::SaveAs, Key::S, true),
     item("Save a Copy…", "project.saveCopy"),
     item("Cloud…", "cloud.open"),
+    item("Community…", "community.open"),
     item("Work Together…", "together.open"),
     item("Clean Up Project…", "project.tidy"),
     fixed("Save as Template…", Command::SaveTemplate),
@@ -416,6 +417,7 @@ const BarLine kBar[] = {
     item("Play or Stop", "transport.play"),
     item("Play On from Where It Stopped", "transport.continue"),
     item("Stop", "transport.stop"),
+    item("Stand Still", "transport.still"),
     item("Record", "transport.record"),
     line(),
     item("Go to Start", "transport.home"),
@@ -546,6 +548,7 @@ const BarLine kBar[] = {
     end(),
     line(),
     item("Master Loudness", "view.loudness"),
+    item("Master Chain\xE2\x80\xA6", "mix.chain"),
     item("Analyser", "view.spectrum"),
     item("Analyser of Selected Track", "view.spectrumOverlay"),
     item("Visualizer", "view.visualizer"),
@@ -686,7 +689,7 @@ const BarLine kBar[] = {
     item("Phone as Controller…", "phone.panel"),
     item("Helper Computer…", "helper.panel"),
     item("OSC Remote Control…", "osc.panel"),
-    item("Device Workshop…", "device.workshop"),
+    item("Device Builder…", "device.workshop"),
     line(),
     item("Notifications…", "view.notifications"),
     item("Workshop: Commands, Macros and My Toolbar", "view.commandsTab"),
@@ -709,14 +712,10 @@ const BarLine kBar[] = {
     item("Send Feedback…", "help.feedback"),
     item("What Fortuan Learned…", "help.learned"),
     line(),
-    fixed("Run Performance Test…", Command::Benchmark),
+    fixed("Performance Test…", Command::Benchmark),
     sub("Performance"),
-    fixed("Performance…", Command::Performance),
     item("Performance Settings…", "settings.performance"),
     line(),
-    item("Performance Test, Light Only…", "help.benchmarkLight"),
-    fixed("Performance Test with an Instruments Trace…", Command::BenchmarkTrace),
-    item("Heat Test, 4 Minutes…", "help.heatTest"),
     item("Stop Performance Test", "help.benchmarkStop"),
     line(),
     fixed("Show Frame Rate", Command::ToggleHud),
@@ -777,7 +776,7 @@ const char* fixedId(Command c) {
     case Command::BringBack: return "project.openAutosave";
     case Command::SaveTemplate: return "project.saveTemplate";
     case Command::Performance: return "view.performance";
-    case Command::Benchmark: return "help.benchmark";
+    case Command::Benchmark: return "view.performance";
     case Command::BenchmarkTrace: return "help.benchmarkTrace";
     case Command::CheckUpdates: return "help.checkUpdates";
     case Command::About: return "app.about";

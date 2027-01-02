@@ -18,6 +18,7 @@
 #include "devices/drag.h"
 #include "devices/duck.h"
 #include "devices/family.h"
+#include "devices/fold_strip.h"
 #include "devices/macros.h"
 #include "devices/mods.h"
 #include "devices/own_presets.h"
@@ -350,11 +351,17 @@ class DevicesDock : public ui::View {
   void modelsChanged();  // one of the models made there has another name: the Cortex on show says so
   bool trainAt(SkPoint win) const;  // a Train page shows there: sound files dropped on it are recordings to learn from
   TrackStrip* strip() const { return fStrip; }
+  void devicesMenu(SkPoint at);
   void devicesMenu();  // the "Devices" button's right-click menu: browsers, drawers, which track
   // folded: only the "Devices" button stays (a click on it, Shift+D). Anything that opens a part of the panel unfolds it
   void setFolded(bool on);
   bool folded() const { return fFolded; }
-  ui::Button* foldButton() const { return fTrackBtn; }
+  ui::Button* foldButton() const;  // what opens or closes the panel now: the arrow on it, or the closed strip's own button
+  // closed, a thin strip stays with the track's devices (fold_strip.h); its look and its button are the user's (prefs)
+  FoldStrip* foldStrip() const { return fFold; }
+  void setStripLook(int look, int open);
+  std::function<void(int look, int open)> saveStripLook;
+  std::function<void(SkCanvas*, const std::string& track, const SkRect&, SkColor)> trackPicture;
   bool shows() const { return !hidden() && !fFolded; }  // the devices are on screen
   void paint(SkCanvas* c, const ui::Ctx& x) override;
   bool pointer(const PointerEvent& e, SkPoint p) override;
@@ -609,6 +616,11 @@ class DevicesDock : public ui::View {
   std::map<std::string, Starts> fStarts;  // a Volume Shaper's id: where the notes start its curve, read again when they change
   int fTrack = -1;
   ui::Button* fTrackBtn = nullptr;
+  FoldStrip* fFold = nullptr;
+  View* fFoldRow = nullptr;  // as wide as the window: the strip in it takes what it needs
+  bool stripShows() const;
+  void syncFold();
+  ui::MenuItem stripMenu();
   ui::Label* fInfo = nullptr;
   BrowserDrawer* fBrowser = nullptr;
   DeviceChain* fChain = nullptr;

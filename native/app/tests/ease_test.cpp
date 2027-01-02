@@ -1602,8 +1602,7 @@ void testKeyWindow(Rig& r) {
   int lost = 0;
   for (const char* id : {"file.start", "file.open", "project.save", "file.saveAs", "file.export", "arr.placeAudio", "project.timeMachine",
                          "project.openAutosave", "project.saveTemplate", "app.settings", "edit.undo", "edit.redo", "clip.duplicate", "clip.split",
-                         "clip.glue", "view.hud", "view.arrangement", "view.themeNext", "app.palette", "view.performance", "help.benchmark",
-                         "help.benchmarkTrace", "view.zoomIn", "view.zoomOut", "view.zoomReset", "view.fullScreen", "help.checkUpdates",
+                         "clip.glue", "view.hud", "view.arrangement", "view.themeNext", "app.palette", "view.performance", "view.zoomIn", "view.zoomOut", "view.zoomReset", "view.fullScreen", "help.checkUpdates",
                          "view.mixer", "view.devices", "view.map", "view.noteEditor", "view.samples", "view.keyboard", "view.follow",
                          "view.focus", "view.night", "help.lessons", "help.shortcuts", "help.whatsNew", "help.showFolder"}) {
     bool there = false;

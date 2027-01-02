@@ -201,6 +201,7 @@ bool build(const Project& P, Built& B, std::string& err) {
   B = Built();
   Report& R = B.report;
   R.app = P.app;
+  R.tempo = P.bpm;
   for (auto& n : P.notes) R.notes.push_back("Not carried: " + n);
   if (P.tracks.empty()) { err = "has no tracks"; return false; }
   const double bps = P.bpm / 60;
@@ -275,16 +276,23 @@ bool build(const Project& P, Built& B, std::string& err) {
     std::vector<Value> fx;
     Value inst;
     std::map<int, int> keys;
+    int shift = 0;
     for (Made& m : made) {
       if (m.inst) {
         if (t.kind != FTrack::Midi || inst.isObj()) continue;  // one instrument on a track, and only where notes are
         inst = m.value;
         keys = m.keys;
-      } else if (m.noteFx) { ++noteFx; continue; }
+        shift += m.shift;
+      } else if (m.noteFx) { shift += m.shift; continue; }
       else fx.push_back(m.value);
       for (auto& s : m.sounds) B.sounds.push_back({(int)ti, s});
       if (!m.plugKey.empty() && !m.plugState.empty()) B.plugStates.push_back({m.plugKey, m.plugState});
     }
+    if (shift && t.kind == FTrack::Midi)
+      for (int p = 0; p < 128; ++p) {
+        const auto k = keys.find(p);
+        keys[p] = std::clamp((k != keys.end() ? k->second : p) + shift, 0, 127);
+      }
     // a track that was silent there, with notes and no instrument, stays silent; one whose instrument is not here gets another
     std::function<bool(const std::vector<FDevice>&)> plays = [&](const std::vector<FDevice>& L) {
       for (auto& d : L) { if (d.instrument) return true; for (auto& ch : d.chains) if (plays(ch.devices)) return true; }

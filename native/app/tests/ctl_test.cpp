@@ -48,6 +48,8 @@ void check(bool ok, const std::string& what) {
 
 // ---- a made-up song: 10 tracks (one drum kit), devices with 12 params, 4 scenes of clips
 struct Fake : Model {
+  float ofSong = 0;  // the song's swing
+  float swingShare() override { return ofSong; }
   std::vector<CTrack> ts;
   int sel = 0;
   std::map<std::string, double> vals;
@@ -1053,6 +1055,20 @@ static void growPadsChecks() {
   shifted(p1::Double);
   pad(8 + 24);
   check(same(model.growClip.now.notes, tweaked), "kept pads come back with the clip");
+  // the drop moves: their own page on the same pads
+  pad(0);
+  press(p1::Row1 + 3);
+  check(p->lcd()[2].find("Echo") != std::string::npos && p->lcd()[2].find("Goes On") != std::string::npos, "Drop: the display names the moves");
+  check(p->pad(8) != 0 && p->pad(8 + 4) == 0, "Drop: four columns");
+  pad(8);
+  check(!same(model.growClip.now.notes, origin), "a move writes into the clip");
+  pad(0);
+  check(same(model.growClip.now.notes, origin), "and the bottom row takes it out");
+  press(p1::Row1 + 7);
+  check(p->pad(8) != 0 && p->pad(8 + 24) == 0, "Live: short moves only, there although variations are kept");
+  press(p1::Row1 + 6);
+  press(p1::Row1 + 3);
+  check(p->pad(8 + 4) != 0, "Drop again: back to the variations");
   // held past its start: it plays only while held
   auto down = [&](int i) { m.inject("in:p1", {0x90, (uint8_t)(36 + i), 100}); };
   auto up = [&](int i) { m.inject("in:p1", {0x80, (uint8_t)(36 + i), 0}); hub.tick(); };
@@ -1257,6 +1273,15 @@ int main(int argc, char** argv) {
   int ons = 0;
   for (auto& n : model.notes) ons += n.on;
   check(ons >= 7 && ons <= 9, "held notes arpeggiate: " + std::to_string(ons) + " notes in a second at 1/16, 120 bpm");
+  {  // the song's swing is the arpeggiator's while it has none of its own
+    model.ofSong = .32f;
+    const float of = p->arp().share();
+    p->arp().set.swing = .1f;
+    const float own = p->arp().share();
+    p->arp().set.swing = 0;
+    model.ofSong = 0;
+    check(of == .32f && own == .1f && p->arp().share() == 0, "song swing: followed without a swing of its own, overridden by one");
+  }
   m.inject("in:p1", {0x80, 36, 0});
   m.inject("in:p1", {0x80, 38, 0});
   advance(0.3);

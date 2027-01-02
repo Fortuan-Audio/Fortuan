@@ -204,8 +204,9 @@ Doubled makeDouble(const clipfx::Buf& lead, const DoubleSet& set) {
   size_t bi = 0, run = 0, mk = 0;
   double at = 0, prevAt = -1e9, prevFrom = 0, prevSpeed = 1;
   const double H = 0.006 * sr;
+  double step = 0;  // from the piece before to this one: each piece begins where the one before had its middle, or there is a dip between a long and a short one
   std::vector<double> centers;
-  while (at < (double)n) {
+  while (prevAt < (double)n) {  // the last one stands after the end, or the sound would fade out before it
     const double s = std::clamp(lineAt(back, at / sr, bi), 0.0, secs), from = s * sr;
     const double speed = std::exp2((size + 0.06 * loose * body.at(s)) / 12), gain = std::pow(10, loose * 0.5 * strength.at(s) / 20);
     while (run < runs.size() && from > runs[run].m.back().at + runs[run].m.back().T * 0.5) { ++run; mk = 0; }
@@ -214,7 +215,8 @@ Doubled makeDouble(const clipfx::Buf& lead, const DoubleSet& set) {
       const auto& m = runs[run].m;
       while (mk + 1 < m.size() && std::fabs(m[mk + 1].at - from) <= std::fabs(m[mk].at - from)) ++mk;
       const double T = m[mk].T, len = T / std::max(0.5, speed), go = std::max(8.0, T / std::exp2(noteOff(s) / 12));
-      piece(at, m[mk].at, std::max(len, go), std::max(len, go), speed, gain);
+      piece(at, m[mk].at, std::max({len, go, step}), std::max(len, go), speed, gain);
+      step = go;
       prevAt = at;
       prevFrom = m[mk].at;
       prevSpeed = speed;
@@ -234,7 +236,8 @@ Doubled makeDouble(const clipfx::Buf& lead, const DoubleSet& set) {
           }
         }
       }
-      piece(at, best, H, H, speed, gain);
+      piece(at, best, std::max(H, step), H, speed, gain);
+      step = H;
       prevAt = at;
       prevFrom = best;
       prevSpeed = speed;

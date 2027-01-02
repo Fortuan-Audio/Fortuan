@@ -220,7 +220,7 @@ class RowView : public View {
         auto o = choices(r);
         for (auto& q : o) if (const std::string n = settingPicName(r.id + "=" + q.first); !n.empty()) q.second = n;
         if (sideBySide(r, o)) {  // two to five short choices: all in sight, one click
-          fSeg = ctl->add<SegRow>(o, r.label, [this](const std::string& v) { fPrefs.set(fRow.id, Json(v)); });
+          fSeg = ctl->add<SegRow>(o, r.label, [this](const std::string& v) { fPrefs.set(fRow.id, Json(v)); }, 22.f, fLive && fLive->works ? o[0].first : std::string());
           fSeg->quiet = true;
           fSeg->onPoint = [this](const std::string& v) { if (fPoint && fHot) fPoint(&fRow, v); };
           fSeg->onMenu = [this](SkPoint at) { backMenu(at); };
@@ -295,6 +295,13 @@ class RowView : public View {
       YGNodeStyleSetMinWidth(tail->node(), 0);
       fHint = tail->add<Label>(fNote ? fNote() : hintText(), 1, Label::Mut);
       fHint->lines(8);  // a long note stays whole at 200 % size too
+      if (r.id == "audio.directIs") {  // its text changes by itself: room for two lines and two more, so that no row under it moves
+        alignItems(0);
+        YGNodeStyleSetMinHeight(ctl->node(), 32);
+        YGNodeStyleSetFlexBasisPercent(tail->node(), 100);
+        YGNodeStyleSetMinHeight(tail->node(), 28);
+        fHint->lines(2);
+      }
     }
     sync();
   }
@@ -452,6 +459,7 @@ class RowView : public View {
     auto put = [](Label* l, const std::string& s) { if (l && l->text() != s) l->setText(s); };
     if (fRow.kind == SettingRow::Info && fLive->value) put(fValue, fLive->value());
     if (fLive->hint) put(fHint, hintText());
+    if (fSeg && fLive->works) fSeg->setWorks(fLive->works());
     if (fAction && fLive->button) { std::string t = fLive->button(); if (t != fButton) fAction->setText(fButton = t); }
   }
   const SettingRow& setting() const { return fRow; }

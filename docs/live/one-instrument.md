@@ -36,6 +36,8 @@ A headless test in CI that fails when a change makes things worse: samples from 
 mode (Low delay stays 4 ms), the small buffer engaging for pads, and stored sound measures (level, null against a stored render
 within a tolerance) for one voice phrase and one pad pattern. A worse number needs a reason written in the change.
 
+Built on 2 Jan 2027: `tests/live_delay_check.cpp`, what it measures is in `docs/live/delay-and-sound.md`.
+
 **J5. One shape of a performance, and kept takes teach it** (design ChatGPT Astra medium, then build; Claude checks after 2 Jan).
 One stored record per performance: notes or hits with beat, strength, timing habit (from `follow_you`), pitch curve and loudness.
 Pads write it from `perform::Deck::heard`, the voice from the Sing tracker (`instruments/sing_front.h`). A kept take (the user
@@ -58,9 +60,22 @@ Built on 2 Jan 2027, the live half (for 1.874):
   are worse off by the third take, one of them by 2.7 points. A new note sung within 28 cents is never taken away (`voice_check`).
   Knowing each whole note beforehand, which live singing cannot, would give 4.8; the two people differ by a half step in 1.6.
   Tried without gain: following the singer's own tuning, trusting a gliding pitch less, learning only from the middle of a note.
+- **It proves itself first** (`NoteJudge`, 2 Jan 2027, after Ilja's "better literally in all ways"). Three of the 40 were worse off. What
+  was sung between two pauses or clear steps is one note, its mean says which was meant, and the device adds up how much longer the
+  learned way held it than the nearest note did. Only from 500 ms of gain on, or when it foretells the notes very well, is it heard.
+  Whole recordings, against both people's notes: nobody worse in the first, second or third take (mean of both, limit a quarter point);
+  third take 21.1 to 19.2 and 24.0 to 21.5 percent wrong, jumps 3950 to 3381. The price is one point of the gain and a later start.
+  The same singers begun at other places: none worse in the first take, none to two of 40 later, by up to 1.8 points. Singers outside these 40: not tried.
 - **Lessons fit the player** (`hands::fit`): each moment reaches half way to the next one, at most .16 and at least .04 of the range.
   With a simulated player the knob's error after 10 lessons went from .160 to .113 for somebody who uses a quarter of the range,
   from .111 to .080 for half of it, and stayed the same (.067) for all of it. No person has tried it.
+- **Listens to the Shapeshift pads** (`LiveSource::played`, `Src::pads`): a hit is heard by the modulator one block after it sounds. It says
+  nothing of how long a pad is held or pressed, which the pads do not tell the deck.
+- **Kept with the take** (2 Jan 2027, 1.880): the engine writes where the pads put a knob, at the song's own beats, into a ring
+  (`core/mod_watch.h` `ModTape`; only changes, the sound thread never waits). `song/pad_moves.*` turns it into the knob's automation:
+  `files/record.cpp` for a take (same undo step), `ArrangeScreen::padsStep` while automation is recorded (not in Trim). On a knob with a lane
+  the pads count from the lane, and 1.5 s after the last hit they let go (`Ear::stir`), so the lane plays alone and an export is the same.
+  Not covered: a new song recorded while Live plays (`files/live_rec.h`).
 - Not built: the tap timing habit for the voice, and learning from kept takes only (a turned knob is already a decision of the hand).
 
 ## Rules for every job

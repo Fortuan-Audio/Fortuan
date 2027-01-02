@@ -72,7 +72,6 @@ bool sourceUsed(const DeviceState& s, int source) {
   return false;
 }
 
-void glow(SkCanvas* c, const SkPath& p, SkColor col, float w) { glowLine(c, p, col, w, .2f); }
 SkPath wavePath(const std::vector<float>& W, float x, float y, float w, float amp, int step = 2) {
   SkPathBuilder p;
   const int n = (int)W.size();
@@ -289,6 +288,10 @@ std::vector<float> sounding(const V& v, int osc, const Source& q, double place) 
   return out;
 }
 // two or three small blocks: a choice, or a switch of its own
+std::string shareText(const DeviceDef& d, const std::string& k, double v) {  // a layer's level, as its dial writes it
+  const ParamDef* q = d.param(k);
+  return q ? q->format(v) : pct(v * 100);
+}
 void block(SkCanvas* c, const PicArgs& a, const SkRect& r, const char* name, bool on, SkColor col) {
   c->drawRect(r.makeInset(.5f, .5f), on ? fill(withAlpha(col, .26f)) : fill(white(.04f)));
   c->drawRect(r.makeInset(.5f, .5f), stroke(on ? withAlpha(col, .8f) : white(.16f), 1));
@@ -442,7 +445,7 @@ void oscPaint(SkCanvas* c, SkSize z, const PicArgs& a, int osc, int half) {
     bar(c, a, G, G.place, "Position", placeText(q), 0, q.rest, col, dim, F <= 32 ? F : 0);
     if (dep > 0) c->drawRect(SkRect::MakeLTRB(G.px(std::max(0., q.rest - dep)), G.place.top(), G.px(std::min(1., q.rest + dep)), G.place.top() + 3), fill(withAlpha(col, .8f)));
   }
-  bar(c, a, G, G.level, "Level", level > 0 ? pct(level * 100) : "off", 0, level, col, dim);
+  bar(c, a, G, G.level, "Level", shareText(a.d, key("l"), level), 0, level, col, dim);
   if (half < 0) {  // the sight: the wave that sounds
     c->drawCircle(G.sx, G.sy, G.sr, fill(wellGround(0xff0b0c11)));
     for (float r : {.5f, 1.f}) c->drawCircle(G.sx, G.sy, G.sr * r, stroke(white(r < 1 ? .06f : .22f), 1));
@@ -516,7 +519,7 @@ PicHandle levelHandle(const Spot& o, const V& v) {
   const std::string k = o.osc ? "bl" : "al";
   const SkRect r = o.G.level;
   const double at = clampd(v(k.c_str(), o.osc ? 0 : .8), 0, 1);
-  PicHandle h = handle(k, r.left() + (float)at * r.width(), r.centerY(), o.osc ? kSteel : kAmber, "Level " + pct(at * 100), {k},
+  PicHandle h = handle(k, r.left() + (float)at * r.width(), r.centerY(), o.osc ? kSteel : kAmber, "Level " + shareText(v.d, k, at), {k},
                        [r, k](DeviceState& s, SkPoint p, SkPoint) { s.v[k] = clampd((p.x() - r.left()) / r.width(), 0, 1); });
   h.look = PicHandle::Thumb;
   h.reach = 8;
@@ -649,7 +652,7 @@ void mixPaint(SkCanvas* c, SkSize z, const PicArgs& a, float live) {
     const float X = G.sub.left() + G.sub.width() * k / 96, Y = G.sub.centerY() - (float)subWave(sw, std::fmod(k / 48., 1.)) * G.sub.height() * .36f;
     if (k) p.lineTo(X, Y); else p.moveTo(X, Y);
   }
-  glow(c, p.detach(), withAlpha(kGreen, sl > 0 ? .55f + .45f * live : .3f), 1.5f);
+  sharpLine(c, p.detach(), withAlpha(kGreen, sl > 0 ? .55f + .45f * live : .3f), 1.5f);
   uint32_t seed = 7u + (uint32_t)nt * 131u;
   double lp = 0;
   SkPathBuilder q;
@@ -1043,7 +1046,7 @@ void lfoPaint(SkCanvas* c, SkSize z, const PicArgs& a) {
     };
     if (l.tools.on()) c->drawPath(line(true).detach(), stroke(withAlpha(col, .3f), 1));  // the wave before its tools
     SkPathBuilder p = line(false);
-    if (!a.under) glow(c, p.detach(), col, 1.5f); else c->drawPath(p.detach(), stroke(withAlpha(col, .5f), 1));
+    if (!a.under) sharpLine(c, p.detach(), col, 1.5f); else c->drawPath(p.detach(), stroke(withAlpha(col, .5f), 1));
     if (l.fade > 0) vline(c, x0 + (float)std::min(1., l.fade / l.window) * w, G.y0, G.y1, stroke(white(.2f), 1, true));
     text(c, a, fmt("LFO %d \xC2\xB7 ", i + 1) + kShapes[l.shape] + kDown, x0, 12, col, 9, 0, true);
     const std::string rate = l.synced ? std::string(kDivs[l.div]) + kDown : l.tone ? fmt("Tone, %.0f Hz", l.hz) : fmt(l.hz < 1 ? "%.2f Hz" : "%.1f Hz", l.hz);
@@ -1502,7 +1505,7 @@ void fxPaint(SkCanvas* c, SkSize z, const PicArgs& a, float live) {
     const float X = G.dist.left() + G.dist.width() * k / 60, Y = G.dist.centerY() - (float)y * G.dist.height() * .4f;
     if (k) p.lineTo(X, Y); else p.moveTo(X, Y);
   }
-  glow(c, p.detach(), withAlpha(kHotA, dt ? .6f + .4f * live : .35f), 1.6f);
+  sharpLine(c, p.detach(), withAlpha(kHotA, dt ? .6f + .4f * live : .35f), 1.6f);
   text(c, a, std::string("Distortion \xC2\xB7 ") + kDists[dt] + kDown, G.dist.left(), 12, withAlpha(kHotA, dt ? 1 : .5f), 9.5f, 0, true);
   // the chorus: two lines that sway against each other
   const double cm = clampd(v("cm", 0), 0, 1), cd = clampd(v("cd", .5), 0, 1), cr = clampd(v("cr", .4), .05, 4);

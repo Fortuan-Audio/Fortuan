@@ -26,22 +26,29 @@ static std::string playAt(double beat, double inMs) {
     if (exportInWay()) return "\"ok\":false,\"exporting\":true,\"error\":\"exporting\"";   // task NB, export
     NPG.release();   // the output guard lets go with a new Play (it mutes again if the fault is still there)
     paceBeforePlay();   // never at another speed than the tempo (parts/pace.inc)
-    E.outPub = -1; E.stopReq = false; E.modQ = 0;   // task SLF: Free modulators start again
-    { const long long wf = (long long)std::llround(inMs * E.rate.load() / 1000.0); NPC.play(wf, E.rate.load()); E.waitFrames = wf; }   // task NP 29: the count-in set first, then the head start
-    E.seekReq = (long long)std::llround(beat * framesPerBeat());   // last: the device's thread, which may take it at once, sets the wait itself when it follows Ableton Link
-    E.playing = true;
+    E.playBeat = Eng::NO_PLAY;
+    E.stopReq = false;
+    const double rate = E.rate.load();
+    const long long wait = std::llround(inMs * rate / 1000.0);
+    NPC.play(wait, rate);   // task NP 29: set the count-in before starting
+    startPlayback(beat, wait);
     twinSayPlay(beat, inMs);
     if (E.source.load() != 4) { stopSocket(); quiesce(); E.source = 4; }
     if (E.devGone.load()) standIn();
     return "\"ok\":true,\"beat\":" + jnum(beat);
 }
+static void requestStop(bool hush) {
+    const double start = E.playBeat.exchange(Eng::NO_PLAY);
+    if (hush) E.hushReq = true;
+    else if (start == Eng::TAKING_PLAY || E.playing.load()) E.stopReq = true;
+}
 static void stopNow(bool hush) {   // task VKS: hush ends every sound now
     twinSayStop(hush);
     if (E.devGone.load() && E.playing.load() && !E.standing.load()) {   // the device is unplugged: its thread never runs the fade, so the transport stops here
-        const int was = E.source.load(); quiesce(); E.playing = false; E.stopReq = false; E.fade = 0; E.source = was; E.outPub = -1;
+        const int was = E.source.load(); quiesce(); E.playBeat = Eng::NO_PLAY; E.playing = false; E.stopReq = false; E.fade = 0; E.source = was; E.outPub = -1;
         return;
     }
-    if (hush) E.hushReq = true; else if (E.playing.load()) E.stopReq = true;
+    requestStop(hush);
 }
 // beats; a < b when on (the command checks its numbers first)
 static void loopSet(bool on, double a, double b) {
@@ -304,7 +311,8 @@ static bool commandLine(const std::string& line) {
             if (ok) { S->gain = (float)gn; NPC.put(S); } else delete S;
         }
         if (!ok) { say(re + "\"ok\":false,\"error\":" + jstr(e) + "}"); return true; }
-        say(re + "\"ok\":true,\"armed\":" + std::to_string(NPC.pending ? NPC.pending->sec.size() : 0) + ",\"sets\":" + std::to_string(NPC.sets.load()) + ",\"taken\":" + std::to_string(NPC.taken.load()) + ",\"fired\":" + std::to_string(NPC.fired.load()) + ",\"missed\":" + std::to_string(NPC.missed.load()) + "}"); }
+        const auto* pending = NPC.pending.load();
+        say(re + "\"ok\":true,\"armed\":" + std::to_string(pending ? pending->sec.size() : 0) + ",\"sets\":" + std::to_string(NPC.sets.load()) + ",\"taken\":" + std::to_string(NPC.taken.load()) + ",\"fired\":" + std::to_string(NPC.fired.load()) + ",\"missed\":" + std::to_string(NPC.missed.load()) + "}"); }
     else if (c == "click") {   // task PW 5 (alengine 0.76): the metronome's click in the engine
         std::string e; bool ok = true;
         if (m.has("gain")) { const double gn = m.num("gain", -1); if (!std::isfinite(gn) || gn < 0 || gn > 4) { ok = false; e = "gain is 0 to 4"; } }
@@ -438,6 +446,7 @@ static bool commandLine(const std::string& line) {
     }
     else if (c == "played") {   // reduced latency: {"ids":"[...]"} the tracks that may be played, {"now":"[...]"} those about to be (armed), {"on":bool}
         if (m.has("on")) E.lowWay = m.flag("on") ? 1 : 0;
+        if (m.has("even")) E.evenKeys = m.flag("even");
         if (m.has("slow")) E.lowSlow = lowSlowOf(m.num("slow", 0));
         const std::string ids = m.str("ids"), now = m.str("now"); const int n = playedDeclare(m.has("ids") ? &ids : nullptr, m.has("now") ? &now : nullptr);
         say(re + "\"ok\":true,\"played\":" + std::to_string(n) + "}");
@@ -592,7 +601,7 @@ static void shutdownEngine() {
     setShutdown();   // the set list: the next song's thread and the one that rings out
     shieldIdle(); shieldEnd(); MLK.want({}); MLK.end(); quiesce(); E.tbThRun = false; if (E.tbThread.joinable()) E.tbThread.join(); E.tbPool.reset();   // task NB H26
     delete E.pvTab.exchange(nullptr); E.pvOld.clear();   // task VE3
-    { std::lock_guard<std::mutex> l(valM); delete E.graph; E.graph = nullptr; }
+    { std::lock_guard<std::mutex> l(valM); E.playBeat = Eng::NO_PLAY; delete E.graph; E.graph = nullptr; }
 #ifdef AL_WITH_VST3
     vst3AraShutdown();   // task ARA: documents, their plug-ins, then uninitializeARA (nothing without an ARA plug-in)
 #endif

@@ -29,6 +29,7 @@ struct Report {
   std::string app;                      // "Ableton Live 12.2.7"
   std::map<std::string, int> same, close, standIn, left;  // a device's name -> how often
   std::vector<std::string> notes;       // other things that are not as they were
+  double tempo = 120;                   // the song's at its start, for devices whose speed is in milliseconds
   int tracks = 0, clips = 0, notesN = 0, sounds = 0, soundsMissing = 0, autos = 0;
   std::vector<std::string> missing;     // the sounds that were not found, by name
   std::vector<std::string> lines() const;  // for the window after opening
@@ -51,6 +52,7 @@ struct Made {
   std::vector<Link> links;
   std::vector<Sound> sounds;
   std::map<int, int> keys;               // a kit: the file's key -> the key that plays that pad here
+  int shift = 0;                         // semitones its notes move by (a synth's octave, Live's Pitch)
   std::string plugKey, plugState;        // a plug-in: its settings for Song::setPlugState (raw bytes)
 };
 

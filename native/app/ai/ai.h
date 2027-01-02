@@ -21,10 +21,12 @@
 #include "ai/generate.h"
 #include "ai/listen.h"
 #include "ai/models.h"
+#include "ai/own_model.h"
 #include "ai/plan_chat.h"
 #include "ai/net.h"
 #include "ai/stems.h"
 #include "ai/train.h"
+#include "ai/speech.h"
 #include "ai/voice.h"
 #include "core/ui/view.h"
 #include "song/song.h"
@@ -49,6 +51,7 @@ struct SongBridge {
   std::function<bool(int track, const std::string& type)> addDevice;   // false = not built yet
   std::function<bool()> undo;
   std::function<bool()> playing;
+  std::function<long long()> dropouts;                                 // buffers the engine was late for so far
   std::function<int()> selectedTrack;                                  // -1 = none
   // what shows as selected: a track, tracks.size() = the Master, -1 = nothing; and selecting it from the assistant's tabs
   std::function<int()> shownTrack;
@@ -65,6 +68,8 @@ struct SongBridge {
   // the chosen parts as layers of that clip, seen and edited in the Spectrum view (spectral/layers.h); what is in none of them
   // goes into Other, so the layers are the whole clip. original = the clip's recording as it was split
   std::function<bool(const std::string& clip, const StemPart& original, const std::vector<StemPart>&, std::string& said)> addLayers;
+  // `part` taken out of `from` (a layer's key; "" = the clip has no layers yet) as a layer of its own. whole = `from` as it was heard
+  std::function<bool(const std::string& clip, const std::string& from, const StemPart& whole, const StemPart& part, std::string& said)> addLayer;
   // listening outside the song: a stem from `at` seconds, the one before stops; returns its number. hearing(number) =
   // nothing else was started or stopped since
   std::function<int(const StemPart&, double at)> hear;
@@ -88,6 +93,10 @@ struct SongBridge {
   std::function<SkRect()> notesRect;                                   // the note editor on the screen, window points (empty = closed)
   std::function<void(double beat)> play;                               // from this song beat
   std::function<void()> stop;
+  // the microphone, for a spoken question: mic opens or closes it (done(false, why) = it did not open), micTake appends what
+  // it heard since the last call, mono, and returns its rate
+  std::function<void(bool on, std::function<void(bool ok, const std::string& why)> done)> mic;
+  std::function<double(std::vector<float>&)> micTake;
   std::function<std::vector<song::Song::LaneChord>()> chordSet;        // the Chord Match set in use
   std::function<void()> chordsChanged;                                 // the song's chord lane was written
   std::function<void(const std::string& clip, std::function<void(Audio)> done)> hearClip;  // one clip alone, without effects; empty = it did not work
@@ -121,12 +130,19 @@ struct AiServices {
   ModelStore store;
   StemSplitter splitter;
   VoiceAi voice;  // stage 15b: AI voices
+  Speech speech;  // a spoken question, read on this computer
+  bool micOn = false;  // the assistant listens: nothing else reads the microphone meanwhile
   CortexStore cortex;
   CortexTrainer trainer;  // Cortex's Train page
   SampleLibrary samples;
   Skills skills;
   std::unique_ptr<Studio> studio;  // the production skills' shared part
   Assistant assistant;
+  // Fortuan's own model (ai/own_model.h, ai/own_chat.cpp)
+  std::unique_ptr<Brain> brain;
+  void ownAnswer(const std::string& text);
+  void ownCancel();                 // Stop: what it still answers is thrown away
+  void ownWrong();                  // the last answer was wrong: kept as a lesson, and undone
   // Connect Claude (ai/connect.h): off until the user adds Fortuan to Claude; then it stays on
   std::unique_ptr<Link> claude;
   ui::View* openConnect();
@@ -145,6 +161,9 @@ struct AiServices {
 
   ui::View* openAssistant(const std::string& text = "");  // text: put in its field, not sent
   ui::View* openGenerate();
+  // Find Instrument (find.h): which instrument sounds in the marked area of a clip's recording or of one of its layers
+  struct FindStart { std::string clip, layer, layerName; StemPart sound; Mark mark; };
+  ui::View* openFind(const FindStart& q);
   ui::View* openSplit(const std::string& wavPath = "", const std::string& clip = "");  // clip: the one that plays that file
   ui::View* openVoices(const std::string& wavPath = "");
   ui::View* openSamples();
@@ -170,6 +189,9 @@ struct AiServices {
   std::set<std::string> fNeeded;  // asked for since the app started
   void registerCommands();
   JobPump* fPump = nullptr;
+  struct OwnTalk;
+  std::shared_ptr<OwnTalk> fOwn;
+  void ownTest(size_t at);
 };
 
 }  // namespace fn::ai

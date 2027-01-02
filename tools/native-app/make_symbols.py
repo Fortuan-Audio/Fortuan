@@ -27,8 +27,9 @@ def from_nm(text, base):
 
 def mac(path, plat):
     arch = "arm64" if plat.endswith("arm64") else "x86_64"
-    return from_nm(run("xcrun", "nm", "-n", "-C", "-arch", arch, path), 0x100000000)
-
+    # off a Mac, LLVM's nm reads the released program too: names for a build that published none
+    nm = ["xcrun", "nm", "-arch", arch] if shutil.which("xcrun") else ["llvm-nm", "--arch=" + arch]
+    return from_nm(run(*nm, "-n", "-C", path), 0x100000000)
 
 def linux(path):
     first = re.search(r"^\s*LOAD\s+0x[0-9a-f]+\s+0x([0-9a-f]+)", run("readelf", "-lW", path), re.M)
@@ -46,7 +47,9 @@ def windows(path):
         print("::warning title=Symbols::no llvm-undname, the names stay as the linker writes them")
         return found
     plain = {}  # it answers each name with itself, then the readable one, then an empty line
-    out = run(tool, "--no-calling-convention", "--no-return-type", "--no-access-specifier", "--no-member-type", input="\n".join(n for _, n in found if n.startswith("?")) + "\n")
+    # not run(): one name it cannot read makes it end with 1, and all the others are still answered
+    out = subprocess.run([tool, "--no-calling-convention", "--no-return-type", "--no-access-specifier", "--no-member-type"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, errors="replace", input="\n".join(n for _, n in found if n.startswith("?")) + "\n").stdout
     for block in re.split(r"\n\s*\n", out):
         lines = block.strip().splitlines()
         if len(lines) >= 2 and not lines[1].startswith("error"):

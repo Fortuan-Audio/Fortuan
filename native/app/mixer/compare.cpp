@@ -863,6 +863,18 @@ SkRect MixerPanel::compareRect(const char* part) const {
   return r.isEmpty() ? r : SkRect::MakeXYWH(w.left() + r.left() * s, w.top() + r.top() * s, r.width() * s, r.height() * s);
 }
 
+SkRect MixerPanel::buttonRows() const {
+  auto inTree = [](const View* v) { for (; v; v = v->parent()) if (v->hidden()) return false; return true; };
+  const View* b = (const View*)fMixBtn[0];
+  if (!b || !inTree(b)) return SkRect::MakeEmpty();
+  const SkRect at = b->winRect(), all = winRect();
+  SkRect r = SkRect::MakeLTRB(at.left(), at.top(), all.right(), at.bottom());
+  if (fCmpBar && inTree(fCmpBar)) r.fBottom = std::max(r.fBottom, fCmpBar->winRect().bottom());
+  for (const MixerStrip* q : fStrips)  // a return's Throw is held again and again: no notice comes over it
+    if (!q->throwRect().isEmpty() && inTree(q) && q->winRect().intersects(all)) r.fBottom = std::max(r.fBottom, q->winRect().top() + q->throwRect().bottom() * q->winScale());
+  return r;
+}
+
 std::string MixerPanel::compareText() const { return fCmpBar ? static_cast<CompareBar*>(fCmpBar)->differText(false) : std::string(); }
 
 // ============================================================================================ Ref

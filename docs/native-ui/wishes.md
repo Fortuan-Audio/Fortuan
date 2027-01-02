@@ -13,7 +13,8 @@ building into the drop, and on the drop it stays at the build and keeps going").
 ## Built
 | Wish | Where | Code |
 |---|---|---|
-| Keep Going Into Drop | range menu; "keep this synth going into the drop" | song/carry.{h,cpp} |
+| Keep Going Into Drop | range menu; "keep this synth going into the drop". Your own stays on; versions to hear: Echo, Comes back, Thinner, All the way | song/carry.{h,cpp} |
+| Other Ways | range menu; "other ways for this part". The marked part in place, your own stays on: Breath (last beat silent), Comes back (silent first half), Thinner, Octave up, Jumps (a few notes an octave up), Swapped hits (drums). Never a speed change (Ilja). Only what would change something is offered | song/carry.{h,cpp} |
 | Keep Rising Into Drop | range menu; "keep it rising" (version B by words) | song/carry.{h,cpp} |
 | More of this | "more of this": A repeats the marked time; B and on carry just what stands out in it | ai/skills_arrange.cpp |
 
@@ -29,6 +30,9 @@ building into the drop, and on the drop it stays at the build and keeps going").
 - An FX synth effect drawn over its note's length (riser, sweep) is left alone when it is one held note: a longer note
   would make its build quieter. Holding its peak needs the engine (not built).
 - A track that does not play in the build is left alone. Locked clips stay.
+- Versions (`carry()` in ai/skills_arrange.cpp): Echo (last beat repeats as fading notes, not offered where the drop has its
+  own notes), Comes back (silent up to 4 bars), Thinner (off-beat notes out, softer; only where there are any), All the way.
+  A version that would sound like nothing is not offered. What is kept comes first next time (pref `carry.picks`).
 - Marked automation rows alone work too: every marked lane is held.
 - What stands out (`standsOut`): up to two tracks that only play here or are busier than in the same stretch before, and
   the knobs that move here. Found from notes and automation, not by listening.

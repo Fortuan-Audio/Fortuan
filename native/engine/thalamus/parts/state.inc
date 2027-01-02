@@ -54,6 +54,9 @@ struct Eng {
     BusGraph* graph = nullptr; std::string projPath; std::map<std::string, SceneOpts::Buf> audioCache;
     std::atomic<bool> hushReq{false}; bool hushPend = false; std::atomic<uint64_t> hushes{0};   // task VKS: Stop pressed again: every sound ends now (see renderProject)
     std::atomic<bool> playing{false}, stopReq{false}, devGone{false}, standing{false}; std::atomic<long long> seekReq{-1}, waitFrames{0};
+    static constexpr double NO_PLAY = -1, TAKING_PLAY = -2;
+    static_assert(std::atomic<double>::is_always_lock_free);
+    std::atomic<double> playBeat{NO_PLAY};   // Play during a load, taken by the render thread
     std::atomic<long long> loopA{-1}, loopB{-1};
     std::atomic<long long> playFrame{0};    // the graph's next frame to render (device's thread)
     std::vector<float> qL, qR; int qRead = 0, qFill = 0, fade = 0;
@@ -248,6 +251,7 @@ struct Eng {
     // task NB H29, lane J's played-track rule (LT-2): the tracks the page says are played (armed, or the computer keyboard's
     // track); their delay drops to their own late nudge (BusGraph::played reads these flags by node index)
     std::atomic<uint8_t> plFlag[TBN] = {}; std::mutex plM; std::string plIds = "[]", plNow = "[]"; std::atomic<int> plN{0}, plArm{0};   // plArm: how many of them are armed
+    std::atomic<bool> evenKeys{false};  // Even timing (steadyHold); false: a key sounds with the next block, half a buffer sooner on average
     std::atomic<int> lowWay{1};   // reduced latency while a track is played or sung on (BusGraph::lowStep); 0: off
     std::atomic<int> lowSlow{0};  // "Skip slow effects while you play": the delay a played track may have, tenths of a ms; 0: any
     std::atomic<uint64_t> tbLate{0}, tbPrimes{0}, tbPrimeFrames{0}, tbHandovers{0}, tbQuanta{0}, tbDeferred{0}, tbRuns{0};

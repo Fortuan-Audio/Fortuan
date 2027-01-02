@@ -140,8 +140,10 @@ void pullPlay(PullFn f);
 void pullStop();
 void closeOutput();                                       // as {"cmd":"close"}
 std::string play(double beat = 0, double inMs = 0);       // as {"cmd":"play"}
+// During a scene load, ask the next callback to start the song already in memory. False means use play() on the command thread.
+bool playAtOnce(double beat, uint32_t song, bool appLoading = false);
 void stop(bool hush = false);                              // as {"cmd":"stop"}
-void stopAtOnce(bool hush = false);                        // the same from any thread, also while a song is loading: it waits for nothing. stop() still has to follow, for a play that is on its way
+bool stopAtOnce(bool hush = false);                        // never waits. Follow with stop() if false (device gone, or a helper computer plays along) or if a play is queued on the command thread.
 // Energy saver (parts/rest.inc): the engine may sleep while the song stands; it wakes in the callback that finds something to do, so
 // nothing starts later. resting(): it sleeps now. Atomics: any thread, any time.
 void setRest(bool on);
@@ -201,12 +203,17 @@ void referencePlay(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<
 void referenceLevel(bool on, float gain);
 void mixTrim(float gain);   // the mix's listening level (1 = as it is)
 void previewStop();          // every preview fades out
+// true: a preview or reference played from now waits for false, so it begins whole when the output has opened at another rate
+void previewHold(bool on);
 // Scrubbing (mix/pv_scrub.h): a stretch of the song's own sound, whose first sample stands at `from` seconds, is played under a
 // hand that moves over it: scrubTo says where the hand is (seconds, any thread, as often as it moves), the sound runs there
 // forwards or backwards and is silent while the hand rests. Another stretch may come while it plays; L null = none.
 void scrubSound(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<const std::vector<float>> R, double rate, double from);
 void scrubTo(double sec);
 void scrubStop();
+// Stand still (mix/pv_hold.h): a loop goes on sounding until holdStop(); another one may come meanwhile, they cross in 40 ms.
+void holdSound(std::vector<float> L, std::vector<float> R, double rate);
+void holdStop();
 // Something of the app's own that sounds beside the song, past every meter: the Push live performer (perform/deck.h). mix() adds to l and
 // r on the device's thread: no lock, no memory. ns: steady clock, now. It stays until the program ends; null = none.
 struct LiveSource {
@@ -215,6 +222,9 @@ struct LiveSource {
     // somebody is about to play it: the card then takes its small buffer, as for an armed track (parts/low_buffer.inc)
     virtual bool wanted() const { return active(); }
     virtual void mix(float* l, float* r, int frames, double rate, int64_t ns) = 0;
+    // how it is played, for "Your playing" (core/hands.h): the hits so far, how hard the newest was and where (0 low .. 1 high). Any sound thread
+    struct Played { uint32_t hits = 0; float vel = 0, high = 0; };
+    virtual Played played() const { return {}; }
 };
 void liveSource(std::shared_ptr<LiveSource> s);
 bool previewPlaying();       // also lets go of the samples of finished previews
