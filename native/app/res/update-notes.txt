@@ -1,3 +1,4 @@
+v1.878 [new! Live] Live follows what you play. Play the chorus and the band goes to the chorus, at the bar you are in. Switch it on in the Live menu.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
 v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
 v1.878 [better Controllers] Grow in Live moves no knobs. No plug-in can jump. Thinner variations drop the weakest beats first.
