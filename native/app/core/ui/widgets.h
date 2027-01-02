@@ -88,6 +88,12 @@ SkColor quietFace(const Theme& t, bool hot = false);
 SkColor fieldBg(const Theme& t);     // the ground of a box one writes in
 SkColor typingEdge(const Theme& t);  // its edge while it is written in
 
+// Until somebody has right-clicked a button with a corner mark once, the hint line says on each of them what the corner
+// means (Ilja, 2 Jan 2027). `cornerHint` = the words ("Right-click: menu"; empty = learned, nothing is added);
+// `cornerLearned` is called at that first right-click.
+extern std::string cornerHint;
+extern std::function<void()> cornerLearned;
+
 class Button : public View {
  public:
   Button(std::string text, std::function<void()> onClick = {});
@@ -114,6 +120,7 @@ class Button : public View {
   bool menuMarkOnHover = false;  // the corner mark shows only while the pointer is on the button
   void paint(SkCanvas* c, const Ctx& x) override;
   bool pointer(const PointerEvent& e, SkPoint p) override;
+  std::string hintAt(SkPoint) const override;  // its tip, and what its corner means while that is new
   bool key(const KeyEvent& e) override;
   bool canFocus() const override { return true; }
   bool enterPresses() const override { return true; }

@@ -226,6 +226,13 @@ void testSigns(Rig& r, const SkRect& win, const std::string& tag) {
   };
   check(win.contains(r.S()->cardRect()) && !r.S()->cardScrolls(), tag + "signs: all on the card, inside the window");
   check(S()->triedCount() == 0, tag + "signs: nothing is ticked before it is tried");
+  {  // a button with a corner and a tip that says nothing of it: the hint line adds what the corner means, until one was right-clicked
+    ui::Button b("Plain");
+    b.tip = "Plain button";
+    b.onRightClick = [] {};
+    check(b.hintAt({0, 0}).empty(), tag + "corner: outside a window a button adds nothing");
+    check(ui::cornerHint == "Right-click: menu" && !r.P().flag("you.corner"), tag + "corner: a new app still teaches it (" + ui::cornerHint + ")");
+  }
   check(r.rests(), tag + "signs: the page comes to rest");
   r.shot(tag + "signs", r.S()->cardRect().makeOutset(8, 8));
   // the corner mark: a right-click opens a real menu
@@ -234,6 +241,7 @@ void testSigns(Rig& r, const SkRect& win, const std::string& tag) {
   check(U.layers().size() == layers && S()->corner()->on() && !S()->tried(Signs::Corner), tag + "signs: a left click only presses the corner button");
   click(mid(S()->corner()), 1);
   check(U.layers().size() == layers + 1 && S()->tried(Signs::Corner), tag + "signs: a right-click on the corner button opens its menu");
+  check(ui::cornerHint.empty() && r.P().flag("you.corner"), tag + "signs: after that right-click the hint line stops saying what a corner means");
   r.shot(tag + "signs-menu", r.S()->cardRect().makeOutset(8, 60));
   check(!S()->cornerMenu().empty() && S()->cornerMenu()[0].head, tag + "signs: the menu says what it is");
   U.closeLayer(U.layers().back());

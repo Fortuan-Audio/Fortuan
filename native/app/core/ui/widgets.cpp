@@ -266,9 +266,22 @@ static std::string withTip(const std::string& tip, const char* how) { return tip
 std::string Dial::hintAt(SkPoint) const { return withTip(tip, "Drag up or down · Shift: fine · Click the number: type · Double-click: default"); }
 std::string NumberField::hintAt(SkPoint) const { return fEditing ? "Enter: done · Esc: back" : withTip(tip, "Drag up or down · Shift: fine · Click: type"); }
 
+std::string cornerHint;
+std::function<void()> cornerLearned;
+
+std::string Button::hintAt(SkPoint) const {
+  if (cornerHint.empty() || !onRightClick || !menuMark || !window()) return {};
+  const std::string t = window()->tipText(this);
+  if (t.find("ight-click") != std::string::npos || t.find("inger click") != std::string::npos) return {};  // its tip says so already
+  return t.empty() ? cornerHint : t + " \xC2\xB7 " + cornerHint;
+}
+
 bool Button::pointer(const PointerEvent& e, SkPoint p) {
   if (e.button == 1 && onRightClick) {
-    if (e.kind == PointerEvent::Up && bounds().makeOutset(hitPad, hitPad).contains(p.x(), p.y())) onRightClick();
+    if (e.kind == PointerEvent::Up && bounds().makeOutset(hitPad, hitPad).contains(p.x(), p.y())) {
+      if (menuMark && !cornerHint.empty()) { cornerHint.clear(); if (cornerLearned) cornerLearned(); }
+      onRightClick();
+    }
     return e.kind == PointerEvent::Down || e.kind == PointerEvent::Up;
   }
   if (e.button != 0) return false;

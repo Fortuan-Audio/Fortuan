@@ -1250,7 +1250,10 @@ void install(AppCore& app) {
   F.prefs.define("setup.done", Json(""));  // "open" = begun, "done" = finished or skipped
   F.prefs.define("you.level", Json(""));  // made music on a computer before: "never", "little", "daw"
   F.prefs.define("you.knows", Json(""));  // words of "play read tech dj"
+  F.prefs.define("you.corner", Json(false));  // right-clicked a button with a corner mark once: the hint line stops saying what it means
   AppCore* ap = &app;
+  ui::cornerHint = F.prefs.flag("you.corner") ? "" : hands::current().padOnly() ? "Two-finger click: menu" : "Right-click: menu";
+  ui::cornerLearned = [ap] { ap->frame().prefs.set("you.corner", Json(true)); };
   frame::CommandDef d;
   d.id = "help.setup";
   d.title = "Set up again…";

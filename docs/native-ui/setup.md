@@ -40,6 +40,9 @@ the start; nothing has to be tried).
 | Dashed and grey | What is planned (soon.md) |
 | Undo | Its key as it is set now |
 
+Until a button with a corner mark was right-clicked once (on this page or anywhere), the hint line adds "Right-click: menu"
+to every such button whose tip does not say it already (`ui::cornerHint`, the stored `you.corner`).
+
 When it shows: somebody new gets it after "I hear it" (sound first), and its "Start" begins the first tutorial. A DAW user
 gets it right after "Yes, I use a DAW", before the questions. The last page has "Small signs" to see it again, also in
 "Set up again". A new sign is a row in `Signs::Signs`; keep the page without scrolling (`setup_test` holds that).
