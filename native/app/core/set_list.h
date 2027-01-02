@@ -51,6 +51,7 @@ class SetList {
   void removeSet();
 
   // ---- the show
+  void here(int set, int i);                      // the show goes on at this place, if the song on screen is that one (core/show_place.h)
   int now() const { return fNow; }                // the song on screen, -1 = it is not in the set
   int next() const;                               // the one that comes: the one you chose, else the one after; -1 = none
   std::string nextPart() const;                   // the part it starts with

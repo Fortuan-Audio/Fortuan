@@ -247,7 +247,8 @@
      "kind": "sound",
      "icon": "rec",
      "name": "Recorder",
-     "sub": "takes, Capture, play styles, kept through a power cut"
+     "sub": "takes, Capture, play styles, kept through a power cut",
+     "note": "After a crash or a power cut in a show, one press goes on at the same bar or part, in Live and in the set."
     }
    ]
   },

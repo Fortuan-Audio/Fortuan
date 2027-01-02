@@ -313,7 +313,20 @@ void AppFrame::openFromSystem(const std::string& path) {
 
 void AppFrame::showStartup() {
   if (prefs.recovered) notices.post("Settings file was damaged. Your last good settings are back", 3, Notices::Loud), prefs.recovered = false;
-  if (fCrashed || crash::last()) {  // a crash while closing: the guard had finished already
+  if ((fCrashed || crash::last()) && !fSafe && goOnOffer && !fGoOnAsked) {
+    fGoOnAsked = true;
+    std::string body;
+    if (const std::string go = goOnOffer(body); !go.empty()) {
+      openDialog(fWin, "Continue where you were?", body, {"Other ways to start…", go}, [this](int i) {
+        fGoesOn = i == 1;
+        if (goOnChosen) goOnChosen(fGoesOn);
+        if (fGoesOn) fCrashed = false;
+        showStartup();
+      });
+      return;
+    }
+  }
+  if (!fGoesOn && (fCrashed || crash::last())) {  // a crash while closing: the guard had finished already
     std::string body = "Fortuan did not close properly last time.";
     if (fSafe) body += " It has happened " + std::to_string(guard.consecutiveCrashes()) + " times in a row, so it started in safe mode: the default look and no plug-ins.";
     else body += " Start normally, or in safe mode: default look, no plug-ins.";
@@ -327,7 +340,7 @@ void AppFrame::showStartup() {
     fCrashed = false;  // asked once
     return;
   }
-  if (!fSoundPlayed && !fSafe && prefs.flag("general.startSound") && playStartSound) {  // with the splash or without it
+  if (!fSoundPlayed && !fSafe && !fGoesOn && prefs.flag("general.startSound") && playStartSound) {  // with the splash or without it
     fSoundPlayed = true;
     playStartSound();
   }
@@ -335,7 +348,7 @@ void AppFrame::showStartup() {
   auto reopened = std::make_shared<bool>(false);
   // step = true: under the splash, called on every frame until it says it is done, so that the splash goes on drawing
   auto work = [this, reopened](bool step) {
-    if (!fSafe && prefs.flag("general.restoreSession")) {
+    if (!fSafe && (fGoesOn || prefs.flag("general.restoreSession"))) {
       if (step && reopenStep) {
         const int r = reopenStep();
         if (!r) return false;  // the file is still being read
@@ -354,19 +367,20 @@ void AppFrame::showStartup() {
     fStarted = true;
     if (openProject && !fSafe)
       for (const std::string& p : std::exchange(fOpenFirst, {})) { openProject(p); *reopened = true; }
-    if (!fSafe && seeSetupOnce && seeSetupOnce()) {}
+    if (fGoesOn && *reopened) {}  // the show goes on: nothing opens over it
+    else if (!fSafe && seeSetupOnce && seeSetupOnce()) {}
     else if (!*reopened && !fSafe && firstSetup && firstSetup()) {}
     else if (!*reopened && (prefs.flag("general.startScreen") || (noSong && noSong())) && !fSafe) cmds.run("file.start");
     fStarting = false;
     if (started) started();
-    if (!fSafe && warmUp) warmUp();
-    showNews(true);
+    if (!fSafe && !fGoesOn && warmUp) warmUp();
+    if (!fGoesOn) showNews(true);
     checkUpdatesQuietly();
     if (sendWaiting) sendWaiting();
     fStartupComplete = true;
   };
   // task SPN: the splash is the loading screen: it shows first, the project opens under it, the start screen follows it
-  if (!fSplashShown && prefs.flag("general.splash")) {
+  if (!fSplashShown && !fGoesOn && prefs.flag("general.splash")) {
     fSplashShown = true;
     openSplash(fWin, [work] { return work(true); }, after);
     return;

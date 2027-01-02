@@ -2,6 +2,11 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== Back at the same bar
+play: Fortuan notes the bar while a song plays
+click: After a crash press Continue at Bar 65
+settings: Other ways to start leads to safe mode
+
 == Speakers
 add: Press Add and pick a pair
 drag: Drag speakers and seat into place

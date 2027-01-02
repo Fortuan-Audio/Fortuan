@@ -75,7 +75,7 @@ class CrashWindow : public Box {
  public:
   static constexpr float kW = 440, kIn = kW - 36;
   CrashWindow(AppCore& app, crash::Report r, const std::string& body, std::function<void(int)> done)
-      : Box(Box::Panel2, kWindowCorner, true), fApp(app), fR(std::move(r)), fDone(std::move(done)) {
+      : Box(Box::Panel2, kWindowCorner, true), fApp(app), fR(std::move(r)), fDone(std::move(done)), fLater(!fDone) {
     question = true;
     outset = 12;
     width(kW).padding(18).gap(12);
@@ -92,7 +92,8 @@ class CrashWindow : public Box {
     View* line = add<View>();
     line->row().alignItems(1).gap(7);
     fSafe = line->add<Toggle>(app.frame().safeMode(), [](bool) {});
-    line->add<Label>("Start in safe mode", 1, Label::Lab)->oneLine();
+    View* word = line->add<Label>("Start in safe mode", 1, Label::Lab)->oneLine();
+    if (fLater) { fSafe->setHidden(true); word->setHidden(true); }  // Fortuan runs already: only the report
     line->add<View>()->grow();
     Button* show = line->add<Button>("Show report", [this] { fWhat->setHidden(!fWhat->hidden()); relayout(); });
     show->quiet = true;
@@ -117,19 +118,20 @@ class CrashWindow : public Box {
 
  private:
   void finish(bool sends) {
-    if (!fDone) return;
+    if (std::exchange(fEnded, true)) return;
     const auto done = std::exchange(fDone, nullptr);
     AppCore& app = fApp;
     const std::string body = sends ? crash::bodyOf(fR, fNote->value()) : "";
     if (sends && fAlways->on()) app.frame().prefs.set("crash.reports", frame::Json(std::string("always")));
     const int start = fSafe->on() ? 0 : 1;
     window()->closeLayer(this);
-    done(start);
+    if (done) done(start);
     if (!body.empty()) send(app, body, kThanks);
   }
   AppCore& fApp;
   crash::Report fR;
-  std::function<void(int)> fDone;
+  std::function<void(int)> fDone;  // none: asked after the show, Fortuan runs already
+  bool fLater = false, fEnded = false;
   TextArea* fNote = nullptr;
   ScrollView* fWhat = nullptr;
   Toggle *fSafe = nullptr, *fAlways = nullptr;

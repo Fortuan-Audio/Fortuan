@@ -74,6 +74,10 @@ class AppFrame {
   enum Restart { NoRestart, RestartNormal, RestartSafe } restart = NoRestart;
   // the question after a crash, with its report (feedback/crash_window.cpp); false = there is no report, the plain question comes
   std::function<bool(const std::string& body, std::function<void(int)> done)> askCrash;
+  // a song was playing when Fortuan stopped: the offer to go on there, before any other question (core/show_place.h). `goOnOffer`
+  // gives the words of its button, "" = nothing to go on with
+  std::function<std::string(std::string& body)> goOnOffer;
+  std::function<void(bool goesOn)> goOnChosen;
   std::function<void()> started;      // the start is done, the songs of the last time are back
   std::function<void()> sendWaiting;  // the start is done: a crash report that could not be sent last time
   std::function<void(const std::string& version)> updateMark;  // a new version is out: the app shows its button
@@ -164,7 +168,7 @@ class AppFrame {
   double fHueAt = -1;
   int fHueStep = 0;
   std::filesystem::path safeNextFile() const;  // its presence starts the next run in safe mode
-  bool fCrashed = false, fSafe = false, fDown = false, fSplashShown = false, fSoundPlayed = false, fNewcomer = false;
+  bool fCrashed = false, fGoesOn = false, fGoOnAsked = false, fSafe = false, fDown = false, fSplashShown = false, fSoundPlayed = false, fNewcomer = false;
   friend class ClockView;
 };
 

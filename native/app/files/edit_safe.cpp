@@ -61,6 +61,7 @@ double asofOf(const std::string& side) {
   return v ? v->num(0) : 0;
 }
 
+}  // namespace
 void calm() {  // after everything else, the sound first of all
 #if defined(_WIN32)
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -70,6 +71,7 @@ void calm() {  // after everything else, the sound first of all
   setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
 #endif
 }
+namespace {
 
 FILE* openFile(const fs::path& p, bool fresh) {  // programs started by the app do not get it
 #ifdef _WIN32

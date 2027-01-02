@@ -17,6 +17,7 @@
 namespace fn::song { class Song; }
 
 namespace fn::files {
+void calm();  // this thread works after everything else, the sound first of all
 
 class EditSafe {
  public:
