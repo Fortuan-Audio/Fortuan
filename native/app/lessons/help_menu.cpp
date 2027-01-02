@@ -10,6 +10,7 @@
 #include "feedback/feedback.h"
 #include "include/core/SkPathBuilder.h"
 #include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/find.h"
 #include "lessons/runner.h"
 #include "tips/stage.h"
@@ -407,6 +408,7 @@ class ListWin : public Box {
       if (any) head(g);
       for (auto& l : all()) if (std::string(l.goal) == g && !roundOf(l.id)) row(l, "");
     }
+    L->add<HelpLine>("Tutorial report", "where you got stuck", [this] { later([a = &app] { openReport(*a); }); }, HelpLine::Open);
     AppCore* ap = &app;
     std::string area;
     for (auto& t : tips::all()) {
