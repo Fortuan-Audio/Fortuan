@@ -1,11 +1,15 @@
 v1.881 [new Help] Coming from another program. One page with their words, keys and your old projects.
 v1.881 [new Help] Say it back. A friend's own sentence from a tutorial can become a card, in Tutorial report.
+v1.881 [fixed Files] Long Community posts show whole. Texts in Cyrillic, Greek or Japanese letters no longer stop halfway.
+v1.881 [fixed Help] Fortuan's own model. It starts again after a crash, counts bars right in 3/4, and copies a clip on a full track without covering another.
+v1.881 [fixed Automation] Dots in thin lanes. Rings and hints sit on the dots you selected.
+v1.881 [new Look] 3D look. Buttons, dials and faders stand out, fields lie deeper. It starts off: Settings, General, 3D look.
 v1.880 [new Look] Closed devices leave a strip. It shows each device's picture, preset and level; click one to open it. Right-click changes its look.
 v1.880 [better Instruments] Device Builder. Device Workshop has its new name. Find it under Window, Device Builder.
 v1.880 [better Mixer] Seven faders are back. Arrow Right, Slim, Flat Cap, Block, Zones, Number Cap and Dots, on a right-click on any fader.
 v1.880 [fixed Notes] Edits keep bend and slide. Paste, Glue, Moves and MIDI export no longer lose them or put notes in the wrong place.
 v1.880 [fixed Notes] Note editor crashes and lost notes. Sing to Notes, chords, steps and several open clips hold up in the corners that broke them.
-v1.880 [better Look] About page tells more. A failing plug-in, tempo that follows you and a Push that learns. Press its picture for the 3D Push.
+v1.881 [better Look] About page tells more. A failing plug-in, tempo that follows you and a Push that learns. Press its picture for the 3D Push.
 v1.880 [new Mixer] Master chain. Hear Master without its effects, then one at a time, equally loud. See what clippers and limiters take off, with a blind test.
 v1.880 [new Export] Both. One export writes a Club and a Streaming master.
 v1.880 [better Look] No glow. Glow playhead line and soft light around pointer are gone, and Butterfly and Vector draw sharp dots and lines.
