@@ -29,6 +29,11 @@
     "when": "2027-01-02"
    },
    {
+    "where": "3D page on Ilja's Mac, 3664 x 1805 pixels, 240 Hz",
+    "number": "middle 4.2 ms a picture (240 a second), slowest 1 in 100 24.9 ms; the real app in a browser, drawn anew at 3654 x 1795: 46 a second",
+    "when": "2027-01-02"
+   },
+   {
     "where": "arrangement, native/app/arrange/timeline_slide.cpp",
     "number": "a scrolled frame 18.4 -> 11.2 ms sent to the chip, following 15.6 -> 9.9 (Linux, heavy song)",
     "when": "2027-01-02"
@@ -39,7 +44,8 @@
    "stale pictures: every change marks its area",
    "a name cut by an edge: lay it out at full width, then crop",
    "a picture store that is too small is slower than none: one fixed limit, count misses",
-   "the chosen track, playhead and meters lie on top, never inside the picture"
+   "the chosen track, playhead and meters lie on top, never inside the picture",
+   "what stands still is drawn in every picture: the less of it the better (the song's name column is 240 points, the new strip 9)"
   ],
   "check": "Scroll away and back and make small edits; compare with a whole redraw at rest: 0 pixels differ (fortuan_native_slide_test).",
   "adapt": [
@@ -346,7 +352,9 @@
    }
   ],
   "traps": [
-   "a switch left in the code is a setting nobody asked for: keep it for tests only"
+   "a switch left in the code is a setting nobody asked for: keep it for tests only",
+   "a test that scrolls a fixed step per picture lets the slow side travel less and draw less: scroll by time",
+   "an average and a middle are not the same number: give both, and the slowest 1 in 100"
   ],
   "check": "The number is given as old / new from turns, with the machine's name.",
   "adapt": [
