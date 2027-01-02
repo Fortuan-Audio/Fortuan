@@ -1,13 +1,17 @@
 v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
-v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
 v1.878 [better Controllers] Grow follows your chords. New notes land in the chord; hold a pad to hear it only while held.
 v1.878 [better Controllers] Grow in Live moves no knobs. No plug-in can jump. Thinner variations drop the weakest beats first.
+v1.878 [better Help] More of this. It names what stands out in your marked part and offers to carry each on.
+v1.878 [better Effects] Learns you checks itself. It is used only once it helps your voice, and jumps less inside held notes.
+v1.878 [better Playing] Your playing fits soft players. Places you taught close together each keep their own knob position.
+v1.878 [better Look] One window top everywhere. Every window has the same lighter top with a small picture before its name; its own buttons stand in grey boxes.
+v1.878 [fixed Export] Own export presets keep everything. Returns, Stems, Stems by group, MIDI and FLAC are saved with them too.
+v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
 v1.877 [fixed Live] Spare computer stays silent. Editing a very long song no longer makes it start beside the main one.
 v1.877 [fixed Playing] One song key on every keyboard. Push and computer keyboard piano now set and follow key of song.
 v1.877 [better Look] Calmer top row. Undo, Redo, Time Machine stand beside song tabs; Help and Notifications keep the corner. Feedback opens from Help; menu marks show under pointer.
 v1.877 [better Effects] Tighter doubles. With Double on Voice Effects, s and t land with your voice, vowels stay wide.
-v1.877 [better Help] More of this. It names what stands out in your marked part and offers to carry each on.
 v1.877 [new Sound] Best sound or Playing live. One choice on top of Settings, Audio sets the rest for your sound card, and brings your own back.
 v1.877 [new Sound] Compare two filters blind. Your own song, equally loud. It tells you if you really hear a difference.
 v1.877 [new Sound] Listening level. Save it once under Output volume: a mark on the slider, and one click brings you back.
@@ -1270,5 +1274,3 @@ v1.873 [new Controllers] Keypads, game controllers, finger pads. On a Mac, a Raz
 v1.873 [better Look] One beat counter in the bar. The dots by the bar number count; the Play button stays plain.
 v1.873 [new! Sound] Audio time code. Send it or follow it, for video, lights and other DAWs. Transport menu, Audio Time Code.
 v1.873 [new Help] Loop tutorial. Under ? > Tutorials, Loops and their keys teaches L, the next best loop and your own loop.
-v1.878 [better Effects] Learns you checks itself. It is used only once it helps your voice, and jumps less inside held notes.
-v1.878 [better Playing] Your playing fits soft players. Places you taught close together each keep their own knob position.
