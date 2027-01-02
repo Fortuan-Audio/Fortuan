@@ -12,6 +12,7 @@
 #include "../dsp/al_resample.h"
 #include "../dsp/al_sincread.h"
 #include "../engine/mix/np_listen.h"
+#include "../engine/mix/clip_env.h"
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -111,6 +112,24 @@ int main() {
             peak = std::max(peak, std::isfinite(y) ? std::fabs(y) : 1e9);
         }
         check("svf_fast_sweep_bounded", peak < 50, peak);
+    }
+    {   // A low-pass passes a steady signal at either cutoff. A step must keep that level.
+        constexpr int block = 256, frames = 3 * block;
+        constexpr float left = 0.25f, right = -0.125f;
+        std::vector<al::ClipEnv> env(1);
+        env[0].len = frames;
+        env[0].sr = SR;
+        env[0].P[2] = {{0, 1, 0, {}}, {block - 1, 1, 0, {}}, {block, 0, 0, {}},
+                       {2 * block - 1, 0, 0, {}}, {2 * block, 1, 0, {}}};
+        std::vector<float> L(frames, left), R(frames, right);
+        for (int pos = 0; pos < frames; pos += block)
+            al::clipEnvApply(env, L.data() + pos, R.data() + pos, block, pos, 0);
+        float error = 0;
+        for (int i = block - 1; i < frames; ++i) {
+            if (!std::isfinite(L[i]) || !std::isfinite(R[i])) { error = 1; break; }
+            error = std::max({error, std::fabs(L[i] - left), std::fabs(R[i] - right)});
+        }
+        check("clip_cutoff_steps_keep_steady_level", error < 0.001f, error);
     }
     // ---- ladder ----
     {

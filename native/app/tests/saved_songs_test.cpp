@@ -19,10 +19,12 @@
 #include "arrange/arrange.h"
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
+#include "files/audio.h"
 #include "frame/frame.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkSurface.h"
 #include "json.h"
+#include "pf421.h"
 #include "zip.h"
 #include "platform/fontmgr.h"
 #include "song/engine.h"
@@ -147,6 +149,33 @@ int main(int argc, char** argv) {
     check(b.open(out + "/Old.421", err) && b.writeAudio(out + "/new-audio", err) == 1 && b.audio.count("b7") && b.audio.at("b7").len == 4800, "the sound is in it " + err);
     auto bytes = [](const std::string& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), {}); };
     check(!bytes(out + "/old-audio/a_b7.wav").empty() && bytes(out + "/old-audio/a_b7.wav") == bytes(out + "/new-audio/a_b7.wav"), "sample for sample");
+  }
+  {  // A new standby recording uses the same archive entry as the earlier one.
+    fm::Value root;
+    check(fm::json::read(R"({"bpm":120,"tracks":[{"id":"t1","name":"Lead","kind":"audio","clips":[]}]})", root, err),
+          "standby song fixture is valid");
+    song::Song s;
+    check(s.openValue(root, "Standby"), "standby song is open");
+    files::Pcm pcm;
+    pcm.L.assign(1024, 0.25f);
+    const song::Song::Standby first{"first", files::encodeFlac(pcm, 24), ""};
+    pcm.L.assign(1024, -0.25f);
+    const song::Song::Standby second{"second", files::encodeFlac(pcm, 24), ""};
+    check(!first.flac.empty() && !second.flac.empty() && first.flac != second.flac, "the two recordings have different sound");
+    const std::string path = out + "/Standby.421";
+    auto reopenedWith = [&](const song::Song::Standby& take) {
+      fm::pf::Song opened;
+      fm::zip::Reader zip;
+      std::string recording;
+      return fm::pf::open(path, opened, err) && zip.open(opened.bytes, err) &&
+             zip.get("standby/t1.flac", 1 << 20, recording, err) && recording == take.flac &&
+             opened.view.get("standby").get("t1").get("sig").str() == take.sig;
+    };
+    s.putStandby("t1", first);
+    check(s.save(path, err) && reopenedWith(first), "the first standby recording and its signature reopen");
+    s.putStandby("t1", second);
+    check(s.save("", err) && reopenedWith(second),
+          "the reopened song holds the replacement standby recording and its signature");
   }
   const std::string file = out + "/Two computers.421";
   {

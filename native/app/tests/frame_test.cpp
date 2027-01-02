@@ -19,6 +19,7 @@
 #include "ai/net.h"
 #include "core/app_core.h"
 #include "core/shader_cache.h"
+#include "core/ui/text_area.h"
 #include "frame/axolotl.h"
 #include "frame/frame.h"
 #include "frame/splash.h"
@@ -1511,6 +1512,42 @@ void testMenuParts(const std::string& out) {
   k.down = true;
   for (Key q : {Key::Down, Key::Down, Key::Right, Key::Right, Key::Right, Key::Enter}) { k.key = q; r.app->key(k); }
   check(chip == 2, "Menus: the arrow keys reach the small choices (" + std::to_string(chip) + ")");
+
+  // The platform has already converted a wheel notch to points.
+  r.closeAll();
+  auto wheel = [&](View* v, float dy) {
+    const SkPoint p = r.centre(v);
+    r.app->scroll({p.x(), p.y(), 0, dy, false});
+    r.settle(0.2);
+  };
+  std::vector<ui::MenuItem> entries(80);
+  for (size_t i = 0; i < entries.size(); ++i) entries[i].label = "Entry " + std::to_string(i + 1);
+  View* menu = ui::openMenu(r.win(), std::move(entries), {300, 100});
+  r.settle(0.2);
+  wheel(menu, -24);
+  check(menu->scrollOff.y() == -24, "One wheel event scrolls a long menu 24 points");
+  r.closeAll();
+
+  auto list = std::make_unique<ui::ScrollView>();
+  auto* scroll = list.get();
+  scroll->width(220).height(150);
+  scroll->content()->height(900);
+  r.win().openLayer(std::move(list), {300, 100});
+  r.settle(0.2);
+  wheel(scroll, -24);
+  check(scroll->offset() == 24, "One wheel event scrolls a list 24 points");
+  r.closeAll();
+
+  std::string lines;
+  for (int i = 0; i < 50; ++i) lines += "A line of text\n";
+  auto field = std::make_unique<ui::TextArea>(lines, "", 220, 150);
+  auto* text = field.get();
+  r.win().openLayer(std::move(field), {300, 100});
+  r.settle(0.2);
+  const float before = text->scrolled();
+  wheel(text, 24);
+  check(before > 24 && std::fabs(before - text->scrolled() - 24) < 0.1f, "One wheel event scrolls a text field 24 points");
+  r.closeAll();
   r.fr().shutdown();
 }
 
