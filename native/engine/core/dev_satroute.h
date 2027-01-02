@@ -63,7 +63,8 @@ struct Ways : Processor {
         }
         if (way != Bands) for (int i = 0; i < 3; i++) {
             static const JValue tube = [] { JValue t; t.t = JValue::String; t.s = "tube"; return t; }();
-            const char* mk[3] = {"m1", "m2", "m3"}; const JValue& m = p.at(mk[i]); const JValue& sq = p.at("_sq");
+            static const JValue eco = [] { JValue t; t.t = JValue::String; t.s = "eco"; return t; }();
+            const char* mk[3] = {"m1", "m2", "m3"}; const JValue& m = p.at(mk[i]); const JValue& sq = Core::ticked(p.at("light")) ? eco : p.at("_sq");   // the box Light holds in every order
             st[i]->word("mode", m.t == JValue::String && !m.s.empty() ? m : tube); st[i]->word("_sq", sq); dry[i]->word("_sq", sq);
         }
         targets();
