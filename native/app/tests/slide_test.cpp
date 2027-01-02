@@ -186,21 +186,22 @@ int main(int argc, char** argv) {
     for (int i : {0, 1}) { b[i].allocPixels(info); side[i].surf->readPixels(b[i], 0, 0); }
     int n = 0, step = 0;
     most = 0;
-    SkIRect at = SkIRect::MakeEmpty();
+    SkIRect at = SkIRect::MakeEmpty(), any = at;
     const SkIRect in = of(side[1].a()->timeline());
     for (int y = in.top(); y < in.bottom(); ++y)
       for (int x = in.left(); x < in.right(); ++x) {
         const SkColor p = b[0].getColor(x, y), q = b[1].getColor(x, y);
         if (p == q) continue;
         ++n;
+        any.join(SkIRect::MakeXYWH(x, y, 1, 1));
         const int by = std::max({std::abs((int)SkColorGetR(p) - (int)SkColorGetR(q)), std::abs((int)SkColorGetG(p) - (int)SkColorGetG(q)), std::abs((int)SkColorGetB(p) - (int)SkColorGetB(q))});
         step = std::max(step, by);
         if (by > 24) { ++most; at.join(SkIRect::MakeXYWH(x, y, 1, 1)); }
       }
-    if (most > 0)
+    if (most > 0 || (n > 8 && name.ends_with("-rest")))
       for (int i : {0, 1}) { SkFILEWStream f((out + "/" + name + (i ? "-slides.png" : "-whole.png")).c_str()); SkPngEncoder::Encode(&f, b[i].pixmap(), {}); }
     if (most) std::printf("     %s: %d pixels well off, in %d,%d to %d,%d\n", name.c_str(), most, at.left(), at.top(), at.right(), at.bottom());
-    if (n && !most) std::printf("     %s: %d pixels differ by %d steps at most\n", name.c_str(), n, step);
+    if (n && !most) std::printf("     %s: %d pixels differ by %d steps at most, in %d,%d to %d,%d\n", name.c_str(), n, step, any.left(), any.top(), any.right(), any.bottom());
     return n;
   };
   int most = 0;
@@ -242,6 +243,7 @@ int main(int argc, char** argv) {
     size_t held = 0;
     int worst = 0;
     for (int i = 0; i < N; ++i) {
+      if (getenv("INV")) side[1].app->ui().onInvalid = i != 9 ? std::function<void(const ui::View*, const SkRect&)>() : [&](const ui::View* v, const SkRect& r) { Dl_info d{}; if (v) dladdr(*(void* const*)v, &d); std::printf("INV %.0f,%.0f %.0fx%.0f ms %zx\n", r.left(), r.top(), r.width(), r.height(), v ? (size_t)*(char* const*)v - (size_t)d.dli_fbase : (size_t)0xfffff); };
       both([&](ui::ArrangeScreen* a) { step(a, i); });
       held = std::max(held, side[1].a()->timeline()->slideStats().bytes);
       if (i % 9 == 7) { differ(name, most); worst = std::max(worst, most); }

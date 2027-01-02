@@ -1219,6 +1219,8 @@ void ArrangeScreen::viewChanged(Moved what) {
     if (what == Moved::Place) fHeaders->slid(); else fHeaders->invalidate();
     fTrackCables->moved();
     fHeaders->placeMeters();
+  } else {
+    fHeaders->still();
   }
   for (ArrOverview* o : fOverviews) if (what == Moved::Any) o->invalidate(); else o->boxMoved();
   if (fClipDials) fClipDials->sync(false);

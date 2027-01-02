@@ -438,6 +438,7 @@ void LightEngine::setSpecs(View* v, std::vector<Spec> s, const SkRect& redrawn) 
   for (const Spec& a : now.s) if (moved || std::find(old.s.begin(), old.s.end(), a) == old.s.end()) fresh.s.push_back(a);
   if (now.s.empty()) fOwn.erase(v);
   else fOwn[v] = std::move(now);
+  if (hush) return;
   relightAround(v, gone, redrawn);
   relightAround(v, fresh, redrawn);
 }

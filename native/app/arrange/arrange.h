@@ -2604,6 +2604,7 @@ class ArrHeaders : public View {
   void paint(SkCanvas* c, const Ctx& x) override;
   // timeline_slide.cpp: while the view goes up or down the rows slide as the song does
   void slid();
+  void still();  // the song moves behind them and they do not: what they show is not drawn again
   void keptEnd();
   void changed(const SkRect& win) override;
   const SlidePic::Stats& slideStats() const { return fKept.n; }

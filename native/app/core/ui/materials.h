@@ -70,6 +70,7 @@ class LightEngine {
   static constexpr float kPower = 1.08f;  // the full strength: 35% more than the .8 of 22 Dec (Ilja, 23 Dec 2026)
   static float power;  // the light of every button lamp; 0 = no light (Settings > Performance > the lightest look)
   void setSpecs(View* v, std::vector<Spec> s, const SkRect& redrawn);
+  bool hush = false;        // the lamps move together with all that they light (a picture that slides): nothing is drawn again for it
   void gather(View* v, std::vector<Spec>& out) const;  // the lamps that shine into v (same room), in v's points
   void received(View* v);                              // v draws edges that catch light
   int specCount() const { int n = 0; for (auto& [v, o] : fOwn) n += (int)o.s.size(); return n; }

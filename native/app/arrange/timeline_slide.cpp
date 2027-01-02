@@ -28,7 +28,7 @@ bool ArrTimeline::slides = true;
 
 namespace {
 constexpr double kRest = 0.12, kRestPlaying = 0.5;  // seconds without a move: the scroll is over
-constexpr float kNames = 240, kNamesMost = 480;     // points at the left edge that are drawn anew: names and read-outs stand there
+const float kNames = getenv("KN") ? (float)atof(getenv("KN")) : 240; constexpr float kNamesMost = 480;     // points at the left edge that are drawn anew: names and read-outs stand there
 }  // namespace
 
 bool ArrTimeline::slidePlace(SkIPoint& at) const {
@@ -143,10 +143,19 @@ void ArrHeaders::slid() {
   fKept.guard = false;
 }
 
+void ArrHeaders::still() {
+  SkIPoint at;
+  if (fS->timeline()->moves() < 2 || !canSlide(at)) return;
+  window()->hearChanges(this);
+  fKept.moved = true;
+}
+
 void ArrHeaders::keptEnd() {
   const bool shown = fKept.shown;
   fKept.drop();
-  if (shown) invalidate();
+  if (!shown) return;
+  window()->materials().light.forget(this);  // what stands beside the headers gets their light from where the rows are now
+  invalidate();
 }
 
 void ArrHeaders::changed(const SkRect& win) {
@@ -163,7 +172,14 @@ void ArrHeaders::paint(SkCanvas* c, const Ctx& x) {
   SkIPoint at;
   if (!fKept.shown && !moved) { paintRows(c, x); return; }
   if (!fS->timeline()->ownDrawing(c) || !canSlide(at)) fKept.all = true;
-  else if (fKept.draw(c, area(), pixelScale(), at, true, {}, [&](SkCanvas* q) { paintRows(q, x); })) return;
+  else {
+    // the lamps of the rows go along with them: what they light beside them is already in the picture
+    bool& hush = window()->materials().light.hush;
+    hush = true;
+    const bool done = fKept.draw(c, area(), pixelScale(), at, true, {}, [&](SkCanvas* q) { paintRows(q, x); });
+    hush = false;
+    if (done) return;
+  }
   paintRows(c, x);
 }
 
