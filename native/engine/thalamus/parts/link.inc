@@ -37,13 +37,13 @@ static long long linkStart(BusGraph* g, long long sk) {
     return to;
 }
 // a block of `frames` from `made` frames of the song: it gains or gives back a few samples without a click (Link, time code)
-static void slipRender(float** out, int frames, int made) {
+static void slipRender(float** out, int frames, int made, const al::PerformedClock& pads) {
     if (E.monLive.load(std::memory_order_relaxed)) LNK.input += made - frames;   // what listens takes as much more, or less, of its input
-    renderProject(gSlip[2], gSlip[3], made); for (int c = 0; c < 2; c++) al::link::slip(gSlip[2 + c], made, out[c], frames);
+    renderProject(gSlip[2], gSlip[3], made, pads); for (int c = 0; c < 2; c++) al::link::slip(gSlip[2 + c], made, out[c], frames);
     NPB.slip(made, frames, gSlip[1]); LKB.slip(made, frames, gSlip[1]);
     outb::hub().slipped([&](float* o) { al::link::slip(o, made, gSlip[1], frames); std::copy(gSlip[1], gSlip[1] + frames, o); });
 }
-static void linkRender(BusGraph* g, float** out, int frames) {
+static void linkRender(BusGraph* g, float** out, int frames, const al::PerformedClock& pads) {
     const bool on = E.playing.load(), jump = E.seekReq.load() >= 0; int made = frames; bool again = false;
     if (on && !jump && E.waitFrames.load() > 0 && !E.lvHead) E.waitFrames = (long long)std::llround(LNK.waitOn((double)E.waitFrames.load()));
     if (on && !jump && !gLinkPend && g) {
@@ -54,8 +54,8 @@ static void linkRender(BusGraph* g, float** out, int frames) {
         if (again) { const long long behind = E.qFill - E.qRead; E.seekReq = E.lvDev.loop ? E.lvDev.placeAgo(behind) : std::max(0LL, E.playFrame.load() - behind); }
     }
     const long long wait = std::max(0LL, E.waitFrames.load());
-    if (made == frames) renderProject(out[0], out[1], frames);
-    else slipRender(out, frames, made);
+    if (made == frames) renderProject(out[0], out[1], frames, pads);
+    else slipRender(out, frames, made, pads);
     if (!g || !E.playing.load() || !E.madeN) return;
     const long long now = E.playFrame.load() - (E.qFill - E.qRead);                       // the next frame to hand out
     gLinkLoads = E.loads; gLinkNext = linkBeats((double)now);

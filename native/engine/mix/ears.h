@@ -40,7 +40,7 @@ template <class F> void eachDevice(Chain& c, F&& f) {
 inline bool innerListens(Processor& p);
 // every sidechain pointer of a device and of those inside it: the old graph's sound goes away with that graph
 inline void dropKeys(Processor& p) {
-    p.keyL = nullptr; p.keyR = nullptr;
+    p.keyL = nullptr; p.keyR = nullptr; p.keysHeld = {};
     for (int i = 0;; i++) { ChainSlot* s = p.inner((size_t)i).slot; if (!s) break; dropKeys(s->dev->proc()); }
 }
 
@@ -65,6 +65,8 @@ struct Ears {
     }
     // the track whose notes a device follows
     static std::string notesOf(const std::string& type, const JValue& p) {
+        // Voice Effects: the voices sing the notes that are held, or the voice is tuned to them
+        if (type == "voice") return p["harm"].str() == "played" || p["scaleN"].str() == "played" ? p["ksrcT"].str() : std::string();
         if (type == "comb") return p["psrc"].str() == "notes" ? p["ptrk"].str() : std::string();
         // Filament and Resonant Matter as effects: those the app marked with "kv": 1 (an older song's stayed at its Note)
         if (type == "latt" || ((type == "fila" || type == "rmat") && p["kv"].num(0) == 1)) return p["ksrc"].str() == "MIDI track" ? p["ksrcT"].str() : std::string();

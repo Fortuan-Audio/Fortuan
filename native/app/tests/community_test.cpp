@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "community/client.h"
+#include "core/safe_text.h"
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
 #include "frame/frame.h"
@@ -52,6 +53,13 @@ std::string peaks() {
   return p;
 }
 
+// as long as the server lets a text be (5000 characters), in letters of two bytes, and one of one so that a cut can fall inside a letter
+std::string longText() {
+  std::string t = "a";
+  for (int i = 0; i < 4990; ++i) t += "\xD0\xB6";
+  return t + " the end";
+}
+
 struct FakeHttp : ai::Http {
   ai::HttpResponse send(const ai::HttpRequest& r) override {
     std::lock_guard<std::mutex> l(gS.m);
@@ -79,6 +87,7 @@ struct FakeHttp : ai::Http {
     if (what == "post?id=" + kPost) {
       std::string replies = R"({"id":"reply0000001","author":"account000001","at":1767000100000,"name":"Night Owl","body":"Send to a return and duck the return."})";
       if (gS.replied) replies += R"(,{"id":"reply0000002","author":"account000001","at":1767000200000,"name":"Night Owl","body":"Thanks, that worked."})";
+      replies += ",{\"id\":\"reply0000003\",\"author\":\"account000002\",\"at\":1767000050000,\"name\":\"Mira\",\"body\":\"" + longText() + "\"}";
       return ok(R"({"post":{"id":"post00000001","author":"account000002","at":1767000000000,"name":"Mira","room":"how","title":"How do you sidechain a reverb?","body":"I want the tail to get out of the way of the kick.\nWhat do you use?"},"replies":[)" + replies + "]}");
     }
     if (what == "music")
@@ -233,6 +242,7 @@ void window(const std::string& out) {
 
   click("How do you sidechain a reverb?");
   check(wait("Send to a return and duck the return."), "a post with its replies");
+  check(find(longText()) != nullptr, "a long text in other letters is shown to its end");
   click("Your reply");
   type("Thanks, that worked.");
   png("community-thread.png");
@@ -293,6 +303,18 @@ void window(const std::string& out) {
     check(gS.lastType.rfind("multipart/form-data; boundary=", 0) == 0 && gS.lastBody.find("name=\"preview\"; filename=\"preview.wav\"") != std::string::npos &&
           gS.lastBody.find("name=\"peaks\"") != std::string::npos && gS.lastBody.find("name=\"title\"") != std::string::npos, "with a preview and its wave made here");
     check(gS.lastBody.find("name=\"file\"") == std::string::npos && gS.lastBody.size() < 1100000, "a file over 2 MB stays here");
+  }
+
+  {  // a long file name in other letters becomes the title: never half a letter (the Mac ends the app on one)
+    click("Share a File\xE2\x80\xA6");
+    std::string name = "a";
+    for (int i = 0; i < 70; ++i) name += "\xD0\xB6";
+    host.choose = out + "/" + name + ".wav";
+    check(wait("Choose File\xE2\x80\xA6") && click("Choose File\xE2\x80\xA6"), "sharing again");
+    settle(0.3);
+    auto* t = static_cast<ui::TextField*>(find("Title"));
+    check(t && t->value().size() > 100 && utf8::valid(t->value()), "a long file name is cut between two letters");
+    click("Cancel");
   }
 
   app.key({true, false, Key::Escape});

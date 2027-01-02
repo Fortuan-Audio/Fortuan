@@ -17,6 +17,7 @@
 #include "arrange/clip_info.h"
 #include "arrange/draw_util.h"
 #include "arrange/measure.h"
+#include "core/ui/relief.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkPixmap.h"
@@ -150,7 +151,7 @@ bool ArrTimeline::paintKept(SkCanvas* c, const Ctx& x) {
   // its upper left corner on a whole pixel; its clip rounds the other two sides as `size` does
   const bool whole = std::fabs(ox - std::round(ox)) < 0.02f && std::fabs(oy - std::round(oy)) < 0.02f;
   const size_t bytes = (size_t)std::max(0, size.width()) * (size_t)std::max(0, size.height()) * (size_t)std::max(4, c->imageInfo().bytesPerPixel());
-  if (window()->drawingAll() || window()->probe || window()->paintingAside() || !c->getSurface() || !canSlide() || !slidePlace(at) || !whole || size.isEmpty() ||
+  if (window()->drawingAll() || window()->probe || window()->paintingAside() || !surfaceOf(c) || !canSlide() || !slidePlace(at) || !whole || size.isEmpty() ||
       bytes > kMost || !m.isScaleTranslate() || m.getScaleX() != k || m.getScaleY() != k) {
     s.all = true;
     return false;
@@ -200,7 +201,7 @@ bool ArrTimeline::paintKept(SkCanvas* c, const Ctx& x) {
       y += h;
     }
   };
-  SkCanvas* q = s.s->getCanvas();
+  const Depth q(s.s->getCanvas(), k);
   for (const SkIRect& r : draw) {
     if (r.isEmpty()) continue;
     pieces(r, [&](const SkIRect& v, SkIPoint in) {

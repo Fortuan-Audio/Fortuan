@@ -349,8 +349,7 @@ void Deck::make(float* l, float* r, int n) {
   }
 }
 
-void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
-  if (!(rate > 0) || frames <= 0) return;
+bool Deck::prepareBlock() {
   const bool want = fWant.load(std::memory_order_acquire);
   fStage.band(fBand.load(std::memory_order_relaxed));
   fStage.rescue(fRescue.load(std::memory_order_relaxed));
@@ -367,6 +366,22 @@ void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
     if (Turn* t = fThen.exchange(nullptr, std::memory_order_acq_rel)) {
       fThenBack.store(std::exchange(fAfter, t), std::memory_order_release);
     }
+  return want;
+}
+
+al::PerformedClock Deck::beginBlock(double rate, int64_t ns) {
+  fBlockWant = prepareBlock();
+  fPrepared = true;
+  if (!fBlockWant || !fTurn || !(rate > 0)) { fTempo.off(); return {}; }
+  const double sourceRate = fTurn->set->stems->rate, bpm = fStage.bpm();
+  const double ahead = std::fabs(rate - sourceRate) < .5 ? 0 : fTurn->rate->ahead() / sourceRate;
+  return {fStage.beat() - ahead * bpm / 60, fTempo.at(bpm, ns), ns, true};
+}
+
+void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
+  const bool prepared = std::exchange(fPrepared, false);
+  if (!(rate > 0) || frames <= 0) return;
+  const bool want = prepared ? fBlockWant : prepareBlock();
   if (!fTurn) { Finger f; while (fIn.take(f)) {} return; }
   if (!want && fGain <= 0) {
     Finger f;

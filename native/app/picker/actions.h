@@ -27,6 +27,12 @@ struct Face {
   bool dim = false;         // nothing to do now
   bool clear = false;       // the picture says it without a name (Labels::Mix)
   float level = -1;         // 0..1, -1 = none
+  bool bar = false;         // a dial of a device: its level is a bar along the slot's outer edge, in the colour of its kind
+  bool middle = false;      // the bar starts in its middle
+  ui::ValueKind of = ui::ValueKind::None;
+  int steps = 0;            // so many marks along the outer edge
+  int ticks = 0;            // of a dial with fixed positions: so many
+  bool automated = false;   // a lane moves it
 };
 
 enum class Kind : uint8_t {
@@ -69,6 +75,8 @@ class Actions {
   // the pointer is over the note editor: tools are the note editor's, until the next call
   void overNotes(bool on) { fNotes = on; }
   bool overNotes() const { return fNotes; }
+  // what it was opened over, until the next call: the track ("" = none) and the dials of the device (none = no device)
+  void over(std::string track, std::vector<std::string> dials) { fHere = std::move(track); fDials = std::move(dials); }
   void noteTool();                                 // looks which tool is in the hand, for "last tool"
   Slot handTool() const;                           // the tool in the hand here, as a slot
   Slot lastTool() const;                           // the one before it, empty = there is none yet
@@ -77,6 +85,23 @@ class Actions {
   Kind kind(const Slot& s) const;
   void run(const Slot& s, bool other = false);     // Do; other = with Cmd / Ctrl: solo adds, or alone
   void held(const Slot& s, bool on);               // Held
+  // it opens a list, and let go on the slot itself it is done: Solo of the track it was opened over
+  bool atOnce(const Slot& s) const;
+
+  // what the last steps that ran have done: false = it could not be done here. failed(): the name of the first of these
+  const std::vector<bool>& ran() const { return fRan; }
+  const std::string& failed() const { return fFailed; }
+  // a step that puts a dial somewhere: where (0..1, -1 = it is no such step) and what kind of value that is
+  float stepLevel(const Slot& s) const;
+  ui::ValueKind stepKind(const Slot& s) const;
+  std::string stepPlace(const Slot& s) const;  // "Pluck", "Filter": whose it is, where the name does not say it
+
+  // ---- steps (model.h). One undo step for all of them; one that can do nothing now is passed over
+  // s as a step: with a way that needs no hand and no list. Empty = it cannot be one. track: as in hows()
+  Slot asStep(const Slot& s, const std::string& track = "");
+  // the ways a step can work, the first is the one asStep() takes
+  std::vector<How> stepHows(const Slot& s, const std::string& track = "");
+  std::string stepWay(const Slot& s);  // how it works, in words: "Pluck", "To 1.20 kHz". "" = there is only one way
 
   List list(const Slot& s);                        // More
   void pick(const Slot& s, const std::string& row, bool other = false);  // a row that is no switch
@@ -108,11 +133,17 @@ class Actions {
   using Flag = ui::ArrangeScreen::Flag;
   song::Song* song() const { return A.deck.arr->song(); }
   int selected() const;
-  int trackFor(const Slot& s) const;               // of "this:" and "selected", -1 = none
+  int trackFor(const Slot& s) const;               // of "this:", "selected" and "here", -1 = none
+  void runSteps(const Slot& s);
+  bool runStep(const Slot& s);
   std::string knob(const Slot& s) const;           // the parameter a Slide turns, "" = by steps
   static bool flagOf(const std::string& id, Flag& f);
   App A;
   bool fNotes = false;
+  std::string fHere;
+  std::vector<std::string> fDials;
+  std::vector<bool> fRan;
+  std::string fFailed;
   decks::Actions fDeck;
   std::string fNow[2], fLast[2];                    // tools by id: over the tracks, over the notes
   struct Slide { std::string id, pid; double from = 0; int steps = 0; } fSlide;

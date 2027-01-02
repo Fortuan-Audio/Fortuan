@@ -509,9 +509,57 @@ void openSlicer(AppCore& app, const std::string& id) {
   if (auto b = soundOf(app, id)) openSheet(app, "slicer", std::make_unique<Slicer>(app, id, b));
 }
 
-std::string learnPart(AppCore& app, const std::string& trackId) {
+std::vector<std::pair<std::string, std::string>> partSources(const song::Song& S, const std::string& trackId) {
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const auto& t : S.tracks) {
+    const auto has = [&](bool midi) { return std::any_of(t.clips.begin(), t.clips.end(), [&](const song::Clip& k) { return k.midi == midi && !k.mute && (!midi || !k.notes.empty()); }); };
+    if (t.id == trackId && has(false)) out.insert(out.begin(), {"", "Take on this track"});
+    else if (t.id != trackId && t.sound() && has(true)) {
+      const fm::Value inst = S.trackValue(S.trackIndex(t.id)).get("inst");
+      const std::string type = inst.isObj() ? std::string(inst.get("preset").str()) : "";
+      if (type != "drums" && type != "vxkit" && type != "kick") out.push_back({t.id, t.name});  // a beat is no melody
+    }
+  }
+  return out;
+}
+
+std::string melodyPart(const song::Song& S, const std::string& trackId, int* count) {
+  struct N { double s, e; int p; };
+  std::vector<N> all, line;
+  for (const auto& t : S.tracks)
+    if (t.id == trackId)
+      for (const auto& k : t.clips)
+        if (k.midi && !k.mute)
+          for (const auto& n : k.notes)
+            if (const double a = std::max(0.0, (double)n.s), b = std::min(k.len, (double)n.s + n.l); b - a > .02) all.push_back({k.start + a, k.start + b, n.p});
+  std::sort(all.begin(), all.end(), [](const N& a, const N& b) { return a.s < b.s - 1e-6 || (a.s < b.s + 1e-6 && a.p > b.p); });
+  for (const N& n : all) {
+    if (!line.empty() && n.s < line.back().e - 1e-6) {
+      if (n.p < line.back().p && n.s < line.back().e - .1) continue;  // a lower one under it: it accompanies. A short overlap is legato
+      if (n.s < line.back().s + 1e-6) continue;
+      line.back().e = n.s;
+    }
+    line.push_back(n);
+  }
+  std::string out;
+  for (const N& n : line) {
+    char z[64];
+    std::snprintf(z, sizeof z, "%s%.3f,%.3f,%d", out.empty() ? "" : ";", n.s, n.e - n.s, n.p);
+    out += z;
+  }
+  if (count) *count = (int)line.size();
+  return out;
+}
+
+std::string learnPart(AppCore& app, const std::string& trackId, const std::string& from) {
   song::Song* S = songOf(app);
   if (!S) return "";
+  if (!from.empty()) {
+    int n = 0;
+    const std::string part = melodyPart(*S, from, &n);
+    app.ui().notify(n ? "Part learned: " + std::to_string(n) + " notes. Now sing" : "No notes on that track", 3);
+    return part;
+  }
   std::vector<std::pair<double, std::string>> found;
   for (const auto& t : S->tracks) {
     if (t.id != trackId) continue;

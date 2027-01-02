@@ -8,6 +8,7 @@
 
 #include "arrange/draw_util.h"
 #include "arrange/mouse_tools.h"
+#include "clips/clips.h"
 #include "frame/pick_list.h"
 #include "include/core/SkPathBuilder.h"
 #include "picker/picker.h"
@@ -21,7 +22,7 @@ using ui::withAlpha;
 
 namespace {
 constexpr float kChipH = 24, kChipGap = 2, kHeadH = 20, kPad = 8, kTop = 32, kFoot = 34, kText = 11;
-constexpr float kTileW = 60, kTileH = 52, kWordH = 22, kTab = 24;
+constexpr float kStepW = 250, kStepH = 26, kTileW = 60, kTileH = 52, kWordH = 22, kTab = 24;
 constexpr float kPullAt = 4, kOut = 18;  // so far is a drag; so far from the picker a slot let go there is taken away
 constexpr int kLeast = 1, kMost = 18;
 constexpr size_t kUndo = 100;
@@ -79,6 +80,10 @@ void drawWay(SkCanvas* c, const std::string& how, bool list, SkPoint p, SkColor 
   else if (how == "selected") {
     for (int i = 0; i < 3; ++i) bar(-6, -8.f + (float)i * 6, 18, 4, i == 1 ? ink : withAlpha(grey, 0.6f));
     head(c, x - 13, y, 4.5f, 8, ink);
+  } else if (how == "here") {  // the pointer on one of them
+    for (int i = 0; i < 3; ++i) bar(-13, -8.f + (float)i * 6, 22, 4, i == 1 ? ink : withAlpha(grey, 0.6f));
+    const SkPoint v[4] = {{x + 3, y - 2}, {x + 3, y + 11}, {x + 6.5f, y + 8}, {x + 12, y + 7.5f}};
+    c->drawPath(SkPath::Polygon({v, 4}, true), fillP(own));
   } else if (how == "choose" && !list) for (int i = 0; i < 3; ++i) { bar(-11, -8.f + (float)i * 6, 5, 4, track((size_t)i * 2)); bar(-4, -8.f + (float)i * 6, 15, 4, grey); }
   else if (how == "choose") for (int i = 0; i < 3; ++i) { bar(-10, -8.f + (float)i * 6, 3, 4, i ? grey : ink); bar(-5, -8.f + (float)i * 6, 15, 4, i ? grey : ink); }
   else if (how == "slide") { bar(-4, -10, 2, 20, grey); bar(-8, -3, 10, 5, ink); upDown(c, x + 9, y, ink); }
@@ -133,9 +138,10 @@ void Editor::layTray(SkSize room, const SkRect& pic, int cols) {
     all.push_back({g.name, std::move(v)});
   }
   std::vector<Chip> more;
+  more.push_back({{"steps:", "", "", ""}, A.face({"steps:", "", "", ""}), Kind::Do, {}});
   for (const Picker& p : P.sets().all)
-    if (p.id != fP.id && more.size() < 6) { Slot s{"picker:" + p.id, "", "", ""}; more.push_back({s, A.face(s), A.kind(s), {}}); }
-  if (!more.empty()) all.push_back({"Pickers", std::move(more)});
+    if (p.id != fP.id && more.size() < 7) { Slot s{"picker:" + p.id, "", "", ""}; more.push_back({s, A.face(s), A.kind(s), {}}); }
+  all.push_back({"Your Own", std::move(more)});
   for (auto& [name, v] : all) for (Chip& c : v) { c.face.dim = false; wide = std::max(wide, std::ceil(widthOf(T, c.face.text, kText)) + 36); }
   wide = std::min(wide, 104.f);
   const float w = 2 * kPad + (float)cols * wide + (float)(cols - 1) * kChipGap;
@@ -186,6 +192,7 @@ void Editor::lay() {
   fBtns.clear();
   fTiles.clear();
   fWays.clear();
+  fCard = SkRect::MakeEmpty();
   const SkRect t = fTray;
   auto put = [&](const char* id, const char* text, const char* glyph, SkRect r, bool on = true, bool strong = false) { fBtns.push_back({id, text, glyph, r, on, strong}); };
   float x = t.right() - 6 - 22;
@@ -217,19 +224,44 @@ void Editor::lay() {
       const SkRect r = fB.beside(fAsk, {n * wide + (n - 1) * 2 + 8, kTileH + 8}, 7, fTray);
       for (size_t i = 0; i < fWays.size(); ++i) fTiles.push_back({fWays[i].id, fWays[i].name, SkRect::MakeXYWH(r.left() + 4 + (float)i * (wide + 2), r.top() + 4, wide, kTileH)});
     }
-  } else if (fSel >= 0) {  // Map, how it works, empty
+  } else if (stepping()) {
+    layCard();
+  } else if (fSel >= 0) {  // Map, how it works, more of them, empty
     const bool full = !fP.slots[(size_t)fSel].empty();
+    const float several = full && !A.asStep(fP.slots[(size_t)fSel]).empty() ? 64.f : 0.f;
     const std::string way = wayName(fSel);
     const float map = 58, mode = way.empty() ? 0 : std::ceil(widthOf(T, way, kText)) + 28, gone = full ? kTab : 0;
-    const SkRect r = fB.beside(fSel, {map + (mode > 0 ? mode + 2 : 0) + (gone > 0 ? gone + 2 : 0), kTab}, 7, fTray);
+    const SkRect r = fB.beside(fSel, {map + (mode > 0 ? mode + 2 : 0) + (several > 0 ? several + 2 : 0) + (gone > 0 ? gone + 2 : 0), kTab}, 7, fTray);
     float l = r.left();
     put("map", "Map", "plug", SkRect::MakeXYWH(l, r.top(), map, kTab), true, true);
     l += map + 2;
     if (mode > 0) { fBtns.push_back({"mode", way, "", SkRect::MakeXYWH(l, r.top(), mode, kTab)}); l += mode + 2; }
+    if (several > 0) { put("steps", "Steps", "rows", SkRect::MakeXYWH(l, r.top(), several, kTab)); l += several + 2; }
     if (gone > 0) put("clear", "", "cross", SkRect::MakeXYWH(l, r.top(), gone, kTab));
   }
   fHot = {};
   invalidate();
+}
+
+// Number, picture, name and how it works; one place up, and away. Map, the name of it all and Empty under them
+void Editor::layCard() {
+  const std::vector<Slot> v = stepsOf(fP.slots[(size_t)fSel].id);
+  const float n = (float)std::max<size_t>(1, v.size());
+  fCard = fB.beside(fSel, {kStepW, n * kStepH + kTab + 18}, 7, fTray);
+  const float top = fCard.top() + 6, foot = fCard.bottom() - 6 - kTab;
+  for (size_t i = 0; i < v.size(); ++i) {
+    const std::string at = "." + std::to_string(i);
+    const float y = top + (float)i * kStepH + 1;
+    float x = fCard.right() - 6 - 22;
+    fBtns.push_back({"step.cut" + at, "", "cross", SkRect::MakeXYWH(x, y, 22, 22)});
+    if (A.stepLevel(v[i]) >= 0) fBtns.push_back({"step.take" + at, "", "target", SkRect::MakeXYWH(x -= 24, y, 22, 22)});
+    if (const std::string way = A.stepWay(v[i]); !way.empty()) fBtns.push_back({"step.way" + at, way, "", A.stepLevel(v[i]) >= 0 ? SkRect::MakeXYWH(x - 2 - 78, y, 78, 22) : SkRect::MakeXYWH(x - 2 - 102, y, 102, 22)});
+  }
+  float x = fCard.left() + 6;
+  fBtns.push_back({"map", "Map", "plug", SkRect::MakeXYWH(x, foot, 58, kTab), (int)v.size() < kMostSteps, true});
+  fBtns.push_back({"name", "Name…", "", SkRect::MakeXYWH(x + 60, foot, 58, kTab)});
+  fBtns.push_back({"watch", "Watch me", "", SkRect::MakeXYWH(x + 120, foot, 74, kTab), (int)v.size() < kMostSteps});
+  fBtns.push_back({"clear", "", "cross", SkRect::MakeXYWH(fCard.right() - 6 - kTab, foot, kTab, kTab)});
 }
 
 std::string Editor::wayName(int slot) const {
@@ -256,8 +288,9 @@ int Editor::slotAt(SkPoint p) const {
 Editor::Hit Editor::at(SkPoint p) const {
   for (size_t i = 0; i < fTiles.size(); ++i) if (fTiles[i].r.contains(p.x(), p.y())) return {What::Tile, (int)i};
   for (size_t i = fBtns.size(); i-- > 0;) if (fBtns[i].r.contains(p.x(), p.y())) return fBtns[i].on ? Hit{What::Btn, (int)i} : Hit{};
+  if (stepping()) for (int i = (int)stepsOf(fP.slots[(size_t)fSel].id).size(); i-- > 0;) if (stepRect(i).makeOutset(3, 4).contains(p.x(), p.y())) return {What::Step, i};
   for (size_t i = 0; i < fChips.size(); ++i) if (fChips[i].r.makeOutset(1, 1).contains(p.x(), p.y())) return {What::Chip, (int)i};
-  if (fTray.contains(p.x(), p.y())) return {};
+  if (fTray.contains(p.x(), p.y()) || fCard.contains(p.x(), p.y())) return {};
   if (const int i = slotAt(p); i >= 0) return {What::Slot, i};
   return {};
 }
@@ -268,7 +301,18 @@ SkRect Editor::rectOf(Hit h) const {
   if (h.what == What::Chip && i < fChips.size()) return fChips[i].r;
   if (h.what == What::Btn && i < fBtns.size()) return fBtns[i].r;
   if (h.what == What::Tile && i < fTiles.size()) return fTiles[i].r;
+  if (h.what == What::Step && !fCard.isEmpty()) return rowRect(h.i);
   return SkRect::MakeEmpty();
+}
+int Editor::landing(SkPoint p) const {
+  const int n = (int)stepsOf(fP.slots[(size_t)fSel].id).size();
+  return std::clamp((int)std::lround((p.y() - rowRect(0).top()) / rowRect(0).height()), 0, n);
+}
+int Editor::dialOf(Hit h) const {
+  if (h.what != What::Btn || !stepping() || h.i < 0 || h.i >= (int)fBtns.size() || fBtns[(size_t)h.i].id.rfind("step.way", 0) != 0) return -1;
+  const int n = std::atoi(fBtns[(size_t)h.i].id.c_str() + 9);
+  const std::vector<Slot> v = stepsOf(fP.slots[(size_t)fSel].id);
+  return n < (int)v.size() && A.stepLevel(v[(size_t)n]) >= 0 ? n : -1;
 }
 bool Editor::outside(SkPoint p) const { return !fB.L.bounds().makeOutset(kOut, kOut).contains(p.x(), p.y()); }
 
@@ -342,7 +386,39 @@ void Editor::give(const Slot& s) {
   int to = fSel;
   if (to < 0) for (int i = 0; i < (int)fP.slots.size() && to < 0; ++i) if (fP.slots[(size_t)i].empty()) to = i;
   if (to < 0) { say("Choose a slot first"); return; }
+  if (isSteps(s.id)) { toSteps(to); return; }
+  if (isSteps(fP.slots[(size_t)to].id)) { addStep(to, s); return; }
   put(to, s);
+}
+void Editor::toSteps(int slot) {
+  fSel = slot;
+  const Slot had = fP.slots[(size_t)slot];
+  if (isSteps(had.id)) { lay(); return; }
+  const Slot first = A.asStep(had, slot < (int)fTracks.size() ? fTracks[(size_t)slot] : "");
+  if (!had.empty() && first.empty()) { say("This one can't be a step"); return; }
+  put(slot, {stepsId({first}), had.label, had.icon, ""});
+}
+void Editor::addStep(int slot, const Slot& s, const std::string& track) {
+  fSel = slot;
+  const Slot k = A.asStep(s, track);
+  std::vector<Slot> v = stepsOf(fP.slots[(size_t)slot].id);
+  if (k.empty() || (int)v.size() >= kMostSteps) { lay(); say(k.empty() ? "This one can't be a step" : "12 steps at most"); return; }
+  v.push_back(k);
+  change([&](Picker& p) { p.slots[(size_t)slot].id = stepsId(v); });
+}
+void Editor::add(const std::vector<Slot>& more) {
+  if (more.empty() || fSel < 0) return;
+  change([&](Picker& p) {
+    std::vector<Slot> v = stepsOf(p.slots[(size_t)fSel].id);
+    v.insert(v.end(), more.begin(), more.end());
+    p.slots[(size_t)fSel].id = stepsId(v);
+  });
+}
+void Editor::steps(const std::function<void(std::vector<Slot>&)>& f) {
+  if (!stepping()) return;
+  std::vector<Slot> v = stepsOf(fP.slots[(size_t)fSel].id);
+  f(v);
+  change([&](Picker& p) { p.slots[(size_t)fSel].id = stepsId(v); });
 }
 void Editor::ask(int slot) {
   fAsk = slot;
@@ -391,6 +467,36 @@ void Editor::button(const std::string& id, SkPoint p) {
   else if (id == "any") anyCommand();
   else if (id == "mode") ask(fSel);
   else if (id == "clear") put(fSel, {});
+  else if (id == "watch") {
+    System& sys = P;
+    const std::string which = fP.id;
+    const int slot = fSel;
+    const SkPoint at = fAt;
+    const SkRect card = fCard;
+    onDone = nullptr;  // edit mode comes back
+    done();
+    sys.watch(which, slot, at, card);
+  }
+  else if (id == "steps") toSteps(fSel);
+  else if (id == "name") {
+    ui::askText(*window(), "Name", fP.slots[(size_t)fSel].label, [this, cell = fCell, slot = fSel](const std::string& s) {
+      if (*cell == this && slot < (int)fP.slots.size()) change([&](Picker& p) { p.slots[(size_t)slot].label = s; });
+    });
+  } else if (id.rfind("step.", 0) == 0) {
+    const size_t n = (size_t)std::atoi(id.c_str() + id.rfind('.') + 1);
+    steps([&](std::vector<Slot>& v) {
+      if (n >= v.size()) return;
+      if (id.rfind("step.cut", 0) == 0) v.erase(v.begin() + (long)n);
+      else if (id.rfind("step.take", 0) == 0) { if (const auto w = A.stepHows(v[n]); !w.empty()) v[n].how = w[0].id; }
+      else {  // the next way; a value it was given counts as "to the value of now"
+        const std::string& h = v[n].how;
+        const std::vector<How> w = A.stepHows(v[n], h.rfind("this:", 0) == 0 ? h.substr(5) : "");
+        size_t k = 0;
+        for (size_t i = 0; i < w.size(); ++i) if (w[i].id == h) k = i;
+        if (!w.empty()) v[n].how = w[(k + 1) % w.size()].id;
+      }
+    });
+  }
   else if (id == "page") {
     frame::Registry* R = A.ground().cmds;
     done();
@@ -438,6 +544,7 @@ void Editor::mapped() {
   stopMap();
   std::string track;
   const Slot s = A.slotOf(c, track);
+  if (isSteps(fP.slots[(size_t)slot].id)) { addStep(slot, s, track); return; }
   fSel = slot;
   put(slot, s);
   fTracks.resize(fP.slots.size());
@@ -459,6 +566,7 @@ void Editor::press(Hit h, SkPoint p) {
   fFrom = fHand = p;
   fOver = -1;
   say("");
+  if (const int n = dialOf(h); n >= 0) { fValue = A.stepLevel(stepsOf(fP.slots[(size_t)fSel].id)[(size_t)n]); fHad = fP; }
   if (fAsk >= 0) {  // a tap on one of them, or it stays the first one
     const int slot = std::exchange(fAsk, -1);
     fDown = {};
@@ -481,12 +589,29 @@ void Editor::drop(SkPoint p) {
     if (h.what == What::Slot) { fSel = fSel == h.i ? -1 : h.i; lay(); }
     else if (h.what == What::Chip) give(fChips[(size_t)h.i].s);
     else if (h.what == What::Btn && at(p) == h) button(std::string(fBtns[(size_t)h.i].id), p);
-    else if (h.what == What::None && fSel >= 0 && !fTray.contains(p.x(), p.y())) { fSel = -1; lay(); }
+    else if (h.what == What::None && fSel >= 0 && !fTray.contains(p.x(), p.y()) && !fCard.contains(p.x(), p.y())) { fSel = -1; lay(); }
     return;
   }
   overlayMoved();
+  if (h.what == What::Step) {
+    const int to = landing(p);
+    steps([&](std::vector<Slot>& v) {
+      if (h.i >= (int)v.size()) return;
+      const Slot s = v[(size_t)h.i];
+      v.erase(v.begin() + h.i);
+      v.insert(v.begin() + (to > h.i ? to - 1 : to), s);
+    });
+    return;
+  }
+  if (h.what == What::Btn) {  // a value was dragged: one step of undo for all of it
+    Picker now_ = fP;
+    if (now_ == fHad) return;
+    fP = fHad;
+    change([&](Picker& k) { k = now_; });
+    return;
+  }
   if (h.what == What::Chip) {
-    if (over >= 0) { fSel = over; put(over, fChips[(size_t)h.i].s); } else lay();
+    if (over >= 0) { fSel = over; give(fChips[(size_t)h.i].s); } else lay();
     return;
   }
   if (over >= 0 && over != h.i) {  // they change places
@@ -501,6 +626,7 @@ void Editor::drop(SkPoint p) {
 void Editor::letGo() {
   if (fMap >= 0) stopMap();
   if (fDown.what == What::None && !fMoved) return;
+  if (fMoved && dialOf(fDown) >= 0) take(fHad);
   fDown = {};
   fMoved = false;
   fOver = -1;
@@ -535,10 +661,24 @@ bool Editor::pointer(const PointerEvent& e, SkPoint p) {
     return true;
   }
   fHand = p;
-  const bool pulls = (fDown.what == What::Slot && !fP.slots[(size_t)fDown.i].empty()) || fDown.what == What::Chip;
+  const bool pulls = (fDown.what == What::Slot && !fP.slots[(size_t)fDown.i].empty()) || fDown.what == What::Chip || fDown.what == What::Step || dialOf(fDown) >= 0;
   if (!pulls) { if (fDown.what == What::None || fDown.what == What::Btn) hot(at(p)); return true; }
   if (!fMoved && SkPoint::Distance(p, fFrom) > kPullAt) { fMoved = true; hot({}); invalidate(); }
   if (!fMoved) return true;
+  if (const int n = dialOf(fDown); n >= 0) {
+    Picker k = fP;
+    std::vector<Slot> v = stepsOf(k.slots[(size_t)fSel].id);
+    char b[32];
+    std::snprintf(b, sizeof b, "set:%.4f", std::clamp(fValue + (p.x() - fFrom.x()) / 220, 0.f, 1.f));
+    if (v[(size_t)n].how == b) return true;
+    v[(size_t)n].how = b;
+    k.slots[(size_t)fSel].id = stepsId(v);
+    const Hit down = fDown;
+    take(std::move(k));
+    fDown = down;
+    return true;
+  }
+  if (fDown.what == What::Step) { overlayMoved(); return true; }
   if (const int i = slotAt(p); i != fOver) {
     for (int k : {fOver, i}) if (k >= 0) invalidate(fB.area(k));
     fOver = i;
@@ -641,13 +781,21 @@ void Editor::paint(SkCanvas* c, const Ctx& x) {
     if (inTray) b.r = whole(b.r);
     const bool on = fHot == Hit{What::Btn, (int)i}, bare = b.r.width() < 23 && b.id != "less" && b.id != "more" && b.id != "clear";
     const SkColor face = b.strong ? (on ? ui::mix(th.onAccent, th.accentFill, 0.14f) : th.accentFill) : on ? ui::mix(th.ink, th.strip | 0xff000000, 0.12f) : th.strip | 0xff000000;
-    if (!inTray) c->drawRRect(box(b.r.makeOutset(1, 1), round + 1), fillP(th.btnEdge));
+    if (!inTray && !bare) c->drawRRect(box(b.r.makeOutset(1, 1), round + 1), fillP(th.btnEdge));
     if (!bare || on) c->drawRRect(box(b.r, round), fillP(face));
     const SkColor ink = !b.on ? th.dis : b.strong ? th.onAccent : th.ink;
     const float y = b.r.centerY();
     if (b.id == "less" || b.id == "more") {
       c->drawRect(SkRect::MakeXYWH(b.r.centerX() - 4.5f, y - 0.75f, 9, 1.5f), fillP(ink));
       if (b.id == "more") c->drawRect(SkRect::MakeXYWH(b.r.centerX() - 0.75f, y - 4.5f, 1.5f, 9), fillP(ink));
+      return;
+    }
+    if (b.id.rfind("step.cut", 0) == 0) { sign(c, "cross", {b.r.centerX(), y}, withAlpha(th.lab, rowRect(std::atoi(b.id.c_str() + 9)).contains(fHand.x(), fHand.y()) ? 1.f : 0.4f), 12); return; }
+    if (b.id.rfind("step.way", 0) == 0) {
+      const int n = dialOf({What::Btn, (int)i});
+      const SkColor col = n < 0 ? ink : ui::kindColor(th, A.stepKind(stepsOf(fP.slots[(size_t)fSel].id)[(size_t)n]));
+      const std::string s = fitted(x.text, b.text, kText, b.r.width() - 8);
+      textAt(c, x, s, b.r.right() - 5 - widthOf(x.text, s, kText), y + 4, kText, col);
       return;
     }
     if (b.id == "mode") {
@@ -663,6 +811,32 @@ void Editor::paint(SkCanvas* c, const Ctx& x) {
   };
   for (size_t i = 0; i < fBtns.size(); ++i) button(i, true);
   c->restore();
+  if (!fCard.isEmpty()) {
+    const SkRect a = fB.L.area(fSel);  // whose steps they are
+    const SkPoint to{std::clamp(a.centerX(), fCard.left(), fCard.right()), std::clamp(a.centerY(), fCard.top() + 8, fCard.bottom() - 8)};
+    c->drawLine(std::clamp(to.x(), a.left(), a.right()), std::clamp(to.y(), a.top(), a.bottom()), to.x(), to.y(), ring(th.accent, 1));
+    plate(c, x, fCard);
+    const std::vector<Slot> v = stepsOf(fP.slots[(size_t)fSel].id);
+    const float top = fCard.top() + 6, l = fCard.left() + 6;
+    if (v.empty()) textAt(c, x, "Add from tray, or Map", l + 4, top + 16, kText, th.lab);
+    for (size_t i = 0; i < v.size(); ++i) {
+      const Face f = A.face(v[i]);
+      const float y = top + (float)i * kStepH + kStepH / 2;
+      const bool hot = fHot.what == What::Step && fHot.i == (int)i;
+      if (hot) c->drawRect(rowRect((int)i), fillP(th.strip | 0xff000000));
+      c->drawRRect(box(stepRect((int)i), ui::ctlCorner(1)), fillP(hot ? ui::mix(th.ink, th.strip | 0xff000000, 0.16f) : th.strip | 0xff000000));
+      words(c, x, std::to_string(i + 1), SkRect::MakeXYWH(l, y - 8, 16, 16), 10.5f, th.lab);
+      const SkColor ink = f.dim ? th.dis : th.ink;
+      const float lv = A.stepLevel(v[i]);
+      if (lv >= 0) dialPicture(lv)(c, SkRect::MakeXYWH(l + 20, y - 8, 16, 16), ui::kindColor(th, A.stepKind(v[i])));
+      else if (f.icon) f.icon(c, SkRect::MakeXYWH(l + 21, y - 7, 14, 14), f.dim || f.family == ui::Family::Plain ? ink : ui::familyColor(th, f.family));
+      const SkRect way = buttonRect("step.way." + std::to_string(i)), cut = buttonRect("step.cut." + std::to_string(i));
+      const float end = way.isEmpty() ? cut.left() : way.left(), room = end - l - 46;
+      const std::string name = fitted(x.text, f.text, kText, room), where = A.stepPlace(v[i]);
+      textAt(c, x, name, l + 42, y + 4, kText, ink);
+      if (const float used = widthOf(x.text, name, kText) + 6; !where.empty() && room - used > 24) textAt(c, x, fitted(x.text, where, 10, room - used), l + 42 + used, y + 4, 10, th.lab);
+    }
+  }
   for (size_t i = 0; i < fBtns.size(); ++i) button(i, false);
 
   if (fTiles.empty()) {
@@ -727,6 +901,14 @@ void Editor::paintOverlay(SkCanvas* c, const Ctx& x) {
       const bool above = fOn.r.top() >= 30;
       label(fOn.name, loose ? "works while visible" : "", {fOn.r.centerX(), above ? fOn.r.top() - 15 : fOn.r.bottom() + 15}, true);
     } else label("Click a button, dial or fader", "Esc stops", {fHand.x(), fHand.y() + 26}, false);
+    return;
+  }
+  if (fMoved && fDown.what == What::Step && !fCard.isEmpty()) {  // where it lands
+    const float y = rowRect(landing(fHand)).top();
+    c->drawRect(SkRect::MakeLTRB(fCard.left() + 4, y - 1, fCard.right() - 4, y + 1), fillP(th.accent));
+    const SkRect r = stepRect(fDown.i);
+    words(c, x, std::to_string(fDown.i + 1), SkRect::MakeXYWH(fHand.x() - 8, fHand.y() - 8, 16, 16), 10.5f, th.ink, true);
+    c->drawRRect(box(r.makeInset(0.5f, 0.5f), ui::ctlCorner(1)), ring(th.accent, 1));
     return;
   }
   if (fMoved) {

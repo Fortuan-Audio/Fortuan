@@ -1117,7 +1117,7 @@ int padsCheck(const std::string& path, bool startOnly = false) {
     need(w->v[5].load() < wild / 3, "and their end (" + std::to_string(w->v[5].load()) + ")");
     e->stop();
     d->heard();
-    // a take: what they did becomes the knob's lane, and an export does the same. The track holds a steady tone
+    // a take: what they did becomes the knob's lane, and an export does the same. The track holds a steady tone, alone: a song around it would count in the levels
     std::vector<float> tone(48000 * 9);
     for (size_t i = 0; i < tone.size(); ++i) tone[i] = (float)(.3 * std::sin(i * .0785398163));
     std::string err2;
@@ -1125,7 +1125,7 @@ int padsCheck(const std::string& path, bool startOnly = false) {
     int at0 = -1;
     const std::string clip = s.addAudioClip(-1, buf, 0, "Tone", &at0);
     const std::string vol = at0 >= 0 ? "t:" + s.tracks[(size_t)at0].id + ":vol" : "";
-    need(!clip.empty() && s.editTrack(at0, "Your playing", [&](fm::Value& t) { fm::Value m; std::string bad; fm::json::read(R"([{"id":"hq","type":"hands","p":{"sm":30,"amt":1,"pads":true},"routes":[{"pid":")" + vol + R"(","d":-0.5}]}])", m, bad); t = fm::objWith(t, fm::key("mods"), m); return true; }), "a track with a tone has it, too");
+    need(!clip.empty() && s.editTrack(at0, "Your playing", [&](fm::Value& t) { fm::Value m; std::string bad; fm::json::read(R"([{"id":"hq","type":"hands","p":{"sm":30,"amt":1,"pads":true},"routes":[{"pid":")" + vol + R"(","d":-0.5}]}])", m, bad); t = fm::objWith(fm::objWith(t, fm::key("mods"), m), fm::key("solo"), fm::Value::boolean(true)); return true; }), "a track with a tone has it, too");
     s.writeAudio(dir + "/audio", err2);
     loaded = false;
     e->load(s.sceneJson(48000, dir + "/audio"), dir, [&](bool, std::string) { loaded = true; });

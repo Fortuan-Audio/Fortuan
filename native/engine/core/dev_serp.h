@@ -263,14 +263,14 @@ struct Serpent : Processor {
         ceiling = lim(ceiling, .003, .5);
         const double is = std::sqrt(.5 * lap.mean()), top = ceiling * 1.4, h = is > top ? std::pow(top / is, 1.0) : 1; heldTo = h;
         // the song stands and nothing is sung: what is inside fades, a loop does not go on for ever by itself (Hold: it does)
-        rest = RenderContext::rolling() || hold || s > .02 * ceiling ? 0 : rest + dt; if (rest > .5) heldTo *= std::exp(-1.5 * dNow / sr);
+        rest = RenderContext::performedRolling() || hold || s > .02 * ceiling ? 0 : rest + dt; if (rest > .5) heldTo *= std::exp(-1.5 * dNow / sr);
         const double d = 1 - duck * lim(s / std::max(1e-4, ceiling), 0, 1); duckTo = d;
     }
 
     void process(const float* L, const float* R_, float* oL, float* oR, int n) override {
         if (lastPv != pv) { apply(); lastPv = pv; }
         const float* R = R_ ? R_ : L; if (inside) { inside->monoIn = false; inside->winStart = winStart; inside->songBehind = songBehind; }
-        const double bps = (double(ctx.bpm) > 1 ? double(ctx.bpm) : 120) / (60 * sr), beat = double(ctx.beat0) + (winStart + winOff) * bps; const bool rolling = RenderContext::rolling(); const double f0 = ctx.currentFrame;
+        const double bps = (double(ctx.bpm) > 1 ? double(ctx.bpm) : 120) / (60 * sr), beat = double(ctx.beat0) + (winStart + winOff) * bps; const bool rolling = RenderContext::performedRolling(); const double f0 = ctx.currentFrame;
         for (int i = 0; i < n;) {
             int m = std::min(n - i, kMost); const double room = std::min(dNow > 0 ? dNow : 1e9, std::max(8.0, wants(beat + i * bps, rolling))) - late - 10 - std::min(.018 * sr, .3 * dNow) * (step != 1 ? .8 : 0);
             m = std::max(1, std::min(m, room > 64 ? 64 : room > 32 ? 32 : room > 16 ? 16 : 8));
