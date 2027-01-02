@@ -63,6 +63,7 @@ void Push1::growButton(int cc, bool down) {
   if (cc >= Row1 && cc < Row1 + 8) {
     switch (cc - Row1) {
       case 0: case 1: case 2: fGrow->lock(cc - Row1); break;
+      case 3: fGrow->dropPage(!fGrow->dropPage()); break;
       case 5: sayLine(fGrow->back()); break;
       case 6: fGrow->live(false); break;
       case 7: fGrow->live(true); break;
@@ -79,7 +80,7 @@ void Push1::wantGrow(Want& w) {
   const double beat = fM.edgeBeat();
   const bool blink = beat * 2 - std::floor(beat * 2) < .5;
   for (int i = 0; i < 64; i++) {
-    const int cell = GrowPads::cellOf(i);
+    const int cell = g.cellOf(i);
     const uint32_t rgb = cell == GrowPads::ORIGINAL ? 0xffffff : g.kept(i) ? 0xff60b0 : kColumn[i % 8];
     const bool here = cell == g.playing() && (cell != GrowPads::ORIGINAL || i == 0);
     int step = 0;
@@ -95,6 +96,7 @@ void Push1::wantGrow(Want& w) {
   w.btn[Shift] = kLit;
   w.btn[Left] = kLit;
   for (int k = 0; k < 3; k++) w.btn[Row1 + k] = g.locked(k) ? kFull : kDim;
+  w.btn[Row1 + 3] = g.dropPage() ? kFull : kDim;
   w.btn[Row1 + 5] = kLit;
   w.btn[Row1 + 6] = g.steer().live ? kDim : kFull;
   w.btn[Row1 + 7] = g.steer().live ? kFull : kDim;
@@ -105,9 +107,10 @@ void Push1::wantGrow(Want& w) {
     values.push_back(std::to_string((int)std::lround(g.dial(k) * 100)) + "%");
   }
   dials.push_back("Clip"), values.push_back(shortName(g.clipName().empty() ? "Clip" : g.clipName(), 8));
-  for (int k = 0; k < grow::kGrowers; k++) columns.push_back(grow::name((grow::Grower)k));
+  for (int k = 0; k < grow::kGrowers; k++)
+    columns.push_back(!g.dropPage() ? grow::name((grow::Grower)k) : k < grow::kDropMoves ? grow::name((grow::DropMove)k) : "");
   auto mark = [&](int k, const char* name) { return std::string(g.locked(k) ? "*" : "") + name; };
-  w.line = {cells8(dials), cells8(values), cells8(columns), cells8({mark(0, "Rhythm"), mark(1, "Notes"), mark(2, "Sound"), "", "", "Back", "Build", "Live"})};
+  w.line = {cells8(dials), cells8(values), cells8(columns), cells8({mark(0, "Rhythm"), mark(1, "Notes"), mark(2, "Sound"), g.dropPage() ? "*Drop" : "Drop", "", "Back", "Build", "Live"})};
   if (fSayT >= 0 && fHub.now() - fSayT < 1.8) w.line[2] = fSay;
   for (auto& l : w.line) l.resize(68, ' ');
 }
