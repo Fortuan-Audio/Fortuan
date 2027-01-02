@@ -929,5 +929,5 @@ static std::string recordCmd(const Msg& m) {
     E.inCap = E.inRing.size() / (size_t)E.inCh;
     gRecRate = E.input.rate; E.recRun = true; E.recThread = std::thread(recWriter);
     E.recArmed = true;
-    return "\"ok\":true,\"armed\":" + std::to_string(tr.size()) + ",\"uid\":" + jstr(inUid()) + ",\"channels\":" + std::to_string(E.input.channels) + ",\"rate\":" + jnum(E.input.rate) + ",\"inputLatencyFrames\":" + std::to_string(E.input.latencyFrames) + ",\"outputLatencyFrames\":" + jnum(E.outLat.load());
+    return "\"ok\":true,\"armed\":" + std::to_string(tr.size()) + ",\"uid\":" + jstr(inUid()) + ",\"channels\":" + std::to_string(E.input.channels) + ",\"rate\":" + jnum(E.input.rate) + ",\"inputLatencyFrames\":" + jnum(inLate()) + ",\"outputLatencyFrames\":" + jnum(E.outLat.load());
 }

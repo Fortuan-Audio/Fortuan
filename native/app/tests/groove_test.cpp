@@ -569,7 +569,7 @@ void sound(Rig& R) {
   rest::putGroove(*R.app, {"loop"}, g);
   {  // the render of the warped clip that the app makes in the background
     std::string key;
-    const std::string raw = R.dir + "/w.raw", wav = R.dir + "/w.wav", job = R.S->warpJob(*R.clip("loop"), R.S->audioDir(), raw, key);
+    const std::string raw = R.dir + "/w.raw", wav = R.dir + "/w.wav", job = R.S->warpJob(*R.clip("loop"), raw, key);
     const double secs = std::strtod(key.c_str() + key.rfind(',') + 1, nullptr);
     check(!job.empty() && R.A->engine().runJob(job).find("\"ok\":true") != std::string::npos && Song::warpRawToWav(raw, wav, secs, 48000), "the grooved loop is rendered");
     R.S->warpWav["loop"] = wav;

@@ -2,6 +2,9 @@ v1.882 [new Live] Rehearse. In Set list, it plays your show silently with random
 v1.882 [new Live] Stage lock. While you play in Live, Stop needs two presses, and nothing else can end the sound. In Settings, Before going live.
 v1.882 [new Plug-ins] Plug-in health. Plug-ins window shows which ones stopped or came late in the last 30 days.
 v1.882 [new Help] Last Faults. After a crash, freeze or sound gap, see what you did in the 30 seconds before. Stays on your computer.
+v1.882 [better Files] Saving is checked. A song is read back before it replaces the one on disk; a full disk never costs the old file.
+v1.882 [fixed Files] Two songs in tabs. Neither can be saved over the other, and each keeps its own recordings.
+v1.882 [fixed Live] Live takes are written beside playing. Keeping a long one no longer holds up the window.
 v1.882 [new Clips] Chord Fit. Any sample follows your chords, full loops too. Right-click an audio clip, Edit audio.
 v1.882 [better Speed] Lighter scrolling and zooming. Track headers and devices are no longer drawn again while the song moves past them.
 v1.882 [new Tracks] Song structure. Right-click a section to add the next part; borders show how well parts fit; the places list scores the order.

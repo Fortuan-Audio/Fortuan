@@ -322,6 +322,8 @@ rtsan:
       python3 python3-numpy python3-yaml python3-pip nodejs libasound2-dev libx11-dev libxext-dev libfontconfig1-dev > /dev/null
     - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
     - export PATH="$HOME/.cargo/bin:$PATH"
+    # ThreadSanitizer stops at start ("unexpected memory mapping") when addresses are spread as widely as on these machines
+    - echo 28 > /proc/sys/vm/mmap_rnd_bits || echo 'Address spread unchanged'
     - python3 tools/release-watch/gh_job.py $GH_JOB
   artifacts:
     when: on_failure

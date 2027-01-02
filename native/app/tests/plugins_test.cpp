@@ -160,13 +160,17 @@ class FakeEngine : public song::Engine {
                                (gAraKey.empty() ? std::string() : ",{\"key\":\"" + gAraKey + "\",\"name\":\"Melo\",\"vendor\":\"Cele\",\"instrument\":false,\"active\":true}") + "]}";
     else if (c == "ara") {  // task ARA: the engine's documents ('save' answers them, 'load' takes them)
       const std::string act = str(line, "\"action\":\"");
+      if (act == "save" && dropAraSaveReply) return;
       if (act == "save") a = gAraData.empty() ? R"({"re":"ara","ok":true,"docs":[]})" : R"({"re":"ara","ok":true,"docs":[{"factory":"com.cele.melo","id":"melo-archive-1","name":"Melo","data":")" + gAraData + "\"}]}";
       else a = R"({"re":"ara","ok":true})";
     }
     else if (c == "plugparams") a = paramsAnswer();
     else if (c == "plugrenew") a = renews ? R"({"re":"plugrenew","ok":true,"key":"k1"})" : R"({"re":"plugrenew","ok":false,"error":"it ended while it was loading"})";
     else if (c == "plugload") a = R"({"re":"plugload","ok":true})";
-    else if (c == "plugstate") a = R"({"re":"plugstate","ok":true,"states":{")" + str(line, "\"key\":\"") + R"(":{"state":")" + gState + "\",\"latency\":0}}}";
+    else if (c == "plugstate") {
+      if (dropPlugStateReply) return;
+      a = R"({"re":"plugstate","ok":true,"states":{")" + str(line, "\"key\":\"") + R"(":{"state":")" + gState + "\",\"latency\":0}}}";
+    }
     else if (c == "plugset") {
       int id = num(line, "\"id\":");
       a = R"({"re":"plugset","ok":true,"key":"t1","vals":[[)" + std::to_string(id) + ",0.7,\"seven\"]]}";
@@ -193,6 +197,8 @@ class FakeEngine : public song::Engine {
   std::vector<std::string> alone, proven;
   bool renews = false;  // a plug-in that stopped can be loaded again
   bool covered = false;  // something of the app lies over the plug-in's window
+  bool dropPlugStateReply = false;
+  bool dropAraSaveReply = false;
 
  private:
   static std::string cmdOf(const std::string& l) { return str(l, "\"cmd\":\""); }
@@ -1463,6 +1469,20 @@ int main(int argc, char** argv) {
     const int asked = (int)gLines.size();
     r.settle(200);
     check((int)gLines.size() == asked, "device: nothing asks while nothing changes (" + std::to_string(gLines.size() - asked) + ((int)gLines.size() > asked ? ": " + gLines.back().substr(0, 160) : "") + ")");
+
+    S().setPlugState("k1", "TGFzdA==");
+    const std::string marker = S().addMarker("Unsaved work", 8);
+    static_cast<FakeEngine*>(gEngine)->dropPlugStateReply = true;
+    r.app->plugins().touched("k1");
+    song::Song recovered, saved;
+    const bool kept = r.app->keepSong(S());
+    const std::string recovery = r.host.dir + "/autosave/" + S().keepId + ".421";
+    check(kept && recovered.open(recovery, err) && !recovered.markers.empty() && recovered.markers[0].id == marker && recovered.plugState("k1") == "TGFzdA==",
+          "unanswered plug-in: recovery keeps the unsaved work and last known settings");
+    const std::string file = out + "/unanswered-plugin.421";
+    check(S().save(file, err) && saved.open(file, err) && !saved.markers.empty() && saved.markers[0].id == marker && saved.plugState("k1") == "TGFzdA==",
+          "unanswered plug-in: a later save still keeps the work and last known settings");
+    check(r.findAny("Plug-in settings timed out. Using last known settings."), "unanswered plug-in: warns about using the last known settings");
   }
   // ---- task ARA: Melodyne-like plug-ins edit clips; their edits live in the song (plugins/ara_host.h, core/ara_keep.cpp) ----
   {
@@ -1539,6 +1559,14 @@ int main(int argc, char** argv) {
       const bool ok = t.open(file, err);
       check(ok && araDocsText(t).find("REVG") != std::string::npos && araDocsText(t).find("melo-archive-1") != std::string::npos, "save: opened again, the edits and their format are there");
     }
+    auto& engine = *static_cast<FakeEngine*>(gEngine);
+    engine.dropAraSaveReply = true;
+    const std::string copy = out + "/unanswered-ara.421";
+    song::Song copied;
+    check(S().saveCopy(copy, err) && copied.open(copy, err) && araDocsText(copied).find("REVG") != std::string::npos,
+          "unanswered ARA plug-in: a copy keeps the last known document");
+    check(r.findAny("ARA edits timed out. Using last known edits."), "unanswered ARA plug-in: warns about using the last known edits");
+    engine.dropAraSaveReply = false;
     // another song takes the engine: the first keeps what was edited in it, the second sends its own edits first
     song::Song* first = &S();
     (void)first;

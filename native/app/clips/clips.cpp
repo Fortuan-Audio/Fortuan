@@ -348,6 +348,7 @@ void ClipsCanvas::beatTo(double) {
 }
 
 bool ClipsCanvas::scroll(const ScrollEvent& e, SkPoint) {
+  fShown = false;
   float cw = kSceneW + cols().size() * (kCellW + kGap), ch = kHeadH + (rows().size() + 1) * (kCellH + kGap);
   ox = std::clamp(ox - e.dx, 0.f, std::max(0.f, cw - bounds().width()));
   oy = std::clamp(oy - e.dy, 0.f, std::max(0.f, ch - bounds().height()));
@@ -468,6 +469,17 @@ void ClipsCanvas::show(const std::string& track, const std::string& scene) {
   for (size_t k = 0; k < C.size(); ++k) if (S->tracks[C[k]].id == track) col = (int)k;
   if (col < 0 || row < 0) return;
   if (track != selTrack || scene != selScene) select(track, scene);
+  fShown = true;
+  bring();
+}
+void ClipsCanvas::bring() {
+  song::Song* S = fH->hSong();
+  if (!S) return;
+  const std::vector<int> C = cols();
+  const int row = S->ses.row(selScene);
+  int col = -1;
+  for (size_t k = 0; k < C.size(); ++k) if (S->tracks[C[k]].id == selTrack) col = (int)k;
+  if (col < 0 || row < 0) return;
   const SkRect r = cellRect(col, row);
   if (r.left() < kSceneW) ox -= kSceneW - r.left(); else if (r.right() > bounds().width()) ox = std::max(0.f, ox + r.right() - bounds().width());
   if (r.top() < kHeadH) oy -= kHeadH - r.top(); else if (r.bottom() > bounds().height()) oy = std::max(0.f, oy + r.bottom() - bounds().height());

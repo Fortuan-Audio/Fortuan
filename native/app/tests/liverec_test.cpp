@@ -7,6 +7,7 @@
 // The song made of what was played on the test clock, layers of notes and sound and their undo, the new tab, and with the engine
 // built the app with 421Thalamus: the new song's export against what was heard, and a sound recorded round by round.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -59,7 +60,9 @@ fm::Value parse(const std::string& t) {
 struct TestHost : Host {
   std::string dir;
   sk_sp<SkFontMgr> fm = makeSystemFontMgr();
+  std::atomic<bool> woken{false};
   void requestFrame() override {}
+  void wakeFromThread() override { woken = true; }
   void setClipboardText(const std::string&) override {}
   std::string clipboardText() override { return {}; }
   void openFileDialog(std::function<void(std::vector<std::string>)> done) override { done({}); }
@@ -108,9 +111,19 @@ struct Rig {
   void frame() {
     if (real) { std::this_thread::sleep_for(std::chrono::milliseconds(8)); sim = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
     else sim += 1 / 60.0;
+    if (host.woken.exchange(false)) app->engineReady();
     if (app->needsFrame(sim)) { app->draw(surf->getCanvas(), 1200, 700, 1, sim); app->frameDone({1, -1, 16}); }
   }
   bool until(double secs, const std::function<bool()>& ok) { for (const double z = sim + secs; sim < z;) { frame(); if (ok && ok()) return true; } return !ok; }
+  // the same, for what another thread does in real time (the test's own clock runs much faster)
+  bool really(double secs, const std::function<bool()>& ok) {
+    for (const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(secs); std::chrono::steady_clock::now() < end;) {
+      frame();
+      if (ok()) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  }
   void run(double secs) { until(secs, nullptr); }
   ui::ArrangeScreen* A() { return app->arrangement(); }
   bool cmd(const std::string& id) { return app->frame().cmds.run(id); }
@@ -389,11 +402,26 @@ void inApp(const std::string& dir) {
   check(!R.on() && A->playing() && !A->liveRec.take && r.app->tabCount() == tabs + 1 && A->song() == S, "Record again: a new tab, and Live plays on in this one");
   check(r.app->tabName(tabs) == "set live take 1", "its name: " + r.app->tabName(tabs));
   check(S->value().sameNode(was), "the song played from was not touched");
+  const auto onDisk = [&](const std::string& name) {
+    std::error_code ec;
+    fs::directory_iterator file(dir + "/home/autosave", ec), end;
+    for (; !ec && file != end; file.increment(ec)) {
+      if (file->path().extension() == ".421" && file->path().stem().string().rfind(name + " ~", 0) == 0) return file->path().string();
+    }
+    return std::string();
+  };
+  song::Song captured;
+  std::string takeError;
+  r.really(3, [&] { return !onDisk("set live take 1").empty(); });
+  check(A->playing() && captured.open(onDisk("set live take 1"), takeError) &&
+        partsOf(captured).rfind("A0.000+4.000 B4.000+", 0) == 0, "a completed take can reopen from disk while Live is still playing");
   shot(r, dir + "/take-done.png");
   r.run(1);
   r.cmd("live.keep");
   r.run(0.2);
   check(r.app->tabCount() == tabs + 2 && r.app->tabName(tabs + 1) == "set live take 2", "live.keep: what was just played, without Record");
+  r.really(3, [&] { return !onDisk("set live take 2").empty(); });
+  check(A->playing() && captured.open(onDisk("set live take 2"), takeError), "Keep Live is recoverable before stopping playback: " + std::string(A->playing() ? "plays " : "stopped ") + onDisk("set live take 2") + " " + takeError);
   A->stop();
   r.run(0.5);
   int files = 0;

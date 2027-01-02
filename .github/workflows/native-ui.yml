@@ -816,6 +816,9 @@ jobs:
           al_win_cmake native/app build cmake.txt -DSKIA_DIR="$(cygpath -m "$SK")" -DVST3_SDK_ROOT="$(cygpath -m "$RUNNER_TEMP/vst3sdk")" -DAL_SDK_EXAMPLES=OFF || exit 1
           cmake --build build --config Release --parallel 4 > build.txt 2>&1 || { grep -E ' error |error:|LNK[0-9]+' build.txt | head -60; tail -30 build.txt; exit 1; }
           ls -la build/Release
+      - name: Quit with a plug-in UI command queued
+        timeout-minutes: 1
+        run: build/Release/fortuan_native_play_test.exe --quit-plugin-command
       - name: Headless checks (CPU raster)
         run: |
           build/Release/fortuan_native_headless.exe --out nui-out/headless --frames 120
@@ -1115,6 +1118,9 @@ jobs:
           $TB/fortuan_native_play_test tools/test-songs/Fractals_remake.audiolab 2 | cut -c1-400 || echo "::warning title=Mac play test::no sound device on this machine?"
       - name: Song speed - a test song keeps its tempo (this system's update waits for it)
         run: python3 tools/native-lab/pace_check.py "$(find $TB/engine-lab -name alengine_null -type f | head -1)"
+      - name: Quit with a plug-in UI command queued
+        timeout-minutes: 1
+        run: $TB/fortuan_native_play_test --quit-plugin-command
       - name: GPU check (Metal offscreen, Apple Silicon slice)
         run: |
           B="nui-out/Fortuan Native.app/Contents/MacOS/Fortuan Native"

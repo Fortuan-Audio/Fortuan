@@ -157,11 +157,12 @@ void AppCore::besidePump() {
 bool AppCore::keepSong(song::Song& song) {
   song::Song* s = &song;
   if (s == fArr->song()) settlePlugs();
+  const bool clean = s->nothing() || !s->dirty();
   auto held = [&] {  // its edits, and the files of its recordings, are not needed any more
-    if (fFiles2) { if (!fFiles2->taking()) fFiles2->safe.onDisk(*s); fFiles2->edits.done(*s); }
+    if (fFiles2) { if (!fFiles2->taking()) fFiles2->safe.onDisk(*s); if (clean) fFiles2->edits.undone(*s); else fFiles2->edits.done(*s); }
     return true;
   };
-  if (s->nothing() || !s->dirty()) return held();
+  if (clean) return held();
   std::error_code ec;
   const fs::path dir = u8(fHost.settingsDir()) / "autosave";
   fs::create_directories(dir, ec);
@@ -572,7 +573,7 @@ void AppCore::wireKeep() {
 void AppCore::noteEdits() {
   song::Song* s = fArr->song();
   if (!s || !fFiles2 || fTabBusy || fReading || s->nothing()) return;
-  if (!s->dirty() || !fFrame->prefs.flag("project.autosave")) { fFiles2->edits.done(*s); return; }
+  if (!s->dirty() || !fFrame->prefs.flag("project.autosave")) { fFiles2->edits.undone(*s); return; }
   if (!s->keepId.empty() && s->keepMark() == s->keepSeq) return;  // its kept copy has it all
   giveKeepId(*s);
   fFiles2->edits.note(*s, fFiles2->safe.inSong(*s));

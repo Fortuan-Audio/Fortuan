@@ -592,6 +592,7 @@ void FileServices::toggleRecord() {
   }
   fRecSong = &s;
   fSound = false;
+  fRecInputDelay = 0;
   fEarly = 0;
   fEarlyClip.clear();
   fWasPlaying = fArr->playing();
@@ -643,6 +644,10 @@ void FileServices::toggleRecord() {
       if (auto f = std::move(onRecorded)) { onRecorded = nullptr; f(-1); }
       return;
     }
+    const Json input = Json::parse("{" + res + "}");
+    const double rate = input.getNum("rate");
+    const double frames = input.getNum("inputLatencyFrames");
+    if (std::isfinite(rate) && rate > 0 && std::isfinite(frames) && frames > 0) fRecInputDelay = frames / rate;
     go();
   });
 }
@@ -855,7 +860,8 @@ void FileServices::recTick() {
   int pass = 0;
   const double b = fArr->engine().heardBeat(0, &pass);
   if (!std::isfinite(b)) return;
-  const double lag = 0.35 + std::max(0.0, fFrame.prefs.number("audio.recOffset")) / 1000;  // the input's delay, and what Settings > Audio adds to it
+  // heardBeat already accounts for the output delay. Keep recording until the delayed input can have arrived.
+  const double lag = std::max(0.35, fRecInputDelay) + std::max(0.0, fFrame.prefs.number("audio.recOffset")) / 1000;
   if (fPunch && !fLoopOn && s->tempo.span(fLoopB, b) > lag) {  // past the punch out (and the input's delay): done, the song plays on
     fWasPlaying = !fPiece || fWasPlaying;
     toggleRecord();
