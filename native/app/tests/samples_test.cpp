@@ -288,6 +288,17 @@ int main(int argc, char** argv) {
     for (auto& [s, sc] : lib.similar(S(name).path, k)) v.push_back(s.name);
     return v;
   };
+  {  // In key: how far a sample is from the song
+    auto info = [](int root, int mode) { Info i; i.v = 1; i.keyRoot = root; i.keyMode = mode; return i; };
+    const SongInfo cMajor{120, 0, 0}, aMinor{120, 9, 1}, none{};
+    check(stepsToSong(info(0, 0), cMajor) == 0 && stepsToSong(info(9, 1), cMajor) == 0 && stepsToSong(info(2, 0), cMajor) == -2 &&
+          stepsToSong(info(7, 0), cMajor) == 5 && stepsToSong(info(6, 0), cMajor) == 6 && stepsToSong(info(0, 1), aMinor) == -3, "In key: a loop goes the short way to the song's key or its relative");
+    SongInfo f = cMajor;
+    f.chord = 1 << 5 | 1 << 9 | 1 << 0;  // F major
+    check(stepsToSong(info(1, 2), cMajor) == -1 && stepsToSong(info(7, 2), cMajor) == 0 && stepsToSong(info(7, 2), f) == -2 && stepsToSong(info(11, 2), f) == 1,
+          "In key: one note goes to the chord at the playhead, else to the key");
+    check(!stepsToSong(info(3, 0), none) && !stepsToSong(info(-1, 0), cMajor) && !stepsToSong(Info{}, cMajor), "In key: nothing moves without a key on both sides");
+  }
   auto sim440 = top("sine 440", 2);
   check(sim440.size() == 2 && sim440[0].rfind("sine", 0) == 0 && sim440[1].rfind("noise", 0) && sim440[1].rfind("beat", 0), "similar to sine 440: " + sim440[0] + ", " + sim440[1]);
   check(top("noise white a")[0] == "noise white b", "similar to noise a: " + top("noise white a")[0]);

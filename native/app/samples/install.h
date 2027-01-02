@@ -26,12 +26,17 @@ class ArrangeSampleHost : public SampleHost {
   ArrangeSampleHost(Host& host, ui::ArrangeScreen* arr) : fHost(host), fArr(arr) {}
   std::vector<Sample> songSounds() override;
   SongInfo song() override;
+  SongInfo songAt(double beat);  // ... with the chord there
   bool preview(const Sample& s, double rate, std::string* why) override;
   bool insert(const Sample& s, std::string* why) override;
   void stopPreview() override;
   std::function<void(double rate, double sec)> onRecord;  // just before a file is heard at its own speed
   int sounding() override { return fArr ? fArr->engine().soundingPreview() : -1; }
   bool toSampler(const Sample& s, std::string* why) override;
+  void setInKey(bool on) override { inKey = on; if (keepInKey) keepInKey(on); }
+  std::function<void(bool)> keepInKey;
+  // a clip just made of this sample goes to the song's key, as part of the same step; half steps it moved
+  int tuneClip(const std::string& clip, const Info& a, double beat, size_t steps);
   void pickFolder(std::function<void(const std::string&)> done) override;
 
  private:

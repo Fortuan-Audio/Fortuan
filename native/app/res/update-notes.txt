@@ -1,3 +1,4 @@
+v1.881 [new Sound] Samples in key. Tick In key in Samples: loops go to your song's key, single notes to chord at playhead.
 v1.881 [new Tracks] Devices on cables. Split a keyboard: give each cable a Key Range or a Touch Range. Click a cable.
 v1.881 [new Tracks] Key Magnet on tracks. A small magnet shows which tracks follow chords. Click it to switch.
 v1.881 [new Clips] Heard or Pressed. Flip a Key Magnet take between what you heard and what you pressed. Right-click a clip.

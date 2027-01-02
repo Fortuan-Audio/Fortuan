@@ -330,6 +330,9 @@ SampleBrowser::SampleBrowser(Library& lib, SampleHost& host, bool compact, Sound
   fBTempo = bar->add<FaceButton>(FaceButton::Tick, "", "At song tempo", [this] { songTempo = !songTempo; fBTempo->setOn(songTempo); });
   fBTempo->setOn(songTempo);
   fBTempo->tip = "Preview loops at song's tempo";
+  fBKey = bar->add<FaceButton>(FaceButton::Tick, "", "In key", [this] { fHost.setInKey(!fHost.inKey); fBKey->setOn(fHost.inKey); showDetail(); });
+  fBKey->setOn(fHost.inKey);
+  fBKey->tip = "Hear and add samples in song's key. One-note sounds go to chord at playhead";
   bar->add<Button>("+ Folder", [this] { addFolder(); })->tip = "Add a folder and all sounds in it";
   if (compact) {
     using dev::BrowseView;
@@ -886,14 +889,16 @@ void SampleBrowser::showDetail() {
   }
   SongInfo song = fHost.song();
   Fit f = fits(s.a, song);
+  const int st = fHost.inKey ? stepsToSong(s.a, song) : 0;
+  const std::string moved = st ? " (" + std::string(st > 0 ? "+" : "\xE2\x88\x92") + std::to_string(std::abs(st)) + ")" : "";
   std::string info = s.name;
   if (fCompact) {
-    info += "  \xC2\xB7 " + s.a.kind + (s.a.bpm > 0 ? " \xC2\xB7 " + fmtBpm(s.a.bpm) : "") + (s.a.keyRoot >= 0 ? " \xC2\xB7 " + keyName(s.a.keyRoot, s.a.keyMode) : "");
+    info += "  \xC2\xB7 " + s.a.kind + (s.a.bpm > 0 ? " \xC2\xB7 " + fmtBpm(s.a.bpm) : "") + (s.a.keyRoot >= 0 ? " \xC2\xB7 " + keyName(s.a.keyRoot, s.a.keyMode) + moved : "");
   } else {
     char d[64];
     std::snprintf(d, sizeof d, "%.2f s", s.a.d);
     info += "\n" + s.a.kind + " \xC2\xB7 " + d + (s.a.bpm > 0 ? " \xC2\xB7 " + fmtBpm(s.a.bpm) : "");
-    if (s.a.keyRoot >= 0) info += "\nKey " + keyName(s.a.keyRoot, s.a.keyMode);
+    if (s.a.keyRoot >= 0) info += "\nKey " + keyName(s.a.keyRoot, s.a.keyMode) + moved;
     if (!s.a.words.empty()) { info += "\nSounds"; for (auto& w : s.a.words) info += " " + w; }
     info += "\n" + std::string(f.ok ? "Fits this song: " : "This song: ") + f.why;
     if (!s.tags.empty()) { info += "\nTags:"; for (auto& t : s.tags) info += " #" + t; }

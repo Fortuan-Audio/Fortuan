@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <map>
 
+#include "clipfx/pitch.h"
+#include "pianoroll/note_ops.h"
 #include "song/song_key.h"
 
 namespace fn::smp {
@@ -38,7 +40,8 @@ SoundSearch::Setup soundSetup(frame::AppFrame& f) {
 }  // namespace
 
 // ---- the song as the sample screens see it
-SongInfo ArrangeSampleHost::song() {
+SongInfo ArrangeSampleHost::song() { return songAt(fArr ? fArr->cursor() : 0); }
+SongInfo ArrangeSampleHost::songAt(double beat) {
   SongInfo s;
   song::Song* S = fArr ? fArr->song() : nullptr;
   if (!S) return s;
@@ -49,6 +52,9 @@ SongInfo ArrangeSampleHost::song() {
         for (auto& n : c.notes) notes.push_back({n.p, n.l});
   SongInfo out = songKeyFromNotes(notes, S->bpm);
   if (const song::ChosenKey k = song::chosenKey(S->value()); k.root >= 0) out.keyRoot = k.root, out.keyMode = k.minor ? 1 : 0;
+  const auto lane = S->chords();
+  if (const auto* k = pr::chordAt(lane, beat))
+    for (int i : pr::chordQ(k->q).iv) out.chord |= (uint16_t)(1u << (((k->r + i) % 12 + 12) % 12));
   return out;
 }
 
@@ -86,8 +92,22 @@ bool ArrangeSampleHost::preview(const Sample& s, double rate, std::string* why) 
   if (!decodeFile(s.path, p, 60, &err) || p.L.empty()) { if (why) *why = "Could not read " + s.name + (err.empty() ? "" : ": " + err); return false; }
   song::Engine& e = fArr->engine();
   e.previewStop();  // one preview at a time from the browser: a new pick cuts the last one
-  if (onRecord && (rate <= 0 || rate == 1)) onRecord(p.sr, (double)p.L.size() / p.sr);
-  e.preview(p.L, p.ch > 1 ? p.R : std::vector<float>(), p.sr * (rate > 0 ? rate : 1.0));
+  if (rate <= 0) rate = 1;
+  const int steps = inKey ? stepsToSong(s.a, song()) : 0;
+  if (steps && s.a.kind == "one-shot") rate *= std::exp2(steps / 12.0);  // as a sampler plays it
+  else if (steps) {  // a loop keeps its length; what its tempo change does to the pitch is taken back too
+    const size_t most = (size_t)(16 * p.sr);
+    if (p.L.size() > most) { p.L.resize(most); if (p.ch > 1) p.R.resize(most); }
+    clipfx::Buf b;
+    b.sr = p.sr;
+    b.ch.push_back(std::move(p.L));
+    if (p.ch > 1) b.ch.push_back(std::move(p.R));
+    clipfx::pitchShift(b, steps - 12 * std::log2(rate), 0);
+    p.L = std::move(b.ch[0]);
+    if (p.ch > 1) p.R = std::move(b.ch[1]);
+  }
+  if (onRecord && rate == 1 && !steps) onRecord(p.sr, (double)p.L.size() / p.sr);
+  e.preview(p.L, p.ch > 1 ? p.R : std::vector<float>(), p.sr * rate);
   if (why) *why = "Preview: " + s.name;
   return true;
 }
@@ -109,6 +129,14 @@ std::string ArrangeSampleHost::intoSong(const Sample& s, std::string* why, Pcm* 
   return buf;
 }
 
+int ArrangeSampleHost::tuneClip(const std::string& clip, const Info& a, double beat, size_t steps) {
+  song::Song* S = fArr ? fArr->song() : nullptr;
+  const int by = S && inKey ? stepsToSong(a, songAt(beat)) : 0;
+  if (!by || !S->transposeClips({clip}, by)) return 0;
+  S->squashSince(steps, "Add audio in key");
+  return by;
+}
+
 bool ArrangeSampleHost::toSampler(const Sample& s, std::string* why) {
   const std::string buf = intoSong(s, why);
   return !buf.empty() && fArr->sampleToSampler && fArr->sampleToSampler(s.name, buf);
@@ -125,6 +153,7 @@ bool ArrangeSampleHost::insert(const Sample& s, std::string* why) {
   const std::string id = S->addAudioClip(fArr->selTrack, buf, fArr->cursor(), s.name, &t);
   if (id.empty()) { if (why) *why = "Clip could not be added"; return false; }
   timing::settleNewClip(*S, id, fArr->autoWarp, p.loop.get(), p.L.data(), p.ch > 1 ? p.R.data() : nullptr, p.L.size(), p.sr, s.name, steps);
+  tuneClip(id, s.a, fArr->cursor(), steps);
   fArr->selTrack = t;
   fArr->edited(true);
   if (why) *why = s.name + " added to " + (t >= 0 && t < (int)S->tracks.size() ? S->tracks[t].name : std::string("a new track"));
@@ -229,6 +258,9 @@ SamplesFeature::SamplesFeature(frame::AppFrame& f, ui::Window& w, ui::ArrangeScr
     const int mb = (int)std::lround(sound.downloadMb());
     return mb < 1 ? what : what + ". Downloads " + std::to_string(mb) + " MB once";
   };
+  f.prefs.define("samples.inKey", frame::Json(false));
+  sampleHost.inKey = f.prefs.flag("samples.inKey");
+  sampleHost.keepInKey = [p = &f.prefs](bool on) { p->set("samples.inKey", frame::Json(on)); };
   clipLog.onClear = [this] { marks(); };
   if (arr) arr->onMeters = [this](double beat, bool pl, const std::vector<std::pair<std::string, song::Meter>>* m) { meters(beat, pl, m); };
 }
