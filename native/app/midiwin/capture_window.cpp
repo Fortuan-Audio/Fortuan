@@ -835,7 +835,7 @@ class TapKeys : public View {
       for (int k = 0; k < kN; ++k) {
         if (black(k) != (pass == 1)) continue;
         const SkRect r = keyRect(k);
-        p.setColor(k == fDown ? x.th.accent : pass ? 0xff17181c : 0xffc9ccd3);
+        p.setColor(k == fDown ? x.th.accent : pass ? 0xff17181c : 0xffc9ccd3);  // colour: piano keys, black and white in every theme
         c->drawRoundRect(r, ui::markCorner(2), ui::markCorner(2), p);
       }
   }
