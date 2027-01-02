@@ -1179,6 +1179,10 @@ int main(int argc, char** argv) {
       const int before = reads;
       A->cpuMeter()->look();
       check(before == 1 && r.until(3, [&] { return reads > before; }), "the CPU box asked to look right after a reading takes one more a second later");
+      r.run(5);  // the few readings after it
+      const int settled = reads;
+      r.run(3);
+      check(reads == settled, "and then it rests: nothing more is read while nothing plays");
       A->cpuMeter()->read = read;
     }
     const int was = wakes();

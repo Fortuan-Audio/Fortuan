@@ -1403,6 +1403,7 @@ void LinkSign::paint(SkCanvas* c, const Ctx& x) {
 void CpuMeter::sample(bool playing) {
   if (!read || !window() || (fAt >= 0 && window()->now() - fAt < 0.95)) return;
   fAt = window()->now();
+  fAsked = false;
   set(read());
   keep();
   const bool more = falls && falls();
