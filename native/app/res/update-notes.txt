@@ -1,3 +1,4 @@
+v1.882 [new! Help] Small signs. First start shows what the corner on a button means: right-click it. Try it there, with the arrow, dials and hint line.
 v1.882 [new! Controllers] Your own song on Push pads. Shapeshift takes your open song track by track, a part or the whole song, section by section. Nothing is split by AI.
 v1.882 [new Controllers] Rehearse in Shapeshift. It asks which pad is which when two sounds always come together, and says what you missed in which bar.
 v1.882 [new Controllers] Keep Timing. Notes in your song move to where you played them on the pads, in one undo step.
@@ -17,7 +18,6 @@ v1.881 [better Live] Sing it once follows you. Sing early, late or with the song
 v1.881 [better Playing] Pads count in the mix. Meters show Shapeshift, Capture keeps it, and your listening settings reach it. No later than before.
 v1.881 [better Playing] Echoes follow the pads. While Shapeshift plays alone, echoes, Looper and plug-ins on your voice take its tempo.
 v1.881 [new! Effects] Your hands sing too. Hold keys and Voice Effects sings them with your voice, or tunes you to them.
-v1.881 [new! Help] Small signs. First start shows what the corner on a button means: right-click it. Try it there, with the arrow, dials and hint line.
 v1.881 [new! Sound] Speakers. Draw your room, drag every speaker to where it stands and say what it is. Fortuan plays each its part on its own output and says what to move. In the Live menu.
 v1.881 [new Sound] Speakers start quiet. Nothing gets above -12 dB until you raise it, and a strong amplifier on a small speaker is held back.
 v1.881 [new! Mouse and keys] Your own steps in Tool Picker. One slot does up to 12 things in order, with one undo. Press Steps at a slot, or Watch me and do it once.

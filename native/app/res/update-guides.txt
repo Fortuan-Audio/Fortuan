@@ -15,6 +15,7 @@ click: Press Take soundcheck
 click: Switch on Listen along
 listen: It says when speakers sound different
 show: live.listenAlong
+
 == Small signs
 menu: Right-click a button with a corner
 click: Click a small arrow for its list
