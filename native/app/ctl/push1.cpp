@@ -83,16 +83,12 @@ uint8_t shade(uint8_t full, int s) {
 std::string bar(double n, bool bi) {
   if (!std::isfinite(n)) return "";
   n = std::clamp(n, 0.0, 1.0);
-  std::string s(8, kEmptyGlyph);
-  if (!bi) {
-    const int h = (int)std::lround(n * 16), f = h >> 1;
-    for (int i = 0; i < f; i++) s[i] = kFullGlyph;
-    if ((h & 1) && f < 8) s[f] = kHalfGlyph;
-    return s;
-  }
-  const int k = (int)std::lround(std::fabs(n - .5) * 8);
-  if (!k) { s[3] = kHalfGlyph; s[4] = kHalfGlyph; return s; }
-  for (int j = 0; j < k && j < 4; j++) s[n > .5 ? 4 + j : 3 - j] = kFullGlyph;
+  std::string s(8, ' ');
+  const int start = bi ? 4 : 0;
+  const int end = start + (int)std::lround(n * 8 - start);
+  // The Push's underscore stays low in the cell. Either side of centre has four cells.
+  if (bi && end == start) s.replace(3, 2, "__");
+  else std::fill(s.begin() + std::min(start, end), s.begin() + std::max(start, end), '_');
   return s;
 }
 

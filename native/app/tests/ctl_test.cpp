@@ -1149,7 +1149,14 @@ int main(int argc, char** argv) {
   check(has(lcd(p, 0), "Cutoff") && has(lcd(p, 3), "Pulsar") && has(lcd(p, 3), "1/2"),
         "device page: where you are, then the names (" + lcd(p, 3).substr(0, 40) + ")");
   check(lcd(p, 0).substr(9, 4) == "Reso" && lcd(p, 0).substr(17, 5) == "Drive", "cells at columns 0, 9, 17 (8 chars each)");
-  check(lcd(p, 2).find('\x05') != std::string::npos && lcd(p, 2).find('\x06') != std::string::npos, "bars use the Push glyphs 5 / 6");
+  const auto bars = lineMsg(m, 3);
+  const std::string quarter = "__      ";
+  check(lcd(p, 1).substr(0, 8) == "25 %    " && lcd(p, 2).substr(0, 8) == quarter &&
+        lcd(p, 2).substr(9, 8) == quarter && bars.size() == 77 && std::equal(quarter.begin(), quarter.end(), bars.begin() + 8),
+        "dial values stay above their low bars, and the bottom row goes to the Push");
+  check(p1::bar(0, false) == "        " && p1::bar(1, false) == "________", "a low bar fills from the left");
+  check(p1::bar(.25, true) == "  __    " && p1::bar(.5, true) == "   __   " && p1::bar(.75, true) == "    __  ",
+        "bipolar low bars show left, centre and right");
   check(p->pageNow() == pic::Note && has(raw(p, 0), "Synth 0"), "the first line: where you are (" + raw(p, 0) + ")");
   advance(1.6);  // the sign it starts with has gone
   size_t before = m.sent.size();

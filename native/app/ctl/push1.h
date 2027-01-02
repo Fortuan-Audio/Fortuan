@@ -49,7 +49,7 @@ constexpr uint8_t kWhite = 3, kPadGreen = 21, kPadRed = 5, kPadYellow = 13, kPad
 uint8_t colorOf(uint32_t rgb);       // nearest full colour of the palette for a track colour
 uint32_t rgbOf(uint8_t index);       // what a palette index looks like (the app's Push window)
 uint8_t shade(uint8_t full, int s);  // s 0 full, 1 medium, 2 dim, -1 pale (greys and specials unchanged)
-std::string bar(double norm, bool bipolar);  // 8 glyph cells: 5 full, 3 half, 6 empty
+std::string bar(double norm, bool bipolar);  // low bar across 8 display cells
 std::string shortName(const std::string& s, size_t w);
 std::string cells8(const std::vector<std::string>& c);   // 8 cells of 8 chars at columns 0, 9, 17, 26, ...
 std::string cells4(const std::vector<std::string>& c);   // 4 boxes of 17 chars
