@@ -273,7 +273,7 @@ msix:
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
-    - if: $SYSTEM == "bugs" || $SYSTEM == "installed"   # a watcher's run builds no package
+    - if: $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "tests"   # a check's run packs nothing
       when: never
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger"
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"
