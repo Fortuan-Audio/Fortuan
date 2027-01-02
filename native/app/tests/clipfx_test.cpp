@@ -802,6 +802,32 @@ void testApp() {
         for (auto& l : spectral::parseLayers(frame::Json::parse(fm::json::toText(back.clipValue(id).get("cd").get("sp"))), back.tracks[(size_t)bt].clips[(size_t)bc].buf).v) all = all && fs::exists(back.wavPath(l.buf));
         check(all && back.clipValue(id).get("cd").get("sp").get("ly").get("list").size() == 3, "Layers: their sounds are in the saved song");
       }
+      {  // Find Instrument: what was found is taken out of Other, and the layers still add up to the recording
+        const std::string rb = A->song()->tracks[(size_t)ti].clips[(size_t)ci].buf;
+        auto layers = [&] { return spectral::parseLayers(frame::Json::parse(fm::json::toText(A->song()->clipValue(id).get("cd").get("sp"))), rb); };
+        const spectral::Layers was = layers();
+        auto sound = [&](const spectral::Layer& l) { Buf b; readWav(A->song()->wavPath(l.buf), b); return b; };
+        const Buf other = sound(was.v[2]);
+        auto now = spectral::installedModel()->layerSound(id)(was.v[2].buf);
+        Buf fl = other;
+        for (auto& c : fl.ch) for (float& v : c) v *= .25f;
+        ai::StemPart whole = part("", 0, other);
+        whole.L = std::shared_ptr<const std::vector<float>>(now, &(*now)[0]);
+        whole.R = std::shared_ptr<const std::vector<float>>(now, &(*now)[1]);
+        check(R.app->ai()->bridge.addLayer(id, "other", whole, part("Flute", 0xff4cd6e0, fl), said), "Find Instrument takes it out: " + said);
+        A->song()->writeAudio(gOut + "/layers-find", err);
+        const spectral::Layers L2 = layers();
+        bool sum = L2.v.size() == 4 && L2.v[2].name == "Flute" && L2.v[3].key == "other";
+        if (sum) {
+          const Buf f2 = sound(L2.v[2]), o2 = sound(L2.v[3]);
+          for (size_t i = 0; i < other.ch[0].size(); i += 97) sum = sum && std::fabs(f2.ch[0][i] + o2.ch[0][i] - other.ch[0][i]) < 1e-4;
+        }
+        check(sum, "a layer of its own beside Other, and together they are what Other was");
+        check(!R.app->ai()->bridge.addLayer(id, "other", whole, part("Flute", 0xff4cd6e0, fl), said) && said.find("changed") != std::string::npos, "a layer that changed meanwhile is left alone: " + said);
+        A->undoRedo(false);
+        check(layers().v.size() == 3 && layers().v[2].buf == was.v[2].buf, "one undo brings Other back");
+        R.settle();
+      }
       R.win().closeLayer(R.win().topLayer());
       R.settle();
     }

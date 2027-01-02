@@ -60,12 +60,12 @@ using StepSay = std::function<void(int step, int steps, double part)>;
 // How a model runs; tests give a stand-in. keep: which of its stems are asked for (the instruments load only those)
 using ModelOpen = std::function<ModelRun(const StemModel&, const std::vector<bool>& keep, std::string& err)>;
 bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::vector<Audio>& out, const StepSay& say,
-              const std::atomic<bool>& cancel, std::string& err, std::vector<Found>* found = nullptr);
+              const std::atomic<bool>& cancel, std::string& err, std::vector<FoundPart>* found = nullptr);
 
 // The same in a program of its own. folder: an empty place for its files (made and taken away again).
 bool runSplitApart(const std::string& program, const std::string& folder, const SplitWant& w, const SplitFiles& f, const Audio& in,
                    std::vector<Audio>& out, const StepSay& say, const std::atomic<bool>& cancel, std::string& err,
-                   std::vector<Found>* found = nullptr);
+                   std::vector<FoundPart>* found = nullptr);
 // First thing in main(): true = this run is such a program and has done its work.
 bool splitChild(int argc, const char* const* argv, int& code);
 

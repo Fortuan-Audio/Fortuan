@@ -1871,7 +1871,7 @@ class FindView : public ListenPanel {
       return [this, v, found = r.found] { show(std::move(*v), found); };
     });
   }
-  void show(std::vector<Heard> v, const std::vector<Found>& found) {
+  void show(std::vector<Heard> v, const std::vector<FoundPart>& found) {
     drop();
     fParts = std::move(v);
     fFound = found;
@@ -1922,7 +1922,7 @@ class FindView : public ListenPanel {
   Button* fGo;
   View* fListen;
   std::vector<Button*> fTake;
-  std::vector<Found> fFound;
+  std::vector<FoundPart> fFound;
   bool fBusy = false;
   std::shared_ptr<std::atomic<bool>> fCancel = std::make_shared<std::atomic<bool>>(false);
 };

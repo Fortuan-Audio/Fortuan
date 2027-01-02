@@ -22,7 +22,7 @@ constexpr int kGuesses = 5;
 constexpr int kFindSamples = 861 * 512;  // what the model hears at once, at 44100 Hz: ten seconds
 // run: {"", the spectrum}, {"head", ints {instrument}} -> that instrument's mask. a: at most kFindSamples at 44100 Hz.
 // out: how each of the best sounds, best first; found: which they are and the share of the marked sound they explain (0..1)
-bool findInstruments(const ModelRun& run, const Audio& a, const Mark& mark, std::vector<Audio>& out, std::vector<Found>& found,
+bool findInstruments(const ModelRun& run, const Audio& a, const Mark& mark, std::vector<Audio>& out, std::vector<FoundPart>& found,
                      const std::function<void(double)>& p, const std::atomic<bool>& cancel, std::string& err);
 
 // where the ten seconds begin for a mark in a sound of `len` seconds

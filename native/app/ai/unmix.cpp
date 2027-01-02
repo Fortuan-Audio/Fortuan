@@ -274,7 +274,7 @@ bool layFission(const std::string& dir, std::string& err) {
 }
 
 bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::vector<Audio>& out, const StepSay& say,
-              const std::atomic<bool>& cancel, std::string& err, std::vector<Found>* found) {
+              const std::atomic<bool>& cancel, std::string& err, std::vector<FoundPart>* found) {
   // one model over `a`: only one is in memory at a time
   auto run = [&](const StemModel& m, const Audio& a, const std::vector<bool>& keep, std::vector<Audio>& o, double step,
                  const std::function<void(double)>& p) {
@@ -287,7 +287,7 @@ bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::v
   if (!top) { err = "unknown model " + w.key; return false; }
   if (top->finds) {
     const ModelRun r = open(*top, {}, err);
-    std::vector<Found> f;
+    std::vector<FoundPart> f;
     return r && findInstruments(r, in, w.mark, out, found ? *found : f, [&](double p) { say(0, 1, p); }, cancel, err);
   }
   if (w.key != "um") return run(*top, in, w.keep, out, top->wind ? .5 : .75, [&](double f) { say(0, 1, f); });
@@ -318,7 +318,7 @@ bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::v
 // ---- beside the app
 bool runSplitApart(const std::string& program, const std::string& folder, const SplitWant& w, const SplitFiles& f, const Audio& in,
                    std::vector<Audio>& out, const StepSay& say, const std::atomic<bool>& cancel, std::string& err,
-                   std::vector<Found>* found) {
+                   std::vector<FoundPart>* found) {
   const fs::path dir = P(folder);
   std::error_code ec;
   for (auto& e : fs::directory_iterator(dir.parent_path(), ec)) {  // what a run that never ended left behind, a day or more ago
@@ -481,7 +481,7 @@ int splitWork(const std::string& folder) {
     };
   };
   std::vector<Audio> out;
-  std::vector<Found> found;
+  std::vector<FoundPart> found;
   const std::atomic<bool> never{false};
   std::set_new_handler([] {  // no memory left (the browser build has no exceptions)
     std::fputs("error not enough memory. Close other programs, or pick Fast\n", stdout);

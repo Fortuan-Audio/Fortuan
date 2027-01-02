@@ -80,7 +80,7 @@ double findFrom(const Mark& m, double len) {
   return std::clamp((m.t0 + m.t1 - all) / 2, 0.0, std::max(0.0, len - all));
 }
 
-bool findInstruments(const ModelRun& run, const Audio& a, const Mark& mark, std::vector<Audio>& out, std::vector<Found>& found,
+bool findInstruments(const ModelRun& run, const Audio& a, const Mark& mark, std::vector<Audio>& out, std::vector<FoundPart>& found,
                      const std::function<void(double)>& p, const std::atomic<bool>& cancel, std::string& err) {
   const StemModel& m = *stemModel("find");
   const Stft S(m.nfft, m.hop, m.L);
@@ -106,7 +106,7 @@ bool findInstruments(const ModelRun& run, const Audio& a, const Mark& mark, std:
   if (all < 1e-6) { err = "nothing sounds in the marked area"; return false; }
 
   const Tensor spec = packSpectrum(xr, xi, S.F, S.T);
-  struct Best { Found f; std::vector<float> re, im; };
+  struct Best { FoundPart f; std::vector<float> re, im; };
   std::vector<Best> best;
   Tensor head;
   head.shape = {1};

@@ -47,7 +47,7 @@ const std::vector<StemModel>& stemModels();  // in the drop-down's order
 const StemModel* stemModel(const std::string& key);  // also those that only work inside Unmix
 
 struct Mark { double t0 = 0, t1 = 0, f0 = 20, f1 = 20000; };  // seconds of the sound, Hz
-struct Found { std::string key, name; double share = 0; };    // an instrument and how much of the marked sound it explains, 0..1
+struct FoundPart { std::string key, name; double share = 0; };    // an instrument and how much of the marked sound it explains, 0..1
 
 struct SplitWant {
   std::string key = "um";
@@ -67,7 +67,7 @@ struct SplitResult {
   std::vector<Audio> stems;      // one per model stem (empty Audio where not kept)
   std::vector<std::string> names;
   double seconds = 0;            // how long the split took
-  std::vector<Found> found;      // find: what each of the stems is
+  std::vector<FoundPart> found;      // find: what each of the stems is
 };
 
 // The model step for tests and the real thing: takes a chunk's inputs, returns the outputs (named like the graph's).
