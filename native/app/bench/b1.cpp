@@ -391,7 +391,7 @@ std::string B1Runner::reportDir() {
 }
 
 void B1Runner::start(const std::string& sizes, bool trace, bool quitAfter) {
-  if (fRunning) return;
+  if (fRunning || fApp.arrangement()->held()) return;
   ui::Window& w = fApp.ui();
   std::string dir = songDir();
   if (dir.empty()) { w.notify("Benchmark songs not found (bench-B1-*.421 next to the app)", 3); if (quitAfter) fApp.host().quit(); return; }

@@ -12,6 +12,8 @@
 #include "ai/ai.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
+#include "core/rehearsal.h"
+#include "core/set_list.h"
 #include "ctl/controllers.h"
 #include "ctl/hub.h"
 #include "frame/frame.h"
@@ -40,6 +42,11 @@ std::vector<Check> checksOf(AppCore& app) {
   v.push_back({"Controllers", on == 0 ? std::string("none") : on == 1 ? first : first + " and " + std::to_string(on - 1) + " more", on > 0});
   const size_t missing = app.missingSounds().size();
   v.push_back({"Samples", missing ? std::to_string(missing) + " missing" : "all here", missing == 0});
+  if (const SetList& set = app.setList(); !set.songs().empty()) {  // core/rehearsal.h
+    bool fine = true;
+    const std::string was = rehearse::Run::last(app, set.names()[(size_t)set.set()], fine);
+    if (!was.empty()) v.push_back({"Rehearsal", was, fine});
+  }
   const auto power = app.energy().power();
   const bool battery = power.battery == 1;
   v.push_back({"Power", !battery ? std::string(power.battery == 0 ? "plugged in" : "–") : power.percent >= 0 ? "on battery, " + std::to_string(power.percent) + " %" : "on battery", !battery});

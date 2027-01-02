@@ -54,6 +54,8 @@ What you send in the app or on the feedback page is kept with the day and time a
 
 Settings > Developer > "Record what I do" (off unless you switch it on) keeps a log of presses, keys, commands and edits with their new values, messages, slow pictures and sound gaps in Fortuan's settings folder, 40 MB at most. It is never sent. What you type, names of songs, tracks and clips, and sound are not in it.
 
+Settings > General > "Keep last 30 seconds before a fault" (on unless you switch it off) keeps the same kind of lines, but only the last half minute, and writes them down in the settings folder when Fortuan crashes, freezes, a plug-in stops or the sound has a gap. The last 20 are kept; Help > Last Faults shows them. They are never sent.
+
 Screenshots are kept for 180 days and crash reports for a year at most, then they are deleted. Only the makers of Fortuan can see them.
 What was shared from playing is kept as counts with the day only, the newest 50,000 parcels. It can't be traced to you, so it can't be taken back one by one.
 An email or name is deleted after a year. You can take an answer back right after sending it, in the app and on the page; later, open an issue with its words and the day.

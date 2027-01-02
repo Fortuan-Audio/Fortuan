@@ -572,9 +572,9 @@ int main(int argc, char** argv) {
 #ifndef _WIN32  // the use log is not built for Windows (crash/use_log.cpp)
   {  // ---- the use log: off until it is switched on, then what is done here stands in it
     const std::string dir = feedback::useFolder(*app);
-    check(!use::on() && !fs::exists(dir), "the use log is off");
+    check(!use::isLog() && !fs::exists(dir), "the use log is off");
     prefs.set("developer.useLog", frame::Json(true));
-    check(use::on(), "and on at once");
+    check(use::isLog(), "and on at once");
     app->ui().notify("Could not save the song", 3);
     click(b);
     settle(0.4);
@@ -587,14 +587,14 @@ int main(int argc, char** argv) {
     app->pointer({PointerEvent::Move, 650, 430});
     app->pointer({PointerEvent::Up, 650, 430});
     prefs.set("developer.useLog", frame::Json(false));
-    check(!use::on(), "off again at once");
+    check(!use::isLog(), "off again at once");
     std::string s;
     for (auto& e : fs::directory_iterator(dir)) { std::ifstream f(e.path(), std::ios::binary); s.append((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); }
     for (const char* w : {" start Fortuan ", " state ", " says 3 Could not save", " press left ", " do command transport.metronome", " type keys x2", " drag 600,400 to 650,430", " end closed"}) check(s.find(w) != std::string::npos, std::string("in the use log:") + w);
     check(s.find("secret") == std::string::npos, "never what is typed");
     std::ofstream(dir + "/on") << "";
     feedback::installUse(*app);
-    check(use::on() && prefs.flag("developer.useLog") && !fs::exists(dir + "/on"), "a file named on switches it on, once");
+    check(use::isLog() && prefs.flag("developer.useLog") && !fs::exists(dir + "/on"), "a file named on switches it on, once");
     prefs.set("developer.useLog", frame::Json(false));
     std::printf("%s\n", s.substr(std::min<size_t>(s.size(), 64)).c_str());
   }

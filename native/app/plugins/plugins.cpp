@@ -217,7 +217,10 @@ PluginHost::PluginHost(song::Engine& e, std::string dir) : fE(e), fDir(std::move
       ss << s.rdbuf();
       bool ok = false;
       const Json j = Json::parse(ss.str(), &ok);
-      if (ok) for (auto& kv : j.o) fRan[kv.first] = {kv.second.getNum("s"), kv.second.getNum("load"), kv.second.get("v")};
+      if (ok) for (auto& kv : j.o) {
+        Ran& r = fRan[kv.first] = {kv.second.getNum("s"), kv.second.getNum("load"), kv.second.get("v")};
+        if (const Json* d = kv.second.find("days")) for (auto& [day, x] : d->o) if (x.a.size() > 1) r.days[std::atoll(day.c_str())] = {(int)x.a[0].num(), x.a[1].num()};
+      }
     }
     tellStops(false);
   }
@@ -358,12 +361,29 @@ int PluginHost::stops(const std::string& path, const std::string& uid) const {
   return (int)std::count_if(it->second.begin(), it->second.end(), [since = today() - kStopDays](int64_t t) { return t > since; });
 }
 
+PluginHost::Health PluginHost::health(const std::string& path, const std::string& uid) const {
+  Health h;
+  h.stops = stops(path, uid);
+  if (const auto it = fRan.find(path + "|" + uid); it != fRan.end())
+    for (auto& [day, d] : it->second.days)
+      if (day * 86400 > today() - kStopDays) { h.late += d.late; h.worst = std::max(h.worst, d.worst); }
+  return h;
+}
+
+std::string PluginHost::healthText(const Health& h) {
+  const auto times = [](int n) { return n == 1 ? std::string("once") : std::to_string(n) + " times"; };
+  std::string s;
+  if (h.stops) s = "stopped " + times(h.stops);
+  if (h.late) s += (s.empty() ? "" : " \xC2\xB7 ") + std::string("late ") + times(h.late);
+  return s;
+}
+
 void PluginHost::stopped(const std::string& file) {
   if (file.empty() || file == "|") return;
   auto& v = fStops[file];
   v.push_back(today());
   if (v.size() > 50) v.erase(v.begin());
-  if (fRan.erase(file)) ran({});  // it has to prove itself again
+  if (const auto it = fRan.find(file); it != fRan.end()) { it->second.sec = it->second.load = 0; ran({}); }  // it has to prove itself again
   tellStops(true);
 }
 
@@ -386,6 +406,11 @@ void PluginHost::ran(const Json& list) {
     if (f && f->version != r.version) r = {0, 0, f->version};
     r.sec = std::min(r.sec + x.getNum("s"), 1e6);
     r.load += (x.getNum("load") - r.load) * (r.load > 0 ? 0.2 : 1);  // (one busy minute does not make it heavy)
+    const int64_t day = today() / 86400;
+    Day& d = r.days[day];
+    d.late += (int)x.getNum("late");
+    d.worst = std::max(d.worst, x.getNum("worst"));
+    r.days.erase(r.days.begin(), r.days.lower_bound(day - 30));
   }
   tellRooms();
   if (fDir.empty()) return;
@@ -395,6 +420,14 @@ void PluginHost::ran(const Json& list) {
     o.set("s", Json(std::round(r.sec)));
     o.set("load", Json(std::round(r.load * 1000) / 1000));
     o.set("v", Json(r.version));
+    Json days = Json::object();
+    for (auto& [day, d] : r.days) {
+      Json x = Json::array();
+      x.a.push_back(Json((double)d.late));
+      x.a.push_back(Json(std::round(d.worst * 100) / 100));
+      days.set(std::to_string(day), std::move(x));
+    }
+    o.set("days", std::move(days));
     j.set(file, std::move(o));
   }
   writeJson(fDir + "/plug-ran.json", j);
@@ -1827,6 +1860,7 @@ void windowLine(SkCanvas* c, const Ctx& x, const SkRect& b) {
 
 class Row : public View {  // one line of the list: name, small text on the right, optional button
  public:
+  int trouble = 0;  // 1: late, 2: it stopped. Its dot says so in the theme's colours
   Row(const std::string& name, const std::string& right, SkColor dot) : fDot(dot) {
     row().alignItems(1).height(30).padding(0, 8).gap(8);
     auto* n = add<Label>(name, 2, Label::Ink);
@@ -1837,7 +1871,7 @@ class Row : public View {  // one line of the list: name, small text on the righ
     SkPaint p;
     p.setAntiAlias(true);
     if (hovered()) { p.setColor(withAlpha(x.th.ink, 0.06f)); c->drawRRect(SkRRect::MakeRectXY(bounds(), ui::ctlCorner(4), ui::ctlCorner(4)), p); }
-    if (fDot) { p.setColor(fDot); c->drawCircle(3, bounds().centerY(), 2.5f, p); }
+    if (fDot || trouble) { p.setColor(trouble == 2 ? x.th.over : trouble ? x.th.warn : fDot); c->drawCircle(3, bounds().centerY(), 2.5f, p); }
   }
 
  private:
@@ -1909,15 +1943,29 @@ void PluginsWindow::rebuild(const std::vector<Loaded>& loaded, const std::string
     auto* b = r->add<Button>("Open", [this, x] { if (onOpen) onOpen(x); });
     b->tip = "Its parameters, presets and Remote Controls";
   }
+  // the ones that stopped or came late, worst first: to replace or freeze before they spoil a set
+  std::vector<std::pair<PluginHost::Health, const Found*>> poor;
+  for (auto& p : L.plugins) if (const auto h = fH.health(p.path, p.uid); h.poor()) poor.push_back({h, &p});
+  std::stable_sort(poor.begin(), poor.end(), [](auto& a, auto& b) { return std::pair(a.first.stops, a.first.late) > std::pair(b.first.stops, b.first.late); });
+  if (!poor.empty()) c->add<Label>("Trouble in last 30 days", 1, Label::Lab, 600);
+  for (auto& [h, p] : poor) {
+    auto* r = c->add<Row>(p->name, PluginHost::healthText(h), 0);
+    r->trouble = h.stops ? 2 : 1;
+    r->tip = h.stops ? "It ended while you worked. It runs on its own now" : "It needed longer than a block now and then. A larger buffer or freezing its track helps";
+  }
   c->add<Label>("Found on this computer", 1, Label::Lab, 600);
   for (auto& p : L.plugins) {
     std::string kind = std::string(formatName(formatOf(p.path))) + "  \xC2\xB7  " + (p.inst ? "instrument" : "effect");
     if (p.ara) kind += " \xC2\xB7 ARA";
     if (forWindows(p.path)) kind += " \xC2\xB7 Windows, a test";
-    const int stops = fH.stops(p.path, p.uid);
-    if (stops) kind += " \xC2\xB7 stopped " + std::string(stops == 1 ? "once" : std::to_string(stops) + " times");
+    const PluginHost::Health health = fH.health(p.path, p.uid);
+    const int stops = health.stops;
+    if (health.poor()) kind += " \xC2\xB7 " + PluginHost::healthText(health);
     auto* r = c->add<Row>(p.name, p.vendor + "  \xC2\xB7  " + kind, forWindows(p.path) ? 0xfff2c94c : p.inst ? 0xff5f8fd8 : 0xff9a7bd0);  // colour: the yellow mark of a test, the same in every theme
-    r->tip = stops ? p.path + "\nStopped before: runs on its own" : p.path;
+    r->tip = p.path;
+    if (stops) r->tip += "\nStopped before: runs on its own";
+    if (health.late) r->tip += "\nLate: left out of " + std::to_string(health.late) + (health.late == 1 ? " block" : " blocks") + " in 30 days, so the song went on without it";
+    if (health.worst > 0) r->tip += "\nSlowest block: " + std::to_string((int)std::lround(health.worst * 100)) + " % of its time";
     if (onAdd && !fH.safeMode())
       r->add<Button>("Add", [this, p] { if (onAdd) onAdd(p); })->tip = p.inst ? "A new track with " + p.name : p.name + " on the selected track";
   }

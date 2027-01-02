@@ -86,6 +86,7 @@ class AppCore {
   // the toolkit test screens (widget gallery, shapes test): set only by the test programs (core/ui/test_screens.cpp,
   // CMake fn_testscreens); the app itself is built without them (Ilja 21 Dec 2026)
   static ui::Gallery (*testScreens)(ui::Window& w, int shapes);
+  static inline bool rehearses = false;  // the program of core/rehearsal.h: as the tests open it, and the plug-ins are known
   ~AppCore();
   static bool usesProjectKey(const song::Song& s, bool keyEdit = false);
 
@@ -409,6 +410,9 @@ class AppCore {
   void togetherPlugs();                // a scan found other plug-ins
   bool togetherHolds(std::function<void()> then);  // unsent changes: "Send changes first?"
   std::unique_ptr<SetList> fSet;
+  song::StageLock fLock;               // core/stage_lock.cpp
+  bool fHand = false;                  // a press of the mouse or a key is being worked on
+  void wireStageLock();
   // a song of the set list, on screen: read already (own), waiting in a tab, or now = the engine plays it
   void showSetSong(std::unique_ptr<song::Song> own, const song::Song* tab, const ui::ArrangeScreen::Adopted* now);
   bool openSetSong(const std::string& path, std::unique_ptr<song::Song> own, std::string& err);

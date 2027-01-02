@@ -46,9 +46,22 @@ static size_t count(const std::string& s, const std::string& w) { size_t n = 0; 
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
-  check(!use::begin("x", "y") && !use::on(), "not on Windows yet: it stays off and says so");
+  {  // the same lines on Windows: written, read back after the end, and the half minute before a fault
+    const std::string dir = (fs::temp_directory_path() / ("use-log-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+    check(use::beginBox(dir, "Fortuan 9.9") && use::on() && !use::isLog(), "the black box starts");
+    use::line("press", "left 1,2 Mute");
+    std::ifstream f(use::keep("sound gap"), std::ios::binary);
+    const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    f.close();
+    check(has(s, "press left 1,2 Mute\n") && has(s, "Fortuan 9.9"), "a fault keeps what came before it");
+    use::end();
+    check(has(read(fs::path(dir) / "now.use").text, " end closed\n"), "closed");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+  }
   return gBad;
 #else
+  if (argc > 2 && !std::strcmp(argv[1], "--second")) return use::beginBox(argv[2], "second") ? 1 : 0;
   const std::string dir = (fs::temp_directory_path() / ("use-log-" + std::to_string(getpid()))).string();
   use::line("press", "nothing");  // off: no file, no crash
   check(!use::on() && !fs::exists(dir), "off: nothing is written");
@@ -117,6 +130,41 @@ int main(int argc, char** argv) {
     per("one Busy (two a picture)", 200000, [](int) { const use::Busy b("drawing"); });
     per("a line", 150, [](int) { use::line("press", "left 100,200 Mute < track header < arrangement"); });
   }
+  use::end();
+  // ---- the black box: one small file, and a text for each fault
+  const std::string box = dir + "/box";
+  const auto texts = [&](const char* w) { std::vector<std::string> v; for (auto& e : fs::directory_iterator(box)) if (has(e.path().filename().string(), w)) v.push_back(e.path().string()); std::sort(v.begin(), v.end()); return v; };
+  const auto textOf = [](const std::string& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+  check(use::beginBox(box, "Fortuan 9.9 box") && use::on() && !use::isLog(), "the black box starts");
+  check(texts(".txt").empty(), "nothing went wrong yet: no text");
+  for (int i = 0; i < 2000; ++i) { use::line("press", "left 100," + std::to_string(i) + " " + std::string(150, 'x')); if (i % 180 == 0) usleep(1000000); }
+  check(fs::file_size(box + "/now.use") == use::kBox, "it stays one small file (" + std::to_string(use::kBox / 1024) + " KB) however much is done");
+  const std::string one = use::keep("sound gap"), two = use::keep("sound gap");
+  std::string t = one.empty() ? "" : textOf(one);
+  check(!one.empty() && two.empty() && has(t, "press left 100,1999 ") && has(t, "fault sound gap") && has(t, "Fortuan 9.9 box"), "a fault: what came before it is kept, the same fault once a minute");
+  check(t.size() > 4000 && !has(t, "press left 100,0 "), "not everything, the last stretch");
+  use::end();
+  use::beginBox(box, "after a clean end");
+  check(texts("crash").empty(), "closed as it should: nothing is kept");
+  use::end();
+  if (const pid_t kid = fork(); kid == 0) {
+    use::beginBox(box, "Fortuan that crashes");
+    use::line("press", "the last thing before it");
+    const use::Busy b("a press");
+    raise(SIGKILL);
+  } else { int s; waitpid(kid, &s, 0); }
+  use::beginBox(box, "the next start");
+  const auto crashed = texts("crash");
+  t = crashed.empty() ? "" : textOf(crashed[0]);
+  check(crashed.size() == 1 && has(t, "press the last thing before it\n") && has(t, "Fortuan that crashes") && has(t, "did not finish"), "after a crash the next start keeps what came before it");
+  {  // another Fortuan while this one runs: it gets no box and takes nothing away
+    std::fflush(stdout);
+    const std::string cmd = std::string(argv[0]) + " --second " + box;
+    check(std::system(cmd.c_str()) == 0 && texts("crash").size() == 1, "a second Fortuan leaves the box of the first alone");
+  }
+  for (int i = 0; i < 40; ++i) std::ofstream(box + "/20000101-0000" + std::to_string(10 + i) + "-sound-gap.txt") << "old";
+  check(!use::keep("frozen").empty() && (int)texts(".txt").size() == use::kKept && texts("crash").size() == 1, "never more than " + std::to_string(use::kKept) + " texts, and the crash stays longest");
+  check(use::begin(dir, "the whole log") && use::isLog(), "the whole log takes over");
   use::end();
   fs::remove_all(dir);
   std::printf("use log: %d checks, %d failed\n", gAll, gBad);

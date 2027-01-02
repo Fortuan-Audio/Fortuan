@@ -140,7 +140,7 @@ target_include_directories(fn_monocypher PUBLIC "${_mono}/src" "${_mono}/src/opt
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt" _update_key REGEX "^[A-Za-z0-9+/]+=*$")
 
 add_library(fn_core STATIC
-  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
+  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/rehearsal.cpp core/stage_lock.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
   core/sound_page.cpp core/sound_rank.cpp core/sound_own.cpp core/sound_use.cpp
   core/sound_page.cpp
   core/preset_sounds.cpp
@@ -500,7 +500,7 @@ if(WIN32)
 endif()  # task NGP7: the last parity commands
 target_sources(fn_core PRIVATE setup/items.cpp setup/pics.cpp setup/example.cpp setup/setup.cpp setup/stage.cpp)  # the setup of a new app, and "Set up again"
 target_sources(fn_core PRIVATE lessons/lessons.cpp lessons/guide.cpp lessons/pics.cpp lessons/hand.cpp lessons/places.cpp lessons/first_steps.cpp lessons/more_steps.cpp lessons/film_steps.cpp lessons/help_menu.cpp lessons/help_ways.cpp lessons/path.cpp lessons/habits.cpp lessons/report.cpp lessons/coming.cpp lessons/find.cpp)  # Tutorials and the ? menu
-target_sources(fn_core PRIVATE core/ui/text_area.cpp core/daily_run.cpp feedback/feedback.cpp feedback/window.cpp feedback/screenshot.cpp feedback/crash_window.cpp feedback/trouble.cpp share/learned.cpp share/window.cpp feedback/use.cpp crash/use_log.cpp crash/crash.cpp)  # Feedback: the window beside ?, its screenshot; crash reports
+target_sources(fn_core PRIVATE core/ui/text_area.cpp core/daily_run.cpp feedback/feedback.cpp feedback/window.cpp feedback/screenshot.cpp feedback/crash_window.cpp feedback/trouble.cpp feedback/faults.cpp share/learned.cpp share/window.cpp feedback/use.cpp crash/use_log.cpp crash/crash.cpp)  # Feedback: the window beside ?, its screenshot; crash reports
 target_sources(fn_core PRIVATE cloud/place.cpp cloud/keeper.cpp cloud/cloud.cpp cloud/window.cpp)  # songs in the user's own cloud
 target_sources(fn_core PRIVATE together/parts.cpp together/folder.cpp together/together.cpp together/sound.cpp together/outside.cpp together/have.cpp together/window.cpp)  # one song, several people
 target_sources(fn_core PRIVATE tidy/tidy.cpp tidy/window.cpp)  # Clean Up Project (docs/native-ui/tidy.md)
@@ -871,6 +871,8 @@ if(NOT EMSCRIPTEN)
   endif()
   add_executable(fortuan_native_live_screen_test tests/live_screen_test.cpp)
   target_link_libraries(fortuan_native_live_screen_test PRIVATE fn_core)
+  add_executable(fortuan_native_stage_lock_test tests/stage_lock_test.cpp)
+  target_link_libraries(fortuan_native_stage_lock_test PRIVATE fn_core)
   # the set list: the window, the next song beside the one that plays, the change, in the whole app
   add_executable(fortuan_native_saved_songs_test tests/saved_songs_test.cpp)  # songs that must not get lost
   target_link_libraries(fortuan_native_saved_songs_test PRIVATE fn_core)
@@ -879,6 +881,10 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(fortuan_native_set_list_test PRIVATE fn_engine_check)
   else()
     target_link_libraries(fortuan_native_set_list_test PRIVATE fn_core)
+  endif()
+  if(FN_ENGINE)  # the set played beforehand, by a program beside the app
+    add_executable(fortuan_native_rehearsal_test tests/rehearsal_test.cpp)
+    target_link_libraries(fortuan_native_rehearsal_test PRIVATE fn_engine_check)
   endif()
   # room correction: the window, a sweep at two spots over the null device's cable, what the engine is told
   add_executable(fortuan_native_room_test tests/room_test.cpp)
@@ -1262,6 +1268,10 @@ if(NOT EMSCRIPTEN)
   add_test(NAME overview COMMAND fortuan_native_overview_test --out ${CMAKE_BINARY_DIR}/overview-out)
   add_test(NAME master COMMAND fortuan_native_master_test --out ${CMAKE_BINARY_DIR}/master-out)
   add_test(NAME crash COMMAND fortuan_native_crash_test --out ${CMAKE_BINARY_DIR}/crash-out)
+  add_test(NAME stage_lock COMMAND fortuan_native_stage_lock_test --out ${CMAKE_BINARY_DIR}/stage-lock-out)
+  if(TARGET fortuan_native_rehearsal_test)
+    add_test(NAME rehearsal COMMAND fortuan_native_rehearsal_test --out ${CMAKE_BINARY_DIR}/rehearsal-out)
+  endif()
   add_test(NAME use_log COMMAND fortuan_native_use_log_test)
   add_test(NAME cloud COMMAND fortuan_native_cloud_test --out ${CMAKE_BINARY_DIR}/cloud-out)
   add_test(NAME together COMMAND fortuan_native_together_test --out ${CMAKE_BINARY_DIR}/together-out)

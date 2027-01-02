@@ -12,6 +12,7 @@
 #include "arrange/live_row.h"
 #include "arrange/loop_hand.h"
 #include "core/app_core.h"
+#include "core/rehearsal.h"
 #include "core/set_list.h"
 #include "core/ui/face_button.h"
 #include "core/ui/widgets.h"
@@ -256,6 +257,8 @@ class SetSheet : public rest::Sheet {
     f->row().alignItems(1).gap(8);
     fSay = f->add<ui::Label>("", 1, ui::Label::Lab);
     fSay->lines(1).grow().shrink(1);
+    fTry = f->add<ui::FaceButton>(ui::FaceButton::Key, "", "Rehearse…", [this] { fA.frame().cmds.run("set.rehearse"); });
+    fTry->tip = "Before the show: plays the set silently with random presses and says what may go wrong";
     fLast = f->add<ui::FaceButton>(ui::FaceButton::Key, "", "Last song", [this] { fA.frame().cmds.run("set.prev"); });
     fNext = f->add<ui::FaceButton>(ui::FaceButton::Key, "", "Next song", [this] { fA.frame().cmds.run("set.next"); });
     fNext->tip = "While Live plays it waits for the next bar, like a part. Press again: it does not change. Key: Shift+N";
@@ -271,6 +274,7 @@ class SetSheet : public rest::Sheet {
     fView->sync();
     const bool live = fA.arrangement()->livePlay().on();
     const int n = (int)S.songs().size();
+    fTry->setEnabled(n > 0);
     fNext->setEnabled(n > 0);
     fLast->setEnabled(n > 0 && S.now() > 0);
     fSay->setText(!n ? "" : !live ? "Switch Live on: then the next song takes over without a gap" : S.now() < 0 ? "The song on screen is not in this set" : S.next() < 0 ? "This is last song" : "");
@@ -301,7 +305,7 @@ class SetSheet : public rest::Sheet {
     ui::openMenu(fA.ui(), std::move(v), {r.left(), r.bottom() + 2}, this);
   }
   AppCore& fA;
-  ui::FaceButton *fName = nullptr, *fThis = nullptr, *fLast = nullptr, *fNext = nullptr;
+  ui::FaceButton *fName = nullptr, *fThis = nullptr, *fTry = nullptr, *fLast = nullptr, *fNext = nullptr;
   ui::ScrollView* fScroll = nullptr;
   SetView* fView = nullptr;
   ui::Label* fSay = nullptr;

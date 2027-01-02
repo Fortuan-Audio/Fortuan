@@ -214,6 +214,9 @@
      "icon": "plug",
      "name": "Your plug-ins",
      "sub": "VST3, CLAP, LV2, with ARA",
+     "list": [
+      "Health: stops, late answers, slowest block"
+     ],
      "code": [
       "native/engine/plug",
       "native/host"
@@ -464,6 +467,10 @@
      "icon": "music",
      "name": "Live follows you",
      "sub": "play a part, the band goes there",
+     "list": [
+      "Stage lock: nothing stops a set by accident",
+      "Rehearsal: the set played beforehand, with random presses"
+     ],
      "about": false,
      "code": [
       "native/app/song/part_ear.h",
@@ -669,6 +676,9 @@
      "icon": "chat",
      "name": "Feedback",
      "sub": "reports to the makers",
+     "list": [
+      "Last faults: 30 seconds before each, kept here"
+     ],
      "code": [
       "native/app/feedback",
       "native/app/crash",

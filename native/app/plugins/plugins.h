@@ -138,6 +138,11 @@ class PluginHost {
   // are, the rest are new (<settings>/plug-ran.json; a new version of a plug-in is new again). The engine asks for it when it loads one
   static constexpr double kProvenSec = 1800, kHeavy = 0.15;  // of the time a block has
   int stops(const std::string& path, const std::string& uid) const;
+  // how it did in the last 30 days of playing: times it stopped, blocks it was left out of because its answer came too late, and its
+  // slowest block as a share of the time a block has (1 = all of it)
+  struct Health { int stops = 0, late = 0; double worst = 0; bool poor() const { return stops > 0 || late > 0; } };
+  Health health(const std::string& path, const std::string& uid) const;
+  static std::string healthText(const Health& h);  // "stopped twice · late 12 times"; "" = nothing to say
 
   // ARA (Melodyne...): the first ARA plug-in on an audio track plays its clips (the song's scene marks it)
   void setAraClips(bool on);
@@ -223,7 +228,8 @@ class PluginHost {
   std::map<std::string, std::vector<int64_t>> fStops;  // path|uid -> when it stopped (seconds)
   void stopped(const std::string& file);
   void tellStops(bool save);
-  struct Ran { double sec = 0, load = 0; std::string version; };
+  struct Day { int late = 0; double worst = 0; };
+  struct Ran { double sec = 0, load = 0; std::string version; std::map<int64_t, Day> days = {}; };  // days since 1970
   std::map<std::string, Ran> fRan;           // path|uid -> how long it has played since it last stopped, how heavy it is
   void ran(const Json& list);
   void tellRooms();

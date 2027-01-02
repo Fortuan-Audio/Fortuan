@@ -190,6 +190,9 @@ public:
     mutable std::atomic<int> lat{0};                   // its latency as last seen: asked for by the audio thread
     std::atomic<uint64_t> blocks{0}; std::atomic<int64_t> lastNs{0};
     std::atomic<int64_t> ranUs{0}; std::atomic<float> heavy{0};   // since the last apartRan(); heavy: the share of a block it takes
+    std::atomic<int> late{0}; std::atomic<float> worst{0};        // the same: blocks it was left out of, and the longest one as a share of its time
+    void tookLong(int64_t ns, int frames, double rate) { const float w = (float)(ns * rate / (1e9 * frames)); if (w > worst.load(std::memory_order_relaxed)) worst.store(w, std::memory_order_relaxed); }
+    bool settled() const { return blocks.load(std::memory_order_relaxed) >= 100; }   // the first blocks after it was loaded are slow in most plug-ins
     int64_t tail = 0;
     bool maps[130] = {}; int fingers = 0; std::vector<std::pair<uint32_t, int>> canMod; mutable std::mutex modM;   // modM: canMod, nothing is called under it
     // audio thread
@@ -309,9 +312,11 @@ public:
             if (sh->ack.load(std::memory_order_acquire) != was) { if ((int64_t)nowNs() - sentAt > kHungNs) proc->end("does not answer");
                 for (int k = 0; k < noteCount && nKept < kNotes; k++) if (!notes[k].on || nKept < kNotes / 2) { kept[nKept] = notes[k]; kept[nKept++].offset = 0; }   // or a key would hang: the ends of notes always
                 took = true;
+                if (!c.offline && settled()) late.fetch_add(1, std::memory_order_relaxed);
                 return false;
             }
             pending = false;
+            if (!c.offline && settled()) tookLong((int64_t)nowNs() - sentAt, frames, c.sampleRate);
         }
         if (prioSet < 0 || c.offline != wasOffline) { wasOffline = c.offline; prioSet = sys::urgency(c.offline); sh->prio = prioSet; }
         inCh = std::min(inCh, kCh); const int oc = std::min(outCh, kCh);
@@ -338,14 +343,16 @@ public:
             if (dead()) return false;
             const int64_t now = (int64_t)nowNs();
             if (now < look) { for (int i = 0; i < 8; i++) sys::pause(); continue; }
-            if (now >= until) { pending = true; return false; }
+            if (now >= until) { pending = true; if (!c.offline && settled()) late.fetch_add(1, std::memory_order_relaxed); return false; }
             sh->asleep = 1;
             if (sh->ack.load() == a) line->mem.wait(sh->ack, a, until - now, 1);
             sh->asleep = 0;
         }
-        usual += ((int64_t)nowNs() - sentAt - usual) / 8;
+        const int64_t tookNs = (int64_t)nowNs() - sentAt;
+        usual += (tookNs - usual) / 8;
         if (!c.offline) {
             const double blockNs = 1e9 * frames / std::max(1.0, c.sampleRate);
+            if (settled()) tookLong(tookNs, frames, c.sampleRate);
             ranUs.fetch_add((int64_t)(blockNs / 1000), std::memory_order_relaxed); heavy.store((float)(usual / blockNs), std::memory_order_relaxed);
         }
         if (dead()) return false;
@@ -805,14 +812,15 @@ int apartGroup(uint32_t device) {
 }
 std::string apartRan() {
     std::vector<std::shared_ptr<Proc>> all; { std::lock_guard<std::mutex> g(gProcM); for (auto& kv : gProcs) if (auto p = kv.second.lock()) all.push_back(std::move(p)); }
-    struct R { double s = 0, load = 0; }; std::map<std::string, R> by;
+    struct R { double s = 0, load = 0, worst = 0; int late = 0; }; std::map<std::string, R> by;
     for (auto& p : all) {
         std::lock_guard<std::mutex> l(p->listM);
-        for (auto& kv : p->list) if (kv.second) if (const int64_t us = kv.second->ranUs.exchange(0); us > 0) {
+        for (auto& kv : p->list) if (kv.second) if (const int64_t us = kv.second->ranUs.exchange(0), late = kv.second->late.exchange(0); us > 0 || late > 0) {
             R& r = by[fileOf(kv.second->pinfo)]; r.s = std::max(r.s, us / 1e6); r.load = std::max(r.load, (double)kv.second->heavy.load());
+            r.late += (int)late; r.worst = std::max(r.worst, (double)kv.second->worst.exchange(0));
         }
     }
-    std::string s; for (auto& kv : by) s += (s.empty() ? "[" : ",") + std::string("{\"file\":") + jstr(kv.first) + ",\"s\":" + std::to_string(kv.second.s) + ",\"load\":" + std::to_string(kv.second.load) + "}";
+    std::string s; for (auto& kv : by) s += (s.empty() ? "[" : ",") + std::string("{\"file\":") + jstr(kv.first) + ",\"s\":" + std::to_string(kv.second.s) + ",\"load\":" + std::to_string(kv.second.load) + ",\"late\":" + std::to_string(kv.second.late) + ",\"worst\":" + std::to_string(kv.second.worst) + "}";
     return s.empty() ? s : s + "]";
 }
 

@@ -258,6 +258,7 @@ std::string lanes(const Song& S, const FxPlan& p, const std::vector<double>& x, 
 void sound(AppCore& app, const W& w, song::Engine::BounceJob j, std::function<void(fc::Pair&)> also, std::function<void(fc::Pair)> then) {
   j.rate = kRate;
   j.out = rest::renderDir() + "/fxcopy" + unique() + ".wav";
+  if (app.arrangement()->held()) { finish(app, w, "the song plays in Live"); return; }
   if (app.arrangement()->playing()) app.arrangement()->stop();
   AppCore* ap = &app;
   rest::bouncePending(app, 1);

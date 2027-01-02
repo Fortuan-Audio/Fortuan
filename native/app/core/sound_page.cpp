@@ -1186,7 +1186,12 @@ void SoundPage::movedDirect() {
   p.set("audio.direct", frame::Json("auto"));
 }
 
+void SoundPage::lend(bool on) {
+  if (std::exchange(fLent, on) != on) checkDirect();
+}
+
 int SoundPage::wantedDirect() const {
+  if (fLent) return 0;
   if (fFrame.prefs.text("audio.direct") == "off" || fFrame.prefs.text("audio.output").empty()) return 0;
   const std::string how = fFrame.prefs.text("audio.directHow");
   if (how != "dac") return how == "mixed" ? 2 : 1;
@@ -1391,6 +1396,7 @@ void SoundPage::toneOn(bool on) {
 }
 
 void SoundPage::panic() {
+  if (fArr.lock && !fArr.lock->again("stop all sound")) return;
   stopHowl("Sound stopped");
   if (fArr.playing()) fArr.stop();
   if (fTone) toneOn(false);
@@ -1399,6 +1405,7 @@ void SoundPage::panic() {
 }
 
 void SoundPage::restart() {
+  if (fArr.held()) return;
   const bool was = fArr.playing();
   const double at = fArr.beatNow();
   if (was) fArr.stop();
@@ -1415,7 +1422,7 @@ void SoundPage::restart() {
 
 void SoundPage::keyDelay() {
   if (fKeying) { fArr.engine().send("{\"cmd\":\"keydelay\",\"stop\":true}", nullptr); return; }
-  if (fMeasuring) return;
+  if (fMeasuring || fArr.held()) return;
   if (fArr.playing()) fArr.stop();
   if (fTone) toneOn(false);
   fKeying = true;
@@ -1432,7 +1439,7 @@ void SoundPage::keyDelay() {
 }
 
 void SoundPage::measure() {
-  if (fMeasuring || fKeying) return;
+  if (fMeasuring || fKeying || fArr.held()) return;
   if (fArr.playing()) fArr.stop();
   if (fTone) toneOn(false);
   fMeasuring = true;

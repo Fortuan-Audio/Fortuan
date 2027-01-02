@@ -622,7 +622,7 @@ void Scorer::exportFilm() {
 void Scorer::exportFilm(const std::string& to) {
   ui::ArrangeScreen* A = fApp.arrangement();
   song::Song* S = A->song();
-  if (!S || !fFilm || fExport) return;
+  if (!S || !fFilm || fExport || A->held()) return;
   if (A->playing()) A->stop();
   auto E = std::make_unique<Export>();
   std::error_code ec;

@@ -44,6 +44,7 @@
 #include "frame/relaunch.h"
 #include "ai/connect.h"
 #include "ai/unmix.h"
+#include "core/rehearsal.h"
 #include "frame/update_install.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
@@ -1137,7 +1138,9 @@ int main(int argc, char** argv) {
 #ifdef FN_ENGINE
     // task NUI13: the VST3 scan loads each plug-in bundle in a child process that is this same program
     if (fn::song::pluginScannerChild(argc, argv, code)) return code;
+    if (argc > 2 && std::string(argv[1]) == "--rehearse") fn::song::useThalamus(argv[0]);
 #endif
+    if (fn::rehearse::child(argc, argv, code)) return code;  // the set, played before the show (core/rehearsal.h)
   }
   std::string selftest, selftestWindow, bench;
   std::vector<std::string> files;

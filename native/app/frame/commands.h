@@ -98,6 +98,8 @@ class Registry {
   std::function<bool(const CommandDef&)> keyMeans;
   std::function<bool(const CommandDef&)> onKey;
   std::function<bool(const std::string& id)> taken;  // asked first: true = something else did it (the picked devices take Copy, Group, Delete)
+  int running = 0;                                   // commands at work right now
+  std::function<bool(const std::string& id)> held;   // the stage lock keeps it from running now (song/stage_lock.h)
   std::function<bool(const CommandDef&)> allowed;  // false = not now (no song is open): it does not run and the palette leaves it out; null = all
   const std::vector<CommandDef>& all() const { return fCmds; }
   // Ranked by fuzzy match on title, group and keywords; empty query = what you use often, then what was run last, then the rest by group.

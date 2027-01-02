@@ -91,6 +91,7 @@ std::vector<SettingTab> build() {
     T("general.sendSearches", "Send searches without tutorial", false, "Words typed in search of the ? menu, when no tutorial fits. No name, no songs", "privacy help search wish tutorial"),
     T("general.dailyRunCount", "Count this Fortuan anonymously", false, "One flag on the first launch each day. No account or computer ID", "privacy anonymous daily app count"),
     C("crash.reports", "Crash reports", "ask", {"ask|Ask after a crash", "always|Always send", "never|Never"}, "Where in the program and your last steps. Never your songs or their names", "privacy report bug fault problem crashed send"),
+    T("general.blackBox", "Keep last 30 seconds before a fault", true, "Presses, keys and edits before a crash, freeze or sound gap. Stays on this computer. Help > Last Faults shows it", "privacy black box crash log record"),
     T("trouble.auto", "Send performance reports automatically", false, "After sound gaps or late pictures. Collected, sent together, at most every 3 days", "privacy report performance dropout stutter lag"),
     C("share.how", "Share what Fortuan learns", "ask", {"ask|Ask now and then", "always|Automatically", "never|Never"}, "How you play: timing and touch. Never your music or name", "privacy learning neural lessons send"),
     A("help.learned", "What Fortuan learned", "See it, and exactly what is shared", "", "privacy learning share"),
@@ -384,6 +385,7 @@ std::vector<SettingTab> build() {
     T("live.stepBack", "Building tools step back", false, "Editing buttons are fainter while Live is on. They come back under the pointer", "live dim quiet tools"),
     H("Before going live"),
     T("live.readyCheck", "Ready check at Live button", true, "Sound card, late buffers, controllers, samples and power, then Go live", "live perform stage check show"),
+    T("live.lock", "Stage lock", false, "While the song plays in Live, Stop needs two presses. Opening songs, export, quitting and sound card changes wait", "live stage lock safe stop quit accident show"),
     // the playhead (Ilja's pick of 23 Dec 2026): Settings > Arrange > Playhead shows these beside a small playhead that
     // does what they say (frame/settings_playhead.cpp); arrange/playhead.h says what each one draws
     H("Playhead marker"),

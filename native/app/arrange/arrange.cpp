@@ -1434,7 +1434,10 @@ void ArrangeScreen::setTrackScale(float k) {
   viewChanged();
 }
 
-void ArrangeScreen::togglePlay() { playing() ? pressStop() : play(fCursor); }
+void ArrangeScreen::togglePlay() {
+  if (!playing()) play(fCursor);
+  else if (!lock || lock->again("stop")) pressStop();
+}
 void ArrangeScreen::pressStop() {
   const bool song = playing() && !fLaunch.only();  // where only clips play, the song's playhead did not move
   const double at = fBeat;
@@ -1549,7 +1552,10 @@ void ArrangeScreen::stopPress() {
   const bool fast = t - fStopAt < std::chrono::milliseconds(320);
   fStopAt = t;
   standStill(false);
-  if (playing()) { pressStop(); return; }
+  if (playing()) {
+    if (!lock || lock->again("stop")) pressStop();
+    return;
+  }
   fEngine->stop();  // pressed while stopped: ends every sound that still rings
   if (fast) home();
 }

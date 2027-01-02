@@ -104,6 +104,7 @@ class SoundPage {
   int wantedUpsample() const;  // and how many times that the card runs at: 0 = as the engine, -1 = the highest it takes
   void sayUpsampling();        // what came of it, once the output is open
   // straight to the DAC: the output for Fortuan alone, with nothing of the system's own mixer (engine/thalamus/parts/direct.inc)
+  void lend(bool on);                // the card is shared for a while, whatever is chosen: a rehearsal plays on it too (core/rehearsal.h)
   int wantedDirect() const;    // 0 shared, 1 in the DAC's own whole numbers, 2 the system makes them
   void opened();               // the output has just opened: what came of it
   struct Direct { int state = 0; std::string line, why; };  // 0 nothing plays, 1 shared, 2 alone but the system converts, 3 straight
@@ -127,6 +128,7 @@ class SoundPage {
   // sounds: whether the record is still heard. Some seconds after its end, or when the song starts, the song's rate is back.
   bool recordRate(double rate, std::function<bool()> sounds);
   void recordOver();
+  bool fLent = false;
   void movedDirect();  // settings of an earlier version, once at the start
   double atRecord() const { return fRecord; }  // the record's rate that holds the output now, 0 = none
   bool measuring() const { return fMeasuring || fKeying; }

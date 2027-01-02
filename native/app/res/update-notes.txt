@@ -1,3 +1,7 @@
+v1.881 [new Live] Rehearse. In Set list, it plays your show silently with random presses and says which songs may go wrong.
+v1.881 [new Live] Stage lock. While you play in Live, Stop needs two presses, and nothing else can end the sound. In Settings, Before going live.
+v1.881 [new Plug-ins] Plug-in health. Plug-ins window shows which ones stopped or came late in the last 30 days.
+v1.881 [new Help] Last Faults. After a crash, freeze or sound gap, see what you did in the 30 seconds before. Stays on your computer.
 v1.881 [new Help] Coming from another program. One page with their words, keys and your old projects.
 v1.881 [new Help] Say it back. A friend's own sentence from a tutorial can become a card, in Tutorial report.
 v1.881 [fixed Files] Long Community posts show whole. Texts in Cyrillic, Greek or Japanese letters no longer stop halfway.

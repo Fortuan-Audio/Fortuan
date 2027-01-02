@@ -573,6 +573,7 @@ CLiveRow SongModel::liveRow(int track) {
   return r;
 }
 void SongModel::setLive(bool on) {
+  if (!on && fArr.lock && !fArr.lock->again("leave Live")) return;
   if (partsLive && fArr.song()) fArr.livePlay().setOn(on, fArr.beatNow());
 }
 std::string SongModel::livePart(int part, bool copy) {

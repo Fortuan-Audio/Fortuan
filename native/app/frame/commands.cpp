@@ -79,11 +79,13 @@ bool Registry::run(const std::string& id) {
   fGot = nullptr;
   const CommandDef* c = find(id);
   if (!c || !c->run || (allowed && !allowed(*c)) || (c->enabled && !c->enabled())) return false;
+  if (held && held(id)) return true;  // it said so: the key is used up
   if (taken && taken(id)) return true;
   auto f = c->run;  // the command may re-register commands
   const std::string ran = id;  // `id` may live in a command that is replaced meanwhile
   if (onRun) onRun(ran, false);
   const crash::Doing doing("command " + ran);
+  struct Count { int& n; explicit Count(int& x) : n(x) { ++n; } ~Count() { --n; } } count(running);
   if (!fWin) f();
   else {
     const std::string by = mark(ran);  // before it runs: it may select something else

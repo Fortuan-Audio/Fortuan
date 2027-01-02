@@ -57,6 +57,7 @@
 #include "arrange/hdr_layout.h"
 #include "arrange/master_map.h"
 #include "song/smart_loop.h"
+#include "song/stage_lock.h"
 #include "song/song.h"
 
 namespace fn::video { class FilmRow; class FilmHead; }
@@ -267,6 +268,8 @@ class ArrangeScreen : public View, public ClipsHost {
   song::Engine& engine() { return *fEngine; }
 
   // transport
+  song::StageLock* lock = nullptr;  // presses that stop the song ask it first; stop() itself never does
+  bool held() const { return lock && lock->holds(); }  // what would stop the song waits (it has said so)
   void togglePlay();
   void play(double beat);
   void stop();

@@ -535,6 +535,7 @@ const std::map<std::string, Entry>& table() {
       {"live.bigParts", {"Larger parts", [](const P& p) { p.box(-19, -8, 11, 16, p.lo); p.box(-6, -8, 12, 16, p.org); p.box(8, -8, 11, 16, p.lo); }}},
       {"arrange.partFlags", {"Song parts as flags", [](const P& p) { for (int i = 0; i < 2; ++i) { const float x = -16 + i * 18.f; p.box(x, -11, 2, 22, p.lo); p.box(x + 2, -11, 11, 8, i ? p.org : p.trk); } }}},
       {"live.readyCheck", {"Ready check at Live button", [](const P& p) { for (int i = 0; i < 3; ++i) { p.box(-17, -11 + i * 8.5f, 5, 5, i == 2 ? p.org : p.dim(p.lo, 0.9f)); p.box(-8, -10 + i * 8.5f, 24, 3, p.trk); } }}},
+      {"live.lock", {"Stage lock", [](const P& p) { p.box(-7, -11, 14, 12, p.dim(p.lo, 0.9f), 6); p.box(-11, -3, 22, 14, p.org, 3); p.box(-2, 1, 4, 6, p.trk, 2); }}},
       {"live.stepBack", {"Tools step back", [](const P& p) { for (int i = 0; i < 4; ++i) p.box(-18 + i * 9.5f, -11, 7.5f, 5, p.dim(p.lo, 0.35f)); p.box(-18, -2, 20, 5, p.trk); p.box(-6, 6, 24, 5, p.org); }}},
       {"arrange.phStyle=logic", {"Hairline", [](const P& p) { playheadLook(p, p.hi, 1, 0); }}},
       {"arrange.phStyle=hair", {"Bold", [](const P& p) { playheadLook(p, p.hi, 2.4f, 0); }}},
@@ -885,6 +886,7 @@ const std::map<std::string, std::string>& briefs() {
   static const std::map<std::string, std::string> m = {
       {"layout.mapSide", "Place of Map"},
       {"trouble.auto", "Send performance reports"},
+      {"general.blackBox", "Last 30 s before a fault"},
       {"general.dailyRunCount", "Count anonymously"},
       {"look.dayTheme", "By day"},
       {"look.nightTheme", "By night"},

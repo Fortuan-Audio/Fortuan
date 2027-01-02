@@ -12,6 +12,7 @@ plays is loaded beside it, so it takes over on the bar, like a part, without a g
   arrow marks the part a song starts with (right-click a part to choose it).
 - **Waits for you / Goes on by itself**, for every song. The first is Live as always: the part goes round until you choose. The second plays the
   song through, part after part with their own rules, then the next song follows.
+- **Rehearse…** plays the whole set beforehand, silently and with random presses (docs/native-ui/stage-safety.md).
 - **Adding songs**: Add this song, Add songs…, or drop `.421` files on the window. A set keeps the paths of the files, not the songs.
 - **Several sets**, each with a name, behind the button with the set's name. They are in `set-list.json` in the settings folder.
 - **In the row of parts** the next song has a button at the right end, with how it stands. Click = it waits for its moment, again = it does not.

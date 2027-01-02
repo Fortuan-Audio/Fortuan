@@ -6,6 +6,7 @@
 // read first. Nothing runs while nothing is touched.
 #include "cmds/more_commands.h"
 #include "core/app_core.h"
+#include "crash/use_log.h"
 #include "devices/song_link.h"
 #include "devices/catalog.h"
 #include "devices/plug_face.h"
@@ -174,6 +175,7 @@ void AppCore::wirePlugs(bool atStart) {
   };
   fPlug->onTrouble = [this](const std::string& key, const std::string& k, const std::string& why) {
     if (k == "crash") fPlugDown.insert(key); else fPlugDown.erase(key);
+    if (k == "crash") use::keep("plug-in stopped");
     std::string name = "A plug-in", vendor, type;
     bool inst = false;
     if (fFaces && fFaces->onName) fFaces->onName(key, name, vendor, inst, type);

@@ -67,6 +67,10 @@ static bool same(const Json& a, const Json& b) { return a.dump() == b.dump(); }
 
 void Prefs::set(const std::string& id, Json v) {
   auto d = fDefs.find(id);
+  if (holds && !same(get(id), v) && holds(id)) {  // the row that was pressed shows what still stands
+    for (auto& o : std::vector<std::pair<int, std::function<void(const std::string&)>>>(fObs)) o.second("");
+    return;
+  }
   bool isDef = same(d != fDefs.end() ? d->second : Json(), v);  // an id nobody defined counts as empty
   auto it = fVals.find(id);
   if (isDef) {

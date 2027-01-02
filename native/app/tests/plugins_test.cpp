@@ -1185,6 +1185,15 @@ int main(int argc, char** argv) {
       check(in(e3.proven, "/V/D.vst3|4") && in(e3.alone, "/V/H.vst3|5"), "rooms: a new start remembers it");
       e.onEvent(R"({"ev":"plug","key":"kd","k":"crash","path":"/V/D.vst3","uid":"4","name":"D","mine":true})");
       check(!in(e.proven, "/V/D.vst3|4") && in(e.alone, "/V/D.vst3|4"), "rooms: one stop and it runs on its own");
+      // late answers and the slowest block: kept by day, still there after a stop and a new start
+      e.onEvent(R"({"ev":"plugran","list":[{"file":"/V/E.vst3|6","s":60,"load":0.02,"late":3,"worst":1.4}]})");
+      e.onEvent(R"({"ev":"plugran","list":[{"file":"/V/E.vst3|6","s":60,"load":0.02,"late":1,"worst":0.3}]})");
+      e.onEvent(R"({"ev":"plug","key":"ke","k":"crash","path":"/V/E.vst3","uid":"6","name":"E","mine":true})");
+      FakeEngine e4;
+      PluginHost h4(e4, dir);
+      const auto he = h4.health("/V/E.vst3", "6"), hd = h4.health("/V/H.vst3", "5");
+      check(he.late == 4 && he.stops == 1 && std::fabs(he.worst - 1.4) < 1e-6 && PluginHost::healthText(he) == "stopped once \xC2\xB7 late 4 times", "health: late answers, the slowest block and stops are kept (" + PluginHost::healthText(he) + ")");
+      check(!hd.poor() && PluginHost::healthText(hd).empty(), "health: one that did well has nothing to say");
       fs::remove(dir + "/plug-ran.json");
     }
     fs::remove(dir + "/plug-stops.json");

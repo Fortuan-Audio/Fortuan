@@ -548,6 +548,10 @@ void install(AppCore& app) {
   };
   C("help.feedback", "Send feedback…", "app", "tell makers idea wish suggestion criticism opinion contact support missing");
   C("help.report", "Report a problem…", "app", "bug issue fault error crash support help wrong");
+  frame::CommandDef f;
+  f.id = "help.faults"; f.title = "Last faults…"; f.group = "Help"; f.keywords = "black box crash freeze froze gap dropout plug-in stopped what happened before log";
+  f.run = [a = &app] { openFaults(*a); };
+  R.add(std::move(f));
   C("assistant.report", "Report an assistant answer…", "app-assistant", "ai inappropriate wrong answer axolotl");
 }
 
