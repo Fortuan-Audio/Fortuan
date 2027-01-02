@@ -173,6 +173,7 @@ class Assistant {
   std::vector<Json> fConv;                   // the conversation in the Claude format (content blocks)
   std::string fSystem, fSysNow;              // the system text this conversation started with, and the newest one
   std::string fLocal;                        // what happened without the AI since its last answer
+  int fAsk = 0;                              // the newest request; an answer to an older one is not read
   size_t fSteps = 0, fAfter = 0;             // undo steps when the answer began, and after its newest change
   bool fOpen = false;
   fm::Value fBefore;                         // the song when the answer began (fSteps)

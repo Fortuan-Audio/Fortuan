@@ -87,33 +87,38 @@ Beats findBeats(const std::vector<Press>& in, const BeatAsk& ask) {
   }
   if (beat <= 0) return B;
 
-  const double t0 = P.front().t - 0.1;
-  const int n = (int)((P.back().t - t0 + 0.1) / kHop) + 1;
+  // longer steps for slow beats: the work grows with the square of the beat's length. The presses give the exact moments
+  const double hop = std::clamp(beat * kHop, kHop, 3 * kHop);
+  // a beat set by hand may stand before the first press or after the last one
+  double head = P.front().t, tail = P.back().t;
+  for (double pin : ask.pins) { head = std::min(head, std::max(pin, head - 2 * beat)); tail = std::max(tail, std::min(pin, tail + 2 * beat)); }
+  const double t0 = head - 0.1;
+  const int n = (int)((tail - t0 + 0.1) / hop) + 1;
   std::vector<float> hill((size_t)n, 0.f);
   for (const Press& p : P) {
-    const double c = (p.t - t0) / kHop;
+    const double c = (p.t - t0) / hop;
     for (int i = std::max(0, (int)c - 16); i <= std::min(n - 1, (int)c + 16); ++i) {
-      const double e = (i - c) * kHop / kHill;
+      const double e = (i - c) * hop / kHill;
       hill[(size_t)i] = std::max(hill[(size_t)i], (float)(p.w * std::exp(-0.5 * e * e)));
     }
   }
   for (double pin : ask.pins) {
-    const double c = (pin - t0) / kHop, room = 0.4 * beat / kHop;
+    const double c = (pin - t0) / hop, room = 0.4 * beat / hop;
     for (int i = std::max(0, (int)(c - room)); i <= std::min(n - 1, (int)(c + room)); ++i) hill[(size_t)i] = std::fabs(i - c) <= 0.5 ? (float)kPin : -(float)kPin;
   }
 
-  const int lo = std::max(8, (int)std::lround(0.7 * beat / kHop)), hi = std::max(lo + 1, (int)std::lround(1.42 * beat / kHop)), m = hi - lo + 1;
+  const int lo = std::max(8, (int)std::lround(0.7 * beat / hop)), hi = std::max(lo + 1, (int)std::lround(1.42 * beat / hop)), m = hi - lo + 1;
   std::vector<float> logs((size_t)(hi + 1));
   for (int p = lo; p <= hi; ++p) logs[(size_t)p] = std::log((float)p);
   const float none = -1e9f;
   std::vector<float> S((size_t)n * (size_t)m, none);
   std::vector<int8_t> from((size_t)n * (size_t)m, 127);  // the step of the beat length to the beat before; 127 = the first beat
-  const int first = (int)(0.1 / kHop), late = first + (int)(1.1 * beat / kHop);
+  const int first = (int)(0.1 / hop), late = first + (int)(1.1 * beat / hop);
   for (int t = 0; t < n; ++t) {
     const float o = hill[(size_t)t] - (float)kEmpty;
     for (int p = lo; p <= hi; ++p) {
       // a slow beat has fewer chances to collect than a fast one: each counts for the time it covers
-      const float gain = o * (float)(p * kHop / beat);
+      const float gain = o * (float)(p * hop / beat);
       float best = none;
       int8_t back = 127;
       if (t <= late && t >= first - 4) best = 0;
@@ -133,12 +138,12 @@ Beats findBeats(const std::vector<Press>& in, const BeatAsk& ask) {
   }
   int bt = -1, bp = lo;
   float top = none;
-  for (int t = std::max(0, n - 1 - (int)(1.1 * beat / kHop)); t < n; ++t)
+  for (int t = std::max(0, n - 1 - (int)(1.1 * beat / hop)); t < n; ++t)
     for (int p = lo; p <= hi; ++p) if (const float v = S[(size_t)t * (size_t)m + (size_t)(p - lo)]; v > top) { top = v; bt = t; bp = p; }
   if (bt < 0) return B;
   std::vector<double> at;
   for (int t = bt, p = bp;;) {
-    at.push_back(t0 + t * kHop);
+    at.push_back(t0 + t * hop);
     const int8_t k = from[(size_t)t * (size_t)m + (size_t)(p - lo)];
     if (k == 127) break;
     t -= p;
@@ -153,7 +158,7 @@ Beats findBeats(const std::vector<Press>& in, const BeatAsk& ask) {
   size_t hits = 0;
   for (size_t i = 0; i < at.size(); ++i) {
     double best = 0, t = at[i];
-    for (double pin : ask.pins) if (std::fabs(pin - at[i]) < 2 * kHop) { best = 1e9; t = pin; }
+    for (double pin : ask.pins) if (std::fabs(pin - at[i]) < 2 * hop) { best = 1e9; t = pin; }
     for (auto p = std::lower_bound(P.begin(), P.end(), at[i] - kCatch, [](const Press& a, double v) { return a.t < v; }); p != P.end() && p->t <= at[i] + kCatch; ++p) {
       const double e = (p->t - at[i]) / kHill, v = p->w * std::exp(-0.5 * e * e);
       strong[i] += p->w;

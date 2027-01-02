@@ -335,7 +335,7 @@ std::string bassLock(Studio& st, const BassAsk& q) {
           if (!clash) out.push_back({at, .2, pit(ks[j]) + (j == nk - 1 && j > 0 ? 7 : 0), vel});
         }
       }
-      if (kind == "push" && ks[1] - ks[0] >= 1) out.push_back({ks[0] + .5, std::min(ks[1] - ks[0] - .6, .75), pit(ks[0]), vel});
+      if (kind == "push" && ks[1] - ks[0] >= 1) out.push_back({ks[0] + .5, std::min(ks[1] - ks[0] - .8, .75), pit(ks[0]), vel});
     }
     for (auto& n : out) n.s -= a;
     return out;
@@ -428,8 +428,8 @@ std::vector<GNote> varyDrums(const std::string& kind, const Value& track, const 
   std::map<int, int> count;
   for (auto& n : src) ++count[n.p];
   const int sn = padOf(track, "s"), ch = padOf(track, "h"), oh = padOf(track, "o"), kk = padOf(track, "k");
-  auto freeHit = [&](int p, double s) { for (auto& n : src) if (n.p == p && std::abs(n.s - s) < .05) return false; return true; };
   std::vector<GNote> out = src;
+  auto freeHit = [&](int p, double s) { for (auto* of : {&src, (const std::vector<GNote>*)&out}) for (auto& n : *of) if (n.p == p && std::abs(n.s - s) < .05) return false; return true; };
   if (kind == "ghost") {
     if (!kit) {  // one sound: accents on the beat, ghosts between
       for (auto& n : out) { const double f = n.s - std::floor(n.s); n.v = std::clamp(n.v * (f < .02 ? 1.1 : std::abs(f - .5) < .02 ? .8 : .55), .05, 1.); }
@@ -679,7 +679,11 @@ std::string arrange(Studio& st, const std::string& words, int startBar) {
   struct Part { Value clip; double rel, len; };
   std::map<int, std::vector<Part>> mat;
   for (int t : T) {
-    for (auto& c : listOf(e.tracks[(size_t)t].get("clips"))) if (!muted(c) && startOf(c) >= a - kEps && startOf(c) < b - kEps) mat[t].push_back({c, startOf(c) - a, std::min(numOf(c.get("len")), b - startOf(c))});
+    for (auto c : listOf(e.tracks[(size_t)t].get("clips"))) {
+      if (muted(c) || startOf(c) >= b - kEps || endOf(c) <= a + kEps) continue;
+      if (startOf(c) < a - kEps) { Value before, in; song::cutClipValue(c, a - startOf(c), before, in); c = in; }  // it began earlier: the piece inside the loop
+      mat[t].push_back({c, startOf(c) - a, std::min(numOf(c.get("len")), b - startOf(c))});
+    }
     if (fresh && !startBar) e.editClips(t, [](std::vector<Value>& cs) { cs.clear(); });
   }
   static const char* colors[] = {"#5aa9e6", "#7fc8a9", "#f2b880", "#e07a5f", "#b48ead", "#88c0d0", "#d08770", "#a3be8c"};
@@ -714,6 +718,7 @@ std::string arrange(Studio& st, const std::string& words, int startBar) {
                 const double u = q / len, div = u < .5 ? 1 : u < .75 ? .5 : .25;
                 for (double y = 0; y < 1 - kEps; y += div) roll.push_back({at + q + y, .15, snare, .45 + .5 * (q + y) / len});
               }
+              c = dropNotes(c, [&](double q, int pp) { for (auto& n : roll) if (pp == snare && std::abs(n.s - q) < .05) return true; return false; });  // no hit twice
               c = addNotes(c, roll);
             }
           }

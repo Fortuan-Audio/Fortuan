@@ -19,6 +19,7 @@
 
 #include "scene.h"
 #include "samples/sound_model.h"
+#include "ai/measure.h"
 #include "frame/settings_look.h"
 #include "ai/ai.h"
 #include "ai/chat_parts.h"
@@ -542,9 +543,73 @@ void skillsTest(const std::string& dir, const std::string& out) {
     said = ask("What does the " + name + " sound like?");
     check(!name.empty() && said.find("I listened to " + name + ",") == 0, "hearing one named track -> " + said.substr(0, 120));
   }
+  auto twice = [&](double within) {  // a track with two notes of a pitch at one place, or a bass note that runs into the next one
+    std::string bad;
+    if (const auto* set = ai->studio->set())
+      for (auto& v : set->v)
+        for (auto& t : listOf(v.song.get("tracks")))
+          for (auto& c : listOf(t.get("clips"))) {
+            const auto ns = notesOf(c);
+            for (size_t i = 0; i < ns.size(); ++i)
+              for (size_t j = 0; j < ns.size(); ++j)
+                if (i != j && ((ns[i].p == ns[j].p && i < j && std::fabs(ns[i].s - ns[j].s) < .05) || (within > 0 && textOf(c.get("name")).rfind("Bass lock", 0) == 0 && ns[j].s >= ns[i].s && ns[i].s + ns[i].l > ns[j].s + within))) bad = v.name + " in " + textOf(t.get("name"));
+          }
+    return bad;
+  };
   ask("Lock bass to kick");
   check(ai->studio->set() && text(root()) != startText, "bass lock gives versions");
+  check(twice(.01).empty(), "no bass note runs into the next one (" + twice(.01) + ")");
   reset();
+  {  // snares a beat apart
+    Edit e(start);
+    const int t = e.addInstrument("drums", "Backbeat");
+    std::vector<GNote> n = hits({1, 2}, 8, 38);
+    for (auto& k : hits({0, 3}, 8, 36)) n.push_back(k);
+    e.addClip(t, 0, 32, "Backbeat", n);
+    s->restore(e.build(), "Backbeat");
+    r.app->arrangement()->edited(true);
+    r.settle();
+    r.app->arrangement()->select({s->tracks[(size_t)t].clips[0].id}, false);
+    ask("Make a B version");
+    check(ai->studio->set() && !ai->studio->set()->v.empty() && twice(0).empty(), "a B version plays no hit twice (" + twice(0) + ")");
+    reset();
+  }
+  {  // the loop begins in the middle of every clip
+    Edit e(start);
+    fm::ObjBuilder l;
+    l.set(fm::key("a"), vNum(16));
+    l.set(fm::key("b"), vNum(32));
+    e.setTop("loopRange", l.build());
+    std::set<std::string> had;
+    for (auto& t : s->tracks) if (!t.clips.empty()) had.insert(t.id);
+    s->restore(e.build(), "Loop later");
+    r.app->arrangement()->edited(true);
+    ask("Arrange my loop");
+    std::string lost;
+    size_t pads = 0;
+    for (auto& t : s->tracks) { if (had.count(t.id) && t.clips.empty()) lost += t.name + " "; if (t.name == "Pads") pads = t.clips.size(); }
+    check(s->endBeat > 64 && lost.empty() && pads > 1, "a clip that began before the loop is arranged too, never lost (empty now: " + lost + ")");
+    reset();
+  }
+  {  // which track
+    const ToolDef* set = ai->skills.tool("set_track");
+    check(set != nullptr, "the tool that sets a track");
+    auto pan = [&](const char* json) { set->run(Json::parse(json)); int at = -1; for (size_t i = 0; i < s->tracks.size(); ++i) if (std::fabs(s->tracks[i].pan) > .01) at = (int)i; while (text(root()) != startText && r.app->arrangement()->undo()) {} return at; };
+    int pads = -1;
+    for (size_t i = 0; i < s->tracks.size(); ++i) if (s->tracks[i].name == "Pads") pads = (int)i;
+    if (set) {
+      check(pan(R"({"track":"Pads","pan":0.5})") == pads, "a track by its name");
+      check(pan(R"({"track":"2","pan":0.5})") == 2 && pan(R"({"track":2,"pan":0.5})") == 2, "by its number, also as text");
+      check(pan(R"({"track":"","pan":0.5})") == -1 && pan(R"({"track":1e30,"pan":0.5})") == -1, "without one nothing changes");
+    }
+  }
+  {  // the export check belongs to the song it measured
+    const std::string said = ask("Export check");
+    s->setBpm(s->bpm + 1);
+    const std::string now = text(root()), fix = ask("Fix the export");
+    check(said.rfind("Export check (", 0) == 0 && fix.find("changed since") != std::string::npos && text(root()) == now, "a check of another song fixes nothing in this one -> " + said.substr(0, 60) + " / " + fix.substr(0, 90));
+    reset();
+  }
   const double end0 = s->endBeat;
   ask("Arrange my loop");
   r.settle(1);
@@ -791,7 +856,7 @@ static void generateTests(const fs::path& root, const std::string& out) {
   auto chord = [&](double b, std::vector<int> ps) { for (int p : ps) { pr::Note n; n.s = b; n.l = 4; n.p = p; src.push_back(n); } };
   for (int i = 0; i < 4; ++i) { chord(i * 16, {57, 60, 64}); chord(i * 16 + 4, {53, 57, 60}); chord(i * 16 + 8, {55, 59, 62}); chord(i * 16 + 12, {57, 60, 64}); }
   for (int i = 4; i < 8; ++i) { chord(i * 16, {52, 56, 59}); chord(i * 16 + 4, {57, 61, 64}); chord(i * 16 + 8, {59, 63, 66}); chord(i * 16 + 12, {52, 56, 59}); }
-  const Heard h = hearNotes(src, 0, 0, 128);
+  const gen::Heard h = hearNotes(src, 0, 0, 128);
   const Found f = find(h, 1, false);
   check(f.keys.size() == 32 && f.keys[2].minor && f.keys[2].r == 9 && !f.keys[28].minor && f.keys[28].r == 4, "Match hears the key change (" + keyText(f) + ")");
   check(f.chords.size() == 32 && pr::chordName(f.chords[1].r, f.chords[1].q) == "F" && pr::chordName(f.chords[30].r, f.chords[30].q) == "B", "Match hears a chord per bar");
@@ -815,7 +880,7 @@ static void generateTests(const fs::path& root, const std::string& out) {
     q.start = 0;
     q.len = 16;
     q.lane.clear();
-    Heard hh = hearNotes({src.begin(), src.begin() + 6}, 0, 0, 16);  // it rests in the second half
+    gen::Heard hh = hearNotes({src.begin(), src.begin() + 6}, 0, 0, 16);  // it rests in the second half
     const auto n = make(s, q, &hh);
     check(!n.empty() && inKey(n), std::string("Match makes a ") + mk + " in the key (" + std::to_string(n.size()) + " notes)");
   }
@@ -1079,6 +1144,27 @@ static void generateTests(const fs::path& root, const std::string& out) {
   kind("Drums");
   press(g, "Cancel");
   check(!r.win().hasLayer(g) && notes().size() == stored.size() && notes()[0].p == stored[0].p && !on, "the Cancel button puts the clip back as well");
+  {  // what goes away while it plays
+    const auto openClip = ai->bridge.openClip;
+    const auto song = ai->bridge.song;
+    auto clips = [&] { size_t n = 0; for (auto& t : S->tracks) n += t.clips.size(); return n; };
+    ai->bridge.openClip = [] { return std::string(); };
+    const size_t c0 = clips();
+    reopen();
+    press(g, "New take");
+    const size_t c1 = clips();
+    S->setBpm(97);
+    shut();
+    check(c1 == c0 + 1 && clips() == c0 && S->bpm == 97, "a clip it made goes away again at closing, also after another edit (" + std::to_string(c0) + ", " + std::to_string(c1) + ", " + std::to_string(clips()) + ")");
+    reopen();
+    press(g, "New take");
+    ai->bridge.song = []() -> song::Song* { return nullptr; };
+    press(g, "Apply");
+    ai->bridge.song = song;
+    check(true, "Apply after the song was closed does no harm");
+    if (r.win().hasLayer(ai->generateView)) shut();
+    ai->bridge.openClip = openClip;
+  }
   g = ai->openGenerate();
   r.settle();
   check(g == ai->openGenerate() && part(g, "Style: House"), "Generate opens once and keeps its settings");
@@ -1698,6 +1784,7 @@ int main(int argc, char** argv) {
     }
     SongKey sk = songKeyFromNotes({{57, 1}, {60, 1}, {64, 1}, {57, 1}, {59, 1}, {60, 2}, {62, 1}, {64, 2}, {65, 1}, {67, 1}, {69, 2}}, 120);
     check(sk.root >= 0, "song key from its notes: " + keyName(sk.root, sk.mode));
+    if (loop) { SongKey none = sk; none.bpm = 0; check(SampleLibrary::fits(loop->a, none).tempo == -1, "Fits this song: no tempo, no answer about it"); }
     if (loop) { Fit f = SampleLibrary::fits(loop->a, sk); check(f.tempo == 1, "Fits this song: the 120 BPM loop matches (" + f.why + ")"); }
     SampleLibrary back;
     back.load(lib.save());
@@ -1763,7 +1850,76 @@ int main(int argc, char** argv) {
     check(n.size() >= 3 && n[0].p == 60 && n[n.size() - 1].p == 67, "Sing to notes: C E G heard (" + ps + ")");
   }
 
+  {  // how loud it was sung is heard too
+    Audio a;
+    a.sr = 44100;
+    a.ch.assign(1, {});
+    for (double g : {.0316, .5}) {
+      for (size_t i = 0; i < 44100 / 2; ++i) a.ch[0].push_back((float)(g * std::sin(2 * kPi * 440 * i / 44100)));
+      for (size_t i = 0; i < 8820; ++i) a.ch[0].push_back(0);
+    }
+    const auto n = singToNotes(a, 120);
+    check(n.size() >= 2 && n.front().v < .5 && n.back().v > .7, "Sing to notes: a quiet note stays quiet (" + (n.empty() ? "none" : std::to_string(n.front().v) + ", " + std::to_string(n.back().v)) + ")");
+  }
+  check(spreadOf(Audio{}) == 0 && !rideOf(Audio{}, .5, 6).ok, "a file with nothing in it has no loudness range");
+
   // ---- assistant with a fake AI
+  {  // cancelled work stays cancelled, whatever is given after it
+    Jobs jobs(2);
+    std::atomic<bool> in{false}, go{false}, a{false}, b{true};
+    jobs.run([&](Jobs::Cancel c) -> std::function<void()> { in = true; while (!go) std::this_thread::yield(); a = c.load(); return nullptr; });
+    while (!in) std::this_thread::yield();
+    jobs.cancelAll();
+    jobs.run([&](Jobs::Cancel c) -> std::function<void()> { b = c.load(); return nullptr; });
+    go = true;
+    jobs.wait();
+    check(a && !b, "jobs: what was cancelled stays so when new work comes, and the new work runs");
+  }
+  {  // an answer that comes after Stop or Clear, and Undo in the song before Undo in the assistant
+    struct SlowHttp : FakeHttp {
+      std::atomic<int> let{0}, out{0};
+      HttpResponse send(const HttpRequest& q) override { const int n = ++out; while (let < n) std::this_thread::yield(); return FakeHttp::send(q); }
+    } http;
+    MemoryKeyStore keys;
+    Jobs jobs(1);
+    Skills sk;
+    int steps = 1, undone = 0;
+    Skill k;
+    k.id = "t";
+    k.tools.push_back({"do_it", "x", Json::object(), [&](const Json&) { ++steps; return std::string("did"); }});
+    sk.add(k);
+    Assistant as(&http, &keys, jobs, sk);
+    as.undoSteps = [&] { return (size_t)steps; };
+    as.undo = [&] { --steps; ++undone; return true; };
+    as.setKey("sk-ant-api03-" + std::string(40, 'a'));
+    const std::string tool = R"({"content":[{"type":"tool_use","id":"1","name":"do_it","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}})",
+                      two = R"({"content":[{"type":"text","text":"second"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}})";
+    auto until = [&](auto f) { for (int i = 0; i < 2000 && !f(); ++i) { jobs.pump(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); } };
+    http.answers = {tool, two};
+    as.send("first");
+    until([&] { return http.out == 1; });
+    as.stop();
+    as.send("second");
+    http.let = 100;
+    jobs.wait();
+    check(steps == 1 && as.messages().back().text == "second", "an answer to a stopped question is not read, the next question gets its own");
+    http.let = http.out.load();
+    http.answers = {tool, two};
+    as.send("third");
+    until([&] { return http.out == 3; });
+    as.clear();
+    check(!as.busy(), "Clear ends the thinking too");
+    http.let = 100;
+    jobs.wait();
+    check(steps == 1 && as.messages().empty(), "and its answer changes nothing afterwards");
+    http.answers = {tool, two};
+    as.send("fourth");
+    until([&] { return !as.busy(); });
+    const bool could = steps == 2 && as.canUndo();
+    --steps;  // Undo in the song
+    const bool took = as.undoLast();
+    check(could && !took && undone == 0 && steps == 1, "undone in the song already: the assistant's Undo takes nothing else back");
+  }
   {  // a job being picked up counts as busy: otherwise the pump stops and its result never arrives (a stuck Split, 22 Dec)
     Jobs jobs(2);
     int missed = 0;

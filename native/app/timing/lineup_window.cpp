@@ -111,12 +111,14 @@ class Lineup : public rest::Sheet {
       if (partOf(*S, k.id, p)) fLeads.push_back(std::move(p));
     }
     fShown = 0;  // the words where they are now
+    fPulls.clear();
+    const int gen = ++fGen;  // what is still being listened to for another lead comes too late
+    if (fPlay > 0) { fScreen->engine().previewStop(); stopped(); }
     fGo->setEnabled(false);
     if (fLeads.empty()) { fHead->setText("No lead here"); note->setText("There is no audio on \"" + fName1 + "\" where this clip plays. Pick another lead."); fWave1 = {}; fPic->invalidate(); return true; }
     fHead->setText("Listening…");
     note->setText("");
     ui::View* me = this;
-    const int gen = ++fGen;
     work(fHooks, [this, me, gen, L = fLeads, R = fSecond, a = fA, z = fZ]() -> std::function<void()> {
       struct Heard { Wave w1, w2; std::vector<Pull> pulls; };
       auto H = std::make_shared<Heard>();
@@ -149,8 +151,7 @@ class Lineup : public rest::Sheet {
     if (applied()) {  // another lead: from the clip as it was before
       song::Song* S = songIn(fScreen);
       S->amendNext();
-      S->lineUpClips(fList, 0);
-      fScreen->edited();
+      if (S->lineUpClips(fList, 0)) fScreen->edited(); else S->amendNext(false);  // it was at 0 % already: the next edit is a step of its own
       fSteps = 0;
     }
     fLead = lead;

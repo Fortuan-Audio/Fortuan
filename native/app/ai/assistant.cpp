@@ -177,7 +177,7 @@ void Assistant::planEnded(const std::string& err) {
 }
 
 void Assistant::clear() {
-  if (fPlan) stop();
+  if (fBusy) stop();
   if (planForget) planForget();
   dropWait();
   fMsgs.clear();
@@ -194,6 +194,7 @@ void Assistant::clear() {
 
 void Assistant::stop() {
   fStopped = true;
+  ++fAsk;
   if (fPlan) {
     fPlan = false;
     if (planStop) planStop();
@@ -260,7 +261,7 @@ bool Assistant::undoLast() {
   for (auto it = fMsgs.rbegin(); it != fMsgs.rend(); ++it)
     if (it->undoable) {
       // the newest step has to be the answer's own: a later change by hand is not taken back from here
-      if (undoSteps && undoSteps() > fAfter) {
+      if (undoSteps && undoSteps() != fAfter) {
         fMsgs.push_back({"tool", "The song was changed by hand after that answer. Undo in the song goes back one step at a time.", "undo"});
         told();
         return false;
@@ -546,10 +547,11 @@ void Assistant::request() {
   std::string key;
   const HttpRequest r = post(requestBody().dump(), key);
   Http* http = fHttp;
-  fJobs.run([this, http, r, key](Jobs::Cancel) -> std::function<void()> {
+  const int mine = ++fAsk;
+  fJobs.run([this, http, r, key, mine](Jobs::Cancel) -> std::function<void()> {
     HttpResponse res = http->send(r);
-    return [this, res, key] {
-      if (fStopped) return;
+    return [this, res, key, mine] {
+      if (fStopped || mine != fAsk) return;  // stopped or cleared meanwhile, and maybe another question is out
       std::string err;
       if (res.status == 0) err = res.err.empty() ? "no answer from the AI (offline?)" : redact(res.err, key);
       bool done = err.empty() ? handleResponse(res.status, res.body, err) : true;

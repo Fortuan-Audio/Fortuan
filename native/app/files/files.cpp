@@ -388,7 +388,7 @@ bool Exporter::start(const ExportSettings& es, const std::string& outPath, doubl
   std::error_code ec;
   fs::create_directories(fWork, ec);
   fAt = 0;
-  next();
+  if (ready && !ready()) fState = Waiting; else next();
   return true;
 }
 
@@ -611,6 +611,7 @@ bool BounceWave::read() {
 
 void Exporter::poll() {
   fEngine.poll();  // the engine's answers (the bounce) come through its poll
+  if (fState == Waiting && (fCancel || ready())) next();
   if (fState == Processing && fWorkDone.load()) {
     fWorker.join();
     fState = Idle;
@@ -644,6 +645,7 @@ double Exporter::progress() const {
 
 std::string Exporter::status() const {
   if (!busy()) return fSummary;
+  if (fState == Waiting) return "Finishing clipsâ¦";
   char b[200];
   const Job& j = fJobs[std::min(fAt, fJobs.size() - 1)];
   const char* what = fState == Bouncing ? "Rendering" : "Writing";
@@ -1237,6 +1239,7 @@ void FileServices::openExport(bool stems, bool only) {
   const std::string work = s.audioDir().empty() ? (fs::temp_directory_path() / "fortuan-export").string() : fs::path(s.audioDir()).parent_path().string();
   if (!fExp || fExp->busy() == false) fExp = std::make_unique<Exporter>(s, fArr->engine(), work);
   Exporter* ex = fExp.get();
+  ex->ready = [a = fArr] { return a->clipsReady(); };
   auto settings = [this, only] {
     ExportSettings es = ExportSettings::fromPrefs(fFrame.prefs);
     if (only) { es.stems = true; es.mix = false; }
@@ -1320,6 +1323,7 @@ void FileServices::quickExport(bool stems) {
     if (fArr->playing()) fArr->stop();
     fExp = std::make_unique<Exporter>(*fArr->song(), fArr->engine(), work);
     Exporter* ex = fExp.get();
+    ex->ready = [a = fArr] { return a->clipsReady(); };
     ex->onDone = [this, ex, note = exportNote ? exportNote() : std::string()] {
     fWin.notify(ex->summary() + (ex->ok() && !note.empty() ? ". " + note : ""), !ex->ok() ? 3 : note.empty() ? 1 : 2);
   };
@@ -1352,6 +1356,7 @@ void FileServices::renderTracks(const TrackRender& how, std::function<void(const
   fTracksDir = dir;
   fExp = std::make_unique<Exporter>(*fArr->song(), fArr->engine(), dir);
   Exporter* ex = fExp.get();
+  ex->ready = [a = fArr] { return a->clipsReady(); };
   ex->onDone = [this, ex, dir, done] {
     if (!ex->ok()) fWin.notify(ex->summary(), 3);
     done(ex->ok() ? ex->stems() : std::vector<Exporter::Stem>());

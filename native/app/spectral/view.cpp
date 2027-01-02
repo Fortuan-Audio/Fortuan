@@ -280,7 +280,7 @@ class EditorBox : public Box {
     if (fOnClose && (e.key == Key::Delete || e.key == Key::Backspace)) { if (fHasSel) apply(fDepth >= 60 ? "erase" : "att"); return true; }  // never the clip under it
     if (e.key == Key::Z && e.mods == kPrimary && fHasSel && !fCanvas->fDrag) { strokeBack(); return true; }
     if (!fOnClose && e.key == Key::Space && !e.mods) { if (playing()) stop(); else play(); return true; }
-    if (!e.mods)
+    if (!e.mods && !fCanvas->fDrag)  // a shape is finished with the tool it was begun with
       for (auto [k, t] : {std::pair{Key::R, "box"}, {Key::T, "time"}, {Key::F, "freq"}, {Key::H, "harm"}, {Key::B, "brush"}, {Key::L, "lasso"}})
         if (e.key == k) { setTool(t); return true; }
     if (e.key == Key::A && (e.mods & kPrimary)) { selectAll(); return true; }
@@ -690,12 +690,16 @@ void SpecCanvas::paint(SkCanvas* c, const Ctx& x) {
   // the bars over the picture, and what is under the pointer
   t.setColor(withAlpha(x.th.ink, .6f));
   const double px4 = (bx(fB0 + 4) - bx(fB0));
-  const int every = px4 < 24 ? 4 : 1;
+  auto starts = [](const std::string& bar) { return bar.size() > 2 && bar.compare(bar.size() - 2, 2, ".1") == 0; };
+  auto barFrom = [&](double b) { for (int k = 0; k < 32; ++k) if (starts(E.barOf(b + k))) return b + k; return b; };
+  double tick = std::ceil(fB0 - 1e-6);
+  int every = 1;
+  if (!bare && px4 < 24) { tick = barFrom(tick); every = std::max(1, (int)std::lround(barFrom(tick + 1) - tick)); }  // the bars only
   float lastText = -100;
-  if (!bare) for (double b = std::ceil(fB0 - 1e-6); b <= fB1 + 1e-6; b += every) {
+  if (!bare) for (double b = tick; b <= fB1 + 1e-6; b += every) {
     const float X = std::round(bx(b));
     const std::string bar = E.barOf(b);
-    const bool first = bar.size() > 2 && bar.compare(bar.size() - 2, 2, ".1") == 0;
+    const bool first = starts(bar);
     line(X, P.top() - (first ? 9 : 5), X + 1, P.top(), first ? .35f : .14f);
     if (first && X - lastText > 34 && X < P.right() - 170) { utf8::draw(c, bar.substr(0, bar.size() - 2), X + 3, P.top() - 11, f, t); lastText = X; }
   }
@@ -816,8 +820,7 @@ double SpecCanvas::strongest(double b, double f) const {
   for (int r = r0; r <= r1; ++r) {
     int s = 0;
     for (int k = std::max(0, x - 3); k <= std::min(pic->w - 1, x + 3); ++k) s += pic->level[(size_t)r * pic->w + k];
-    if (s > best) { best = s; from = r; }
-    if (s == best) to = r;  // rows that share a bin are equally loud: their middle
+    if (s > best) { best = s; from = to = r; } else if (s == best && to == r - 1) to = r;  // rows that share a bin are equally loud: their middle
   }
   return yh(P.top() + ((from + to) / 2.f + .5f) / pic->h * P.height());
 }
@@ -885,8 +888,8 @@ bool SpecCanvas::pointer(const PointerEvent& e, SkPoint p) {
       if (std::fabs(p.x() - fDown.x()) + std::fabs(p.y() - fDown.y()) <= 3 && !fMovedEdit) return true;
       fMovedEdit = true;
       Edit m = fFrom;
-      const double db = xb(p.x()) - xb(fDown.x()), q = yh(p.y()) / std::max(1.0, yh(fDown.y()));
-      moveShape(m, db, q);
+      const double db = xb(p.x()) - xb(fDown.x());
+      if (look().linear) shiftShape(m, db, yh(p.y()) - yh(fDown.y()), E.fSr); else moveShape(m, db, yh(p.y()) / std::max(1.0, yh(fDown.y())));
       E.setEdit(E.fSelE, m);
       invalidate();
       return true;
@@ -1183,7 +1186,7 @@ void EditorBox::pill() {
   const float w = (old ? 448.f : 296.f) + (many ? old && e.op == "move" ? 100.f : 78.f : 0.f);
   float y = std::min(fCanvas->hy(h0), P.bottom()) + 8;
   if (y + 34 > P.bottom()) y = std::max(P.top() + 2, fCanvas->hy(h1) - 40);
-  const float x = std::clamp((fCanvas->bx(b0) + fCanvas->bx(b1)) / 2 - w / 2, P.left(), P.right() - w);
+  const float x = std::clamp((fCanvas->bx(b0) + fCanvas->bx(b1)) / 2 - w / 2, P.left(), std::max(P.left(), P.right() - w));
   fPill->width(w);
   YGNodeStyleSetPosition(fPill->node(), YGEdgeLeft, x);
   YGNodeStyleSetPosition(fPill->node(), YGEdgeTop, y);
@@ -1235,7 +1238,7 @@ void EditorBox::lists() {
     amt->number = true;
     amt->setValue(mj ? (float)mj->getNum("amt", 1) : 1.f);
     amt->defaultValue = 1;
-    amt->onChange = [this, key](float v) { Json& m = child(child(fSp, "rp"), key); if (m.o.empty()) m = defaultModuleJson(key); m.set("amt", (double)v); writeSp("Repair amount", false); };
+    amt->onChange = [this, key](float v) { Json& m = child(child(fSp, "rp"), key); if (m.o.empty()) (m = defaultModuleJson(key)).set("on", false); m.set("amt", (double)v); writeSp("Repair amount", false); };
     const Json* pj = mj ? mj->find("p") : nullptr;
     for (auto& pd : md.params) {
       View* pair = r->add<View>();
@@ -1247,7 +1250,7 @@ void EditorBox::lists() {
       std::string pk = pd.key;
       nf->onChange = [this, key, pk](double x) {
         Json& m = child(child(fSp, "rp"), key);
-        if (m.o.empty()) m = defaultModuleJson(key);
+        if (m.o.empty()) (m = defaultModuleJson(key)).set("on", false);  // only its switch turns it on
         child(m, "p").set(pk, x);
         writeSp("Repair setting", false);
       };
@@ -1387,6 +1390,7 @@ bool EditorBox::doExtract() {
 
 bool EditorBox::hear(bool without) {
   if (!has()) return false;
+  stop();  // the play head would run on over another sound
   withSound([this, without, e = cur()](const Chans& x) mutable {
     if (!without) { fM.preview(renderSelection(x, fSr, fSpb, e, fftSizeOf(fSp)), fSr); return; }
     Chans a = x;
