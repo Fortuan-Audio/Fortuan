@@ -277,6 +277,25 @@
      "step": 2
     },
     {
+     "id": "howl",
+     "kind": "sound",
+     "icon": "mic",
+     "name": "Howl guard",
+     "sub": "live mic monitoring",
+     "list": [
+      "Warns about a ringing tone",
+      "Watch only at start, counts false alarms and misses",
+      "Cuts only when you let it",
+      "Freeze, undo and change log"
+     ],
+     "code": [
+      "native/engine/mix/howl_guard.h",
+      "native/engine/thalamus/parts/howl.inc",
+      "native/app/core/sound_page.cpp"
+     ],
+     "next": "Try it with a real speaker and microphone."
+    },
+    {
      "id": "gear",
      "kind": "sound",
      "icon": "plug",
@@ -345,10 +364,11 @@
      "kind": "work",
      "icon": "split",
      "name": "Unmix and stem split",
-     "sub": "a program of its own",
+     "sub": "tracks, or layers in the clip",
      "code": [
       "native/app/ai/stems.h",
-      "native/app/ai/unmix.h"
+      "native/app/ai/unmix.h",
+      "native/app/spectral/layers.h"
      ]
     },
     {
@@ -406,6 +426,20 @@
      "sub": "levels, clashes, Start my mix"
     },
     {
+     "id": "foresight",
+     "kind": "work",
+     "icon": "check",
+     "name": "Look ahead",
+     "sub": "the whole song, before Play",
+     "about": false,
+     "code": [
+      "native/app/rest/foresight.cpp",
+      "native/engine/thalamus/parts/bounce.inc"
+     ],
+     "now": "While nothing plays, the song is rendered quietly. It finds where the Master clips, how loud the song is and which bars are too heavy. An edit renders only the parts it is heard in.",
+     "next": "Use the same quiet render to have an export ready at once."
+    },
+    {
      "id": "seal",
      "kind": "work",
      "icon": "check",
@@ -448,6 +482,18 @@
      "icon": "piano",
      "name": "Generate and Sing",
      "sub": "ideas, hum to notes"
+    },
+    {
+     "id": "grow",
+     "kind": "work",
+     "icon": "piano",
+     "name": "Grow",
+     "sub": "variations on Push pads",
+     "code": [
+      "native/perform/grow.cpp",
+      "native/app/ctl/grow_pads.cpp",
+      "native/app/ctl/push1_grow.cpp"
+     ]
     },
     {
      "id": "copies",

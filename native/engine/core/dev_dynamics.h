@@ -282,6 +282,7 @@ struct Gate : Processor {
         dl[0].assign(D, 0); dl[1].assign(D, 0);
     }
     int lookAhead() const override { return (int)js::round(p.orNum("look", 0) * sr / 1000); }
+    int ahead() const override { return lookAhead(); }
     void process(const float* L, const float* R, float* oL, float* oR, int n) override {
         const double thr = p.nnNum("thr", -40), hy = p.nnNum("hyst", 4), fl = dB(p.nnNum("floor", -80)),
                      ca = 1 - js::exp(-1 / (js::max(.05, p.orNum("att", 1)) / 1000 * sr)),
@@ -291,7 +292,7 @@ struct Gate : Processor {
                      lpc = 1 - js::exp(-TAU * js::min(sr * .45, p.orNum("lpf", 20000)) / sr);
         const bool ex = p.is("mode", "expander"), listen = p.truthy("listen");
         const double ra = p.orNum("ratio", 2), dec = js::exp(-1 / (.005 * sr));
-        la.to(js::min(D - 1, lookAhead()));
+        la.to(sees ? 0 : js::min(D - 1, lookAhead()));
         const float* kL = keyL ? keyL + keyPos : nullptr; const float* kR = keyR ? keyR + keyPos : kL;   // task NB FX run 53: sidechain (al-mxgate)
         for (int i = 0; i < n; i++) {
             // it hears the middle and the side, the louder one counts: a sound whose sides cancel out opens the gate too

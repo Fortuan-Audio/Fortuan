@@ -311,6 +311,242 @@ void spectrum(const FDevice& d, Ctx& c) {
   c.say(Grade::Same, d);
 }
 
+// The next nine were measured against recordings made in Live 13 (2 Jan 2027, docs/imports/README.md).
+
+// Saturator -> Clipper (Analog Clip, Digital Clip) or Drive (its curved types). Carried: drive, output, dry / wet.
+void saturator(const FDevice& d, Ctx& c) {
+  const int type = (int)d.value("Type");
+  const double pre = d.value("PreDrive"), post = d.value("PostDrive");
+  const bool clipper = (type == 0 || type == 5) && pre >= 0;
+  Dev e(clipper ? "clip" : "drive", false);
+  if (!e) return c.say(Grade::Left, d);
+  Made m;
+  if (clipper) {
+    e.num("gain", pre);
+    e.num("ceil", 0);
+    e.num("knee", type == 0 ? 100 : 0);
+    e.num("out", post);
+    e.num("mix", d.value("DryWet", 1) * 100);
+    m = e.made(d);
+    m.links = {link("PreDrive", "gain"), link("PostDrive", "out"), link("DryWet", "mix", [](double v) { return v * 100; })};
+  } else {
+    e.pick("mode", type == 4 ? "sine" : type == 3 || type == 5 ? "clip" : "soft");
+    e.num("drive", std::max(0.0, pre) / 36 * 100);
+    e.num("out", post);
+    e.num("mix", d.value("DryWet", 1) * 100);
+    m = e.made(d);
+    m.links = {link("PostDrive", "out"), link("DryWet", "mix", [](double v) { return v * 100; })};
+  }
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
+// Redux -> Bitcrusher. Carried: bits, sample rate, jitter, dry / wet.
+void redux(const FDevice& d, Ctx& c) {
+  Dev e("crush", false);
+  if (!e) return c.say(Grade::Left, d);
+  e.num("bits", d.value("BitDepth", 16));
+  e.num("rate", 44100 / std::max(20.0, d.value("SampleRate", 40000)));
+  e.num("jit", d.value("Jitter") * 100);
+  e.num("mix", d.value("DryWet", 1) * 100);
+  Made m = e.made(d);
+  m.links = {link("BitDepth", "bits"), link("SampleRate", "rate", [](double v) { return 44100 / std::max(20.0, v); }), link("DryWet", "mix", [](double v) { return v * 100; })};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
+// Auto Filter -> Auto Filter. Carried: kind, slope, frequency, resonance, LFO amount / rate / shape, envelope amount, dry / wet.
+void autoFilter(const FDevice& d, Ctx& c) {
+  Dev e("afilt", false);
+  if (!e) return c.say(Grade::Left, d);
+  const int type = (int)d.value("Filter_Type");
+  const bool steep = d.value("Filter_Slope", 1) != 0;
+  e.pick("type", type == 0 ? (steep ? "lp24" : "lp12") : type == 1 ? (steep ? "hp24" : "hp12") : type == 2 ? "bp" : type == 3 ? "notch" : "peak");
+  e.num("freq", d.value("Filter_Frequency", 1000) * 1.1);
+  const auto q = [](double r) { return 1.4 * std::pow(30.0, std::clamp(r, 0.0, 1.25)); };
+  e.num("res", q(d.value("Filter_Resonance")));
+  e.num("drive", d.value("Filter_Drive") / 24 * 100);
+  e.num("lamt", d.value("Lfo_Amount") * 175);
+  e.num("lrate", d.value("Lfo_Frequency", 1));
+  const int wave = (int)d.value("Lfo_Waveform");
+  e.pick("lshape", wave == 1 ? "triangle" : wave == 2 ? "sawtooth" : wave == 3 ? "square" : "sine");
+  e.num("env", d.value("Envelope_Amount") * 100);
+  e.num("erel", d.value("Envelope_Release", 0.2) * 1000);
+  e.num("mix", d.value("DryWet", 1) * 100);
+  Made m = e.made(d);
+  m.links = {link("Filter_Frequency", "freq", [](double v) { return v * 1.1; }), link("Filter_Resonance", "res", q), link("Lfo_Amount", "lamt", [](double v) { return v * 175; }),
+             link("Lfo_Frequency", "lrate"), link("DryWet", "mix", [](double v) { return v * 100; })};
+  c.out.push_back(std::move(m));
+  if (d.value("Lfo_Amount") != 0 && d.value("Lfo_TimeMode") != 0) c.note("Auto Filter's synced LFO runs at a rate in Hz");
+  c.say(Grade::Close, d);
+}
+
+// EQ Three -> Pro EQ: a low and a high shelf at its two splits, a bell between; a band that is off is cut away.
+void eq3(const FDevice& d, Ctx& c) {
+  Dev e("eq", false);
+  if (!e) return c.say(Grade::Left, d);
+  e.s.bands.clear();
+  const double lo = d.value("FreqLo", 250), hi = d.value("FreqHi", 2500), gl = dbOf(d.value("GainLo", 1)), gm = dbOf(d.value("GainMid", 1)), gh = dbOf(d.value("GainHi", 1));
+  const bool lowOn = d.value("LowOn", 1) != 0, midOn = d.value("MidOn", 1) != 0, highOn = d.value("HighOn", 1) != 0;
+  const auto band = [&](const char* t, double f, double g, double q, int sl) {
+    dev::Band b;
+    b.t = t, b.f = std::clamp(f, 10.0, 22000.0), b.g = std::max(-36.0, g), b.q = q, b.sl = sl;
+    e.s.bands.push_back(b);
+  };
+  const int sl = d.value("Slope", 1) != 0 ? 48 : 24;
+  const double base = midOn ? gm : -36;  // the middle's level is the level of everything, the shelves go from there
+  if (!lowOn) band("highpass", lo, 0, 0.71, sl);
+  else if (std::fabs(gl - base) > 0.05) band("lowshelf", lo, gl - base, 0.71, 12);
+  if (!highOn) band("lowpass", hi, 0, 0.71, sl);
+  else if (std::fabs(gh - base) > 0.05) band("highshelf", hi, gh - base, 0.71, 12);
+  if (std::fabs(base) > 0.05) e.num("out", base);
+  c.out.push_back(e.made(d));
+  c.say(Grade::Close, d);
+}
+
+// Chorus-Ensemble -> Chorus. Carried: mode, rate, amount, feedback, width, high pass, dry / wet.
+void chorus(const FDevice& d, Ctx& c) {
+  Dev e("chorus", false);
+  if (!e) return c.say(Grade::Left, d);
+  const int mode = (int)d.value("Mode");
+  const double fb = d.value("Feedback") * (d.value("InvertFeedback") != 0 ? -100 : 100);
+  e.pick("mode", mode == 1 ? "ensemble" : "chorus");
+  e.num("rate", d.value("Rate", 0.9));
+  e.num("depth", d.value("Amount", 0.5) * 100);
+  e.num("delay", 12);
+  e.num("fb", fb);
+  e.num("width", d.value("Width", 1) * 80);
+  if (d.value("HighpassEnabled") != 0) e.num("lowcut", d.value("HighpassFrequency", 50));
+  e.num("warm", d.value("Warmth") * 100);
+  e.num("mix", mode == 2 ? 100 : d.value("DryWet", 0.5) * 70);
+  Made m = e.made(d);
+  m.links = {link("Rate", "rate"), link("Amount", "depth", [](double v) { return v * 100; }), link("DryWet", "mix", [](double v) { return v * 70; })};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
+// Phaser-Flanger -> Phaser, or Chorus in its flanger mode. Carried: rate, amount, feedback, dry / wet.
+void phaserFlanger(const FDevice& d, Ctx& c) {
+  const int mode = (int)d.value("Mode");
+  Dev e(mode == 0 ? "phaser" : "chorus", false);
+  if (!e) return c.say(Grade::Left, d);
+  e.num("rate", d.value("Modulation_Frequency", 0.15));
+  e.num("depth", d.value("Modulation_Amount", 1) * 100);
+  e.num("fb", d.value("Feedback") * 100);
+  Made m;
+  if (mode == 0) {
+    e.num("fb", d.value("Feedback") * 150);
+    e.num("mix", d.value("DryWet", 1) * 30);
+    m = e.made(d);
+    m.links = {link("Modulation_Frequency", "rate"), link("Feedback", "fb", [](double v) { return v * 150; }), link("DryWet", "mix", [](double v) { return v * 30; })};
+  } else {
+    e.pick("mode", mode == 1 ? "flanger" : "chorus");
+    e.num("delay", d.value(mode == 1 ? "FlangerDelayTime" : "DoublerDelayTime", 0.0025) * 1000);
+    e.num("mix", d.value("DryWet", 1) * 50);
+    m = e.made(d);
+    m.links = {link("Modulation_Frequency", "rate"), link("DryWet", "mix", [](double v) { return v * 50; })};
+  }
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
+// Echo -> Echo delay. Carried: time (free or synced, the left side's), feedback, the two filters, ping-pong, dry / wet.
+void echo(const FDevice& d, Ctx& c) {
+  Dev e("delay", false);
+  if (!e) return c.say(Grade::Left, d);
+  bool fixedTime = false;
+  if (d.value("Delay_SyncL", 1) != 0) {
+    const int mode = (int)d.value("Delay_SyncModeL");
+    const double note = 4 * std::pow(2.0, d.value("Delay_SyncedDivisionL", -3));
+    const double beats = mode == 1 ? note * 2 / 3 : mode == 2 ? note * 1.5 : mode == 3 ? d.value("Delay_SyncedSixteenthL", 3) / 4 : note;
+    const char* name = nullptr;
+    static const std::pair<const char*, double> names[] = {{"1/16", 0.25}, {"1/8 triplet", 1.0 / 3}, {"1/8", 0.5}, {"1/8 dotted", 0.75},
+                                                         {"1/4 triplet", 2.0 / 3}, {"1/4", 1}, {"1/4 dotted", 1.5}, {"1/2", 2}};
+    for (auto& n : names) if (std::fabs(n.second - beats) < 0.01) name = n.first;
+    if (name) e.pick("sync", name);
+    else e.pick("sync", "free"), e.num("time", beats * 0.5), fixedTime = true;
+  } else {
+    e.pick("sync", "free");
+    e.num("time", d.value("Delay_TimeL", 0.25));
+  }
+  e.num("feedback", d.value("Feedback", 0.5) * 100);
+  const bool filt = d.value("Filter_On", 1) != 0;
+  e.num("lowcut", filt ? d.value("Filter_HighPassFrequency", 50) : 20);
+  e.num("highcut", filt ? d.value("Filter_LowPassFrequency", 5000) : 20000);
+  e.box("ping", d.value("ChannelMode") == 1);
+  e.num("mix", d.value("DryWet", 0.5) * 90);
+  e.s.v["dry"] = (1 - d.value("DryWet", 0.5)) * 100;  // Echo turns the dry sound down as the repeats come up
+  Made m = e.made(d);
+  m.links = {link("Feedback", "feedback", [](double v) { return v * 100; }), link("DryWet", "mix", [](double v) { return v * 90; }),
+             link("DryWet", "dry", [](double v) { return (1 - v) * 100; })};
+  c.out.push_back(std::move(m));
+  if (fixedTime) c.note("Echo's unusual note value plays a fixed time");
+  if (d.value("Reverb_Level") != 0 || d.value("Modulation_AmountDelay") != 0 || d.value("Modulation_AmountFilter") != 0) c.note("Echo's reverb and modulation not carried");
+  c.say(Grade::Close, d);
+}
+
+// Drum Buss -> Strip for drums. Carried: drive and its kind, crunch, damp, transients, boom and its pitch and decay, output, dry / wet.
+void drumBuss(const FDevice& d, Ctx& c) {
+  Dev e("dbus", false);
+  if (!e) return c.say(Grade::Left, d);
+  static const char* shape[] = {"soft", "medium", "hard"};
+  e.pick("job", "drums");
+  e.num("drive", d.value("DriveAmount", 0.2) * 100);
+  e.pick("shape", shape[std::clamp((int)d.value("DriveType"), 0, 2)]);
+  e.num("crunch", d.value("CrunchAmount") * 100);
+  e.num("damp", d.value("DampingFrequency", 20000));
+  e.num("trans", d.value("TransientShaping") * 100);
+  e.num("boom", d.value("BoomAmount") * 100);
+  e.num("freq", d.value("BoomFrequency", 50));
+  e.num("decay", d.value("BoomDecay", 1) * 40);
+  e.box("comp", d.value("EnableCompression") != 0);
+  e.num("out", dbOf(d.value("OutputGain", 1)) + 23 * d.value("DriveAmount", 0.2));  // Drum Buss gets louder as it is driven
+  e.num("mix", d.value("DryWet", 1) * 100);
+  Made m = e.made(d);
+  m.links = {link("DriveAmount", "drive", [](double v) { return v * 100; }), link("CrunchAmount", "crunch", [](double v) { return v * 100; }),
+             link("BoomAmount", "boom", [](double v) { return v * 100; }), link("DryWet", "mix", [](double v) { return v * 100; })};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
+// Multiband Dynamics that lifts the quiet and holds the loud (the OTT preset) -> OTT, any other -> Multiband Dynamics.
+void multiband(const FDevice& d, Ctx& c) {
+  const bool ott = d.value("BelowRatioMid") > 0.5 && d.value("AboveRatioMid") < -0.5;
+  Dev e(ott ? "ott" : "mband", false);
+  if (!e) return c.say(Grade::Left, d);
+  Made m;
+  if (ott) {
+    e.num("depth", d.value("GlobalAmount", 1) * 100);
+    e.num("time", d.value("GlobalTime", 1) * 120);
+    e.num("lo", d.value("GainLow", 10.3) - 10.3);
+    e.num("mid", d.value("GainMid", 5.7) - 5.7);
+    e.num("hi", d.value("GainHigh", 10.3) - 10.3);
+    e.num("up", 20);
+    e.num("down", 50);
+    e.num("out", d.value("OutputGain") - 9 * d.value("GlobalAmount", 1));
+    m = e.made(d);
+    m.links = {link("GlobalAmount", "depth", [](double v) { return v * 100; })};
+  } else {
+    e.num("x1", d.value("SplitLowMid", 120));
+    e.num("x2", d.value("SplitMidHigh", 2500));
+    const char* band[] = {"Low", "Mid", "High"};
+    for (int i = 0; i < 3; ++i) {
+      const std::string n = std::to_string(i + 1), b = band[i];
+      e.num(("t" + n).c_str(), d.value("AboveThreshold" + b));
+      e.num(("r" + n).c_str(), 1 / std::max(0.01, 1 + d.value("AboveRatio" + b)));
+      e.num(("a" + n).c_str(), d.value("Attack" + b, 10));
+      e.num(("l" + n).c_str(), d.value("Release" + b, 100));
+      e.num(("g" + n).c_str(), d.value("Gain" + b) + d.value("InputGain" + b));
+    }
+    e.num("out", d.value("OutputGain"));
+    m = e.made(d);
+    m.links = {link("OutputGain", "out")};
+    if (d.value("BelowRatioLow") != 0 || d.value("BelowRatioMid") != 0 || d.value("BelowRatioHigh") != 0) c.note("Multiband Dynamics: lifting or gating below the threshold not carried");
+  }
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
 // ---------------------------------------------------------------- Ableton's instruments
 std::string mark() { return "snd" + fm::edits::newId() + fm::edits::newId(); }  // one word of letters and digits (trackpresets::reId swaps whole words)
 
@@ -643,6 +879,15 @@ const std::unordered_map<std::string, Rule>& rules() {
       {"ableton:Gate", gate},
       {"ableton:Reverb", reverb},
       {"ableton:Delay", delay},
+      {"ableton:Saturator", saturator},
+      {"ableton:Redux2", redux},
+      {"ableton:AutoFilter2", autoFilter},
+      {"ableton:FilterEQ3", eq3},
+      {"ableton:Chorus2", chorus},
+      {"ableton:PhaserNew", phaserFlanger},
+      {"ableton:Echo", echo},
+      {"ableton:DrumBuss", drumBuss},
+      {"ableton:MultibandDynamics", multiband},
       {"ableton:Tuner", tuner},
       {"ableton:SpectrumAnalyzer", spectrum},
       {"ableton:OriginalSimpler", simpler},

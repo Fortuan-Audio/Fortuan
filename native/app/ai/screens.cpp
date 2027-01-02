@@ -1302,7 +1302,12 @@ class SplitView : public Panel {
     }
     View* b = fListen->add<View>();
     b->row().gap(6).alignItems(1);
-    b->add<Label>(fDoneClip.empty() ? "" : "They take place of clip.", 1, Label::Mut)->grow().shrink(1);
+    b->add<Label>(fDoneClip.empty() ? "" : "Tracks take place of clip", 1, Label::Mut)->grow().shrink(1);
+    fLay = nullptr;
+    if (!fDoneClip.empty() && fAi.bridge.addLayers) {
+      fLay = b->add<Button>("Keep in clip as layers", [this] { addLayers(); });
+      fLay->tip = "The clip stays as it is. In its Spectrum view each part can be hidden, heard alone, turned down and edited";
+    }
     fAdd = b->add<Button>("", [this] { addTracks(); });
     fAdd->setOn(true);
     choose();
@@ -1313,6 +1318,7 @@ class SplitView : public Panel {
     for (size_t i = 1; i < fParts.size(); ++i) n += fParts[i].on;
     fAdd->setText(n == 0 ? "Choose a stem" : n == 1 ? "Add 1 track" : "Add " + std::to_string(n) + " tracks");
     fAdd->setEnabled(n > 0);
+    if (fLay) fLay->setEnabled(n > 0);
   }
   double place() const { return fPlaying >= 0 ? fAt + (now() - fT0) : fFrom; }  // where the next one starts: the same place
   void play(int i, double at) {
@@ -1376,6 +1382,19 @@ class SplitView : public Panel {
     }
     fPhase->setText(said.empty() ? "No song is open. The stems are saved in " + fFolder : said);
   }
+  void addLayers() {
+    std::vector<StemPart> v;
+    for (size_t i = 1; i < fParts.size(); ++i) if (fParts[i].on) v.push_back(fParts[i].part);
+    if (v.empty()) return;
+    hush();
+    std::string said;
+    Window* w = window();
+    const StemPart whole = fParts[0].part;
+    if (fAi.bridge.addLayers(fDoneClip, whole, v, said)) {
+      w->notify(said, 1);
+      w->closeLayer(this);
+    } else fPhase->setText(said);
+  }
   std::string describe() const override { return "split"; }
   ui::SignView* fSign;
   Label* fPhase;
@@ -1399,7 +1418,7 @@ class SplitView : public Panel {
   std::vector<Heard> fParts;  // [0] = the original
   std::vector<Row> fRows;
   View* fListen = nullptr;
-  Button* fAdd = nullptr;
+  Button *fAdd = nullptr, *fLay = nullptr;
   std::string fDoneClip, fDoneName, fFolder;
   int fPlaying = -1, fTicket = 0;
   double fAt = 0, fT0 = 0, fFrom = 0;  // it plays from fAt since fT0; fFrom: where a click last put the start

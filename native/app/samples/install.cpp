@@ -265,11 +265,18 @@ void SamplesFeature::meters(double beat, bool pl, const std::vector<std::pair<st
 }
 
 // the clip log's places as red ticks on the arrangement's clips, the master's ("@master") in the Map; only looked at again when the log changed
+void SamplesFeature::foresee(std::vector<double> beats) {
+  if (beats == fForeseen) return;
+  fForeseen = std::move(beats);
+  fMarksAt = clipLog.version() - 1;
+  marks();
+}
 void SamplesFeature::marks() {
   if (!fArr || clipLog.version() == fMarksAt) return;
   fMarksAt = clipLog.version();
   std::map<std::string, std::vector<double>> o;
   for (const ClipPlace& p : clipLog.places()) o[p.track].push_back(p.firstBeat);
+  if (!fForeseen.empty()) { auto& m = o["@master"]; m.insert(m.end(), fForeseen.begin(), fForeseen.end()); }
   for (auto& [id, b] : o) std::sort(b.begin(), b.end());
   fArr->setOvers(std::move(o));
 }

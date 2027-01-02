@@ -476,6 +476,11 @@ jobs:
           set -o pipefail
           build/fortuan_native_mix_test --out nui-out/mix --engine | tee mix.txt
           { echo "### Linux mix check"; echo; echo '```'; grep -v '^ok' mix.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Look ahead (the whole song measured without playing it)
+        run: |
+          set -o pipefail
+          build/fortuan_native_foresight_test --out nui-out/foresight | tee foresight.txt
+          { echo "### Linux look ahead"; echo; echo '```'; grep -v '^ok' foresight.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: The assistant's listening skills (mix check, balance, EQ room, mastering, mono, vocals, fix-it list)
         run: |
           set -o pipefail

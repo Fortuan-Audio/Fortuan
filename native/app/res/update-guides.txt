@@ -90,6 +90,13 @@ play: Windows: Windows + Ctrl + Enter
 click: Tab goes from control to control
 click: Up and Down turn a dial
 
+== Unmix inside a clip
+click: Open an audio clip in Spectrum view
+click: Press Unmix, then Split
+add: Keep in clip as layers
+drag: Mark a sound, then Move to
+show: audio.spectral
+
 == Your playing moves the knobs
 menu: Right-click a knob > Modulate with
 click: Pick New Your playing

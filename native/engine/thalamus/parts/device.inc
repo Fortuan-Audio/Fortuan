@@ -6,6 +6,7 @@ static void closeDeviceLocked(bool releaseHog);
 static void directLeave();   // parts/direct.inc
 static void closeDevice(bool releaseHog) { std::lock_guard<std::mutex> g(E.devLock); STAND.stop(); closeDeviceLocked(releaseHog); if (gUp.dev) { upLeave(); E.stream.up.off(); } NPK.place(0); }
 static void closeDeviceLocked(bool releaseHog) {
+    HG.disconnect();
     if (E.isOpen) { E.stream.stop(); shieldIdle(); E.isOpen = false; }
     if (releaseHog && E.hog && E.dev) { directLeave(); int o; std::string e; setHog(E.dev, false, o, e); E.hog = false; }
 }

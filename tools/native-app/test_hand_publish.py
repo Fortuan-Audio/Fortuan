@@ -258,6 +258,11 @@ class Test(unittest.TestCase):
             self.go(*self.both, '--server', 'me@host')
             get.assert_called_with(hp.SERVER)
 
+    def test_windows_line_ends(self):
+        # build-info.txt from the Windows job ends its lines with \r; the tag must not get it
+        a = hp.args(['--version', '1.873\r', '--build', '2000\r', '--sha', 'abc\r', '--notes', 'n'])
+        self.assertEqual((a.version, a.build, a.sha), ('1.873', 2000, 'abc'))
+
     def test_next_build(self):
         self.go(*self.both)
         self.gh.fail = hp.ps.manifest_name('mac')

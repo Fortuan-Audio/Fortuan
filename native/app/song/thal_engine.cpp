@@ -892,11 +892,11 @@ class ThalEngine : public Engine {
     });
   }
   void measure(const BounceJob& j, const std::string& dir, std::function<void(bool, std::string)> done) override {
-    std::string scene = dir + "/measure-scene.json";
+    const std::string scene = dir + (j.masterOnly ? "/foresight-scene.json" : "/measure-scene.json");
     { std::ofstream f(scene, std::ios::binary); f << lineScene(j.scene, fMap); }
     fProgress = 0;
     ask("{\"cmd\":\"bounce\",\"bg\":true,\"scene\":\"" + esc(scene) + "\",\"measure\":\"" + esc(j.out) + "\",\"from\":" + num(fMap.line(j.from)) + ",\"to\":" +
-            num(fMap.line(j.to)) + ",\"auto\":\"" + esc(lineAuto(j.autoList, fMap)) + "\"}",
+            num(fMap.line(j.to)) + (j.masterOnly ? ",\"only\":\"master\",\"last\":true" : "") + ",\"auto\":\"" + esc(lineAuto(j.autoList, fMap)) + "\"}",
         std::move(done));
   }
   void seal(const BounceJob& j, const std::string& dir, std::function<void(bool, std::string)> done) override {
@@ -1072,7 +1072,7 @@ class ThalEngine : public Engine {
       toUi([this, l] { if (onEvent) onEvent(l); });
       return;
     }
-    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "dropout"})
+    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "dropout", "howl"})
       if (l.rfind(std::string("{\"ev\":\"") + k + "\"", 0) == 0) {
         std::lock_guard<std::mutex> g(fM);
         toUi([this, l] { if (onDevice) onDevice(l); });

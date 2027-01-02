@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 REPO = 'Fortuan421/Fortuan'
 GITLAB = 'https://gitlab.com/api/v4/projects/90964595'   # the number: the name with %2F answers 404
-SYSTEMS = {'mac': 'mac', 'windows': 'win', 'windows-fast': 'win', 'linux': 'linux'}
+SYSTEMS = {'mac': 'mac', 'windows': 'win', 'linux': 'linux'}
 BUILT_FOR = timedelta(minutes=30)
 READY_FOR, DRAFT_FOR = timedelta(hours=3), timedelta(hours=12)
 

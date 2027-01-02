@@ -581,7 +581,7 @@ View* openAsk(Window& w, const SkRect& near_, const std::string& title, const st
 
 // overlay pieces the Window makes itself
 std::unique_ptr<View> makeTooltip(const std::string& text);
-std::unique_ptr<View> makeToast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons = {}, double seconds = 0);
+std::unique_ptr<View> makeToast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons = {}, double seconds = 0, bool there = false);
 std::unique_ptr<View> makeBigNotice(const std::string& text, int kind);  // a warning on stage (Window::bigNotes)
 
 }  // namespace fn::ui

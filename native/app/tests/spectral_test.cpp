@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <random>
 #include <string>
 
@@ -203,6 +204,10 @@ void testEdits() {
     Chans tr = extract(Chans{base}, SR, SPB, tsel, 2048, true, &st);
     Chans pv = renderSelection(Chans{base}, SR, SPB, tsel);
     check(st == S(0.5) && (int64_t)tr[0].size() == S(0.5) && pv[0].size() == tr[0].size(), "Extract trimmed / Hear the selection: only the selection's time span");
+    // a box later in the clip: nothing but the box's sound comes out, also in the first frames before it
+    Edit later; later.k = "box"; later.t0 = sec2b(1.2); later.t1 = sec2b(1.5); later.f0 = 2500; later.f1 = 3600;
+    Chans lx = extract(Chans{tone(440, 0.5, 2)}, SR, SPB, later);
+    check(rmsDb(lx[0]) < -60, "Extract of an area the sound is not in: silence (" + f1(rmsDb(lx[0])) + " dBFS)");
   }
   {  // time range: 0.5-1.0 s, all frequencies
     Chans c = {base};
@@ -296,7 +301,13 @@ struct FakeModel : SpectralModel {
   int heardN = 0;
   void heard(bool) override { ++heardN; }
   void extracted(const std::string&, const Chans& b, double, int64_t) override { ++extracts; extractLen = b.empty() ? 0 : b[0].size(); }
-  void preview(const Chans& b, double) override { ++previews; previewLen = b.empty() ? 0 : b[0].size(); }
+  Chans last;
+  void preview(const Chans& b, double) override { ++previews; previewLen = b.empty() ? 0 : b[0].size(); last = b; }
+  std::map<std::string, Chans> parts;  // layers
+  bool clipSource(const std::string& id, ClipSource& out) override { if (!SpectralModel::clipSource(id, out)) return false; out.recording = "rec"; return true; }
+  LoadFn layerSound(const std::string&) override {
+    return [this](const std::string& b) { auto p = parts.find(b); return p == parts.end() ? nullptr : std::make_shared<const Chans>(p->second); };
+  }
 };
 
 struct TestHost : Host {
@@ -484,6 +495,81 @@ void testWindow(const std::string& out) {
   app->ui().closeLayer(app->ui().topLayer());
   settle(0.2);
   editorFlush(ed);
+  // layers of an unmixed clip: 440 Hz and its like is Vocals, 3 kHz from 1 to 2 s is Drums, the rest is Other
+  {
+    check(!press("Layers \u25be") , "without layers there is no Layers list");
+    std::vector<float> dr((size_t)S(3), 0.f), voc = tone(440, 0.25, 3), other = m.audio[0];
+    addTo(dr, tone(3000, 0.1, 1), S(1));
+    for (size_t i = 0; i < other.size(); ++i) other[i] -= voc[i] + dr[i];
+    m.parts = {{"v", {voc, voc}}, {"d", {dr, dr}}, {"o", {other, other}}};
+    Layers L;
+    L.of = "rec";
+    L.v = {{"vocals", "Vocals", "v", 0xffff5d8f}, {"drums", "Drums", "d", 0xffffb13d}, {"other", "Other", "o", 0xff6aa8ff}};
+    m.spv = Json::object();
+    m.spv.set("ly", layersJson(L));
+    editorSongChanged(&m);
+    editorFlush(ed);
+    settle(.2);
+    editorFlush(ed);
+    shot("spectrum-layers");
+    auto now = [&] { return parseLayers(m.spv, "rec"); };
+    std::function<ui::View*(ui::View*, const std::string&)> tip = [&](ui::View* v, const std::string& t) -> ui::View* {
+      if (v->hidden()) return nullptr;
+      if (v->tip == t) return v;
+      for (auto& k : v->children()) if (ui::View* r = tip(k.get(), t)) return r;
+      return nullptr;
+    };
+    auto hit = [&](const std::string& t) {
+      ui::View* v = tip(app->ui().topLayer(), t);
+      if (!v) return false;
+      const SkRect r = v->winRect();
+      drag({{(r.width() > 150 ? r.left() + 50 : r.centerX()) * z, r.centerY() * z}});  // a row: on its name
+      editorFlush(ed);
+      settle(.1);
+      return true;
+    };
+    check(hit("Show and hear Vocals") && !now().v[0].on, "a layer's tick hides and mutes it");
+    shot("spectrum-layers-vocals-off");
+    was = m.previews;
+    press("Play");
+    for (int i = 0; i < 300 && m.previews == was; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); settle(.02); }
+    press("Stop");
+    check(m.previews == was + 1 && toneDb(m.last[0], SR, 440, S(.2), S(.8)) < -60 && toneDb(m.last[0], SR, 50, S(.2), S(.8)) > -40, "Play leaves it out");
+    check(hit("Show and hear Vocals") && now().v[0].on, "and back on");
+    check(hit("See and hear Drums alone") && now().solo == "drums", "Solo");
+    shot("spectrum-layers-solo");
+    check(hit("See and hear Drums alone") && now().solo.empty(), "and off again");
+    // the whole clip's 3 kHz to Vocals, through the bar under the selection
+    drag({at(1.2, 2500), at(1.7, 3600)});
+    settle(.1);
+    shot("spectrum-layers-selected");
+    check(press("Move to \u25be"), "Move to stands under the selection");
+    settle(.2);
+    shot("spectrum-layers-menu");
+    KeyEvent dn; dn.key = Key::Down;
+    KeyEvent en; en.key = Key::Enter;
+    app->key(dn); app->key(en); settle(.2);
+    editorFlush(ed);
+    check(edits().size() == 1 && edits()[0].op == "move" && edits()[0].to == "vocals" && edits()[0].ly.empty(), "the first of the list: moved to Vocals");
+    shot("spectrum-layers-moved");
+    // Erase in one layer: a click on its row first
+    check(hit("Tools work on Drums only"), "a click on a layer makes the tools work on it");
+    drag({at(1.75, 2000), at(1.95, 5000)});
+    was = m.previews;
+    check(press("Listen \u25b6"), "Listen to that part of Drums");
+    for (int i = 0; i < 300 && m.previews == was; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); settle(.02); }
+    check(m.previews == was + 1 && toneDb(m.last[0], SR, 3000, S(.05), S(.15)) > -30, "it is heard");
+    check(press("Erase") && edits().size() == 2 && edits()[1].ly == "drums", "Erase keeps the layer it works on");
+    editorFlush(ed);
+    settle(.2);
+    shot("spectrum-layers-edits");
+    check(press("Layers \u25be"), "Layers opens its list");
+    settle(.2);
+    shot("spectrum-layers-list");
+    app->ui().closeLayer(app->ui().topLayer());
+    settle(.2);
+    editorFlush(ed);
+  }
   // UI ms per frame: full redraws of the open window
   auto t0 = std::chrono::steady_clock::now();
   for (int i = 0; i < 20; ++i) app->draw(surf->getCanvas(), W, H, 1, now += 1 / 60.0, true);

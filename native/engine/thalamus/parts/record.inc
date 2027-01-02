@@ -85,7 +85,7 @@ struct HearRing {
 // how long ago the input's samples were played, in its frames
 static al::link::NetIn NETIN;                                       // sound from the network as an input (mix/np_link_audio.h)
 static double inLate() { return NETIN.on() ? NETIN.lateFrames() : (double)E.input.latencyFrames; }
-static void inStop() { NETIN.stop(); E.input.stop(); }
+static void inStop() { HG.physicalInput.store(false, std::memory_order_release); NETIN.stop(); E.input.stop(); }
 static void onInput(void*, const float* const* in, int ch, int frames) {
     AL_RT_SCOPE;
     const int64_t nowNs = steadyNs();
@@ -321,10 +321,13 @@ static std::string inputCmd(const Msg& m) {
     std::string err;
     gRetroIn = false;
     { std::lock_guard<std::mutex> l(gEar.m); if (!gEarWant || gEarUid != m.str("uid") || gInUid != gEarUid) gEar.cut(); }
+    HG.physicalInput.store(false, std::memory_order_release);
     NETIN.stop();
     if (net) { E.input.stop(); if (!netStart(err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); } }
     else if (inAsk(), !E.input.start(dev, onInput, nullptr, err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); }
     gInUid = m.str("uid");
+    HG.inputGen.fetch_add(1, std::memory_order_release);
+    HG.physicalInput.store(!net && !comp, std::memory_order_release);
     if (gEarWant && gInUid == gEarUid) { std::lock_guard<std::mutex> l(gEar.m); if (const uint64_t c = gEar.channels()) gEar.on = gEar.set(gEar.sec, E.input.rate, c); }   // the sound from before Record goes on
     if (retroInput() && gInUid == gRetroUid) gRetroIn = NPR.set(NPR.sec(), E.input.rate);   // the sound buffer goes on, at this input's rate
     E.inOn = true; E.monCh = std::min(E.input.channels, (int)Eng::MONS);   // alengine 0.17: monitoring reads these

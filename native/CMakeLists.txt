@@ -279,6 +279,9 @@ if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64" AND CMAKE_HOST_SYSTEM_PRO
 elseif(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")  # the other way round, on GitHub's Intel Macs
   set(AL_RUSTFFT_TARGET_ARG --target aarch64-apple-darwin)
   set(AL_RUSTFFT_SUBDIR aarch64-apple-darwin/release)
+elseif(WIN32 AND CMAKE_CROSSCOMPILING)   # compiled on Linux (tools/win-cross)
+  set(AL_RUSTFFT_TARGET_ARG --target x86_64-pc-windows-msvc)
+  set(AL_RUSTFFT_SUBDIR x86_64-pc-windows-msvc/release)
 endif()
 set(AL_RUSTFFT_LIB ${CMAKE_BINARY_DIR}/cargo/${AL_RUSTFFT_SUBDIR}/${CMAKE_STATIC_LIBRARY_PREFIX}rustfft_ffi${CMAKE_STATIC_LIBRARY_SUFFIX})
 add_custom_command(OUTPUT ${AL_RUSTFFT_LIB}
@@ -344,6 +347,9 @@ add_executable(alnoisecheck tests/noiseshape_test.cpp)
 add_executable(aldetailcheck tests/detail_test.cpp)
 # upsampling of the live output, inside the streams (native/common/live_rate.h)
 add_executable(alliveratecheck tests/live_rate_check.cpp)
+add_executable(alhowlcheck tests/howl_check.cpp)
+target_link_libraries(alhowlcheck PRIVATE al_rustfft)
+
 add_executable(alkeydelaycheck tests/key_delay_check.cpp)   # the delay from a key to the ear, in made-up rooms
 # task NB H30: Echo Tape's checks (the research's test signals)
 add_executable(aletapecheck tests/echotape_check.cpp)
