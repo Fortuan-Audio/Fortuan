@@ -2,6 +2,26 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== Speakers
+add: Press Add and pick a pair
+drag: Drag speakers and seat into place
+click: Pick its kind and its output
+click: Switch on Use these speakers
+show: audio.speakers
+
+== Your own steps in Tool Picker
+click: Press Steps at a slot
+add: Press Watch me, do it once
+stop: Stop keeps the steps
+play: One pick does all of it
+show: picker.edit
+
+== Your hands sing too
+add: Add Voice Effects to a sung track
+click: Preset: Play keys, your voice sings them
+play: Hold keys on your instrument track
+drag: Turn Played voices for more of them
+
 == Find chords in your song
 click: Open Chord track window
 click: Press Find chords in song

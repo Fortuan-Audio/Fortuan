@@ -26,10 +26,18 @@ The engine gets a "performed clock" (beat, bpm, steady-clock time, rolling), wri
 when it rolls, else Shapeshift). `RenderContext` reads it, so tempo-synced effects and "Sing it once" follow the player. With
 Shapeshift off, renders are sample for sample as before.
 
+Built on 2 Jan 2027, see `docs/live/one-clock.md`. "Sing it once" stays with the song on purpose.
+Since later that day it needs no clock: it follows the voice (J5, `part_follow.h`).
+
 **J3. One way to the speakers** (ChatGPT Sol medium).
 The pads' sound goes into the mix before the meters, as a source that can take the song's master effects, is metered, and is in
 what is kept and bounced live. Keep it a setting ("Pads through the mix", on) and add no delay: look-ahead on the master is
 skipped for it or reported. Pads alone with no master effects must stay sample exact (`perform/stage.h`).
+
+Built on 2 Jan 2027, the half that costs no delay: the pads join the mix before the meters (`render.inc`), so they are metered, kept by
+Capture, sent over Link Audio and go through the listening stage, on the same frame as before (`live_delay_check`). They come after the
+output guard, or loud pads beside an open microphone would count as a howl. Not built: pads through the song's master effects. A master
+with look-ahead would make them late, and the draft (#2062) had to rebuild how the master runs for every song. Shapeshift has effects of its own.
 
 **J4. Delay and sound test after every change** (ChatGPT Sol medium).
 A headless test in CI that fails when a change makes things worse: samples from pad hit to first sound, Voice Effects delay in every
@@ -66,6 +74,23 @@ Built on 2 Jan 2027, the live half (for 1.874):
   Whole recordings, against both people's notes: nobody worse in the first, second or third take (mean of both, limit a quarter point);
   third take 21.1 to 19.2 and 24.0 to 21.5 percent wrong, jumps 3950 to 3381. The price is one point of the gain and a later start.
   The same singers begun at other places: none worse in the first take, none to two of 40 later, by up to 1.8 points. Singers outside these 40: not tried.
+- **Sing it once follows the singer** (`core/part_follow.h`, 2 Jan 2027). The learned notes were read by the song's beat alone. On the
+  same 40 singers, with the notes of the second person as the part and the first person's as the truth, a singer 0.15 s late was then
+  worse off than without a part. Now the beat says where about (0.4 s early or late) and the voice which note; with the song
+  standing the voice alone tells where in the part it is. Wrong-note time in percent (21.1 without a part):
+
+  | The singer | Before | Now |
+  |---|---|---|
+  | on the beat | 12.3 | 9.4 |
+  | 0.15 s late | 35.7 | 10.4 |
+  | 0.15 s early | 22.0 | 11.8 |
+  | 0.3 s late | 54.8 | 12.2 |
+  | song standing, at their own pace | 21.1 | 14.5 |
+  | song standing, 16 percent of the part wrong or missing | 21.1 | 16.7 |
+
+  While the song plays none of the 40 is worse off than without a part. Standing, with the right part: none. With the part of another
+  song learned and not forgotten: 21.0 all in all, four of the 40 worse, by up to 2.6 points. Not tried: two takes of one singer
+  (the recordings have one each), and singing with a part while hearing it.
 - **Lessons fit the player** (`hands::fit`): each moment reaches half way to the next one, at most .16 and at least .04 of the range.
   With a simulated player the knob's error after 10 lessons went from .160 to .113 for somebody who uses a quarter of the range,
   from .111 to .080 for half of it, and stayed the same (.067) for all of it. No person has tried it.
@@ -76,6 +101,12 @@ Built on 2 Jan 2027, the live half (for 1.874):
   `files/record.cpp` for a take (same undo step), `ArrangeScreen::padsStep` while automation is recorded (not in Trim). On a knob with a lane
   the pads count from the lane, and 1.5 s after the last hit they let go (`Ear::stir`), so the lane plays alone and an export is the same.
   Not covered: a new song recorded while Live plays (`files/live_rec.h`).
+- **The hands sing too** (2 Jan 2027): Voice Effects takes the notes another track holds (`harm` or `scaleN` = `played`, track in `ksrcT`).
+  The bus graph hands it every key its instrument holds (`BusNode::heldNow`, after Chord and the note effects, live and from clips), and
+  keeps both tracks on one path, or the keys would be 40 ms off the voice. Measured with a made-up voice: each key in tune within 3.3
+  cents, first heard 3.6 ms after the key with Low delay, the singer untouched while no key is down. Vibrato and consonants stay the
+  singer's. Without Low delay the grains lose about 10 dB on shifts of nine half steps (Pitch does too), so the presets use Low delay.
+  Not heard by a person yet.
 - Not built: the tap timing habit for the voice, and learning from kept takes only (a turned knob is already a decision of the hand).
 
 ## Rules for every job

@@ -226,6 +226,7 @@ struct FollowPlan {
   double slow = 0, fast = 0, average = 0;
 };
 
+struct SongShape;  // song/structure.h
 struct Section {
   std::string name, mix;  // mix: the snapshot it plays with (song/section_mix.h), "" = the song's own mix
   double start = 0, len = 4;
@@ -796,6 +797,8 @@ class Song {
   bool rangeFits(const RangeData& d, int dTracks) const;     // every clip lands on a track that holds clips
   int sectionAt(double beat) const;                          // -1 = none
   int addSection(const std::string& name, double start, double len, SkColor color = 0);  // returns its index
+  // a whole shape of sections (song/structure.h) behind the last one, from the next bar, one undo step. Its first beat, -1 = nothing
+  double addShape(const SongShape& shape);
   struct SectionEdit { int i = -1; double start = -1, len = 0; std::string name; SkColor color = 0; };  // unset = stays
   bool setSections(const std::vector<SectionEdit>& ed, const char* label, bool live = false);
   bool removeSection(int i);                                 // the label only, the music stays

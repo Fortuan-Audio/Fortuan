@@ -9,6 +9,8 @@
 //                                  It can be pulled out of the button, too. A click takes it, Escape stops
 //   the question                   where one thing can work in several ways, two or three small drawings at the slot. One tap;
 //                                  a click anywhere else leaves the first one
+//   Steps                          the slot does several things, one after the other: its steps stand beside it. While that slot is
+//                                  chosen the tray, Map and Any command add a step to them
 // Every change is kept at once, with its own undo until it closes. Cable, outline and what is dragged are drawn over the
 // finished picture (paintOverlay): following the pointer paints nothing again.
 #pragma once
@@ -43,12 +45,14 @@ class Editor : public ui::View {
   bool asking() const { return fAsk >= 0; }
   const Control& under() const { return fOn; }               // while mapping: what a click takes
   SkRect chipRect(const std::string& id) const;              // of the tray
-  SkRect buttonRect(const std::string& id) const;            // "map" "mode" "clear" "undo" "redo" "page" "less" "more" "any" "done"
+  SkRect buttonRect(const std::string& id) const;            // "map" "mode" "clear" "steps" "name" "watch" "step.way.0" "step.take.0" "step.cut.0" "undo" "redo" "page" "less" "more" "any" "done"
   SkRect askRect(int i) const { return i >= 0 && i < (int)fTiles.size() ? fTiles[(size_t)i].r : SkRect::MakeEmpty(); }
+  SkRect stepRect(int i) const { return fCard.isEmpty() ? fCard : SkRect::MakeXYWH(fCard.left() + 6, rowRect(i).centerY() - 8, 16, 16); }
   const std::vector<How>& ways() const { return fWays; }
   SkRect tray() const { return fTray; }
 
   void put(int slot, const Slot& s);
+  void add(const std::vector<Slot>& steps);  // to the chosen slot, one step of undo (picker/watch.h)
   void count(int slots);
 
   void fitTo(SkSize s) override;
@@ -68,7 +72,7 @@ class Editor : public ui::View {
   struct Head { std::string text; SkPoint at; };
   struct Btn { std::string id, text, glyph; SkRect r; bool on = true, strong = false; };
   struct Tile { std::string how, name; SkRect r; };
-  enum class What : uint8_t { None, Slot, Chip, Btn, Tile };
+  enum class What : uint8_t { None, Slot, Chip, Btn, Tile, Step };  // Step: the number of a step, dragged up and down
   struct Hit { What what = What::None; int i = -1; bool operator==(const Hit&) const = default; };
   Hit at(SkPoint p) const;
   int slotAt(SkPoint p) const;
@@ -85,6 +89,16 @@ class Editor : public ui::View {
   bool outside(SkPoint p) const;    // far enough from the picker that a slot let go there is taken away
   void give(const Slot& s);         // into the chosen slot, else the first empty one
   void ask(int slot);
+  float fValue = 0;                 // of that step when the drag began
+  Picker fHad;                      // the picker then: one undo step for the whole drag
+  bool stepping() const { return fSel >= 0 && isSteps(fP.slots[(size_t)fSel].id); }  // the chosen slot has its steps beside it
+  void addStep(int slot, const Slot& s, const std::string& track = "");
+  void steps(const std::function<void(std::vector<Slot>&)>& f);  // of the chosen slot
+  void toSteps(int slot);           // what it does now is the first one
+  void layCard();
+  SkRect rowRect(int i) const { return SkRect::MakeXYWH(fCard.left() + 1, fCard.top() + 6 + (float)i * 26, fCard.width() - 2, 26); }
+  int landing(SkPoint p) const;     // before which step the dragged one would stand
+  int dialOf(Hit h) const;          // the step whose value this button shows and a drag sideways changes, -1 = none
   void anyCommand();
   void map(int slot, SkPoint p);
   void aim(SkPoint p);
@@ -109,7 +123,7 @@ class Editor : public ui::View {
   std::vector<Btn> fBtns;
   std::vector<Tile> fTiles;
   std::vector<How> fWays;
-  SkRect fCount = SkRect::MakeEmpty();
+  SkRect fCount = SkRect::MakeEmpty(), fCard = SkRect::MakeEmpty();  // the steps of the chosen slot
   std::string fSay;
   int fSel = -1, fAsk = -1, fMap = -1;
   Hit fHot, fDown;

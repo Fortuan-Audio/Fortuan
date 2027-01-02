@@ -39,6 +39,7 @@
 #include "song/arrange_time.h"
 #include "song/shape.h"
 #include "song/song.h"
+#include "song/structure.h"
 #include "tests/key_magnet_checks.h"
 
 namespace fs = std::filesystem;
@@ -1480,6 +1481,46 @@ int main(int argc, char** argv) {
     check(kept() == "Verse:12-28 Fill:64-68 ", "time inserted before them moves both (" + kept() + ")");
     A->undo();
     settle();
+    // song structure: a shape, the next part, another name; the menus and the borders
+    {
+      const size_t n0 = A->song()->sections.size();
+      A->addShape(song::songShapes()[0]);
+      settle();
+      check(A->song()->sections.size() == n0 + 9 && A->song()->sections[n0].name == "Filtered intro", "a song shape goes behind the sections there are");
+      const int last = (int)A->song()->sections.size() - 2;  // "Reprise", the ending follows at once
+      std::vector<ui::MenuItem> nx = A->partItems(last, true);
+      check(nx.size() > 8 && nx[0].run && !nx.back().kids.empty(), "Add next offers the best parts, then every part by kind");
+      A->view().x0 = std::max(0.0, A->song()->sections[n0].start - 4);
+      A->viewChanged();
+      settle();
+      A->sectionMenu(last, A->song()->sections[(size_t)last].start, {400, 200});
+      settle();
+      check(find("Add next") && find("Change to"), "a section's menu has both");
+      shot("23-structure-menu");
+      app.ui().closeLayersAbove(nullptr);
+      const size_t n1 = A->song()->sections.size();
+      nx[0].run();
+      settle();
+      check(A->song()->sections.size() == n1 + 1 && A->song()->sections.back().start >= A->song()->sections[(size_t)last + 1].start, "no room behind it: the new part goes behind the last one");
+      A->undo();
+      std::vector<ui::MenuItem> ch = A->partItems((int)n0, false);
+      const double len = A->song()->sections[n0].len;
+      ch.back().kids.front().run();  // endings: Reprise
+      settle();
+      check(A->song()->sections[n0].name.rfind("Reprise", 0) == 0 && eq(A->song()->sections[n0].len, len), "Change to renames, the time stays (" + A->song()->sections[n0].name + ")");
+      A->undo();
+      settle();
+      shot("24-structure-borders");
+      app.frame().cmds.run("arr.places");
+      settle();
+      auto* judged = static_cast<ui::PlacesList*>(find("Places"));
+      check(judged && judged->judged().rfind("Song structure ", 0) == 0, "the list says how the order reads");
+      shot("25-structure-list");
+      app.ui().closeLayersAbove(nullptr);
+      A->undo();
+      settle();
+      check(A->song()->sections.size() == n0, "the shape goes with one undo");
+    }
     // the list
     A->song()->addMarker("Drop", 40);
     A->edited(false);

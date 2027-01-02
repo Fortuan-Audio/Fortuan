@@ -572,6 +572,7 @@ jobs:
           build/fortuan_native_set_list_test --out nui-out/set-list-orbit --theme orbit | tee -a set-list.txt
           build/fortuan_native_set_list_test --out nui-out/set-list-sound --engine 1 | tee -a set-list.txt
           build/fortuan_native_room_test --out nui-out/room | tee room.txt
+          build/fortuan_native_speaker_advice_test | tee -a room.txt
           build/fortuan_native_live_stage_test --out nui-out/live-stage | tee live-stage.txt
           build/fortuan_native_live_stage_test --out nui-out/live-stage-orbit --theme orbit | tee -a live-stage.txt
           build/fortuan_native_live_stage_test --out nui-out/live-stage-sound --engine 1 | tee -a live-stage.txt

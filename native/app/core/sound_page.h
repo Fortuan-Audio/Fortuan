@@ -77,8 +77,9 @@ class SoundPage {
   struct Volume { std::string name; double v = 1; bool own = false, bluetooth = false; };
   Volume volume() const;
   void setVolume(double v);          // 0..1
-  std::function<void(const frame::Json&)> onCards;  // {"ev":"cardline"}: several sound cards (core/sound_cards.h)
+  std::function<void(const frame::Json&)> onCards;  // {"ev":"cardline"}: several sound cards (core/sound_cards.h); {"ev":"speakerline"}: your speakers (core/speaker_set.h)
   std::string outputUid() const { return outputNow(); }  // the output in use
+  int outsOf(const std::string& uid) const { const Device* d = device(uid, true); return d ? d->outs : 2; }  // how many outputs a card has
   std::function<void(const frame::Json&)> onRoom;  // {"ev":"roomsweep"}, {"ev":"roomlive"}: room correction's (core/room_fix.h)
   // the listening level: one for each output, marked on the volume slider
   double listenLevel() const;        // 0..1, -1 = none saved

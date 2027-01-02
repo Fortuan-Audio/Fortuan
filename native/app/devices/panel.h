@@ -87,7 +87,9 @@ struct DeviceHost {
   // the Sampler's Zones window; the editor of the song's own wavetables, and their names (number, name)
   std::function<void()> zones, tablesEditor, vocal;
   std::function<void(const std::string& device)> forgetNotes;  // Voice Effects: what it learned live of the singer
-  std::function<std::string()> learnPart;  // Voice Effects: the notes of the track's take, "beat,length,note;..." ("" = none; it says why)
+  // Voice Effects: the notes of the track's take, or of the track `from`, "beat,length,note;..." ("" = none; it says why)
+  std::function<std::string(const std::string& from)> learnPart;
+  std::function<std::vector<std::pair<std::string, std::string>>()> partSources;  // what it can be learned from: id, name (rest/clip_menu.h)
   std::function<void(const std::string& id)> rackWindow;  // the Rack window of this Rack
   std::function<std::vector<std::pair<std::string, std::string>>()> tables;
   // Ballistic's casts (cast.h): the song's, the newest last (number, name); what the list asks for oscillator osc:
@@ -142,6 +144,7 @@ struct DeviceHost {
   // the Volume Shaper (vol_shape.h): the track its curve should start from, by its notes or by its hits: the one it has if
   // that works, else a likely one ("" = none); the notes a track plays, with their names; where in the song they start
   std::function<std::string(const DeviceState&, bool notes)> triggerTrack;
+  std::function<std::string()> keysTrack;  // the track whose held keys a voice sings (track_pick.h keysFor)
   std::function<std::vector<std::pair<int, std::string>>(const std::string& trackId)> trackNotes;
   std::function<const std::vector<double>&(const DeviceState&)> starts;
   // the Echo (echo_song.h): its picture gets the bars around the song's place; notes are picked for it (song/echo_parts.h
@@ -581,6 +584,7 @@ class DevicePanel : public ui::View {
   bool soundsChoice(const std::string& k) const { return fD.type == "tala" && !fD.inst && k == "own"; }
   void soundsMenu(const ChoiceDef* ch, SkPoint at);
   void tilesPicked(const std::string& key);            // Talavera: Another track asks for the track, My sounds for the sounds
+  void voiceKeyed(const std::string& key);             // Voice Effects told to follow the notes you play: it finds the track itself
   void volShaped(const std::string& key);              // the Volume Shaper: what a new Start, Bands or Follow brings with it
   void syncCombChoices();
   // Ballistic's Source: a table or one of the song's casts
@@ -598,6 +602,9 @@ class DevicePanel : public ui::View {
   bool holds(const std::string& when) const;           // does the setting say so now?
   bool parted(const View* v) const;                    // it stands in a group that does not show now
   void act(const ChoiceDef& ch);
+  void setPart(const std::string& notes, bool forget);  // Voice Effects: Sing it once
+  void learnFrom(const std::string& track);             // "" = the take on its own track
+  void partMenu();
   void canvasFile(bool photo);
   void toolsMenu(SkPoint at);
   ui::Button *fPadName = nullptr, *fPadStack = nullptr;

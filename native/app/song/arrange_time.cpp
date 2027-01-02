@@ -7,6 +7,7 @@
 // the old time line and the beat it starts at now. Clips are cut only where their two sides part; the chord lane, the
 // automation lanes, bar notes, the energy line, loop takes, sections, markers and kept loops all go through the same list.
 #include "song/arrange_time.h"
+#include "song/structure.h"
 
 #include <algorithm>
 #include <cmath>
@@ -638,6 +639,34 @@ int Song::addSection(const std::string& name, double start, double len, SkColor 
   L.insert(L.begin() + at, fm::edits::section(name, start, std::max(0.25, len), hex(color)));
   t.set(rootKey("sections"), fm::makeArr(std::move(L)));
   return t.commit() ? (int)at : -1;
+}
+
+double Song::addShape(const SongShape& shape) {
+  double end = 0;
+  for (const Section& s : sections)
+    if (!s.side) end = std::max(end, s.start + s.len);
+  int bar = sigs.pos(end).bar;
+  if (sigs.barStart(bar) < end - 1e-6) ++bar;
+  const double from = sigs.barStart(bar);
+  std::vector<Section> named = sections;
+  fm::Tx t = tx("Song shape", false);
+  std::vector<Value> L = items(t.root().get("sections"));
+  size_t at = 0;
+  while (at < L.size() && num(L[at].get("start")) < from) ++at;
+  double a = from;
+  for (const ShapePart& p : shape.parts) {
+    const PartType* type = partCoded(p.code);
+    if (!type) continue;
+    const double z = sigs.barStart(bar += p.bars);
+    if (z > sideFrom - 1e-6) return -1;  // parts stand beside the song there
+    Section s;
+    s.name = partName(*type, named);
+    named.push_back(s);
+    L.insert(L.begin() + at++, fm::edits::section(s.name, a, z - a, hex(partColour(type->kind))));
+    a = z;
+  }
+  t.set(rootKey("sections"), fm::makeArr(std::move(L)));
+  return t.commit() ? from : -1;
 }
 
 bool Song::setSections(const std::vector<SectionEdit>& ed, const char* label, bool live) {

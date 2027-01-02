@@ -138,7 +138,7 @@ Value moveDevices(const Value& list, int d, bool onlyKeystone) {
         return with(f, "p", with(p, "mask", fm::makeArr(std::move(m))));
       }
       const std::string sc = text(p.get("scaleN"));
-      return sc.empty() || sc == "chrom" ? f : root("key");
+      return sc.empty() || sc == "chrom" || sc == "played" ? f : root("key");
     }
     return f;
   });
