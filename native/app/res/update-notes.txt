@@ -1,16 +1,23 @@
-v1.874 [better Help] Axolotl is back in Assistant. One gear, Undo names what it takes back, Clear at the right. Commands follow the helper you pick.
-v1.874 [better Effects] One Limiter. It opens as Standard. Its switch in the lower corner has Light and Classic. Old songs sound as before.
-v1.874 [fixed Look] Even icons. Greyed Undo and Redo arrows no longer have a bright point; no icon gets brighter where its lines cross.
-v1.874 [better Look] Sign in brings Fortuan forward. After the mail's button, Fortuan comes to the front by itself.
+v1.876 [new! Sound] Spare computer. A second computer plays along silently and is heard if this one stops. Helper Computer.
+v1.876 [better Files] Ableton songs sound closer. Nine more of its effects come along, matched against recordings from Live.
+v1.875 [better Sound] Start-up sound. A soft tick, then Arrival in glass.
+v1.875 [better Help] Axolotl is back in Assistant. One gear, Undo names what it takes back, Clear at the right. Commands follow the helper you pick.
+v1.875 [better Effects] Shorter effect lists. Joined effects show once, such as Echo or Filter; their switch or search has the rest.
+v1.875 [better Effects] One Limiter. It opens as Standard. Its switch in the lower corner has Light and Classic. Old songs sound as before.
+v1.875 [fixed Look] Even icons. Greyed Undo and Redo arrows no longer have a bright point; no icon gets brighter where its lines cross.
+v1.875 [better Look] Sign in brings Fortuan forward. After the mail's button, Fortuan comes to the front by itself.
+v1.875 [new Help] Made for first-timers. A new app asks three things, you play a sound, and your first tutorial starts.
+v1.875 [fixed Clips] Keep Going Into Drop and held sounds. A drone is held on, and a riser is no longer lost.
+v1.875 [better Look] New logo. Its gap and gold line adapt to its size, and every colour is flat, in the app icon too.
+v1.875 [new! Playing] Your playing moves the knobs. Turn a knob while you play and it learns that place for that way of playing.
+v1.875 [new Effects] Voice Effects learns you live. New ones start at 4 ms and learn which notes you go to as you sing.
 v1.874 [new Sound] Output guard. A very loud blast, a feedback howl or a stuck signal is muted; one button brings sound back.
 v1.874 [new Help] Why No Sound. It names what is in the way and fixes it, from Help or the No sound button on Master.
 v1.874 [new Effects] Blind test. Right-click an effect's Compare: on and off at the same loudness, in random order.
 v1.874 [new Mixer] Calm meters. Levels stay grey until close to full; switch it on in Settings.
 v1.874 [new Files] Listen before you open. Play and save a song, then hear its last seconds on the project page.
 v1.874 [better Controllers] Shapeshift. Two new switches: Fortuan Leads and Speed at Bar, also in Settings. Kick and bass hit together: kick on lower pad.
-v1.874 [new Help] Made for first-timers. A new app asks three things, you play a sound, and your first tutorial starts.
 v1.874 [better Effects] Echo Tape, two tabs in place of seven. The most used dials stand together on Main, each group with its sign and colour. Eight heads share one table.
-v1.874 [fixed Clips] Keep Going Into Drop and held sounds. A drone is held on, and a riser is no longer lost.
 v1.874 [fixed Live] Pulled card stays silent on stage. While Live is on, sound no longer jumps to the computer's speakers.
 v1.874 [better Instruments] Sharing note. Freeze says to check plug-in licence before sharing song.
 v1.874 [new Plug-ins] One computer for Native Instruments. With a helper computer, all its plug-ins run there or all here, as its licence asks.
@@ -72,7 +79,6 @@ v1.874 [fixed Plug-ins] Very large LV2 state. It is not saved as a part of itsel
 v1.874 [fixed Plug-ins] Scan. A plug-in that prints without end is cut off (Mac and Linux).
 v1.874 [new Plug-ins] Heavy plug-ins on a second computer. View, Helper Computer. Use a cable; both computers need the plug-in.
 v1.874 [new Files] Clean up a messy project. Names, colours, order and groups before you share it, under File. Your own layout comes back with one click.
-v1.874 [better Look] New logo. Its gap and gold line adapt to its size, and every colour is flat, in the app icon too.
 v1.874 [better Effects] Cortex as an effect. It plays on audio tracks too.
 v1.874 [better Fortuan OS] Touch Bar button lights at once. It answers your finger before the app does, and Performance report times the glass.
 v1.874 [new! Help] Screen readers read Fortuan. VoiceOver on the Mac, Narrator and NVDA on Windows say every button, dial, track and clip, with its value.
@@ -1233,5 +1239,3 @@ v1.873 [new Controllers] Keypads, game controllers, finger pads. On a Mac, a Raz
 v1.873 [better Look] One beat counter in the bar. The dots by the bar number count; the Play button stays plain.
 v1.873 [new! Sound] Audio time code. Send it or follow it, for video, lights and other DAWs. Transport menu, Audio Time Code.
 v1.873 [new Help] Loop tutorial. Under ? > Tutorials, Loops and their keys teaches L, the next best loop and your own loop.
-v1.874 [new! Playing] Your playing moves the knobs. Turn a knob while you play and it learns that place for that way of playing.
-v1.874 [new Effects] Voice Effects learns you live. New ones start at 4 ms and learn which notes you go to as you sing.

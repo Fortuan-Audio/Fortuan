@@ -358,7 +358,10 @@ std::vector<std::pair<std::string, std::vector<std::string>>> fxCategories() {
   std::vector<std::pair<std::string, std::vector<std::string>>> o;
   for (const FxCat& c : kFxCats) {
     std::vector<std::string> ts;
-    for (const char* t : c.types) if (!dev::silentEffect(t)) ts.push_back(t);
+    for (const char* t : c.types) {
+      const dev::DeviceDef* d = dev::Catalog::get().fx(t);
+      if (!dev::silentEffect(t) && !(d && dev::Catalog::inner(*d))) ts.push_back(t);  // (the others are modes: Mode in the slot's menu)
+    }
     if (!ts.empty()) o.push_back({c.name, ts});
   }
   return o;

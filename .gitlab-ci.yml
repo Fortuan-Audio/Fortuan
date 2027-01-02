@@ -137,7 +137,7 @@ tests:
     - cmake -S native/app -B build -G Ninja -DSKIA_DIR="$SK" -DVST3_SDK_ROOT="$RUNNER_TEMP/vst3sdk" -DAL_SDK_EXAMPLES=ON
     - echo '== compile'
     - cmake --build build
-    - cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck almodel
+    - cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck almodel allatecheck alshieldcheck alrestcheck
     - ccache --show-stats
     - echo '== test'
     - python3 tools/native-app/run_checks.py -j 12
@@ -420,6 +420,7 @@ windows:
   tags: [saas-linux-small-amd64]
   resource_group: publish
   allow_failure: true
+  retry: 2   # runs again by itself; nobody has to press anything or approve on a Mac
   before_script:
     - apt-get update -q > /dev/null
     - apt-get install -y -q gh curl ca-certificates python3 > /dev/null
