@@ -8,7 +8,7 @@ OLD = NOW - timedelta(days=30)
 
 
 def job(name, status, hours, commit='old'):
-    return {'name': name, 'status': status, 'created_at': (NOW - timedelta(hours=hours)).isoformat(), 'commit': {'id': commit}, 'web_url': 'u'}
+    return {'name': name, 'ref': 'main', 'status': status, 'created_at': (NOW - timedelta(hours=hours)).isoformat(), 'commit': {'id': commit}, 'web_url': 'u'}
 
 
 def names(start):
@@ -46,6 +46,15 @@ class Conductor(unittest.TestCase):
 
     def test_a_running_one_is_not_started_twice(self):
         self.assertNotIn('tests', names(c.judge([job('tests', 'running', 1)], 'new', OLD, NOW)[0]))
+
+    def test_promises_after_a_release_and_a_late_update(self):
+        evening = datetime(2027, 1, 9, 16, tzinfo=timezone.utc)   # 17:00 in Brussels
+        just = c.reminders(('v', evening - timedelta(hours=1), 'a'), 'a', evening)
+        self.assertEqual(len(just), 1)
+        self.assertIn('New release v', just[0])
+        late = c.reminders(('v', evening - timedelta(days=1), 'a'), 'b', evening)
+        self.assertIn('No release yet today', late[0])
+        self.assertEqual(c.reminders(('v', evening - timedelta(days=1), 'a'), 'a', evening), [])
 
 
 if __name__ == '__main__':
