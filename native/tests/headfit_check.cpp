@@ -56,6 +56,8 @@ int main() {
         m.hasPhones[1] = m.hasSpeakers[1] = true;
         check(std::fabs(m.wanted()[6] - 2) < 1e-9, "two ears are averaged");
     }
+    check(std::fabs(head::loudnessDb({})) < 1e-9 && std::fabs(head::loudnessDb({{20, 6, 0.7, 2}}) - 6) < 0.2, "loudness: nothing changes nothing, 6 dB everywhere is 6 dB");
+    { const double b = head::loudnessDb({{60, 6, 0.7, 1}}), t = head::loudnessDb({{2000, 6, 0.7, 2}}); check(b > 0.2 && b < t && t < 6, "bass counts less than treble, and neither for all of it"); }
     std::printf("%d failed\n", gFails);
     return gFails ? 1 : 0;
 }

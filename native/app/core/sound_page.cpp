@@ -32,6 +32,24 @@ std::string num(double v, int digits = 1) {  // 9.9, 48, 44.1
   if (s.find('.') != std::string::npos) { while (s.back() == '0') s.pop_back(); if (s.back() == '.') s.pop_back(); }
   return s == "-0" ? "0" : s;
 }
+// levels kept as one line for each output: the level (0..1), a space, the output's uid. -1 = none
+double levelIn(const std::string& lines, const std::string& uid) {
+  std::istringstream in(lines);
+  for (std::string l; !uid.empty() && std::getline(in, l);) {
+    const size_t sp = l.find(' ');
+    if (sp != std::string::npos && l.substr(sp + 1) == uid) return std::clamp(std::atof(l.c_str()), 0.0, 1.0);
+  }
+  return -1;
+}
+std::string levelsWith(const std::string& lines, const std::string& uid, double v) {
+  std::string all;
+  std::istringstream in(lines);
+  for (std::string l; std::getline(in, l);) {
+    const size_t sp = l.find(' ');
+    if (sp != std::string::npos && l.substr(sp + 1) != uid) all += l + "\n";
+  }
+  return v < 0 ? all : all + num(v, 4) + " " + uid + "\n";
+}
 const char* kAuto = "*";  // a part of the Recording setup nobody chose
 
 bool has(const std::string& text, std::initializer_list<const char*> words) {
@@ -77,7 +95,7 @@ SoundPage::SoundPage(ui::ArrangeScreen& a, frame::AppFrame& f, ui::Window& w, st
     setByRank(!byRank());
     fUi.notify(byRank() ? "Main device connects by itself. Rank devices in Settings > Audio" : "Devices stay as chosen", 1);
   });
-  frame::settingsTop()["audio/0"] = [this](ui::View* page) { addDelayBox(page); addRankBox(page, *this); addAsioBox(page, *this); };
+  frame::settingsTop()["audio/0"] = [this](ui::View* page) { addUseBox(page, *this); addDelayBox(page); addRankBox(page, *this); addAsioBox(page, *this); };
   frame::settingsTop()["audio/1"] = [this](ui::View* page) { addOwnSetups(page, *this); };
   command("audio.asio", "ASIO: driver settings, or use sound card's ASIO driver", "asio driver panel control direct latency interface windows", [this] {
     if (asio().button.empty()) fUi.notify(asio().any ? asio().text : "No ASIO driver found", 0);
@@ -104,8 +122,14 @@ SoundPage::SoundPage(ui::ArrangeScreen& a, frame::AppFrame& f, ui::Window& w, st
     fUi.notify("Recording setup: " + nameOf(recording().in, false) + " in, " + nameOf(recording().out, true) + " out", 1);
   });
   command("audio.recommended", "Use recommended sound card settings", "dac interface buffer", [this] { recommended(); });
+  command("audio.listenLevel", "Back to listening level", "volume output monitor level saved reference loudness", [this] {
+    if (listenLevel() >= 0) { toListenLevel(); return; }
+    keepListenLevel(true);
+    if (listenLevel() >= 0) fUi.notify("Listening level saved: " + num(std::round(listenLevel() * 100)) + " %. This brings you back to it", 1);
+  });
   command("audio.volumeFull", "Sound card's own volume at 100 %", "dac loud", [this] { setDeviceVolume(100); });
   fSetup = fFrame.prefs.text("audio.setup");
+  fUsed = fFrame.prefs.text("audio.use");
   setLive();
   findDevices(false, [this] {  // the output the app starts with is no news: it plays at its normal level
     fOn = outputNow();
@@ -224,6 +248,7 @@ void SoundPage::changed(const std::string& id) {
   auto& p = fFrame.prefs;
   song::Engine& e = fArr.engine();
   if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.keepRate" || id == "audio.upsample") fLoose = false;
+  useChanged(id);
   const bool paused = fUpPaused;
   if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.keepRate" || id == "audio.upsample") fUpPaused = false;
   if (id == "audio.upsample") fKeepT = -100;  // chosen anew: another program's change is set back once more
@@ -254,6 +279,8 @@ void SoundPage::changed(const std::string& id) {
   }
   else if (id == "audio.buffer" || id == "audio.sampleRate") { fHeard = false; fMeasured.clear(); fKeySaid.clear(); }
 }
+
+frame::Prefs& SoundPage::prefs() const { return fFrame.prefs; }
 
 void SoundPage::findDevices(bool say, std::function<void()> then) {
   fArr.engine().send("{\"cmd\":\"devices\"}", [this, say, then = std::move(then)](const std::string& a) {
@@ -981,6 +1008,7 @@ std::vector<ui::MenuItem> SoundPage::outputMenu() {
 void SoundPage::takeOutput(double rate, std::function<void(float*, float*, int)> source, std::function<void(double, const Direct&)> done, std::function<void()> ended) {
   if (fArr.playing()) fArr.stop();
   if (fHeld) fArr.engine().playPull([](float* l, float* r, int n) { std::fill(l, l + n, 0.0f); std::fill(r, r + n, 0.0f); });  // the source before was made for the old rate
+  if (!fHeld) { fPullBack = fNow.open ? fNow.rate : 0; fPullUid = outputNow(); }
   fHeld = true;
   fPullEnded = std::move(ended);
   const Device* d = device(outputNow(), true);
@@ -996,12 +1024,28 @@ void SoundPage::takeOutput(double rate, std::function<void(float*, float*, int)>
   });
 }
 
+double SoundPage::highestRate() const {
+  const Device* d = device(outputNow(), true);
+  double base = fNow.open ? fNow.rate : 0;
+  if (!d || !d->rateSettable || base <= 0) return base;
+  while (base > 48000.5) base /= 2;
+  for (int f : {8, 4, 2}) for (double r : d->rates) if (std::fabs(r - base * f) < 0.5) return r;
+  return base;
+}
+
 void SoundPage::giveOutput() {
   if (!fHeld) return;
   fHeld = false;
   fPullEnded = nullptr;
   fArr.engine().playPull(nullptr);
-  if (std::exchange(fPullRate, 0) > 0) fOpen(false);
+  if (fPullRate <= 0) return;
+  // "follow the device" leaves the card at the rate it has, and that is the test's now: first the one it had before
+  fPullRate = fPullBack;
+  const bool back = fPullBack > 0 && wantedRateOwn() <= 0 && outputNow() == fPullUid;
+  if (back) fOpen(false);
+  fPullRate = 0;
+  if (!back || wantedUpsample() != 0) fOpen(false);
+  askNow();
 }
 
 void SoundPage::endPull() {
@@ -1199,7 +1243,8 @@ void SoundPage::rateChanged() {
 
 // ---- the group "Interface and DAC": the old app's page for sound cards and converters
 
-double SoundPage::wantedRate() const { if (fPullRate > 0) return fPullRate; return fLoose ? 0 : std::atof(fFrame.prefs.text("audio.sampleRate").c_str()); }
+double SoundPage::wantedRate() const { return fPullRate > 0 ? fPullRate : wantedRateOwn(); }
+double SoundPage::wantedRateOwn() const { return fLoose ? 0 : std::atof(fFrame.prefs.text("audio.sampleRate").c_str()); }
 
 int SoundPage::wantedUpsample() const {
   const std::string s = fFrame.prefs.text("audio.upsample");
@@ -1358,28 +1403,36 @@ void SoundPage::ownLevel(double v, double sec) {
   if (volume().bluetooth) keepLevel(outputNow(), v);
 }
 
+// one line per output: its level, a space, its uid
+double SoundPage::listenLevel() const { return levelIn(fFrame.prefs.text("state.audio.listenLevel"), outputNow()); }
+
+void SoundPage::keepListenLevel(bool on) {
+  const std::string uid = outputNow();
+  if (uid.empty() || !device(uid, true)) return;
+  fFrame.prefs.set("state.audio.listenLevel", frame::Json(levelsWith(fFrame.prefs.text("state.audio.listenLevel"), uid, on ? volume().v : -1)));
+  if (onVolume) onVolume();
+}
+
+void SoundPage::toListenLevel() {
+  const double v = listenLevel();
+  if (v < 0) return;
+  if (!volume().own) { setVolume(v); return; }
+  fUi.dropNote("quiet");
+  ownLevel(v, 0.4);
+  if (onVolume) onVolume();
+}
+
 // one line per Bluetooth output: its level, a space, its uid
 double SoundPage::keptLevel(const std::string& uid) const {
   const Device* d = device(uid, true);
   if (uid.empty() || !d || !bluetooth(d->transport, d->name)) return 1;
-  std::istringstream in(fFrame.prefs.text("state.audio.levels"));
-  for (std::string l; std::getline(in, l);) {
-    const size_t sp = l.find(' ');
-    if (sp != std::string::npos && l.substr(sp + 1) == uid) return std::clamp(std::atof(l.c_str()), 0.0, 1.0);
-  }
-  return 1;
+  const double v = levelIn(fFrame.prefs.text("state.audio.levels"), uid);
+  return v < 0 ? 1 : v;
 }
 
 void SoundPage::keepLevel(const std::string& uid, double v) {
   if (uid.empty()) return;
-  std::string all;
-  std::istringstream in(fFrame.prefs.text("state.audio.levels"));
-  for (std::string l; std::getline(in, l);) {
-    const size_t sp = l.find(' ');
-    if (sp != std::string::npos && l.substr(sp + 1) != uid) all += l + "\n";
-  }
-  if (v < 0.995) all += num(v, 4) + " " + uid + "\n";
-  fFrame.prefs.set("state.audio.levels", frame::Json(all));
+  fFrame.prefs.set("state.audio.levels", frame::Json(levelsWith(fFrame.prefs.text("state.audio.levels"), uid, v < 0.995 ? v : -1)));
 }
 
 // Only for the output that the computer's keys would move as well: with another one chosen in Fortuan they stay the computer's

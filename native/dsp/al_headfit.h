@@ -38,6 +38,16 @@ inline double curveDb(const std::vector<room::Bell>& v, double hz) { double d = 
 // how far the loudest point of a curve goes over 0 dB: that much is taken off before it, so that nothing clips
 inline double peakDb(const std::vector<room::Bell>& v) { double m = 0; for (int i = 0; i <= 240; ++i) m = std::max(m, curveDb(v, 20 * std::pow(1000.0, i / 240.0))); return m; }
 
+// how much louder music gets with a curve: pink noise through it, heard as BS.1770 hears (its shelf above 1.7 kHz, little below 38 Hz)
+inline double loudnessDb(const std::vector<room::Bell>& v) {
+    const room::Bell shelf{1681, 4, 0.707, 2}; double with = 0, flat = 0;
+    for (int i = 0; i <= 200; ++i) {
+        const double hz = 25 * std::pow(640.0, i / 200.0), r = hz / 38, w = std::pow(10.0, bandDb(shelf, hz) / 10) * std::pow(r * r / (1 + r * r), 2);
+        flat += w; with += w * std::pow(10.0, curveDb(v, hz) / 10);
+    }
+    return 10 * std::log10(with / flat);
+}
+
 // "p 105 6 0.7;l ...;h ..." as native/app/res/headphones/opra.tsv writes bands
 inline std::vector<room::Bell> readBands(const std::string& s) {
     std::vector<room::Bell> v; std::istringstream all(s); std::string one;

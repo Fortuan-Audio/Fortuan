@@ -321,7 +321,7 @@ static std::vector<float> to22(const Audio& a, double maxSeconds) {
   Audio m;
   m.sr = a.sr;
   m.ch = {mono(a)};
-  std::vector<float> x = resample(m, kVoiceSr).ch[0];
+  std::vector<float> x = resample(m, kVoiceSr, false).ch[0];
   if (maxSeconds > 0 && x.size() > (size_t)(maxSeconds * kVoiceSr)) x.resize((size_t)(maxSeconds * kVoiceSr));
   return x;
 }

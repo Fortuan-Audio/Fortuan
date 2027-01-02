@@ -236,5 +236,5 @@ static void renderShielded(float** out, int frames, LtcStamp& ltc, bool& have) {
 static void render(void*, float** out, int, int frames) {
     LtcStamp ltc; bool have = false;
     renderShielded(out, frames, ltc, have);
-    ltcMake(have ? &ltc : nullptr, frames, E.rate.load(std::memory_order_relaxed), NPQ.leadFrames() + NPK.leadFrames());
+    ltcMake(have ? &ltc : nullptr, frames, E.rate.load(std::memory_order_relaxed), eqLead() + NPK.leadFrames());
 }

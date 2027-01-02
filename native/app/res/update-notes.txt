@@ -1,3 +1,8 @@
+v1.874 [new Sound] Best sound or Playing live. One choice on top of Settings, Audio sets the rest for your sound card, and brings your own back.
+v1.874 [new Sound] Compare two filters blind. Your own song, equally loud. It tells you if you really hear a difference.
+v1.874 [new Sound] Listening level. Save it once under Output volume: a mark on the slider, and one click brings you back.
+v1.874 [new Sound] Crossfeed for headphones. A little of each side in the other ear, as with speakers. Hear without compares fairly.
+v1.874 [better Sound] References in full quality. A reference, a stem or a new voice at another rate is converted once, by the best converter.
 v1.874 [better Help] Dial tips, first batch. Point at a dial to read what turning it up does: the common effects and synths.
 v1.874 [better Sound] Edits never hold up the sound. While a song plays, the new version takes over between two blocks, so nothing waits.
 v1.874 [better Speed] What you use often comes first. In the command list, and on a new page in Settings, Often used.

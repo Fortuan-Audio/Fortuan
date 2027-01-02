@@ -284,27 +284,33 @@ class IconButton : public Button {
   std::string fName;
 };
 
-// the output's volume, floating above the Mixer: the name of what it moves, the slider and its percent
+// the output's volume, floating above the Mixer: the name of what it moves, the slider and its percent. Under it the listening
+// level (Ilja's pick of 2 Jan 2027): saved once, a mark on the slider that lights while the volume is on it, one click back
 class VolumePop : public Box {
  public:
-  static constexpr float kW = 290, kH = 64;
+  static constexpr float kW = 290, kH = 94;
   explicit VolumePop(MixerPanel* p) : Box(Box::Panel, 8, true), fP(p) {
     movable = false;
     width(kW).height(kH);
     fSlide = add<Slider>(kW - 34 - 52);
     placeAt(fSlide, SkRect::MakeXYWH(32, 34, kW - 32 - 50, 20));
-    fSlide->onChange = [this](float v) { if (fP->setOutput) fP->setOutput(v); invalidate(); };
+    fSlide->onChange = [this](float v) { if (fP->setOutput) fP->setOutput(v); show(); };
+    fBack = add<Button>("", [this] { if (fNow.listen < 0) { if (fP->keepListen) fP->keepListen(); } else if (fP->goListen) fP->goListen(); refresh(); });
+    fMore = add<Button>("", [this] { if (at()) { if (fP->dropListen) fP->dropListen(); } else if (fP->keepListen) fP->keepListen(); refresh(); });
+    placeAt(fBack, SkRect::MakeXYWH(12, 62, 168, 22));
+    placeAt(fMore, SkRect::MakeXYWH(186, 62, kW - 186 - 12, 22));
     refresh();
   }
   ~VolumePop() override { if (View::alive(fP)) fP->popGone(this); }
   std::string describe() const override { return "Output volume"; }
   Slider* slider() const { return fSlide; }
+  bool at() const { return fNow.listen >= 0 && std::fabs(fSlide->value() - fNow.listen) < 0.0075f; }  // a percent: many devices have steps
   void refresh() {
     if (fP->output) fNow = fP->output();
     tip = fNow.name;
     if (!fSlide->dragging()) fSlide->setValue(fNow.volume);
     fSlide->defaultValue = fSlide->value();  // a double-click must never jump to another loudness
-    invalidate();
+    show();
   }
   void paint(SkCanvas* c, const Ctx& x) override {
     Box::paint(c, x);
@@ -313,12 +319,33 @@ class VolumePop : public Box {
     drawIcon(c, kSpeaker, SkRect::MakeXYWH(12, 37, 14, 14), x.th.lab);
     const std::string v = std::to_string((int)std::lround(fSlide->value() * 100)) + " %";
     drawTxt(c, x, v, kW - 12 - utf8::width([&] { SkFont f = x.text.mono(); f.setSize(11); return f; }(), v), 48, 11, x.th.lab, 60, false, true);
+    if (fNow.listen < 0) return;
+    const SkRect b = fSlide->bar();
+    const float mx = 32 + b.left() + 2 + (b.width() - 4) * fNow.listen, top = 34 + b.centerY() + 6;
+    SkPathBuilder tri;
+    tri.moveTo(mx, top).lineTo(mx - 4, top + 6).lineTo(mx + 4, top + 6).close();
+    SkPaint p;
+    p.setAntiAlias(true);
+    p.setColor(at() ? x.th.accent : x.th.mut);
+    c->drawPath(tri.detach(), p);
   }
 
  private:
+  void show() {
+    const std::string pc = std::to_string((int)std::lround(std::max(0.f, fNow.listen) * 100)) + " %";
+    const bool none = fNow.listen < 0, on = at();
+    fBack->setText(none ? "Save as listening level" : on ? "At listening level" : "Back to listening level");
+    fBack->tip = none ? "Marks this volume, so one click brings you back to it" : "Listening level of this output: " + pc;
+    fBack->setOn(on);
+    fMore->setHidden(none);
+    fMore->setText(on ? "Remove" : "Save new");
+    fMore->tip = on ? "Forgets listening level" : "This volume becomes listening level";
+    invalidate();
+  }
   MixerPanel* fP;
   MixerPanel::OutputInfo fNow;
   Slider* fSlide;
+  Button *fBack = nullptr, *fMore = nullptr;
 };
 }  // namespace
 

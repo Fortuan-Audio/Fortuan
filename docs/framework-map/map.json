@@ -262,7 +262,11 @@
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
       "Upsampling to DAC, off at start",
-       "Headphone correction, by ear or lavalier mic"
+      "One choice: Best sound, Playing live, Own",
+      "Two filters compared blind",
+      "Listening level, marked on the slider",
+      "Headphone correction, by ear or lavalier mic",
+      "Crossfeed for headphones"
      ],
      "code": [
       "native/common"
