@@ -87,6 +87,7 @@ struct Dyn : Processor {
         for (int b = 0; b < 3; b++) for (Smoother* s : {&soS[b], &gS[b], &tS[b], &rS[b], &tuS[b], &ruS[b], &muS[b]}) s->setTime(8, sr);
     }
     int lookAhead() const override { return LookAhead::frames(p.nnNum("look", ott ? LookAhead::kCompMs : LookAhead::kMbandMs), sr, !ott); }
+    int ahead() const override { return lookAhead(); }
     bool runsOnSilence() const override { return keyL != nullptr; }   // a key reads on while this track is silent
 
     // the device's knobs as the gain computer's targets (sndMbMap in the app)
@@ -136,7 +137,7 @@ struct Dyn : Processor {
 
     void process(const float* L, const float* R, float* oL, float* oR, int n) override {
         if (dirty || first) { targets(); dirty = false; }
-        la.to(lookAhead());
+        la.to(sees ? 0 : lookAhead());
         const float* kL = keyL ? keyL + keyPos : nullptr; const float* kR = keyR ? keyR + keyPos : nullptr;
         const int nb = ms ? 2 : 3;
         double a[4], b4[4], u[4], v[4];
