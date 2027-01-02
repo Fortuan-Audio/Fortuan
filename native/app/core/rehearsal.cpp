@@ -30,9 +30,16 @@
 #include "include/core/SkSurface.h"
 #include "platform/fontmgr.h"
 #include "plugins/plugins.h"
+#include "rest/rest.h"
 #include "rest/rest_util.h"
 #include "song/live_play.h"
 #include "song/part_macros.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 namespace fn {
 namespace fs = std::filesystem;
@@ -76,7 +83,9 @@ class Show {
     fApp = std::make_unique<AppCore>(fHost, 0, false);
     auto& p = fApp->frame().prefs;
     for (const char* k : {"project.autosave", "project.saveFile", "general.blackBox", "general.checkUpdates", "live.readyCheck", "live.lock", "performance.foresight"}) p.set(k, Json(false));
+    for (const char* k : {"link.on", "link.audio", "audio.direct"}) p.set(k, Json(std::string("off")));
     if (fApp->sound()) fApp->sound()->hush(true);
+    rest::syncHold(true);
     fSurf = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(640, 400, SkColorSpace::MakeSRGB()));
     auto was = fApp->plugins().onTrouble;
     fApp->plugins().onTrouble = [this, was](const std::string& key, const std::string& k, const std::string& why) {
@@ -136,6 +145,7 @@ class Show {
       if (!parts.empty()) A()->livePlay().launch(parts[0].id, 0); else A()->togglePlay();
     }
     if (!until(10, [&] { return A()->playing(); })) { find("did not start"); return false; }
+    if (!until(8, [&] { return A()->engine().engineLoad() >= 0; })) { tell("nocard"); std::_Exit(0); }
     return true;
   }
 
@@ -253,6 +263,9 @@ bool child(int argc, const char* const* argv, int& code) {
   code = 1;
 #ifndef __EMSCRIPTEN__
   const std::string dir = argv[2];
+#ifdef _WIN32
+  SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);  // the app says what fell, no window of Windows does
+#endif
   static std::thread* ends = new std::thread([] {  // the app is gone: so is this
     for (std::string l; std::getline(std::cin, l);) {}
     std::_Exit(0);
@@ -323,7 +336,8 @@ bool Run::start(const std::string& set, const std::vector<SetSong>& songs) {
   }
   fSet = set;
   fSaid.clear();
-  fWhole = false;
+  fWhole = fNoCard = false;
+  if (fA.sound()) fA.sound()->lend(true);
   launch(0);
   return true;
 }
@@ -367,8 +381,13 @@ void Run::stop(const std::string& why) {
   fS.reset();  // ends the program
   std::error_code ec;
   fs::remove_all(P(dir), ec);
+  ended(why);
+}
+
+void Run::ended(const std::string& why) {  // before its end
   fSaid = why;
   for (Result& r : fR) if (r.state == Result::Plays) r.state = Result::Waits;
+  if (fA.sound()) fA.sound()->lend(false);
   if (onChange) onChange();
 }
 
@@ -377,6 +396,7 @@ void Run::line(const std::string& l) {
   const std::string k = l.substr(0, a), rest = a == std::string::npos ? "" : l.substr(a + 1);
   if (k == "press") { fPress = rest; return; }
   if (k == "end") { fWhole = true; return; }
+  if (k == "nocard") { fNoCard = true; return; }
   const int i = std::atoi(rest.c_str());
   if (i < 0 || i >= (int)fR.size()) return;
   Result& r = fR[(size_t)i];
@@ -393,8 +413,11 @@ void Run::over(int code) {
   fS.reset();
   std::error_code ec;
   fs::remove_all(P(dir), ec);
+  if (!fWhole && (fNoCard || fAt < 0)) {
+    ended(fNoCard ? "The sound card plays for one program at a time. Choose it without ASIO for the rehearsal" : "It could not start");
+    return;
+  }
   if (!fWhole) {
-    if (fAt < 0) return stop(""), void(fSaid = "It could not start");
     Result& r = fR[(size_t)fAt];
     if (r.state != Result::Done) {
       r.says.push_back(fPress.empty() ? "Fortuan stopped while it opened" : "Fortuan stopped after: " + fPress);
@@ -403,6 +426,7 @@ void Run::over(int code) {
     (void)code;
     if (fAt + 1 < (int)fR.size()) return launch(fAt + 1);  // the rest of the set, in a new one
   }
+  if (fA.sound()) fA.sound()->lend(false);
   Json j = Json::object(), L = Json::array();
   for (const Result& r : fR) { Json q = Json::object(); q.set("path", r.path).set("fine", r.says.empty()); L.push(std::move(q)); }
   j.set("set", fSet).set("when", (double)std::time(nullptr)).set("look", (double)toLook()).set("songs", std::move(L));

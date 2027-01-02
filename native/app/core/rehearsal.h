@@ -54,12 +54,13 @@ class Run {
   void launch(int from);
   void line(const std::string& l);
   void over(int code);
+  void ended(const std::string& why);
   AppCore& fA;
   std::unique_ptr<Sys> fS;
   std::vector<Result> fR;
   std::string fSet, fSaid, fPress;
   int fAt = -1;
-  bool fWhole = false;
+  bool fWhole = false, fNoCard = false;
 };
 
 // main() calls this first, as ai::splitChild: `--rehearse <folder>`. true = it ran, leave with `code`

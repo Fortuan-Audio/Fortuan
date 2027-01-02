@@ -38,6 +38,8 @@ unplugged card, recording files or any code that reads a file.
   result and a new one plays the rest. It ends as soon as somebody plays, and when the app is gone.
 - It says: a crash and the last press, sound that came late, a load from 80 %, plug-ins that stopped or are not here, missing sounds, a
   song that cannot be opened or follows only after a stop. The ready check shows the last result (`rehearsal.json`).
+- While it runs the app's own engine shares the card (`SoundPage::lend`), so a DAC kept for Fortuan alone can be used twice. An ASIO card
+  cannot: then it says so and ends. Ableton Link, MIDI clock and time code stay off in it.
 - Not in it: controllers, the phone, recording, what the other programs of the evening take of the processor.
 - Test: `fortuan_native_rehearsal_test` (five songs, three with a planted fault).
 

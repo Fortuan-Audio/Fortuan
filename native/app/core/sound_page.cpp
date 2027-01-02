@@ -1186,7 +1186,12 @@ void SoundPage::movedDirect() {
   p.set("audio.direct", frame::Json("auto"));
 }
 
+void SoundPage::lend(bool on) {
+  if (std::exchange(fLent, on) != on) checkDirect();
+}
+
 int SoundPage::wantedDirect() const {
+  if (fLent) return 0;
   if (fFrame.prefs.text("audio.direct") == "off" || fFrame.prefs.text("audio.output").empty()) return 0;
   const std::string how = fFrame.prefs.text("audio.directHow");
   if (how != "dac") return how == "mixed" ? 2 : 1;

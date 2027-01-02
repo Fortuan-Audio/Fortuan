@@ -5,10 +5,13 @@
 // one that makes the program fall, one with a missing sound and one whose file is no song. Each fault has to be found, each song
 // after it still played, and the songs and the settings must be what they were.
 //   fortuan_native_rehearsal_test --out DIR     (exit 0 = every check passed; about half a minute)
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -131,6 +134,10 @@ int main(int argc, char** argv) {
   check(rehearse::Run::last(app, app.setList().names()[0], fine).empty(), "no rehearsal yet: the ready check says nothing about it");
   app.frame().cmds.run("set.rehearse");
   check(rest::findSheet("rehearsal") != nullptr, "the command opens the window");
+  const std::string heard = out + "/heard.wav";
+#ifndef _WIN32
+  setenv("AL_NULL_RECORD", heard.c_str(), 1);  // what the program sends to the sound card
+#endif
   check(R.start("My set", app.setList().songs()), "it starts");
   until(6, [&] { return R.results()[0].state == rehearse::Result::Plays; });
   until(0.3, nullptr);
@@ -150,6 +157,17 @@ int main(int argc, char** argv) {
   check(all(q[3]).find("1 sound is missing") != std::string::npos, "the missing sound is found");
   check(all(q[4]).find("could not be opened") != std::string::npos, "the file that is no song is found");
   for (size_t i = 0; i < files.size(); ++i) check(bytes(files[i]) == was[i], fs::path(files[i]).filename().string() + " is as it was");
+#ifndef _WIN32
+  unsetenv("AL_NULL_RECORD");
+  {
+    const std::string w = bytes(heard);
+    float top = 0;
+    size_t n = 0;
+    if (const size_t d = w.find("data"); d != std::string::npos)
+      for (size_t i = d + 8; i + 4 <= w.size(); i += 4, ++n) { float v; std::memcpy(&v, w.data() + i, 4); top = std::max(top, std::fabs(v)); }
+    check(n > 48000 && top < 1e-4f, "nothing of it is heard: " + std::to_string(n / 96000) + " s, at most " + std::to_string(top));
+  }
+#endif
   const std::string said = rehearse::Run::last(app, "My set", fine);
   check(!fine && said.find("to look at, today") != std::string::npos, "the ready check says it: " + said);
   check(app.arrangement()->song() && !app.arrangement()->playing(), "the app itself played nothing");
