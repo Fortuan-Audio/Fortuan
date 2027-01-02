@@ -500,6 +500,7 @@ const std::map<std::string, Entry>& table() {
       {"arrange.followMode=edge", {"Push at edge", [](const P& p) { follow(p, 0.9f, 4); }}},
       {"arrange.followResume", {"Follow again", [](const P& p) { p.clock(-9, 0, 8, p.lo); p.text("3", -9, 12.5f, 7, p.lo); p.playhead(12, -11, 11, p.hi); p.arrow(1, 0, 9, 0, p.acc, 2.6f); }}},
       {"live.zoom", {"Zoom to part", [](const P& p) { p.box(-20, -4, 7, 8, p.lo); p.box(-11, -9, 22, 18, p.org, 2); p.box(13, -4, 7, 8, p.lo); }}},
+      {"live.playGoes", {"Follow what I play", [](const P& p) { p.box(-20, -6, 11, 12, p.lo); p.box(9, -6, 11, 12, p.org, 2); for (int i = 0; i < 3; ++i) p.dot(-18.f + i * 3.5f, 3.f - i * 3, 1.5f, p.hi); p.arrow(-6, 0, 6, 0, p.acc, 2.6f); }}},
       {"live.lowLatency", {"Low latency", [](const P& p) { for (int i = 0; i < 3; ++i) p.box(-19 + i * 8, -5, 6, 10, i == 1 ? p.org : p.lo); p.poly({{13, -9}, {8, 1}, {12, 1}, {10, 9}, {17, -2}, {13, -2}, {15, -9}}, p.acc, 1, true, true); }}},
       {"head.cross", {"Crossfeed", [](const P& p) { p.arc(0, 2, 14, 180, 180, p.hi); p.box(-17, 1, 7, 12, p.acc); p.box(10, 1, 7, 12, p.acc); p.arrow(-7, 4, 7, 4, p.ok, 2.4f); p.arrow(7, 10, -7, 10, p.ok, 2.4f); }}},
       {"head.on", {"Headphone correction", [](const P& p) { p.arc(0, 2, 14, 180, 180, p.hi); p.box(-17, 1, 7, 12, p.acc); p.box(10, 1, 7, 12, p.acc); }}},

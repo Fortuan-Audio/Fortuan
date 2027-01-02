@@ -37,6 +37,8 @@ class LivePlay {
   // a click on a part. Playing: it waits for its moment; the waiting one again or the playing one: nothing waits any more. While
   // the song stands it starts, from its beginning. Live goes on by itself. false = no such part
   bool launch(const std::string& id, double beat);
+  // it takes over at the bar line `at` of the part that plays, and comes in `in` beats after its own start (song/play_goes.h)
+  bool launchInside(const std::string& id, double in, double at);
   bool step(int dir, double beat);             // the next (1) or last (-1) part in the row, seen from the one that waits
   void cancel();                               // nothing waits any more
   // when a part takes over: "bar", "beat", "end" (of the part), "now". Kept with the song
@@ -103,6 +105,7 @@ class LivePlay {
   uint32_t fNo = 0;                            // the last number given away
   Place fMade, fHeard, fNext;                  // fNext.no 0 = nothing comes next
   std::string fWait;
+  double fIn = 0, fInAt = 0;                   // launchInside: how far inside fWait it comes in, and at which beat; 0 = at its start
   std::vector<Place> fGiven;                   // what the last numbers stood for
   std::map<std::string, Place> fHold;
   LiveSet fSent;

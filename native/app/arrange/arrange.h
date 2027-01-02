@@ -48,6 +48,7 @@
 #include "arrange/snap.h"
 #include "song/live_log.h"
 #include "song/live_play.h"
+#include "song/play_goes.h"
 #include "song/arrange_range.h"
 #include "song/engine.h"
 #include "song/hands.h"
@@ -1469,6 +1470,7 @@ class ArrangeScreen : public View, public ClipsHost {
   std::function<bool(const std::vector<std::string>& ids, int phase, SkPoint win, bool copy)> onCarryOut;
   song::Launcher& launcher() { return fLaunch; }
   song::LivePlay& livePlay() { return fPartPlay; }    // Live: the parts of the song (song/live_play.h)
+  song::PlayGoes& playGoes() { return fPlayGoes; }    // Live follows what you play (song/play_goes.h)
   std::function<void()> onParts;                      // which part plays, waits or is held changed
   struct LiveNext {                                    // the next song of the set list, as the row of parts shows it
     std::string name, words;                           // name "" = there is none
@@ -1738,6 +1740,7 @@ class ArrangeScreen : public View, public ClipsHost {
   void historySeen();
   song::Launcher fLaunch;
   song::LivePlay fPartPlay;
+  song::PlayGoes fPlayGoes;                           // Live follows what you play
   LiveRow* fLiveRow = nullptr;
   LiveCell* fLiveCell = nullptr;
   HoldCol* fHoldCol = nullptr;

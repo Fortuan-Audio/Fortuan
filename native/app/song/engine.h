@@ -82,6 +82,7 @@ struct LiveSet {
     bool now = false, stop = false;   // at once; no part, everything rests
     int pass = 0;                     // not before the end of this round (then `at` is empty)
     double glide = 0;
+    bool mid = false;                 // a lies inside the part: it comes in there, notes held there start; later rounds are whole
     bool operator==(const Next&) const = default;
   } next;
   struct Hold { std::string track; double a = 0, b = 0; bool operator==(const Hold&) const = default; };

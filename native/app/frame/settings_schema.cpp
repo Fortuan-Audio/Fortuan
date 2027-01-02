@@ -354,6 +354,7 @@ std::vector<SettingTab> build() {
     C("arrange.followMode", "How it follows", "page", {"center|Keep centred", "stay|Stay in place", "lead|Look ahead", "page|Page by page", "edge|Push at edge"}, "Also on a right-click on playhead"),
     H("Live"),
     T("live.zoom", "Zoom to playing part", false, "With Live on, the view goes to the playing part, and back afterwards. Off: the view stays", "live part zoom follow stage"),
+    T("live.playGoes", "Live follows what I play", false, "Play another part's notes for two bars and the band goes there. Needs parts with notes, not only recordings", "live part chorus riff jump listen keys band follow"),
     T("live.lowLatency", "Low latency while Live is on", true, "Low latency mode goes on and off with Live", "live delay perform stage"),
     T("live.clipDials", "Clip dials", true, "Four dials beside each track's Hold, for the clip that plays. Right-click one to choose its knob", "live performance knobs macro envelopes"),
     T("room.on", "Room correction", false, "Only what you hear, never an export. Measure the room first", "live venue acoustics speakers microphone equalizer"),

@@ -117,7 +117,10 @@ ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::
   grow();
   buildTopBar();  // task WLP: the page's tab bar (frame_bars.cpp)
   buildTopSlot();
-  noteTap = [this](const std::string& t, int p, float v, bool on, double beat, int) { return fSlotRec.note(t, p, v, on, beat); };
+  noteTap = [this](const std::string& t, int p, float v, bool on, double beat, int) {
+    if (on) fPlayGoes.heard(fPartPlay, p, beat);
+    return fSlotRec.note(t, p, v, on, beat);
+  };
   // ---- body: headers | ruler + timeline
   analysers.top = add<View>();  // docked analysers: nothing there until one is
   filmBar = add<View>();  // the steps from a film to its music (video/steps.h)
@@ -939,6 +942,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
     fPartPlay.adopt(fSong.get(), now->part, now->number);
     liveLog.started(fPartPlay.partStart());
   } else fPartPlay.bind(fSong.get(), fEngine.get());
+  fPlayGoes.songChanged();
   fPartPlay.start = [this](double b) { play(b); };
   fPartPlay.stop = [this] { stop(); };
   fPartPlay.reload = [this] { reloadEngine(); };
@@ -1062,6 +1066,7 @@ void ArrangeScreen::songChanged(bool reload) {
   for (ArrOverview* o : fOverviews) o->drop();
   for (ArrMapPanel* m : fMaps) m->songEdited();
   fPartPlay.refresh();
+  fPlayGoes.songChanged();
   fLaunch.refresh(!reload);               // launched tracks go on with their clips, edited or not
   fClipsV->refresh();
   fLive->refresh();
@@ -1826,7 +1831,7 @@ bool ArrangeScreen::tick(double now) {
   if (fMixPush) mixFollows();
   if (fSong && (pl || fWasPlaying)) {
     double b = fEngine->beat(now);
-    if (pl) { fPartPlay.update(); roundsMoved(); liveLog.follow(*fSong, fPartPlay, fSong->dragging()); } else if (fPartPlay.transport && !fStarting) { fPartPlay.transport = false; fPartPlay.stopped(); }
+    if (pl) { fPartPlay.update(); fPlayGoes.look(*fSong, fPartPlay, fEngine->bpm() / 60); roundsMoved(); liveLog.follow(*fSong, fPartPlay, fSong->dragging()); } else if (fPartPlay.transport && !fStarting) { fPartPlay.transport = false; fPartPlay.stopped(); }
     if (!pl) b = fBeat;  // stopped: the playhead stays where it was heard last
     else if (fFresh) {   // the engine's first answers after Play can still be the place where it stopped before
       if (fFreshAt < 0) fFreshAt = now;
