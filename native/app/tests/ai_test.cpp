@@ -992,7 +992,10 @@ void unmixTest(const std::string&, const fs::path& root) {
         Tensor t;
         {  // a mask of a tenth for every stem and both channels
           const size_t n = x[0].second->count() / 4;
-          const bool right = x[1].first == "mel" && x[1].second->shape == std::vector<int64_t>{1, 800, 128};
+          double q[4] = {};  // the song's right side is .6 of its left: real and imaginary of one side stand together
+          for (size_t i = 0; i < 4 * n; ++i) q[i / n] += (double)x[0].second->data[i] * x[0].second->data[i];
+          const bool sides = q[0] + q[1] > 0 && std::fabs((q[2] + q[3]) / (q[0] + q[1]) - .36) < 1e-3;
+          const bool right = x[1].first == "mel" && x[1].second->shape == std::vector<int64_t>{1, 800, 128} && sides;
           t.shape = {1, 16, x[0].second->shape[2], x[0].second->shape[3]};
           t.data.assign(16 * n, 0.f);
           if (right) std::fill(t.data.begin(), t.data.begin() + (long)(8 * n), .1f);

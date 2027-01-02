@@ -280,6 +280,7 @@ bool StemSplitter::fission(const StemModel& m, const ModelRun& run, const Audio&
   spec.shape = {1, 4, T, F};
   spec.data.resize(4 * n);
   const long count = (total + before + hop - 1) / hop;
+  // the model wants left real, left imaginary, right real, right imaginary; its masks come with all real parts first
   for (long ci = 0; ci < count; ++ci) {
     if (cancel) { err = "stopped"; return false; }
     const long s0 = ci * hop - before;
@@ -294,8 +295,8 @@ bool StemSplitter::fission(const StemModel& m, const ModelRun& run, const Audio&
       S.forward(seg[c].data(), re.data() + c * n, im.data() + c * n);
       for (int f = 0; f < F; ++f)
         for (int t = 0; t < T; ++t) {
-          spec.data[c * n + (size_t)t * F + f] = re[c * n + (size_t)f * T + t];
-          spec.data[(c + 2) * n + (size_t)t * F + f] = im[c * n + (size_t)f * T + t];
+          spec.data[2 * c * n + (size_t)t * F + f] = re[c * n + (size_t)f * T + t];
+          spec.data[(2 * c + 1) * n + (size_t)t * F + f] = im[c * n + (size_t)f * T + t];
         }
     }
     std::vector<Tensor> r;
