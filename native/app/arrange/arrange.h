@@ -2383,7 +2383,7 @@ class ArrTimeline : public View {
   std::unordered_map<std::string, sk_sp<SkPicture>> fPics;
   struct NotePic { std::string key; float h = 0; double px = 0; sk_sp<SkVertices> mesh; };
   std::unordered_map<std::string, NotePic> fNotePics;  // by clip id and place
-  struct WavePic { std::string key; sk_sp<SkPicture> pic; };
+  struct WavePic { std::string key; sk_sp<SkPicture> pic; std::string same; sk_sp<SkVertices> peaks; bool coloured = false; sk_sp<SkShader> shade; };  // peaks, shade: as long as `same` is, whatever the zoom
   std::unordered_map<std::string, WavePic> fWavePics;  // by clip id: one picture each, for the zoom and the stretch on screen
   LinePos fPlay;
   mutable std::vector<PhRow> fPhRows;

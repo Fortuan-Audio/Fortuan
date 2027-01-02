@@ -2422,10 +2422,6 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
   std::string key = c.buf + kb;
   const bool steps = crisp && sharp.detail;  // hard sides on whole pixels, tops and bottoms at their exact height
   const double perBeat = fS->fV.ppb * std::max(0.1f, pxPerPoint);  // screen pixels
-  if (steps) {
-    std::snprintf(kb, sizeof kb, "|s%.6f", perBeat);
-    key += kb;
-  }
   if (back) key += "|back";
   const bool fade = th.lk && th.flat && loud;  // quiet sound is fainter (Ilja's pick NT4, 28 Dec 2026)
   if (fade) key += "|fade";
@@ -2437,9 +2433,15 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
     for (const song::TempoPt& q : tm.pts) { std::snprintf(kb, sizeof kb, "|%.4f,%.3f%s", q.b, q.bpm, q.ramp ? "r" : ""); key += kb; }
   }
   if (W) for (const song::WarpPt& q : *W) key.append((const char*)&q.s, sizeof q.s).append((const char*)&q.b, sizeof q.b);
+  const std::string same = key;  // what a small step of the zoom leaves as it is
+  if (steps) {
+    std::snprintf(kb, sizeof kb, "|s%.6f", perBeat);
+    key += kb;
+  }
   const auto tints = back ? std::vector<std::pair<SkRect, SkColor>>() : wavePieces(c);
   for (const auto& [at, tint] : tints) key += "|" + std::to_string(tint);
   if (w.pic && w.key == key) return w.pic;
+  if (w.same != same) w.same = same, w.peaks = nullptr, w.shade = nullptr;
   SkPictureRecorder rec;
   SkCanvas* pc = rec.beginRecording(SkRect::MakeWH((float)c.len, 1));
   if (back) { pc->translate((float)c.len, 0); pc->scale(-1, 1); }
@@ -2470,9 +2472,10 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
     // Ilja's pick (13 and 16 Dec): the solid wave is the loudness, the peaks stand faintly behind it, so every hit still shows.
     // The peaks are a strip of triangles, which costs the graphics chip next to nothing beside a second path. Where a hit lands they
     // are a little brighter and more solid (24 Dec, his WV4 "a little bit more subtle"): a colour per point in the same one draw
-    if (loud) {
-      const float a = SkColorGetA(ink) / 255.f;
-      const SkColor bright = waveBright(ink, th), plain = withAlpha(ink, a * kPeakAlpha);
+    const float a = SkColorGetA(ink) / 255.f;
+    const SkColor plain = withAlpha(ink, a * kPeakAlpha);
+    if (loud && !w.peaks) {
+      const SkColor bright = waveBright(ink, th);
       std::vector<SkColor> col;
       col.reserve(2 * xs.size());
       bool any = false;
@@ -2484,9 +2487,11 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
         any |= q != plain;
         for (int s : {1, 0}) { p.push_back({xs[(size_t)(i - i0)], peak(i, s)}); col.push_back(q); }
       }
-      pc->drawVertices(SkVertices::MakeCopy(SkVertices::kTriangleStrip_VertexMode, (int)p.size(), p.data(), nullptr, any ? col.data() : nullptr), SkBlendMode::kDst, fillP(any ? SK_ColorBLACK : plain));
+      w.peaks = SkVertices::MakeCopy(SkVertices::kTriangleStrip_VertexMode, (int)p.size(), p.data(), nullptr, any ? col.data() : nullptr);
+      w.coloured = any;
       p.clear();
     }
+    if (loud && w.peaks) pc->drawVertices(w.peaks, SkBlendMode::kDst, fillP(w.coloured ? SK_ColorBLACK : plain));
     auto cut = [&](int i, int s) {  // the wave, cut at how loud it is there
       if (!loud) return y(i, s);
       const float m = 0.48f * loud[std::min(i, i1 - 1)] / 32767.f;
@@ -2516,7 +2521,10 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
     path.close();
     SkPaint solid = fillP(ink);
     solid.setAntiAlias(!crisp || steps);  // Ilja's pick WV1 (30 Dec 2026): the wave ends on whole pixels
-    if (fade) solid.setShader(loudShade(xs, loud, i0, i1));
+    if (fade) {
+      if (!w.shade) w.shade = loudShade(xs, loud, i0, i1);
+      solid.setShader(w.shade);
+    }
     if (tints.empty()) pc->drawPath(path, solid);
     else for (const auto& [at, tint] : tints) {  // the warp view: each piece in the colour of how far it is stretched
       solid.setColor(tint ? mix(SkColorSetA(tint, 0xff), ink, SkColorGetA(tint) / 255.f) : ink);
