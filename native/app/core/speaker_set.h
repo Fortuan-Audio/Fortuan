@@ -7,6 +7,7 @@
 // song (engine/mix/np_cards.h), never above the setup's level limit. core/speaker_advice.h says what to move. Kept in speakers.json
 // in the settings folder, never in a song; never in an export.
 #pragma once
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -28,11 +29,14 @@ struct SpeakerSetup {
     // what the microphone heard: how much further away it sounds than the nearest, in metres; its first push is a pull
     bool heard = false, flipped = false;
     double further = 0;
+    std::vector<std::array<double, 3>> cuts;  // its own curve, as it was measured: Hz, dB (below 0), Q
+    bool curved = false, stale = false;       // measured; and something moved since
   };
   std::string name = "Room 1", output;    // output: the main output it was made for, "" = not switched on yet
   place::Room room;                       // room.speakers[i] is where speaker i stands
   std::vector<One> speakers;
   double level = kSafe;                   // dB: nothing gets above it
+  bool curves = true;                     // each speaker's own curve is heard
 };
 
 class SpeakerSet {
@@ -73,12 +77,16 @@ class SpeakerSet {
 
   void find(int i);                       // soft noise from this one alone
   void lineUp();
-  void stopLineUp();
-  bool lining() const { return fLining; }
+  void measure();                         // a curve for each speaker, one after the other, from one microphone
+  void stop();                            // the line-up or the measuring
+  bool busy() const { return fLining || fCurving; }
+  bool measuring() const { return fCurving; }
+  bool curved() const;                    // any speaker has a curve
+  std::string curvesWhy() const;          // measured and on, and yet not heard: the reason; else ""
   const std::string& note() const { return fNote; }
   void ask();
   void apply(bool again = false);
-  void event(const frame::Json& j);       // {"ev":"speakerline"}
+  void event(const frame::Json& j);       // {"ev":"speakerline"}, {"ev":"speakerroom"}
 
   static std::string jobName(place::Job j);
   std::string title(int i) const;         // its name, or its job
@@ -92,17 +100,20 @@ class SpeakerSet {
   void changed(bool keep = true);
   void think();
   void take(const std::string& answer);
+  bool ready(std::string& input);         // a microphone may listen now; input: which, for the command
+  void sendCurves();
+  void fetchCurves();                     // what was just measured
   void free(SpeakerSetup::One& s) const;  // gives it an output nobody has
   AppCore& fA;
   std::vector<SpeakerSetup> fSetups;
   int fNow = 0, fNext = 1;
-  bool fOn = false, fLining = false, fAside = false, fSentAny = false;
+  bool fOn = false, fLining = false, fCurving = false, fAside = false, fSentAny = false;
   place::Move fAdvice;
   std::vector<place::Move> fRefused;
   std::vector<place::Room> fBefore;
   // fAside: subwoofers wait while the others are lined up
   std::vector<std::pair<std::string, std::string>> fErrors;
-  std::string fSent, fNote;
+  std::string fSent, fNote, fCurvesSent;
 };
 
 void openSpeakersWindow(AppCore& app);    // open = it closes

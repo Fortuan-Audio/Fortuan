@@ -85,7 +85,9 @@ struct HearRing {
 // how long ago the input's samples were played, in its frames
 static al::link::NetIn NETIN;                                       // sound from the network as an input (mix/np_link_audio.h)
 static double inLate() { return NETIN.on() ? NETIN.lateFrames() : (double)E.input.latencyFrames; }
-static void inStop() { HG.physicalInput.store(false, std::memory_order_release); NETIN.stop(); E.input.stop(); }
+static std::atomic<uint64_t> gInputEpoch{0};
+static std::atomic<bool> gRoomOpened{false};   // the input was opened for a room measurement
+static void inStop() { gInputEpoch.fetch_add(1); HG.physicalInput.store(false, std::memory_order_release); NETIN.stop(); E.input.stop(); }
 static void onInput(void*, const float* const* in, int ch, int frames) {
     AL_RT_SCOPE;
     const int64_t nowNs = steadyNs();
@@ -96,6 +98,7 @@ static void onInput(void*, const float* const* in, int ch, int frames) {
     NPW.in(in, ch, frames);   // and the room correction's
     NPK.in(in, ch, frames);   // and the lining up of several cards
     if (LTC.follow.load(std::memory_order_relaxed)) ltcHear(in, ch, frames, nowNs, E.input.rate, inLate());   // audio time code
+    if (NPK.calibrating.load(std::memory_order_relaxed)) return;   // keep the probe out of input monitoring and Capture
     float pk = E.inPeak.load(std::memory_order_relaxed);
     for (int c = 0; c < ch && c < 8; c++) for (int i = 0; i < frames; i++) { const float a = std::fabs(in[c][i]); if (a > pk) pk = a; }
     E.inPeak.store(pk, std::memory_order_relaxed);
@@ -319,6 +322,11 @@ static bool otherInput(const Msg& m) {
     if (al::daw::owns(E.dev) && al::daw::owns(E.input.dev)) return false;   // the DAW is the card: its audio is the input
     return (u.empty() ? defaultInputDevice() : deviceByUid(u)) != E.input.dev;
 }
+static bool inStart(uint32_t dev, std::string& err) {
+    gInputEpoch.fetch_add(1);
+    inAsk();
+    return E.input.start(dev, onInput, nullptr, err);
+}
 static std::string inputCmd(const Msg& m) {
     if (!m.flag("on")) {
         if (E.recArmed.load() || E.recRun.load()) return "\"ok\":false,\"error\":\"recording: send record off first\"";
@@ -332,9 +340,9 @@ static std::string inputCmd(const Msg& m) {
     gRetroIn = false;
     { std::lock_guard<std::mutex> l(gEar.m); if (!gEarWant || gEarUid != m.str("uid") || gInUid != gEarUid) gEar.cut(); }
     HG.physicalInput.store(false, std::memory_order_release);
-    NETIN.stop();
-    if (net) { E.input.stop(); if (!netStart(err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); } }
-    else if (inAsk(), !E.input.start(dev, onInput, nullptr, err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); }
+    gRoomOpened = false;
+    if (net) { inStop(); if (!netStart(err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); } }
+    else { NETIN.stop(); if (!inStart(dev, err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); } }
     gInUid = m.str("uid");
     HG.inputGen.fetch_add(1, std::memory_order_release);
     HG.physicalInput.store(!net && !comp, std::memory_order_release);
@@ -457,7 +465,6 @@ static void latencyFresh() { const DeviceInfo d = outInfo(); E.outLat = (double)
 static double dbOf(double v) { return std::round(200 * std::log10(std::max(1e-6, v))) / 10; }
 static std::string roomList(const std::vector<double>& v, size_t from = 0) { std::string t = "["; for (size_t i = from; i < v.size(); i++) t += (i > from ? "," : "") + jnum(std::round(v[i] * 100) / 100); return t + "]"; }
 static void roomFree() { NPW.listens = false; if (gRoomThread.joinable()) gRoomThread.join(); }   // whoever measures next has the thread
-static std::atomic<bool> gRoomOpened{false};   // the input was opened for this
 static void roomInputBack() {   // then it closes again, unless a track listens to it by now
     while (gRoomOpened.load()) {
         std::unique_lock<std::mutex> l(E.cmdM, std::try_to_lock);
@@ -731,6 +738,8 @@ static std::string lineCmd(const Msg& m, bool each) {
     });
     return "\"ok\":true,\"seconds\":" + jnum(((double)was.size() + 1) * al::follow::kSlot + .3);
 }
+#include "speaker_room.inc"
+
 static std::string cardLineCmd(const Msg& m) { return lineCmd(m, false); }
 // {"cmd":"headeq","bands":"[[type,hz,dB,q],...]","pre":-24..0[,"cross":0..0.45]}: headphone correction, both ears alike, and crossfeed (RoomCross); none of them = none
 static std::string headEqCmd(const Msg& m) {
@@ -902,6 +911,7 @@ static std::string recordCmd(const Msg& m) {
     bounceYield();   // task W1-E
     if (exportInWay()) return "\"ok\":false,\"exporting\":true,\"error\":\"exporting\"";
     if (E.recRun.load()) return "\"ok\":false,\"error\":\"already recording: send record off first\"";
+    if (NPK.calibrating.load()) return "\"ok\":false,\"error\":\"speaker calibration is running\"";
     // Capture's sound buffer may hold another device open than the one to record
     if (const bool was = E.monWant.load(); !E.inOn.load() || otherInput(m)) { if (was) gCxrReset.store(true); Msg on; on.v["on"] = "true"; if (m.has("uid")) on.v["uid"] = m.str("uid"); const std::string r = inputCmd(on); if (r.compare(0, 9, "\"ok\":true") != 0) return r; gRecOpened = true; }
     // an input at another rate than the output (a USB microphone at 44.1 kHz): the take is written at the input's own rate

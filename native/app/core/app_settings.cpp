@@ -766,7 +766,7 @@ void AppCore::wireSettings() {
   rest::installFilterTest(*this);
   fCards = std::make_unique<SoundCards>(*this);
   fSpeakers = std::make_unique<SpeakerSet>(*this);
-  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") == "speakerline") fSpeakers->event(j); else fCards->event(j); };
+  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") != "cardline") fSpeakers->event(j); else fCards->event(j); };
   fSound->onRoom = [this](const frame::Json& j) {
     if (headIf() && headIf()->measuring()) headIf()->event(j);
     else fRoom->event(j);

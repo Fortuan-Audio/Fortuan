@@ -79,6 +79,8 @@ jobs:
           build-asan/alnotefxcheck > out/notefx-asan.txt || { cat out/notefx-asan.txt; exit 1; }
           build/alstagecheck > out/stage.txt || { cat out/stage.txt; exit 1; }; tail -1 out/stage.txt   # the Stage's room: ring times, loudness, no clicks, the bus graph (docs/stage-space.md)
           build-asan/alstagecheck > out/stage-asan.txt || { cat out/stage-asan.txt; exit 1; }
+          build/alspeakereqcheck > out/speaker-eq.txt || { cat out/speaker-eq.txt; exit 1; }; cat out/speaker-eq.txt
+          build-asan/alspeakereqcheck > out/speaker-eq-asan.txt || { cat out/speaker-eq-asan.txt; exit 1; }; cat out/speaker-eq-asan.txt
           build/alringcheck > out/ring.txt || { cat out/ring.txt; exit 1; }; tail -1 out/ring.txt   # the reverbs' ring and the Space reverb on it: loudness, ring times, freeze, no clicks, any block size (docs/reverb-ring.md)
           build/alhowlcheck
           build-asan/alhowlcheck
@@ -138,6 +140,7 @@ jobs:
           python3 tools/native-lab/np_cards_check.py build/alengine build/albus out/cards | tee out/cards.txt   # several sound cards in step
           python3 tools/native-lab/card_change_check.py build/alengine build/albus out/cardchange | tee out/card-change.txt   # the right input, another rate, a second ASIO card
           python3 tools/native-lab/np_speakers_check.py build/alengine build/albus out/speakers | tee out/speakers.txt   # every output a speaker of its own
+          python3 tools/native-lab/np_speaker_room_check.py build/alengine build/albus out/speaker-room | tee out/speaker-room.txt
           python3 tools/native-lab/np_speaker_tracks_check.py build/alengine build/albus out/speaker-tracks | tee out/speaker-tracks.txt   # a track to speakers of its own
           python3 tools/native-lab/stage_test_sound_check.py build/alengine build/albus out/stage-sound | tee out/stage-sound.txt   # the Stage's test sound (docs/stage-space.md)
           AL_TEST_SLOW=3 python3 tools/native-lab/stage_test_sound_check.py build-asan/alengine build-asan/albus out/stage-sound-asan | tee out/stage-sound-asan.txt

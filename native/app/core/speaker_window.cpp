@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "../dsp/al_roomsolve.h"
 #include "arrange/draw_util.h"
 #include "clips/clips.h"
 #include "core/app_core.h"
@@ -66,7 +67,7 @@ class MapView : public ui::View {
   Cursor cursorAt(SkPoint p, uint32_t) const override { return fDrag != None ? Cursor::Grabbing : holds(p) ? Cursor::Grab : Cursor::Arrow; }
   bool pointer(const PointerEvent& e, SkPoint p) override {
     if (e.kind == PointerEvent::Down) {
-      if (e.button != 0 || fS.lining()) return false;
+      if (e.button != 0 || fS.busy()) return false;
       int who = -1;
       fDrag = what(p, &who);
       if (fDrag == None) return false;
@@ -266,6 +267,47 @@ class ListView : public ui::View {
   bool fTwo = false;
 };
 
+// what the chosen speaker's own curve takes away, 20 Hz to 20 kHz
+class CutView : public ui::View {
+ public:
+  explicit CutView(SpeakerSet& s) : fS(s) { height(64); }
+  std::string describe() const override { return "curve of this speaker"; }
+  int chosen = 0;
+  void paint(SkCanvas* c, const ui::Ctx& x) override {
+    const ui::Theme& t = x.th;
+    const SkRect b = bounds();
+    const float r = ui::ctlCorner(3);
+    c->drawRRect(SkRRect::MakeRectXY(b, r, r), fillP(t.display));
+    if (chosen >= (int)fS.setup().speakers.size()) return;
+    const SpeakerSetup::One& o = fS.setup().speakers[(size_t)chosen];
+    if (o.cuts.empty()) {
+      const std::string w = o.curved ? "Measured: nothing to take away here" : "Its own curve comes here once it is measured";
+      textAt(c, x, w, b.centerX() - textW(x, w, 11) / 2, b.centerY() + 4, 11, t.mut);
+      return;
+    }
+    const auto X = [&](double hz) { return b.left() + b.width() * (float)(std::log10(hz / 20) / 3); };
+    const auto Y = [&](double db) { return b.top() + 12 - (float)db * 6; };
+    for (int hz : {100, 1000, 10000}) {
+      c->drawRect(SkRect::MakeXYWH(std::round(X(hz)), b.top(), 1, b.height()), fillP(withAlpha(t.ink, 0.07f)));
+      textAt(c, x, hz == 100 ? "100" : hz == 1000 ? "1k" : "10k", X(hz) + 4, b.bottom() - 4, 10, t.mut);
+    }
+    for (int db : {0, -3, -6}) c->drawRect(SkRect::MakeXYWH(b.left(), std::round(Y(db)), b.width(), 1), fillP(withAlpha(t.ink, db ? 0.07f : 0.2f)));
+    textAt(c, x, "-3 dB", b.right() - 34, Y(-3) + 4, 10, t.mut);
+    SkPathBuilder w;
+    for (int i = 0; i <= 200; ++i) {
+      const double hz = 20 * std::pow(10, 3 * i / 200.0);
+      double db = 0;
+      for (const auto& q : o.cuts) db += al::room::bellDb({q[0], q[1], q[2]}, hz);
+      if (i) w.lineTo(X(hz), Y(db)); else w.moveTo(X(hz), Y(db));
+    }
+    const bool heard = fS.on() && fS.setup().curves && fS.curvesWhy().empty();
+    c->drawPath(w.detach(), heard ? stroke(t.accent, 2) : dashed(t.accent, 1.4f));
+  }
+
+ private:
+  SpeakerSet& fS;
+};
+
 class SpeakerSheet : public rest::Sheet {
  public:
   explicit SpeakerSheet(AppCore& a) : Sheet("Speakers", kW), fA(a), fS(a.speakers()) {
@@ -331,6 +373,7 @@ class SpeakerSheet : public rest::Sheet {
     fTurn = number(l, "Turn", "0 = straight into room, above 0 = to the right", -180, 180, "°", 0, 1, 66, [this](double v) { change(fNow, [&](SpeakerSetup::One&, place::Speaker& p) { p.turn = v; }); });
     fLoud = fOne->add<ui::Label>("", 1, ui::Label::Mut);
     fLoud->lines(2);
+    fCut = fOne->add<CutView>(fS);
 
     ui::View* best = row(body);
     best->height(40);
@@ -347,21 +390,25 @@ class SpeakerSheet : public rest::Sheet {
     fLevel = number(end, "Level limit", "No speaker ever gets more than this", -40, 0, "dB", 0, 1, 74, [this](double v) { fS.edit([&](SpeakerSetup& s) { s.level = v; }); });
     fLine = end->add<Face>(Face::Key, "", "Line them up", [this] { fS.lineUp(); });
     fLine->tip = "A short sweep from each speaker in turn. Put microphone where you sit";
-    fStop = end->add<Face>(Face::Key, "stop", "Stop", [this] { fS.stopLineUp(); });
+    fMeasure = end->add<Face>(Face::Key, "", "Measure curves", [this] { fS.measure(); });
+    fMeasure->tip = "A quiet sweep from each speaker alone, then a curve of its own. Only takes away, 3 dB at most";
+    fCurves = end->add<Face>(Face::Switch, "", "Curves", [this] { fS.edit([](SpeakerSetup& s) { s.curves = !s.curves; }); });
+    fCurves->tip = "With and without each speaker's own curve";
+    fStop = end->add<Face>(Face::Key, "stop", "Stop", [this] { fS.stop(); });
     fSay = end->add<ui::Label>("", 1, ui::Label::Lab);
     fSay->lines(3).grow().shrink(1);
     fS.onChanged = [this] { sync(); };
     sync();
     fS.ask();
   }
-  ~SpeakerSheet() override { if (SpeakerSet* s = fA.speakersIf()) { s->onChanged = nullptr; s->stopLineUp(); } }
+  ~SpeakerSheet() override { if (SpeakerSet* s = fA.speakersIf()) { s->onChanged = nullptr; s->stop(); } }
   void look() { fS.ask(); wakeAt(fA.ui().now() + 1); }
   void wake(double) override { look(); }
   void sync() {
     const SpeakerSetup& s = fS.setup();
     const place::Room& r = s.room;
     const int n = (int)s.speakers.size();
-    const bool busy = fS.lining();
+    const bool busy = fS.busy();
     if (n > fCount && fCount >= 0) fMap->chosen = fCount;  // the one that was just added
     fCount = n;
     fNow = fMap->chosen = std::clamp(fMap->chosen, 0, std::max(0, n - 1));
@@ -403,6 +450,12 @@ class SpeakerSheet : public rest::Sheet {
     fLine->setHidden(busy || n < 2);
     fLine->setEnabled(fS.on());
     fStop->setHidden(!busy);
+    fMeasure->setHidden(busy || !n);
+    fMeasure->setEnabled(fS.on());
+    fCurves->setHidden(busy || !fS.curved());
+    fCurves->setOn(s.curves);
+    fCut->chosen = fNow;
+    fCut->invalidate();
     std::string w = busy ? "Quiet, please" : !fS.why().empty() ? fS.why() : fS.note();
     const auto notes = fS.notes();
     if (!busy) for (size_t i = 0, lines = w.empty() ? 0 : 1; i < notes.size() && lines < 3; ++i, ++lines) w += (w.empty() ? "" : "\n") + notes[i];
@@ -482,9 +535,10 @@ class SpeakerSheet : public rest::Sheet {
   SpeakerSet& fS;
   MapView* fMap = nullptr;
   ListView* fList = nullptr;
+  CutView* fCut = nullptr;
   ui::View* fOne = nullptr;
   ui::FaceButton *fName = nullptr, *fSits = nullptr, *fOn = nullptr, *fAdd = nullptr, *fFind = nullptr, *fGone = nullptr, *fTitle = nullptr, *fKind = nullptr, *fJob = nullptr, *fOut = nullptr, *fStays = nullptr,
-      *fUndo = nullptr, *fOther = nullptr, *fDone = nullptr, *fLine = nullptr, *fStop = nullptr;
+      *fUndo = nullptr, *fOther = nullptr, *fDone = nullptr, *fLine = nullptr, *fStop = nullptr, *fMeasure = nullptr, *fCurves = nullptr;
   ui::NumberField *fWide = nullptr, *fDeep = nullptr, *fHigh = nullptr, *fLevel = nullptr, *fWatts = nullptr, *fAmp = nullptr, *fSens = nullptr, *fUp = nullptr, *fTurn = nullptr;
   ui::Label *fLoud = nullptr, *fMove = nullptr, *fWhy = nullptr, *fSay = nullptr;
   int fNow = 0, fCount = -1;

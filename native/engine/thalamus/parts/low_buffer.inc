@@ -37,7 +37,7 @@ static void lowStreams(bool outToo) {
 #else
     (void)outToo;
 #endif
-    if (E.inOn.load() && inCard() && !E.recRun.load()) { const uint32_t d = E.input.dev; inAsk(); if (!E.input.start(d, onInput, nullptr, e)) E.inOn = false; }
+    if (E.inOn.load() && inCard() && !E.recRun.load() && !inStart(E.input.dev, e)) E.inOn = false;
 }
 static bool lowUsed(int64_t now) {
     if (E.monWant.load() || E.recArmed.load()) return true;

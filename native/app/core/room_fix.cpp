@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: room correction, the places and the measuring (core/room_fix.h).
 #include "core/room_fix.h"
+#include "core/speaker_set.h"
 
 #include <algorithm>
 #include <cmath>
@@ -276,6 +277,7 @@ void RoomFix::send(bool again) {
   if (l == kNone && fSent.empty()) return;  // it never had one
   fSent = l;
   fA.arrangement()->engine().send("{\"cmd\":\"roomeq\"" + (l == kNone ? std::string() : l) + "}", nullptr);
+  if (SpeakerSet* s = fA.speakersIf()) s->apply();  // the speakers' own curves rest meanwhile
 }
 
 // ---- places and settings

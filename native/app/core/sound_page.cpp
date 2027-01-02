@@ -1456,7 +1456,7 @@ void SoundPage::event(const std::string& l) {
     howlEvent(j);
   } else if (ev == "roomsweep" || ev == "roomlive") {
     if (onRoom) onRoom(j);
-  } else if (ev == "cardline" || ev == "speakerline") {
+  } else if (ev == "cardline" || ev == "speakerline" || ev == "speakerroom") {
     if (onCards) onCards(j);
   } else if (ev == "keydelay") {
     if (!j.find("ok")) { fKeys = (int)j.getNum("keys"); return; }
