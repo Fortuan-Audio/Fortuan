@@ -253,10 +253,11 @@ bool child(int argc, const char* const* argv, int& code) {
   code = 1;
 #ifndef __EMSCRIPTEN__
   const std::string dir = argv[2];
-  std::thread([] {  // the app is gone: so is this
+  static std::thread* ends = new std::thread([] {  // the app is gone: so is this
     for (std::string l; std::getline(std::cin, l);) {}
     std::_Exit(0);
-  }).detach();
+  });
+  (void)ends;  // it waits for the app's last word, and the program ends with _Exit before it
   std::string text;
   if (!frame::readFile(dir + "/job.json", &text)) return true;
   const Json job = Json::parse(text);
@@ -311,7 +312,7 @@ int Run::toLook() const { return (int)std::count_if(fR.begin(), fR.end(), [](con
 
 bool Run::start(const std::string& set, const std::vector<SetSong>& songs) {
   if (on()) return false;
-  if (songs.empty()) { fA.ui().notify("Put songs into the set first", 0); return false; }
+  if (songs.empty()) { fA.ui().notify("Add songs to set first", 0); return false; }
   if (fA.arrangement()->playing() || fA.arrangement()->recording()) { fA.ui().notify("Stop the song first: the rehearsal needs the sound card", 0); return false; }
   fR.clear();
   for (const SetSong& s : songs) {

@@ -899,6 +899,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Live: the set list, several songs in a row for a show |  | `set.list` |
 | Live: next song of set | Shift+N | `set.next` |
 | Live: song before in set |  | `set.prev` |
+| Live: rehearse set with random presses |  | `set.rehearse` |
 | Live: add this song to the set list |  | `set.addSong` |
 | Live: stop after this part instead of the next one |  | `live.thenStop` |
 | Live: store mix in this part |  | `live.mix.store` |
