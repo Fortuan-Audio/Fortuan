@@ -1364,7 +1364,7 @@ void BrowserDrawer::rebuild() {
   fPlugV = Catalog::pluginsVersion();
   struct G { std::string name; SkColor col; std::vector<const DeviceDef*> items; std::vector<std::pair<int, int>> parts; };  // parts: column, how many
   std::vector<G> gs, plugs;  // the app's own devices; the VST3 plug-ins under them
-  for (auto& g : Catalog::get().groups(fInst, false, true)) {
+  for (auto& g : Catalog::get().groups(fInst, false, true, fOnly == Recents)) {
     if (!fGroup.empty() && g.name != fGroup) continue;
     G o{g.name, g.color, {}};
     for (const DeviceDef* d : g.items) {
@@ -1651,6 +1651,9 @@ void BrowserDrawer::presetRenamed(const DeviceDef& d, const std::string& from, c
   ownPresetsChanged();
 }
 
+// what a search for a device that stands inside this one is looking for
+static std::string innerWords(const DeviceDef& d) { return !d.inst && d.type == "mlim" ? " simple limiter light classic limiter" : ""; }
+
 BrowseItem BrowserDrawer::itemOf(const DeviceDef& d) const {
   BrowseItem it;
   it.kind = BrowseItem::Device;
@@ -1658,7 +1661,7 @@ BrowseItem BrowserDrawer::itemOf(const DeviceDef& d) const {
   it.key = markOf(d);
   it.name = d.name;
   it.sub = d.group;
-  it.find = lower(d.name + " " + d.group + " " + d.desc);
+  it.find = lower(d.name + " " + d.group + " " + d.desc + innerWords(d));
   it.soon = !d.offered;
   it.fav = favourite(d);
   it.tags = fTags.of(it.key);
@@ -1681,7 +1684,7 @@ void BrowserDrawer::makePresets() {
     return same.emplace(k, g).first->second;
   };
   for (bool inst : {true, false})
-    for (auto& g : Catalog::get().groups(inst))
+    for (auto& g : Catalog::get().groups(inst, false, false, true))
       for (const DeviceDef* d : g.items) {
         auto put = [&](const std::string& id, const std::string& name, const std::string& folder, const std::string& raw = "") {
           BrowseItem it;
@@ -1853,7 +1856,7 @@ PreviewInfo BrowserDrawer::previewOf(const BrowseItem* it) const {
 // the instruments or effects as the lists have them: the groups, narrowed by the search and the buttons beside it
 std::vector<BrowseList::Section> BrowserDrawer::deviceSections() {
   std::vector<BrowseList::Section> S;
-  for (auto& g : Catalog::get().groups(fInst, false, true)) {
+  for (auto& g : Catalog::get().groups(fInst, false, true, fOnly == Recents)) {
     if (!fGroup.empty() && g.name != fGroup) continue;
     BrowseList::Section o{g.name, g.color, {}};
     for (const DeviceDef* d : g.items) if (offers(*d)) o.items.push_back(itemOf(*d));
@@ -1877,7 +1880,7 @@ std::vector<BrowseList::Section> BrowserDrawer::deviceSections() {
 bool BrowserDrawer::offers(const DeviceDef& d) const {
   if (fOnly == Plugins && !d.plug()) return false;
   const DeviceFamily* fam = fQuery.empty() ? nullptr : familyOfType(d.type, d.inst);  // "analog" finds its nine sounds
-  if (!fQuery.empty() && lower(d.name + " " + d.group + " " + d.desc + (fam ? " " + fam->name : "")).find(fQuery) == std::string::npos) return false;
+  if (!fQuery.empty() && lower(d.name + " " + d.group + " " + d.desc + (fam ? " " + fam->name : "") + innerWords(d)).find(fQuery) == std::string::npos) return false;
   return fOnly != Recents || std::find(fRecent.begin(), fRecent.end(), markOf(d)) != fRecent.end();
 }
 
@@ -2050,9 +2053,9 @@ void BrowserDrawer::rebuildList() {
       for (auto& it : fLib.list()) if ((every || (favs ? fTags.fav(it.key) : fTags.has(it.key, fTag))) && found(it)) lib.items.push_back(marked(it));
     for (bool in : {true, false}) {
       if (!kindFits(in)) continue;
-      for (auto& g : Catalog::get().groups(in))
+      for (auto& g : Catalog::get().groups(in, false, false, !every))
         for (const DeviceDef* d : g.items)
-          if (every || (favs ? favourite(*d) : fTags.has(markOf(*d), fTag)))
+          if ((every && !Catalog::inner(*d)) || (!every && (favs ? favourite(*d) : fTags.has(markOf(*d), fTag))))
             if (BrowseItem it = itemOf(*d); found(it)) (in ? inst : fx).items.push_back(std::move(it));
     }
     for (auto& p : fAll)

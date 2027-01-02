@@ -22,6 +22,7 @@
 #include "frame/settings_backup.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/effects/SkDashPathEffect.h"
+#include "keyboard/key_piano.h"
 #include "pianoroll/piano_roll.h"
 #include "rest/rest_util.h"
 #include "setup/example.h"
@@ -406,6 +407,39 @@ class Tiles : public View {
 };
 
 namespace {
+// eight large pads of the sound page: pressing one is the newcomer's first sound
+class Pads : public View {
+ public:
+  explicit Pads(Setup* s) : fS(s) { height(2 * kPadH + kPadGap); cursor = Cursor::Point; }
+  static constexpr float kPadH = 54, kPadGap = 6;
+  void paint(SkCanvas* c, const Ctx& x) override {
+    for (int i = 0; i < 8; ++i) {
+      const SkRect r = cell(i);
+      c->drawRRect(SkRRect::MakeRectXY(r, 4, 4), fillOf(i == fDown ? x.th.accent : withAlpha(x.th.accent, i == fHot ? .42f : .24f)));
+    }
+  }
+  bool pointer(const PointerEvent& e, SkPoint p) override {
+    if (e.kind == PointerEvent::Move) { if (const int h = at(p); h != fHot) { fHot = h; invalidate(); } return false; }
+    if (e.kind == PointerEvent::Down && e.button == 0) { fDown = at(p); if (fDown >= 0) fS->pad(fDown, true); invalidate(); return fDown >= 0; }
+    if (e.kind == PointerEvent::Up && e.button == 0) { if (fDown >= 0) fS->pad(fDown, false); fDown = -1; invalidate(); return true; }
+    return false;
+  }
+  void hoverChanged() override { if (!hovered()) fHot = -1; invalidate(); }
+  std::string describe() const override { return "Pads"; }
+
+ private:
+  SkRect cell(int i) const {
+    const float w = (bounds().width() - 3 * kPadGap) / 4;
+    return SkRect::MakeXYWH((i % 4) * (w + kPadGap), (i < 4 ? 1 : 0) * (kPadH + kPadGap), w, kPadH);
+  }
+  int at(SkPoint p) const {
+    for (int i = 0; i < 8; ++i) if (cell(i).contains(p.x(), p.y())) return i;
+    return -1;
+  }
+  Setup* fS;
+  int fHot = -1, fDown = -1;
+};
+
 // over the two choices of "Set up again": whose is which
 constexpr float kName = 112;
 class Columns : public View {
@@ -736,6 +770,72 @@ void Setup::buildLast() {
   fScroll->content()->add<Label>("Sharing sends counts of your timing and touch, by itself while small. Never your music or name", 1, Label::Lab)->lines(2);
 }
 
+void Setup::level(const std::string& v) {
+  fApp.frame().prefs.set("you.level", Json(v));
+  go(v == "daw" ? 0 : kKnow);
+}
+
+void Setup::knows(const std::string& what, bool on) {
+  frame::Prefs& P = fApp.frame().prefs;
+  std::string s = " " + P.text("you.knows") + " ";
+  const std::string word = " " + what + " ";
+  if (const size_t at = s.find(word); at != std::string::npos) s.erase(at, what.size() + 1);
+  if (on) s += what;
+  const size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' ');
+  P.set("you.knows", Json(a == std::string::npos ? std::string() : s.substr(a, b - a + 1)));
+}
+
+void Setup::pad(int i, bool down) {
+  ui::KeyPiano* K = fApp.keyPiano();
+  ArrangeScreen* A = fApp.arrangement();
+  if (!K || !A || i < 0 || i > 7) return;
+  // kick, snare, closed hat, clap, then the toms and the open hat
+  static constexpr int kDrum[8] = {36, 38, 42, 39, 41, 45, 48, 46};
+  if (down) { A->selTrack = 0; K->press(9000 + i, kDrum[i], .85f, false); ++fPads; }
+  else K->release(9000 + i);
+}
+
+void Setup::buildWelcome() {
+  View* t = fScroll->content();
+  if (fStep == kWho) {
+    const std::vector<Option> three = {{"never", "Never", {}}, {"little", "A little", {}}, {"daw", "Yes, I use a DAW", {}}};
+    Tiles* k = t->add<Tiles>("you.level", three, 3, [this] { return fApp.frame().prefs.text("you.level"); }, [this](const std::string& v) { level(v); });
+    fTiles.push_back(k);
+  } else if (fStep == kKnow) {
+    t->add<Label>("Pick all that fit, or none", 1, Label::Lab)->oneLine();
+    const std::string has = " " + fApp.frame().prefs.text("you.knows") + " ";
+    for (auto& [id, name] : {std::pair{"play", "I play an instrument or sing"}, {"read", "I read music"}, {"tech", "I am good with computers"}, {"dj", "I DJ"}}) {
+      View* r = t->add<View>();
+      r->row().alignItems(1).gap(8).padding(4, 2);
+      r->add<Toggle>(has.find(" " + std::string(id) + " ") != std::string::npos, [this, id = std::string(id)](bool on) { knows(id, on); });
+      r->add<Label>(name, 2, Label::Ink)->oneLine();
+    }
+  } else {
+    t->add<Label>("Click the pads, or press any letter", 1, Label::Lab)->oneLine();
+    t->add<Pads>(this);
+    if (!fNoSound) return;
+    if (fApp.sound()) addItem(t, "output");
+    addTest(t);
+  }
+}
+
+// the simple app (few track controls, a tool bar to see, notes in the clip), the example song kept as theirs, and round 1
+void Setup::newcomer() {
+  AppCore& app = fApp;
+  ui::KeyPiano* K = app.keyPiano();
+  if (K) for (int i = 0; i < 8; ++i) K->release(9000 + i);
+  toneOff();
+  choose(app, item("hdr"), "min");
+  choose(app, item("picker"), "bar");
+  choose(app, item("noteplace"), "clip");
+  frame::AppFrame& F = app.frame();
+  F.prefs.set("setup.done", Json("done"));
+  gOpen = nullptr;
+  app.ui().closeLayer(this);  // from here on only what is above
+  F.screens.asked();
+  F.cmds.run("lm.firstSound");
+}
+
 void Setup::build() {
   window()->focus(this);  // what had the keys on the card goes away
   fTiles.clear();
@@ -743,13 +843,14 @@ void Setup::build() {
   const bool ask = fStep >= 0 && fStep < kLast;
   View* head = fCard->add<View>();
   head->row().alignItems(1).gap(8);
-  if (fStep >= 0) head->add<Bars>(this); else head->add<Label>("Setup", 1, Label::Mut, 600)->oneLine();
+  if (fStep >= 0) head->add<Bars>(this); else head->add<Label>(welcome() ? "Welcome" : "Setup", 1, Label::Mut, 600)->oneLine();
   head->add<View>()->grow();
   head->add<Shut>([this] { act(Close); });
   View* title = fCard->add<View>();
   title->row().alignItems(1).gap(7);
   if (ask) title->add<Label>(std::to_string(fStep + 1), 1, Label::Mut, 600)->oneLine();
-  title->add<Label>(ask ? now().ask : fStep == kAgain ? "Keep your settings?" : "Ready", 4, Label::Ink, 600)->oneLine();
+  title->add<Label>(ask ? now().ask : fStep == kAgain ? "Keep your settings?" : fStep == kWho ? "Made music on a computer before?" : fStep == kKnow ? "What do you already know?"
+                    : fStep == kHear ? "Press a pad. Do you hear it?" : "Ready", 4, Label::Ink, 600)->oneLine();
   if (fStep == kAgain) fCard->add<Label>("These differ from standard", 2, Label::Lab)->oneLine();
   fScroll = fCard->add<ScrollView>();
   fScroll->shrink(1);
@@ -764,7 +865,7 @@ void Setup::build() {
   fCols = 1;
   fFlow = fScroll->content();
   fFlowPad = 0;
-  if (ask) buildStep(); else if (fStep == kAgain) buildAgain(); else buildLast();
+  if (ask) buildStep(); else if (fStep == kAgain) buildAgain(); else if (welcome()) buildWelcome(); else buildLast();
   columns(1);
   View* foot = fCard->add<View>();
   foot->row().alignItems(1).gap(6);
@@ -774,7 +875,14 @@ void Setup::build() {
     return q;
   };
   auto lead = [&](const char* text, Do a) { foot->add<FaceButton>(FaceButton::Main, "", text, [this, a] { act(a); }); };
-  if (fStep == kAgain) {  // opened by itself: one button and done; asked for: on to the questions
+  if (welcome()) {
+    if (fStep == kWho) button("Skip", Close); else button("Back", Back);
+    if (fStep == kHear) button("No sound", Rebuild)->onClick = [this] { fNoSound = true; act(Rebuild); };
+    foot->add<View>()->grow();
+    if (fStep == kKnow) lead("Next", Next);
+    if (fStep == kHear) lead("I hear it", Heard);
+  }
+  else if (fStep == kAgain) {  // opened by itself: one button and done; asked for: on to the questions
     foot->add<View>()->grow();
     if (fUnasked) lead("Done", Next); else { button("Cancel", Close); lead("Next", Next); }
   }
@@ -987,17 +1095,23 @@ void Setup::wake(double t) {
   if (fCueAt > 0) wakeAt(fCueAt);
   const Do a = fDo;
   fDo = None;
-  const int to = std::exchange(fTo, -2);
-  if (to >= kAgain) { if (to != fStep) fChapter = 0; fMore = fMore && to == fStep; fStep = to; if (!fTiles.empty()) toneOff(); }
+  const int to = std::exchange(fTo, kNone);
+  if (to != kNone) { if (to != fStep) fChapter = 0; fMore = fMore && to == fStep; fStep = to; if (!fTiles.empty()) toneOff(); }
   switch (a) {
     case None: break;
     case Rebuild: build(); return;
     case More: fMore = !fMore; build(); return;
     case Close: end(false); return;
+    case Heard: newcomer(); return;
     case Finish: shareChosen(); end(false); return;
     case Tour: shareChosen(); end(true); return;
     case Next: case Back:
       toneOff();
+      if (welcome()) {
+        fStep = fStep == kKnow ? (a == Next ? kHear : kWho) : kKnow;
+        build();
+        return;
+      }
       if (fStep == kAgain) {
         frame::AppFrame& F = fApp.frame();
         std::vector<std::string> back;
@@ -1062,7 +1176,10 @@ void Setup::end(bool tour) {
 
 bool Setup::key(const KeyEvent& e) {
   if (e.key == Key::Escape) { act(Close); return true; }
-  if (e.key == Key::Enter) { act(fStep == kLast ? Finish : Next); return true; }
+  if (fStep == kHear) {  // any letter or number plays a pad
+    if (const int p = ui::kp::placeOf(e); p > 0 && !(e.mods & (kCmd | kCtrl | kAlt))) { if (!e.repeat) pad(p % 8, e.down); return true; }
+  }
+  if (e.key == Key::Enter) { if (!welcome()) act(fStep == kLast ? Finish : Next); else if (fStep == kKnow) act(Next); return true; }
   return !(e.mods & (kCmd | kCtrl));  // the song under it gets no keys; quitting, the size and the like still work
 }
 
@@ -1114,6 +1231,8 @@ void Setup::paint(SkCanvas* c, const Ctx& x) {
 void install(AppCore& app) {
   frame::AppFrame& F = app.frame();
   F.prefs.define("setup.done", Json(""));  // "open" = begun, "done" = finished or skipped
+  F.prefs.define("you.level", Json(""));  // made music on a computer before: "never", "little", "daw"
+  F.prefs.define("you.knows", Json(""));  // words of "play read tech dj"
   AppCore* ap = &app;
   frame::CommandDef d;
   d.id = "help.setup";
@@ -1127,7 +1246,7 @@ void install(AppCore& app) {
     const std::string s = P.text("setup.done");
     if (s == "done" || (s != "open" && !ap->frame().newcomer())) return false;  // somebody who has the app already is not asked
     P.set("setup.done", Json("open"));
-    openSetup(*ap, true);
+    openSetup(*ap, true)->go(Setup::kWho);
     if (View* v = rest::findSheet("first")) ap->ui().raise(v);  // Fortuan OS asks for the keyboard and the place first
     return true;
   };

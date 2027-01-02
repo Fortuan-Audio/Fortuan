@@ -86,6 +86,7 @@ jobs:
           build/alltccheck out > out/ltc.txt || { cat out/ltc.txt; exit 1; }; tail -1 out/ltc.txt   # audio time code (LTC): sent under the song, followed without a click
           build-asan/alltccheck out > out/ltc-asan.txt || { cat out/ltc-asan.txt; exit 1; }
           build/alfollowcheck > out/follow.txt || { cat out/follow.txt; exit 1; }; tail -1 out/follow.txt   # several sound cards in step
+          build/aloutguardcheck > out/outguard.txt || { cat out/outguard.txt; exit 1; }; tail -1 out/outguard.txt   # the output guard
           build/alshieldcheck > out/shield.txt || { cat out/shield.txt; exit 1; }; tail -1 out/shield.txt   # the dropout shield: a sound carried on, memory that stays
           AL_TEST_SLOW=1 build-asan/alshieldcheck > out/shield-asan.txt || { cat out/shield-asan.txt; exit 1; }
           build/allatecheck > out/late.txt || { cat out/late.txt; exit 1; }; tail -1 out/late.txt   # work too long for one block: Metro far into a song, a reverb being turned

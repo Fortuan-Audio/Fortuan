@@ -442,6 +442,8 @@ static void renderBlock(float** out, int frames) {
     if (BRG.busy() && src != 1 && src != 2) BRG.mix(out[0], out[1], frames, E.playing.load(std::memory_order_relaxed));   // from one song of the set to the next
     // task NB-R4 (review C6): NaN and infinity become silence, anything past full scale is held at full scale. Every legal
     // sample (-1 to 1, and -0) passes untouched, so this costs nothing in bit-perfect terms.
+    // the output guard reads the mix before it is held: broken sound gets silence until it is let go (mix/out_guard.h)
+    const float guard = NPG.process(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed), E.monLive.load(std::memory_order_relaxed));
     uint32_t nf = 0, cl = 0;
     for (int c = 0; c < 2; c++) { float* o = out[c]; for (int i = 0; i < frames; i++) { float x = o[i]; if (!std::isfinite(x)) { o[i] = 0.f; nf++; } else if (x > 1.f) { o[i] = 1.f; cl++; } else if (x < -1.f) { o[i] = -1.f; cl++; } } }
     if (nf) E.nonFinite += nf;
@@ -516,7 +518,7 @@ static void renderBlock(float** out, int frames) {
         }
         NPX.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
         KEYD.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
-        NPK.run(out[0], out[1], frames, rate, src == 4 ? NPB.done(NPO.now.load(std::memory_order_relaxed)) : nullptr);   // other sound cards beside this one, speakers, buses (np_cards.h)
+        NPK.run(out[0], out[1], frames, rate, src == 4 ? NPB.done(NPO.now.load(std::memory_order_relaxed) * guard) : nullptr);   // other sound cards beside this one, speakers, buses (np_cards.h)
     }
     if (link) LNK.end(E.playing.load(std::memory_order_relaxed));
     if (RST.want.load(std::memory_order_relaxed)) restCount(frames, pk < 1e-7f);   // (what the lines above add keeps it awake by itself)

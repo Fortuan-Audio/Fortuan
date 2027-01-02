@@ -211,6 +211,11 @@ struct LiveSource {
 };
 void liveSource(std::shared_ptr<LiveSource> s);
 bool previewPlaying();       // also lets go of the samples of finished previews
+// The output guard (mix/out_guard.h): 0 = all is well, 1 a blast, 2 a runaway howl, 3 the output stuck to one side.
+// While not 0 the sound card gets silence, until guardRelease() or the next play().
+int guardState();
+void guardSet(bool on);
+void guardRelease();
 // The Stage's test sound (mix/sp_test.h, docs/stage-space.md): one of the room's own sounds (dsp/al_stage_test.h: testSounds)
 // stands in the room at x, y, z (metres from the listener's ears: right, front, up) or goes round the listener, with a room
 // of its own, so it sounds whether the song's Space is on or the song plays, past every meter and never in an export.

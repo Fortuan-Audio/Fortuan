@@ -426,7 +426,7 @@ void pictogram(SkCanvas* c, const Ctx& x, const SettingRow& r, const Prefs& p, c
   }
   if (r.id.rfind("mixer.", 0) == 0) {  // the Mixer's own pictures (mixer/mixer_look); settingRowDrawn names them too
     static const std::map<std::string, std::string> looks = {
-        {"mixer.peakHold", "hold"}, {"mixer.levelWells", "levels"}, {"mixer.pinMaster", "pinMaster"}, {"mixer.clipFlash", "clipFlash"},
+        {"mixer.peakHold", "hold"}, {"mixer.calmMeters", "calm"}, {"mixer.levelWells", "levels"}, {"mixer.pinMaster", "pinMaster"}, {"mixer.clipFlash", "clipFlash"},
         {"mixer.groupBand", "groupBand"}, {"mixer.effectSigns", "effectSigns"}, {"mixer.impact", "impact"}, {"mixer.sendsOnOpen", "sendsOnOpen"}, {"mixer.compact", "width.compact"}};
     std::string look;
     if (auto it = looks.find(r.id); it != looks.end()) look = it->second;
@@ -650,7 +650,7 @@ class VisualPage : public View {
 }  // namespace
 
 bool settingRowDrawn(const SettingRow& r) {
-  static const std::set<std::string> own = {"look.theme", "mixer.peakHold", "mixer.levelWells", "mixer.pinMaster", "mixer.clipFlash", "mixer.groupBand", "mixer.effectSigns",
+  static const std::set<std::string> own = {"look.theme", "mixer.peakHold", "mixer.calmMeters", "mixer.levelWells", "mixer.pinMaster", "mixer.clipFlash", "mixer.groupBand", "mixer.effectSigns",
                                             "mixer.impact", "mixer.sendsOnOpen", "mixer.compact", "mixer.meterBallistics", "mixer.names", "mixer.tileLook", "mixer.panControl",
                                             "mixer.stereoPicture", "mixer.sendMode"};
   if (own.count(r.id) || hasRowIcon(r.id) || hasSettingPic(r.id)) return true;

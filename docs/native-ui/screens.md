@@ -30,6 +30,9 @@ Run over the whole collection (143,283 readouts), 92 % get a kind, 8 % stay unkn
   (`Window::holdSize`).
 - **Lines**: `hairline()` in `core/ui/sharp.h` is a whole number of pixels; `hairlineLight()` makes good what rounding adds or takes.
 - **Verified**: said once per screen, never when the system rescales the picture, because then no pixel is exact.
+- **Rescaled**: the note and Settings name the resolution the screen shows pixel by pixel (`ScreenInfo::sharp`, a Mac: "1440 x 900").
+- **A size that cannot be** (289 x 21 mm, or 16 x 9 cm for the shape) is not believed: the other field of the EDID, else the usual
+  size (`readEdid`, `density`).
 - **Own choice**: Settings > Look > Screen, and a setup question when the screen is not known.
 
 ## Drawing per dot

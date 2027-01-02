@@ -3022,6 +3022,51 @@ int main(int argc, char** argv) {
           le.s["leanw"] = "each";
           check(std::fabs(sec(has(et, le, "time")->x) - t1 - by) < 1e-3 && std::fabs(sec(has(et, le, "swing")->x) - t2 - 2 * by) < 1e-3, "Echo Tape: Lean, each further: the second echo moves twice as far as the first");
         }
+        {  // two tabs, and a third while eight heads play. In every way of working each setting that does something has a place, once
+          Rig q(1900, 240);
+          DeviceHost none;
+          none.changed = [](const DeviceState&, const std::string&) {};
+          auto* p = q.root->add<DevicePanel>(et, DeviceState::fresh(et, "t"), &none);
+          q.settle();
+          std::string lost, twice, spills, narrow;
+          int heads = 0, most = 0;
+          for (const char* m : {"One", "Two", "Bounce", "Pattern", "Heads"})
+            for (const char* sy : {"free", "note"}) {
+              DeviceState g = DeviceState::fresh(et, "t");
+              g.s["mode"] = m; g.s["sync"] = sy;
+              p->setState(g);
+              std::map<std::string, int> there;
+              int tabs = 0, first = 0;
+              for (int t = 0; t < p->tabCount(); ++t) {
+                if (!p->tabShown(t)) continue;
+                ++tabs;
+                p->selectTab(t);
+                q.settle();
+                p->eachDial([&](const std::string& k, const ui::View*) { ++there[k]; first += t == 0; });
+                if (!inside(p, p->winRect(), spills)) spills += std::string(" in ") + m + ", tab " + std::to_string(t) + "; ";
+                if (out.size()) q.png(out + "/devices/etape-" + m + "-" + sy + "-" + std::to_string(t + 1) + ".png", SkIRect::MakeXYWH(0, 0, std::min(1900, (int)p->winRect().right() + 10), 240));
+              }
+              heads += tabs == 3 ? 1 : tabs == 2 ? 0 : 100;
+              most = std::max(most, first);
+              for (auto& k : et.params) {
+                const int n = there.count(k.k) ? there[k.k] : 0;
+                if (!n && !vshape::idle("etape", g, k.k)) lost += std::string(" ") + k.k + " (" + m + ", " + sy + ")";
+                if (n > 1) twice += " " + k.k;
+              }
+              p->selectTab(0);
+            }
+          check(heads == 2, "Echo Tape: two tabs, and the eight heads have one more only while they play");
+          check(lost.empty() && twice.empty(), "Echo Tape: in every way of working each setting that is heard has one place" + lost + twice);
+          check(spills.empty(), "Echo Tape: every tab fits in every way of working: " + spills);
+          check(most >= 14, "Echo Tape: its main settings stand on the first tab (" + std::to_string(most) + ")");
+          DeviceState g = DeviceState::fresh(et, "t");
+          g.s["mode"] = "Heads";
+          p->setState(g);
+          p->selectTab(2);
+          g.s["mode"] = "One";
+          p->setState(g);
+          check(!p->tabShown(2) && p->tabShown(0) && p->slider("hp1") && p->tabNow() == 0, "Echo Tape: when the heads go, their tab goes too and the first one shows");
+        }
         for (const char* type : {"delay", "tdelay"}) {
           const DeviceDef& sd = *Catalog::get().fx(type);
           DeviceState g = DeviceState::fresh(sd, "t");
@@ -4555,7 +4600,7 @@ int main(int argc, char** argv) {
     auto pick = [&](std::vector<ui::MenuItem> L, const std::string& starts) { for (auto& m : L) if (m.run && m.label.rfind(starts, 0) == 0) { m.run(); break; } r.settle(); };
     deviceClip() = fm::Value();
     check(labels(dock->effectMenu("e1")) == "Pro EQ \xC2\xB7 Bass#;Turn off;Copy device;Paste after this#;Duplicate;-;Fold;Fold all;-;Group;-;Delete;", "effect menu: every entry, in order (" + labels(dock->effectMenu("e1")) + ")");
-    check(labels(dock->areaMenu()) == "Devices \xC2\xB7 Bass#;Add effect\xE2\x80\xA6;Paste device#;Slide on pads;Dice\xE2\x80\xA6;-;Fold all;", "area menu: every entry, in order (" + labels(dock->areaMenu()) + ")");
+    check(labels(dock->areaMenu()) == "Devices \xC2\xB7 Bass#;Add effect\xE2\x80\xA6;Paste device#;Slide on pads;Randomize\xE2\x80\xA6;-;Fold all;", "area menu: every entry, in order (" + labels(dock->areaMenu()) + ")");
     PointerEvent rc;
     SkRect pr = dock->chain()->panel("c1")->picture()->winRect();
     rc.x = pr.left() + 30; rc.y = pr.bottom() - 20; rc.button = 1; rc.kind = PointerEvent::Down;
@@ -4587,19 +4632,19 @@ int main(int argc, char** argv) {
       r.settle();
       std::function<View*(View*, const std::string&)> find = [&](View* v, const std::string& text) -> View* {
         if (v->describe() == text && !v->hidden()) return v;
-        for (auto& k : v->children()) if (View* f = find(k.get(), text)) return f;
+        for (size_t k = v->children().size(); k-- > 0;) if (View* f = find(v->children()[k].get(), text)) return f;  // the button, not the window's name above it
         return nullptr;
       };
       View* top = r.win.topLayer();
-      check(top && top->describe() == "dice window" && find(top, "Roll"), "dice: their window opens");
+      check(top && top->describe() == "dice window" && find(top, "Randomize"), "dice: their window opens");
       r.settle(90);
       r.png(out + "/dice.png");
-      if (View* roll = top ? find(top, "Roll") : nullptr) r.click(mid(roll));
+      if (View* roll = top ? find(top, "Randomize") : nullptr) r.click(mid(roll));
       check(reloads == w + 1 && fm::json::toText(tracks.at(0).get("inst")) != was && tracks.at(0).get("inst").get("buf").str() == "h1", "dice: one roll is one step for undo, the instrument's own sound stays (" + std::to_string(reloads - w) + ", " + was + " -> " + fm::json::toText(tracks.at(0).get("inst")) + ")");
       const auto groups = diceGroups(*cat.inst("saw"));
       for (auto& g : groups) if (View* b = top ? find(top, g.name) : nullptr) r.click(mid(b));
       const int w2 = reloads;
-      if (View* roll = top ? find(top, "Roll") : nullptr) r.click(mid(roll));
+      if (View* roll = top ? find(top, "Randomize") : nullptr) r.click(mid(roll));
       check(!groups.empty() && reloads == w2, "dice: with every group locked there is nothing to roll");
       r.png(out + "/dice-locked.png");
       r.win.closeLayersAbove(nullptr);

@@ -177,6 +177,7 @@ void testPlaceLinks(const std::string& out) {
   check(rowLink.place == LinkPlace::Settings && rowLink.setting == "help.heatTest", "Link parser: exact Settings row id");
   check(parsePlaceLink("fortuan://go/help/performance").place == LinkPlace::Performance, "Link parser: Performance");
   check(parsePlaceLink("fortuan://go/push").place == LinkPlace::Push, "Link parser: Push");
+  check(parsePlaceLink("fortuan://go/front").place == LinkPlace::Front, "Link parser: Front");
   check(parsePlaceLink("fortuan://go/mixer").place == LinkPlace::Mixer, "Link parser: Mixer");
   check(parsePlaceLink("fortuan://go/browser").place == LinkPlace::Browser, "Link parser: Browser");
   for (const char* url : {"fortuan://go/", "https://go/mixer", "fortuan://go:1/mixer", "fortuan://go@elsewhere/mixer",
@@ -2239,7 +2240,7 @@ void testWindows(const std::string& out) {
     std::vector<std::string> ids;
     for (const char* t : {"Parts of a channel", "Parts of Master"})
       if (auto* m = static_cast<ui::ChannelMap*>(r.findAny(t))) for (auto& q : m->parts()) if (q.id != "pic.on") ids.push_back(q.id);  // (pic.on = mixer.picture, which has its tiles)
-    for (const char* q : {"mixer.meterBallistics", "mixer.peakHold", "mixer.levelWells", "mixer.pinMaster", "mixer.clipFlash", "mixer.groupBand", "mixer.names", "mixer.tileLook", "mixer.picture", "mixer.stereoPicture", "mixer.like", "mixer.fader", "mixer.panControl", "mixer.panGhost", "mixer.levelShows", "mixer.levelColour", "mixer.scaleNumbers", "mixer.sendMode",
+    for (const char* q : {"mixer.meterBallistics", "mixer.peakHold", "mixer.calmMeters", "mixer.levelWells", "mixer.pinMaster", "mixer.clipFlash", "mixer.groupBand", "mixer.names", "mixer.tileLook", "mixer.picture", "mixer.stereoPicture", "mixer.like", "mixer.fader", "mixer.panControl", "mixer.panGhost", "mixer.levelShows", "mixer.levelColour", "mixer.scaleNumbers", "mixer.sendMode",
                           "mixer.sendsOnOpen", "mixer.stripPx", "mixer.compact", "mixer.masterPx", "mixer.faderPx", "mixer.buttonColours"}) ids.push_back(q);
     for (auto& t : settingsSchema())
       if (t.id == "mixer") for (auto& q : t.rows) if (q.kind != SettingRow::Header) check(std::count(ids.begin(), ids.end(), q.id) == 1, "Mixer page: shows " + q.id);

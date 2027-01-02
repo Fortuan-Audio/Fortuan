@@ -53,6 +53,7 @@
 #include "mixer/mixer.h"
 #include "mixer/strip_draw.h"
 #include "pianoroll/note_calm.h"
+#include "rest/song_listen.h"
 #include "rest/autofreeze.h"
 #include "rest/detail_run.h"
 #include "rest/seal.h"
@@ -268,6 +269,7 @@ void AppCore::applyRates() {
   ui::stillNow = fEnergy.still();
   dev::EqGraph::lean = light;
   dev::Heard::motion = !light && !back;  // the instruments' pictures move while they play
+  ui::MeterView::calm = p.flag("mixer.calmMeters");
   const bool follow = p.flag("look.systemMotion");  // the computer's own accessibility settings
   ui::Tween::instant = light || p.flag("look.reduceMotion") || (follow && fHost.reduceMotion() == 1);
   dev::Heard::calm = ui::calmFlash = follow && fHost.dimFlashing() == 1;
@@ -369,8 +371,9 @@ void AppCore::wireSettings() {
   if (const frame::Json t = p.get("window.mixerThrow"); t.type == frame::Json::Obj) {
     fArr->throwLevel = std::clamp(t.getNum("level", 0.8), 0.05, 1.0);
     fArr->throwWrite = t.getNum("write", 1) > 0;
+    fArr->throwTold = t.getNum("told", 0) > 0;
   }
-  fArr->onThrowOpts = [this] { fFrame->prefs.set("window.mixerThrow", frame::Json::object().set("level", fArr->throwLevel).set("write", fArr->throwWrite ? 1.0 : 0.0)); };
+  fArr->onThrowOpts = [this] { fFrame->prefs.set("window.mixerThrow", frame::Json::object().set("level", fArr->throwLevel).set("write", fArr->throwWrite ? 1.0 : 0.0).set("told", fArr->throwTold ? 1.0 : 0.0)); };
 
   // ---- Mixer: the rows and the Mixer's own ⚙ menu are two views of the same options
   auto levels = [](const ui::MixerOpts& o) {
@@ -455,6 +458,7 @@ void AppCore::wireSettings() {
     const std::string f = p.text("mixer.meterBallistics");
     o.fall = f == "slow" ? 2 : f == "normal" ? 1 : 0;
     o.peakHold = p.flag("mixer.peakHold");
+    o.calm = p.flag("mixer.calmMeters");
     levels(o);
   };
   if (auto& p = fFrame->prefs; p.get("window.mixerCalm").type != frame::Json::Bool) {
@@ -510,6 +514,7 @@ void AppCore::wireSettings() {
     p.set("mixer.channelNumber", frame::Json(o.number));
     p.set("mixer.showReduction", frame::Json(o.reduction));
     p.set("mixer.peakHold", frame::Json(o.peakHold));
+    p.set("mixer.calmMeters", frame::Json(o.calm));
     p.set("mixer.meterBallistics", frame::Json(std::string(o.fall == 2 ? "slow" : o.fall == 1 ? "normal" : "fast")));
     levels(o);
     p.set("mixer.showValue", frame::Json(o.value));
@@ -819,6 +824,7 @@ void AppCore::wireSettings() {
   };
   headroom();
   fArr->engine().reducedLatency(p.flag("audio.lowMonitor"));
+  fArr->engine().guardOn(p.flag("audio.guard"));
   fArr->engine().skipSlow(std::atof(p.text("audio.skipSlow").c_str()));
   p.observe([this, wheel, undoFile, inputs, arming, headroom, apart](const std::string& id) {
     auto& p = fFrame->prefs;
@@ -835,6 +841,7 @@ void AppCore::wireSettings() {
       if (p.flag(id) && !fRoom->applied()) openRoomWindow(*this);  // nothing measured yet
     }
     if (id == "audio.lowMonitor") fArr->engine().reducedLatency(p.flag(id));
+    if (id == "audio.guard") fArr->engine().guardOn(p.flag(id));
     if (id == "audio.skipSlow") fArr->engine().skipSlow(std::atof(p.text(id).c_str()));
     if (id == "export.seedOn") song::fixedSeed = p.flag(id);
     if (fSound->applying() && id.rfind("audio.", 0) == 0) return;  // it opens the output itself, once
@@ -850,7 +857,7 @@ void AppCore::wireSettings() {
         m->live("@master", "gain", song::masterGainAt(S->masterDb <= -60 ? -60 : S->masterDb + (m->guardOn() ? m->guardDb() : 0)));
       }
     }
-    else if (id.rfind("performance.", 0) == 0 || id == "look.reduceMotion" || id == "look.systemMotion" || id == "look.hdr") { applyRates(); fUi.invalidateAll(); if (id == "performance.freeze") fFreeze->changed(); }
+    else if (id.rfind("performance.", 0) == 0 || id == "look.reduceMotion" || id == "look.systemMotion" || id == "look.hdr" || id == "mixer.calmMeters") { applyRates(); fUi.invalidateAll(); if (id == "performance.freeze") fFreeze->changed(); }
     else if (id == "audio.input") { fFiles2->syncMonitor(true); fFiles2->syncEarly(); }
     else if (id == "rec.early") fFiles2->syncEarly();
     else if (id == "audio.inputChannels" || id == "audio.hearInput") {
@@ -961,6 +968,7 @@ void AppCore::wireSettings() {
     if (fSealer) fSealer->look();
     dropKept(s);  // the song's own file is newer now
     copyBackup(s.path);
+    rest::listenKeep(*this, s.path);
     if (fCloud) fCloud->saved(s.path);
     togetherSaved(s);
     if (fFrame->prefs.flag("project.pngNext"))

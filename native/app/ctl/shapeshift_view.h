@@ -91,6 +91,8 @@ class ShapeshiftAdapt : public ui::View {
   std::string describe() const override { return "Adapt in Perform"; }
   void sync();
   ui::Toggle* toggle(int i) const { return fToggle[i]; }  // Adapt, Timing, Variants, Shapes
+  ui::Toggle* leads() const { return fLead; }
+  ui::Toggle* speedAtBar() const { return fBar; }
   ui::Button* map() const { return fMap; }
   ui::Button* undo() const { return fUndo; }
   ui::Button* clear() const { return fClear; }
@@ -98,6 +100,7 @@ class ShapeshiftAdapt : public ui::View {
  private:
   Controllers& fC;
   ui::Toggle* fToggle[4] = {};
+  ui::Toggle *fLead = nullptr, *fBar = nullptr;
   ui::Label* fOffer = nullptr;
   ui::Button *fMap = nullptr, *fNo = nullptr, *fUndo = nullptr, *fClear = nullptr;
 };

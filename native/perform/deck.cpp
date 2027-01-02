@@ -223,6 +223,7 @@ void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
   const bool want = fWant.load(std::memory_order_acquire);
   fStage.band(fBand.load(std::memory_order_relaxed));
   fStage.rescue(fRescue.load(std::memory_order_relaxed));
+  fStage.atBar(fAtBar.load(std::memory_order_relaxed));
   if (!fBack.load(std::memory_order_acquire))  // the slot back is free: the next one may come in
     if (Turn* t = fNext.exchange(nullptr, std::memory_order_acq_rel)) {
       const bool same = fTurn && fTurn->loop == t->loop;

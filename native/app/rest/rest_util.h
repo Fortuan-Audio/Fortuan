@@ -82,6 +82,10 @@ void installPhone(AppCore& app, Reg& C);  // phone_window.cpp: a phone as a cont
 void installLimiter(AppCore& app, Reg& C);  // limiter_scan.cpp: the whole song in the Limiter's picture, Learn and Fix
 void installMatchTone(AppCore& app);     // match_tone.cpp: the Pro EQ takes over the tone of a song
 void installFair(AppCore& app, Reg& C);   // fair.cpp: a bypass with the level matched
+void blindCompare(AppCore& app, int track, const std::string& fx);  // blind_fx.cpp
+void openBlind(AppCore& app, int track, const std::string& fx, const std::string& name, double db);  // the measured test itself
+// how much louder an effect makes its track (fair.cpp)
+bool addedLevel(AppCore& app, int track, const std::string& fx, std::function<void(bool ok, bool sounds, double db)> done);
 void installMix(AppCore& app, Reg& C);    // mixcheck.cpp: the Mix check window (task W1-E)
 void installInstWindows(AppCore& app);    // inst_windows.cpp
 void installCasts(AppCore& app);          // casts.cpp

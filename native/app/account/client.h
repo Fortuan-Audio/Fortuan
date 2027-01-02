@@ -25,6 +25,7 @@ struct Setup {
   std::function<std::unique_ptr<ai::KeyStore>()> keys;
   std::function<bool(const std::string&)> openUrl;
   std::function<void()> wake;  // from any thread: ask for a pump()
+  std::function<void()> front;  // somebody just signed in, mostly from a browser: come in front of it
   std::string server, computer;
   std::string version, system, country;  // told to the server at sign-in, then at most once a day
   double every = 2;            // seconds between two questions while waiting

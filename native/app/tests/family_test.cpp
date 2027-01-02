@@ -143,9 +143,20 @@ void pure() {
     const Value p = dev::newFx(*dev::Catalog::get().fx("mlim"), "x1").get("p");
     check(p.get("tp").isBool() && p.get("tp").boolean() && p.get("lvl").boolean() && p.get("live").isBool() && !p.get("live").boolean() && p.get("alg").str() == "own" && p.get("ceil").num() == -1,
           "Limiter: true peak and its stages on, live off, in the song's own form");
-    bool apart = true;  // Ilja's pick, 28 Dec 2026: no limiter is a mode of another one
-    for (const char* t : {"mlim", "slim", "limit", "clip"}) apart = apart && dev::Catalog::get().fx(t) && !dev::familyOfType(t, false);
-    check(apart, "Limiter, Simple Limiter, Classic Limiter and Clipper are four devices, none a mode of another");
+  }
+  {  // one Limiter in the lists, Light and Classic behind its switch (Roast Room r11, 2 Jan 2027). Each keeps its type, so old songs sound as before
+    const dev::DeviceFamily* L = dev::familyOfType("mlim", false);
+    check(L && L == dev::familyOfType("slim", false) && L == dev::familyOfType("limit", false) && L->modes[0].type == "mlim" && !dev::familyOfType("clip", false),
+          "the three limiters are one device, Standard first; the Clipper stays apart");
+    std::string listed, all;
+    for (auto& g : dev::Catalog::get().groups(false)) for (auto* d : g.items) if (d->type == "mlim" || d->type == "slim" || d->type == "limit") listed += d->type + " ";
+    for (auto& g : dev::Catalog::get().groups(false, false, false, true)) for (auto* d : g.items) if (d->type == "mlim" || d->type == "slim" || d->type == "limit") all += d->type + " ";
+    check(listed == "mlim " && all == "mlim slim limit ", "the lists have one Limiter: " + listed + "of " + all);
+    const dev::Catalog& c = dev::Catalog::get();
+    dev::DeviceState s = dev::stateOf(dev::newFx(*c.fx("mlim"), "x1"), false);
+    s.s["tp"] = "0";
+    const Value v = L ? dev::inMode(dev::fxValue(dev::newFx(*c.fx("mlim"), "x1"), s), *L, 1, Value()) : Value();
+    check(v.get("type").str() == "slim" && v.get("p").get("tp").isBool() && !v.get("p").get("tp").boolean(), "true peak off stays off on the Light one");
   }
   const dev::Catalog& cat = dev::Catalog::get();
   int ways = 0;
@@ -266,7 +277,7 @@ void corner(const std::string& out) {
         ++seen;
         if (clash) ++bad;
       }
-      if (s.inst || s.type == "duck" || s.type == "sat" || s.type == "hall" || s.type == "ftms" || s.type == "measure") { p->selectTab(0); a.dock()->showDevice(s.id); a.settle(.5); a.png("corner-" + s.type + ".png"); }
+      if (s.inst || s.type == "duck" || s.type == "sat" || s.type == "hall" || s.type == "ftms" || s.type == "measure" || s.type == "mlim" || s.type == "slim" || s.type == "limit") { p->selectTab(0); a.dock()->showDevice(s.id); a.settle(.5); a.png("corner-" + s.type + ".png"); }
     }
   }
   check(!bad && seen > 28, "the switch stands in a free corner on all " + std::to_string(seen) + " pages");

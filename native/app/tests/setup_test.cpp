@@ -20,6 +20,8 @@
 #include "include/core/SkStream.h"
 #include "include/core/SkSurface.h"
 #include "include/encode/SkPngEncoder.h"
+#include "keyboard/key_piano.h"
+#include "lessons/lessons.h"
 #include "pianoroll/piano_roll.h"
 #include "platform/fontmgr.h"
 #include "setup/setup.h"
@@ -151,6 +153,10 @@ void testFirst(int w, int h, const std::string& tag) {
     r.settle(1);
     check(r.S() && r.S()->first(), tag + "the first start opens the setup");
     if (!r.S()) return;
+    check(r.S()->step() == Setup::kWho && r.P().text("you.level").empty(), tag + "it first asks who is there, nothing picked");
+    r.shot(tag + "who");
+    r.S()->level("daw");
+    r.settle(.8);
     check(r.P().text("setup.done") == "open", tag + "it is noted as begun");
     check(r.tracks() == 4, tag + "over the example song");
     check(r.S()->covered(Setup::Middle) && r.S()->covered(Setup::Foot), tag + "the app is nearly empty");
@@ -193,6 +199,38 @@ void testFirst(int w, int h, const std::string& tag) {
   Rig r(d, true, w, h);
   r.settle(1);
   check(!r.S(), tag + "the second start does not ask");
+}
+
+// somebody new to music programs: three pages, their own sound, then round 1 over the example song
+void testNewcomer(int w, int h, const std::string& tag) {
+  Rig r(fresh(("new" + tag).c_str()), true, w, h);
+  r.settle(1);
+  if (!r.S()) { check(false, tag + "the first start opens the welcome"); return; }
+  const SkRect win = SkRect::MakeWH((float)w, (float)h);
+  r.S()->level("never");
+  r.settle(.8);
+  check(r.S()->step() == Setup::kKnow && win.contains(r.S()->cardRect()), tag + "then what they know");
+  r.S()->knows("play", true);
+  r.S()->knows("tech", true);
+  r.S()->knows("play", false);
+  check(r.P().text("you.knows") == "tech", tag + "what they know is kept");
+  r.shot(tag + "know");
+  r.next();
+  check(r.S()->step() == Setup::kHear && win.contains(r.S()->cardRect()), tag + "then a sound they make");
+  r.S()->pad(0, true);
+  r.S()->pad(0, false);
+  check(r.S()->padsHeard() == 1 && r.app->keyPiano()->presses == 1, tag + "a pad plays a note");
+  r.shot(tag + "hear");
+  r.S()->act(Setup::Heard);
+  r.settle(1.5);
+  check(!r.S() && r.P().text("setup.done") == "done", tag + "the welcome is done");
+  check(r.tracks() == 4, tag + "the example song stays");
+  check(setup::valueOf(*r.app, setup::item("hdr")) == "min" && setup::valueOf(*r.app, setup::item("picker")) == "bar", tag + "the simple app");
+  if (tag.empty()) {  // the tutorials are one per process: only the first app of this test has them
+    check(lessons::current() == "lm.firstSound" && lessons::stepIndex() == 0, "round 1 has begun");
+    r.shot("round1");
+    lessons::end();
+  }
 }
 
 void testOld() {
@@ -378,6 +416,8 @@ int main(int argc, char** argv) {
   gOut = "setup-out";
   for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--out") gOut = argv[i + 1];
   fs::create_directories(gOut);
+  testNewcomer(1440, 900, "");  // first, for its tutorial
+  testNewcomer(1000, 640, "low-");
   testItems();
   testFirst(1440, 900, "");
   testFirst(1000, 640, "low-");

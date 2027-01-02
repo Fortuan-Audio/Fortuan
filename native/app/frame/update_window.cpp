@@ -200,7 +200,6 @@ class LogoView : public View {
     k.other = t * t * (3 - 2 * t);
     k.otherWave = k.bar;
     k.phase = (float)std::remainder(fPhase.turned() * 3, 2 * 3.14159265358979);
-    k.line = 38;
     drawFortuanLogo(c, bounds(), k);
   }
 

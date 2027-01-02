@@ -2211,8 +2211,31 @@ int main(int argc, char** argv) {
     closeTop();
     win = M->openVca();
     settle(0.2);
+    check(!app.ui().dialogOpen(), "the VCA window leaves the Mixer bright and working");
+    check(M->vcaStrips().size() == 1 && M->vcaStrips()[0]->winRect().width() > 50 && M->vcaStrips()[0]->describe().find("-6.0 dB") != std::string::npos, "the VCA has a strip of its own in the Mixer");
+    if (!M->vcaStrips().empty()) {
+      M->scrollStrips(-9999);
+      settle(0.2);
+      const SkRect r = M->vcaStrips()[0]->winRect();
+      const float top = r.top() + 58, bot = r.bottom() - 48, y = bot - (bot - top) * 54 / 66;
+      drag(r.centerX(), y, r.centerX(), y + (bot - top) * 6 / 66, 4);
+      check(S->vcas.size() == 1 && std::fabs(S->vcas[0].db + 12) < 0.6, "its fader moves the VCA (" + std::to_string(S->vcas.empty() ? 0 : S->vcas[0].db) + " dB)");
+      check(std::fabs(nodeVol(S->tracks[0].id) / base - std::pow(10, S->vcas[0].db / 20)) < 0.01, "and its track with it");
+      settle(0.2);
+      check(!win->children().empty() && !M->vcaStrips().empty(), "the window stands, the strip too");
+      shot("mixer-vca-strip");
+      M->vcaMute(vid);
+      check(S->vcas[0].mute, "M on the strip mutes it");
+      M->vcaMute(vid);
+      M->vcaDb(vid, -6);
+    }
     shot("mixer-vca");
     closeTop();
+    S->setTrackVca(0, "");
+    S->setVcas(fm::makeArr(std::vector<fm::Value>{}));
+    M->commit(true);
+    settle(0.2);
+    check(M->vcaStrips().empty(), "no VCA, no strip");
   }
   // mix snapshots: save, change, recall
   {
@@ -2247,6 +2270,14 @@ int main(int argc, char** argv) {
     settle(0.3);
     check(win != nullptr, "the routing map opens");
     shot("mixer-routing");
+    if (win) {  // pointed at: only that track's route stays bright
+      const SkRect w0 = win->winRect();
+      app.pointer({PointerEvent::Move, w0.left() + 70, w0.top() + 250, 0, 0, 0});
+      settle(0.2);
+      shot("mixer-routing-pointed");
+      app.pointer({PointerEvent::Move, 2, 2, 0, 0, 0});
+      settle(0.2);
+    }
     ui::View* map = nullptr;
     std::function<void(ui::View*)> fm2 = [&](ui::View* v) { for (auto& k : v->children()) { if (k->frame().width() == 720 && k->frame().height() == 470) map = k.get(); fm2(k.get()); } };
     if (win) fm2(win);

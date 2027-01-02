@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: the hand-made layouts of the devices (design.h).
 #include "devices/design.h"
+#include "core/ui/menu_icons.h"
 
 #include "devices/echo_cells.h"
 #include "devices/inst_pics.h"
@@ -66,13 +67,21 @@ const Line kLines[] = {
      "Echo: feedback! + time* diff / c:sync | Groove: swing= lean= | Tape: drive* wow* / rate tape | Tone: lowcut [] highcut / c:chordEcho | Stereo: width= | ~Output: mix* / duck / c:ping"},
     // ---- the large ones: tabs named after what they hold (the automatic tabs were called Main, More, Shape, Detail ...)
     {"etape", false,
-     "Echo > Machine: c:mode / c:mach / c:hfb / c:empty | Echo: c:sync / c:note / rep! + time* glide / patlen= | Detail: drive= fade= tone= duck= duckr= | ~Output: blend* / level"
-     " || Tape > Warmth: c:wtype / warm* + oheat= age= | Drag: c:dshape / drag* + drate dlink | Tone: lowc [] highc"
-     " || Colour > Every echo: cl= cm= ch= / c:chordEcho | Each trip: el= em= eh= | Bands: cfl= cfm= cfh="
-     " || Stereo > Right side: c:noteR / timeR* offset | Width: spread* | Cross feed: xfeed* xbias"
-     " || Pattern > Rhythm: c:patshape / c:patpan / swing= lean= pulse= | Smear: c:splace / smear* + ssize | Timing: c:leanw / c:unlock"
-     " || Heads > Place, 1 to 4: hp1= hp2= hp3= hp4= | Place, 5 to 8: hp5= hp6= hp7= hp8= | Level, 1 to 4: hl1= hl2= hl3= hl4= | Level, 5 to 8: hl5= hl6= hl7= hl8="
-     " || Head tone > Tone, 1 to 4: ht1= ht2= ht3= ht4= | Tone, 5 to 8: ht5= ht6= ht7= ht8= | Side, 1 to 4: hs1= hs2= hs3= hs4= | Side, 5 to 8: hs5= hs6= hs7= hs8="},
+     "Main > @reel Machine: c:mode / c:mach / c:empty"
+     " | {mode=One} @clock Time: c:sync / c:note / time* glide"
+     " | {mode=Two,Bounce} @clock Time: c:sync / c:note c:noteR / time* timeR* glide"
+     " | {mode=Pattern} @clock Rhythm: c:patshape / c:patpan / patlen= glide="
+     " | {mode=Heads} @clock Tape loop: c:hfb / patlen= glide="
+     " | @echoes Repeats: rep! + fade* | &@sides Space: spread= smear="
+     " | @wave Tape: warm* drag* drive age | &@band Tone: lowc* [] highc* tone"
+     " | @level Output: blend* level* / duck"
+     " || More > @wave Tape: c:wtype / c:dshape / drate= dlink= oheat="
+     " | {mode=One,Two,Bounce,Pattern} @clock Groove: swing= lean= pulse= / c:leanw / c:unlock"
+     " | #@band Tone by band: '_ 'Low 'Mid 'High / 'Each_echo cl cm ch / 'Per_trip el em eh / 'Frequency cfl cfm cfh / c:chordEcho"
+     " | @smear Smear: c:splace / ssize= | &@duck Duck: duckr="
+     " | {mode=One} @sides Left and right: offset= | {mode=Two} @sides Left and right: xfeed= xbias="
+     " || {mode=Heads} Heads > #@heads Eight heads: '_ '1 '2 '3 '4 '5 '6 '7 '8 / 'Place hp1 hp2 hp3 hp4 hp5 hp6 hp7 hp8 / 'Level hl1 hl2 hl3 hl4 hl5 hl6 hl7 hl8"
+     " / 'Tone ht1 ht2 ht3 ht4 ht5 ht6 ht7 ht8 / 'Pan hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8"},
     {"vdelay", false,
      "Delay > Echo: c:sync / fb! + time* | Loop: c:rec c:rev / glide= | Voices: num* / sc spd | Each voice: pitch* gain / fine pan | Filter: c:ft / c:damp / cut* q | ~Output: mix* / c:chordEcho"
      " || Field > Motion: c:mot | Forces: grav* mag / cen drag | Flow: flow* det dri | Particles: mass* rm / chg kick seed"
@@ -554,6 +563,12 @@ std::vector<Tab> parse(const DeviceDef& d, const std::string& text, std::vector<
     if (const size_t gt = body.find('>'); gt != std::string::npos) {
       tab.name = trim(body.substr(0, gt));
       body = body.substr(gt + 1);
+      if (const size_t e = tab.name.find('}'); !tab.name.empty() && tab.name[0] == '{' && e != std::string::npos) {
+        tab.when = tab.name.substr(1, e - 1);
+        tab.name = trim(tab.name.substr(e + 1));
+        const std::string k = tab.when.substr(tab.when[0] == '!', tab.when.find('=') - (tab.when[0] == '!'));
+        if (bad && !d.param(k) && !d.choice(k)) bad->push_back(d.type + ": no setting '" + k + "'");
+      }
     }
     for (auto& groupText : split(body, "|")) {
       Section sec;
@@ -571,7 +586,13 @@ std::vector<Tab> parse(const DeviceDef& d, const std::string& text, std::vector<
         if (!sec.name.empty() && sec.name[0] == '~') { sec.floats = true; sec.name = sec.name.substr(1); }
         if (!sec.name.empty() && sec.name[0] == '_') { sec.field = true; sec.name = sec.name.substr(1); }
         if (!sec.name.empty() && sec.name[0] == '$') { sec.foot = true; sec.name = sec.name.substr(1); }
+        if (!sec.name.empty() && sec.name[0] == '#') { sec.table = true; sec.name = sec.name.substr(1); }
         if (sec.name.size() > 2 && sec.name[0] >= '1' && sec.name[0] <= '6' && sec.name[1] == ' ') { sec.step = sec.name[0] - '0'; sec.name = sec.name.substr(2); }
+        if (const size_t sp = sec.name.find(' '); !sec.name.empty() && sec.name[0] == '@' && sp != std::string::npos) {
+          sec.icon = sec.name.substr(1, sp - 1);
+          sec.name = trim(sec.name.substr(sp + 1));
+          if (bad && !ui::glyphNamed(sec.icon)) bad->push_back(d.type + ": no picture '" + sec.icon + "'");
+        }
         cols = cols.substr(c + 2);
       }
       for (auto& colText : split(cols, " + ")) {
@@ -582,6 +603,13 @@ std::vector<Tab> parse(const DeviceDef& d, const std::string& text, std::vector<
             // a pair: the dial before and the dial after face each other, with a small picture between them
             if (w == "^" || w == "[]") { if (!row.empty() && !row.back().choice && row.back().job != 3) row.back().pair = w == "^" ? 1 : 2; continue; }
             Cell cell;
+            if (sec.table && w[0] == '\'') {
+              cell.job = 4;
+              cell.k = w.substr(1);
+              std::replace(cell.k.begin(), cell.k.end(), '_', ' ');
+              row.push_back(cell);
+              continue;
+            }
             if (w.rfind("c:", 0) == 0) { cell.choice = true; w = w.substr(2); }
             cell.job = 2;  // small unless marked (Ilja, 23 Dec 2026: more of the small dials)
             if (!w.empty() && w.back() == '!') { cell.job = 1; w.pop_back(); }

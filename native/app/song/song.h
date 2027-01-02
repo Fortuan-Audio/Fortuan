@@ -1273,7 +1273,7 @@ class Song {
   double vcaGain(const Track& t) const;  // what the track's volume is multiplied by live: its VCA level and its fair match (1 = none)
   // Fair compare: a device switched off with its level matched lifts or lowers its track by what it was adding. Only what
   // you hear: not in the file, not in exports, not in undo, and gone as soon as the device is on again (from anywhere).
-  struct Fair { std::string fx; double gain = 1; };
+  struct Fair { std::string fx; double gain = 1; bool hidden = false; };  // hidden: the effect is off for the ear only (blind test, rest/blind_fx.cpp)
   std::unordered_map<std::string, Fair> fair;  // by track id
   // The channel panel's "=": the versions A and B of a track's devices as loud as the track without them, so Dry, A and B
   // are judged by their sound. Only what you hear, like a fair compare. db: what each version is turned by, measured while it

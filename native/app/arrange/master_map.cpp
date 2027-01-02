@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 #include "arrange/master_map.h"
 #include "core/ui/flat.h"
+#include "mixer/blind.h"
 
 #include "../../dsp/al_loudness.h"
 
@@ -135,6 +136,7 @@ void MasterMap::estimate(const song::Song& S, std::vector<Cell>& E, std::vector<
 }
 
 bool MasterMap::update(const song::Song& S) {
+  if (fBuilt && ui::mixHidden()) return false;  // a Blind test: the picture would tell which mix is on
   uint64_t sig = mix(S.version, bits(S.bpm));
   for (const song::Track& t : S.tracks) sig = mix(mix(sig, bits(t.vol)), (t.mute ? 1 : 0) + (t.solo ? 2 : 0) + t.clips.size() * 4);  // a fader in the hand moves only these
   sig = mix(sig, S.peaks.size());

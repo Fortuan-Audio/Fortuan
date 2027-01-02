@@ -121,10 +121,12 @@ struct SharedKeys : ai::KeyStore {
   bool remove(const std::string& a) override { return all().remove(a); }
 };
 
+int gFronts = 0;  // times the app was asked to the front
 account::Setup setup(std::vector<std::string>* opened = nullptr) {
   account::Setup s;
   s.http = [] { return std::make_unique<FakeHttp>(); };
   s.keys = [] { return std::make_unique<SharedKeys>(); };
+  s.front = [] { ++gFronts; };
   s.openUrl = [opened](const std::string& u) { if (opened) opened->push_back(u); return true; };
   s.server = "http://127.0.0.1:9";
   s.computer = "Studio";
@@ -160,8 +162,10 @@ void clients() {
     visit(c.port(), "/signin?t=short");
     visit(c.port(), "/other?t=" + kButton);
     check(c.state() == Client::Waiting && !gS.approved, "other visits to the port sign nobody in");
+    check(gFronts == 0, "nothing comes forward before somebody is in");
     visit(c.port(), "/signin?t=" + kButton);  // the mail's button
     check(until(c, [&] { return c.state() == Client::In; }), "the mail's button signs in");
+    check(gFronts == 1, "and the app comes to the front");
     check(c.email() == "me@example.com", "it says who is in");
     check(SharedKeys::all().get("fortuan.session") == kSession, "the key is in the key store");
   }

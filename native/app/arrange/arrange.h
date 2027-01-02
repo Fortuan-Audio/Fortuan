@@ -888,6 +888,7 @@ class ArrangeScreen : public View, public ClipsHost {
   std::string throwing() const { return fThrow.ret; }  // the return thrown into, "" = none
   double throwLevel = 0.8;
   bool throwWrite = true;
+  bool throwTold = false;  // the message after a throw came once
   std::function<void()> onThrowOpts;  // kept by AppCore
   std::vector<MenuItem> throwMenu();
   // a knob turned from outside the window (a controller): the engine hears every step, the song and the views follow once a

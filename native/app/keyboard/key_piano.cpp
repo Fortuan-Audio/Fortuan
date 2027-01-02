@@ -520,8 +520,22 @@ std::vector<std::string> KeyPiano::targets() const {
   return r;
 }
 
+SkPoint KeyPiano::aKey() const {
+  const Body* b = static_cast<const Body*>(fBody);
+  const SkRect w = b->winRect();
+  SkPoint best{w.centerX(), w.centerY()};
+  float closest = 1e9f;
+  for (const Body::Hit& k : b->hits()) {
+    if (k.blk || k.off == Body::kUp || k.off == Body::kDown) continue;
+    const float d = std::hypot(k.r.centerX() - w.width() / 2, k.r.centerY() - w.height() / 2);
+    if (d < closest) closest = d, best = {w.left() + k.r.centerX(), w.top() + k.r.centerY()};
+  }
+  return best;
+}
+
 void KeyPiano::press(int id, int pitch, float vel, bool chord) {
   release(id);
+  ++presses;
   const song::PlayingFrom player(song::computerPlayer);
   Held h{id, {}, chord && keys() != 2 ? kp::chordNotes(cfg, std::clamp(pitch, 0, 127)) : std::vector<int>{std::clamp(pitch, 0, 127)}};
   PianoRoll* R = fA->pianoRoll();

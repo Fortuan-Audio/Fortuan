@@ -508,7 +508,7 @@ void whole(const std::string& out) {
     // ---- every preset in one list
     check(a.press("Presets"), "the Presets tab");
     size_t all = 0;
-    for (bool inst : {true, false}) for (auto& g : dev::Catalog::get().groups(inst)) for (auto* d : g.items)
+    for (bool inst : {true, false}) for (auto& g : dev::Catalog::get().groups(inst, false, false, true)) for (auto* d : g.items)
       for (auto& p : d->presets) all += p.twin < 0;  // a preset that stands twice is shown once
     check(a.B()->list()->count() == all && all > 2000, "all presets of all devices together: " + std::to_string(a.B()->list()->count()) + " of " + std::to_string(all));
     a.png("2-presets.png");
@@ -860,12 +860,12 @@ void side(const std::string& out) {
   B->setQuery("limiter");
   a.settle();
   auto card = [&](const std::string& t) { for (auto* c : B->visibleCards()) if (c->def().type == t) return c->winRect(); return SkRect::MakeEmpty(); };
-  const SkRect lim = card("limit");
+  const SkRect lim = card("mlim");
   check(!lim.isEmpty(), "the search finds the limiter");
   const std::string was0 = types(a, 0), was1 = types(a, 1);
   const float y1 = A->headers()->winRect().top() + A->rowTop(1) - A->view().y0 + 20;
   drag(mid(lim), {A->timeline()->winRect().left() + 200, y1}, "43-drag-onto-track.png");
-  check(types(a, 0) == was0 && types(a, 1) == was1 + (was1.empty() ? "" : " ") + "limit", "let go on track 2: it is the last effect there: " + types(a, 1));
+  check(types(a, 0) == was0 && types(a, 1) == was1 + (was1.empty() ? "" : " ") + "mlim", "let go on track 2: it is the last effect there: " + types(a, 1));
   check(D->browserShows(), "the Browser stays open");
   A->undo();
   a.settle();
@@ -944,10 +944,10 @@ void right(const std::string& out) {
   B->setQuery("limiter");
   a.settle();
   SkRect lim = SkRect::MakeEmpty();
-  for (auto* c : B->visibleCards()) if (c->def().type == "limit") lim = c->winRect();
+  for (auto* c : B->visibleCards()) if (c->def().type == "mlim") lim = c->winRect();
   const std::string was1 = types(a, 1);
   drag(mid(lim), {A->timeline()->winRect().left() + 200, A->headers()->winRect().top() + A->rowTop(1) - A->view().y0 + 20}, "73-right-drag.png");
-  check(types(a, 1) == was1 + (was1.empty() ? "" : " ") + "limit", "an effect let go on track 2 is there: " + types(a, 1));
+  check(types(a, 1) == was1 + (was1.empty() ? "" : " ") + "mlim", "an effect let go on track 2 is there: " + types(a, 1));
   A->undo();
   B->setQuery("");
   a.settle();
@@ -1356,7 +1356,7 @@ void quick(const std::string& out) {
   a.click(findSlot());
   Q = D->quickWindow();
   std::string preset;
-  for (auto& g : dev::Catalog::get().groups(false)) for (auto* d : g.items) if (d->type == "limit") for (auto& p : d->presets) if (preset.empty() && p.name.size() > 7) preset = p.name;
+  for (auto& g : dev::Catalog::get().groups(false, false, false, true)) for (auto* d : g.items) if (d->type == "limit") for (auto& p : d->presets) if (preset.empty() && p.name.size() > 7) preset = p.name;
   type(a, preset);
   check(Q && Q->list()->count() && Q->list()->at(0)->kind == dev::BrowseItem::Preset && Q->list()->at(0)->name == preset, "a preset's name finds the preset: " + preset);
   key(a, Key::Escape);

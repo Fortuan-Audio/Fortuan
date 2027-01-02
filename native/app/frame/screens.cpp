@@ -119,6 +119,7 @@ void Screens::changed(const std::string& id) {
 void Screens::look() {
   ScreenInfo s = fHost.screenInfo();
   if (s.id.empty()) return;
+  s.pxPerMm = density(s);
   if (s.id == fInfo.id && s.scale == fInfo.scale && s.high == fInfo.high && s.resampled == fInfo.resampled && s.pxPerMm == fInfo.pxPerMm) return;
   const bool first = fInfo.id.empty();
   fInfo = std::move(s);
@@ -172,7 +173,7 @@ void Screens::tell() {
   fTell = false;
   const ui::ScreenProfile& p = ui::screenProfile;
   const std::string name = p.name.empty() ? "This screen" : p.name;
-  if (p.resampled) fNotes.post(name + ": the computer rescales the picture, so pixels cannot be exact. Its own resolution is sharpest.", 0, Notices::Loud);
+  if (p.resampled) fNotes.post(name + ": the computer rescales the picture, so pixels cannot be exact. " + (fInfo.sharp.empty() ? "Its own resolution" : fInfo.sharp) + " is sharpest.", 0, Notices::Loud);
   else if (p.verified) fNotes.post(name + " verified: " + wordOf(p.dots) + ". Lines sit on whole pixels.", 1, Notices::Loud);
   else if (fPrefs.text("screen.kind") == "auto") {
     auto pick = [this](const char* k) { return [this, k] { fPrefs.set("screen.kind", Json(k)); }; };
@@ -188,7 +189,7 @@ std::string Screens::line() const {
   s += p.dots == ScreenDots::Unknown ? (fFound.sure == Sure::Likely ? ", looks like QD-OLED" : ", kind not known") : std::string(", ") + wordOf(p.dots);
   char b[60];
   if (p.pxPerMm > 0) { std::snprintf(b, sizeof b, ", %.0f pixels an inch", p.pxPerMm * 25.4f); s += b; }
-  return s + (p.resampled ? ", rescaled by the computer" : p.verified ? ", verified" : "");
+  return s + (p.resampled ? ", rescaled by the computer" + (fInfo.sharp.empty() ? "" : ", sharpest at " + fInfo.sharp) : p.verified ? ", verified" : "");
 }
 
 }  // namespace fn::frame

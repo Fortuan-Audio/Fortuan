@@ -8,7 +8,7 @@
 
 namespace fn {
 
-enum class LinkPlace { Unknown, Settings, Performance, Push, Mixer, Browser };
+enum class LinkPlace { Unknown, Settings, Performance, Push, Mixer, Browser, Front };
 
 struct PlaceLink {
   LinkPlace place = LinkPlace::Unknown;
@@ -32,6 +32,7 @@ constexpr PlaceLink parsePlaceLink(std::string_view url) {
   if (path == "push") return {LinkPlace::Push, {}};
   if (path == "mixer") return {LinkPlace::Mixer, {}};
   if (path == "browser") return {LinkPlace::Browser, {}};
+  if (path == "front") return {LinkPlace::Front, {}};  // only brings the app forward (the sign-in page's button)
   if (!path.starts_with("settings/")) return {};
   const auto id = path.substr(std::string_view("settings/").size());
   if (id.empty() || id.front() == '.' || id.back() == '.' || id.find("..") != std::string_view::npos) return {};

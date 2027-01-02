@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Builds the app icon's files from the logo's two 1024 px pictures in docs/brand/ (needs Pillow):
-  fortuan-app-icon-master.png         the shortcut icon: the cartouche over faint hieroglyphs in columns
-  fortuan-app-icon-small-master.png   up to 64 px, where the signs cannot be seen: a larger cartouche without them
-(both are the .svg of the same name opened in a browser at 1024 x 1024 and saved as PNG)
+"""Builds the app icon's files from the 1024 px pictures of make_logo.py in docs/brand/ (needs Pillow), one for each range of
+sizes, because the logo is drawn for its size: fortuan-app-icon-master.png (over faint hieroglyphs in columns), -256- and -128-,
+and up to 64 px, where the signs cannot be seen, -small- and -tiny-: a larger cartouche without them.
 Writes native/app/res/icon/icon.icns (Mac: the rounded tile with its margin and shadow; 16 and 32 px as is32 / il32,
 because PNGs under icp4 / icp5 show as noise inside an .app), native/app/res/icon/icon.ico (Windows: the tile fills the
 square) and docs/brand/fortuan-app-icon.png. Afterwards: python3 tools/native-app/check_icon.py"""
@@ -11,9 +10,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BRAND, OUT = ROOT / "docs/brand", ROOT / "native/app/res/icon"
-FULL = Image.open(BRAND / "fortuan-app-icon-master.png").convert("RGB")
-SMALL = Image.open(BRAND / "fortuan-app-icon-small-master.png").convert("RGB")
-SMALL_UP_TO = 64
+# the logo is drawn for its size (make_logo.py): up to so many pixels this picture
+ART = [(top, Image.open(BRAND / f"fortuan-app-icon-{name}master.png").convert("RGB")) for top, name in ((32, "tiny-"), (64, "small-"), (128, "128-"), (256, "256-"), (1024, ""))]
 
 def mask(margin):
     """the tile's shape, a superellipse, on a 1024 square"""
@@ -36,9 +34,6 @@ def tile(art, mac):
     body = Image.new("RGB", (1024, 1024))
     body.paste(art.resize((1024 - 2 * m, 1024 - 2 * m), Image.LANCZOS), (m, m))
     shape = MASK[mac]
-    rim = ImageChops.multiply(shape, ImageChops.invert(shape.filter(ImageFilter.GaussianBlur(5)))).point(lambda v: min(255, int(v * 0.7)))
-    fade = Image.linear_gradient("L").resize((1024, 1024)).point(lambda v: 255 - v)
-    body.paste((255, 255, 255), (0, 0), ImageChops.multiply(rim, fade))  # a light edge at the top
     out = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
     if mac:
         out.putalpha(ImageChops.offset(shape.filter(ImageFilter.GaussianBlur(12)), 0, 10).point(lambda v: int(v * 0.35)))
@@ -48,7 +43,7 @@ def tile(art, mac):
     return out
 
 def at(size, mac):
-    t = tile(SMALL if size <= SMALL_UP_TO else FULL, mac).resize((size, size), Image.LANCZOS)
+    t = tile(next(art for top, art in ART if size <= top), mac).resize((size, size), Image.LANCZOS)
     return t.filter(ImageFilter.UnsharpMask(0.6, 60, 0)) if size <= 32 else t
 
 def png(im):
