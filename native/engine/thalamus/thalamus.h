@@ -110,6 +110,13 @@ int recordedPitch(uint64_t attack); // before note effects; -1 pending, -2 sound
 // Local preference for attacks from this input. 0 removes the preference.
 void magnetStrength(const std::string& trackId, uint32_t player, int strength);
 bool hasTrack(const std::string& trackId);   // the scene that plays has it
+// A spare computer that takes over (parts/twin.inc, docs/native-ui/spare.md). Lead: send the song, Play, Stop, dials and played notes to
+// the one at host ("" = off). Follow: play them a hair behind, silent until the leader's sound stops; leaveOut: plug-in files not to load
+// (a licence for one computer at a time). port 0 = 4214. false: the port is taken. Both: the same 12-letter code as the helper computer's.
+void spareLead(const std::string& host, const std::string& key, int port = 0);
+bool spareFollow(bool on, const std::string& key, const std::vector<std::string>& leaveOut = {}, int port = 0);
+struct SpareNow { int role = 0; bool joined = false, armed = false, took = false, badRate = false; uint64_t late = 0, slips = 0; };   // role: 0 off, 1 leads, 2 follows
+SpareNow spareNow();
 bool pingLine(const std::string& line);  // any thread, never waits on a command: answers a {"cmd":"ping"} line; false if not one
 void shutdown();            // every engine thread ends, the device closes, every line said so far reaches the sink
 int selftest();             // the checks that need no sound card; says its line; 0 = all passed

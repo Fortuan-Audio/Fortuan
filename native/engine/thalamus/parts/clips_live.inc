@@ -237,8 +237,10 @@ static void applyQuantumInput(BusGraph* g, int sample, long position, int path) 
     applyClips(g, position, path, nullptr);
     applyLiveQuantum(g, sample, position);
     applyLiveDeferred(g, position);
+    twinDue(g, sample, position);
 }
 static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now, int off, long position) {
+    twinNote(e, off, position >= 0);
     if (e.kind == LV_MAGNET_BYPASS) {
         if (e.v >= .5f) g->frzThaw(ni, true, E.playing.load());
         g->nodes[ni].magnetBypass = e.v >= .5f;

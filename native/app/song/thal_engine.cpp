@@ -53,6 +53,7 @@ class ThalEngine : public Engine {
   ~ThalEngine() override {
     thal::command("{\"cmd\":\"bouncecancel\"}");  // a running export ends at once (stage 16)
     for (auto& t : fAsk) if (t.joinable()) t.join();
+    thal::spareLead("", "");  // first: quitting on purpose is not a dead computer
     post([] { thal::stop(true); });
     { std::lock_guard<std::mutex> g(fQM); fQuit = true; }
     fQC.notify_all();
@@ -807,6 +808,16 @@ class ThalEngine : public Engine {
   std::vector<std::string> findHelpers() override { return thal::pluginsHelpers(); }
   std::string newHelperKey() override { return thal::pluginsHelperKey(); }
   bool serveHelp(bool on, const std::string& k, const std::map<std::string, std::string>& here, std::string& err) override { return thal::pluginsServe(on, k, here, err); }
+  void spareLead(const std::string& host, const std::string& key) override { thal::spareLead(host, key); }
+  bool spare(bool on, const std::string& key, const std::vector<std::string>& leaveOut) override { return thal::spareFollow(on, key, leaveOut); }
+  std::string spareState() const override {
+    const thal::SpareNow n = thal::spareNow();
+    if (!n.role) return "";
+    if (n.badRate) return "Both need the same sample rate";
+    if (n.took) return "Took over: this computer is heard now";
+    if (n.role == 1) return n.joined ? "Spare is following" : "Looking for spare";
+    return n.armed ? "Following, silent" : "Waiting for other computer";
+  }
   void setPluginRooms(const std::vector<std::string>& alone, const std::vector<std::string>& proven) override { thal::pluginsRooms(alone, proven); }
   std::vector<unsigned long> pluginProcesses() const override { return thal::pluginProcesses(); }
 
