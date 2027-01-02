@@ -107,14 +107,14 @@ int main() {
             for (auto& n : v.notes) there |= n.p == 36 && std::fabs(n.s - k) < .05;
             anchors &= there;
           }
-        if (!c.knobs.empty()) anchors &= v.knobs[1] == c.knobs[1].v && std::fabs(v.knobs[0] - c.knobs[0].v) <= .0501f;
+        for (size_t k = 0; k < c.knobs.size(); ++k) anchors &= v.knobs[k] == c.knobs[k].v;
       }
       for (int row = 0; row < kSteps; ++row) allSafe &= !l.at((int)Grower::Wild, row).ok;
     }
     check(allSafe, "Live: every offered variation is safe, and Wild is off");
     check(liveKey, "Live: every note in the key");
     check(quiet, "Live: never more notes than the clip");
-    check(anchors, "Live: the kick stays, resonance stays, cutoff moves a hair at most");
+    check(anchors, "Live: the kick stays, no knob moves");
     check(live > 1000, "Live still offers variations");
   }
   // Identity: the more of it, the more of the clip's own notes are still there
