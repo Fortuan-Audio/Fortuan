@@ -20,13 +20,12 @@
 // comes back within about 0.2 s. What the first half millisecond lets through is bent between 95.5 % and the ceiling, so nothing
 // ever passes it. No look-ahead: playing live stays as quick as before, and a kick's start came out cleaner than with 1 ms of it.
 // (Until alengine 1.95 a tanh curve bent everything above 82 % of the ceiling: with the usual -0.3 dB every master louder than
-// -2 dB had up to 2.5 % distortion here that its export did not have.) A new ceiling, on or off, glides there (5 ms; off = +12 dB,
-// which nothing reaches).
+// -2 dB had up to 2.5 % distortion here that its export did not have.) A lower ceiling takes effect at once. Raising it glides
+// there (5 ms; off = +12 dB). The monitor outputs also enforce the selected ceiling after routing and resampling.
 //
 // Mixer part 3 (24 Dec 2026, Match loudness in the compare bar): "trim":dB in -24..0 with 'listen' plays everything that many
-// dB quieter, as the last thing here (after the ceiling and the modes). The louder of two mixes is turned down with it while
-// you compare, so it stands behind the master's effects and behind the meters: the mix sounds the same, only quieter, and
-// no meter, export or song sees it. Absent, null or 0 = none (not one sample touched). A change glides (5 ms time constant).
+// dB quieter, after the listening limiter and behind the master's effects and meters. This turns the louder mix down while you compare.
+// Absent, null or 0 = unity. A change glides with a 5 ms time constant.
 #pragma once
 #include "../../dsp/al_biquad.h"
 #include <atomic>
@@ -71,6 +70,13 @@ inline bool trimParse(bool has, const std::string& t, double& out) {
 struct Listen {
     std::atomic<uint32_t> want{kListenPlain};
     std::atomic<int> ceilWant{kCeilOff};
+    std::atomic<float> outCeiling{1.f};                // shared by monitor outputs, including follower cards
+    void setCeiling(int hundredths) {
+        const double level = hundredths == kCeilOff ? 1.0 : std::pow(10.0, hundredths / 2000.0);
+        const float rounded = (float)level;
+        outCeiling.store(rounded > level ? std::nextafter(rounded, 0.f) : rounded, std::memory_order_relaxed);
+        ceilWant.store(hundredths, std::memory_order_relaxed);
+    }
     static constexpr double kOffLvl = 4;               // "off" while gliding: +12 dB, far above anything that reaches the output
     int ceilCur = kCeilOff; bool lim = false;           // the device's thread only; lim: shaping (on, or gliding to off)
     double cc = kOffLvl, ccT = kOffLvl, rc = 0;         // the ceiling and its target, as linear levels
@@ -116,7 +122,10 @@ struct Listen {
         const uint32_t w = want.load(std::memory_order_relaxed);
         if (w != next) { next = w; if (phase == 0 && w != cur) phase = 1; else if (phase == 2) phase = 1; }
         const int cw = ceilWant.load(std::memory_order_relaxed);
-        if (cw != ceilCur) { ceilCur = cw; ccT = cw == kCeilOff ? kOffLvl : std::pow(10.0, cw / 2000.0); lim = true; }
+        if (cw != ceilCur) {
+            ceilCur = cw; ccT = cw == kCeilOff ? kOffLvl : std::pow(10.0, cw / 2000.0);
+            cc = std::fmin(cc, ccT); lim = true;
+        }
         rc = 1 - std::exp(-1 / (0.005 * rate)); down = 1 - std::exp(-1 / (0.0005 * rate)); back = 1 - std::exp(-1 / (0.06 * rate)); hold = (int)(0.015 * rate);
         const int tw = trimWant.load(std::memory_order_relaxed);
         if (tw != trimCur) { trimCur = tw; tgT = std::pow(10.0, tw / 2000.0); trim = true; }
@@ -154,7 +163,7 @@ struct Listen {
             if (phase) { l *= env; r *= env; }
             if (lim) { glide(); limit(l, r); }   // the safety ceiling after every filter and mode: they can raise peaks
             if (trim) { trimGlide(); l *= tg; r *= tg; }
-            L[i] = (float)(l > 1 ? 1 : l < -1 ? -1 : l); R[i] = (float)(r > 1 ? 1 : r < -1 ? -1 : r);   // the small speaker's +4 dB may pass full scale
+            L[i] = (float)(l > 1 ? 1 : l < -1 ? -1 : l); R[i] = (float)(r > 1 ? 1 : r < -1 ? -1 : r);
         }
         flushAll();
         if (lim && ceilCur == kCeilOff && cc == ccT && lg == 1) lim = false;

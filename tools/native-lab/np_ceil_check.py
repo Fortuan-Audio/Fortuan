@@ -6,7 +6,8 @@ A song plays a loud 220 Hz tone on the left (peak 0.95) and a quiet 1000 Hz tone
 every 0.8 s: no ceiling, -1 dBFS, -6 dBFS, -1 dBFS with Mono check, off again. Checks: 'caps' answers listenCeil, a bad ceiling is
 refused, null is off; renders, no NaN, not silent, sane level; each ceiling holds the loud tone under it by turning both sides down by one gain
 that stands still (the tone keeps its shape, nothing is bent); off = the song bit for bit;
-no click at any change (no step larger than the tones' own).
+no click when loosening or switching off the ceiling (tightening takes effect immediately);
+the listening settings never change the exported samples.
 """
 import json, math, os, struct, sys, tempfile, time
 
@@ -104,6 +105,20 @@ if len(L) > 4 * SR:
     if b > a:
         check(all(L[i] == Lin[i - off] and R[i] == Rin[i - off] for i in range(a, b)), "off at the start: the song bit for bit")
     toneStep = max(.95 * 2 * math.pi * 220 / SR, .3 * 2 * math.pi * 1000 / SR)   # the steeper tone's own largest step (Mono check mixes them)
-    mx = max(max(abs(L[i] - L[i - 1]), abs(R[i] - R[i - 1])) for i in range(off + 1, end))
-    check(mx < toneStep * 1.2, "no click at any change (the largest step is the tones' own; a jump of the ceiling would be 0.39)", {"maxStep": round(mx, 5), "toneStep": round(toneStep, 5)})
+    _, tight_end = stretch("-6")
+    if tight_end:
+        mx = max(max(abs(L[i] - L[i - 1]), abs(R[i] - R[i - 1])) for i in range(tight_end, end))
+        check(mx < toneStep * 1.2, "no click when loosening or switching off the ceiling", {"maxStep": round(mx, 5), "toneStep": round(toneStep, 5)})
+
+E = Engine()
+exports = []
+for mode, ceiling in (("stereo", None), ("small", -24)):
+    b = os.path.join(out, mode + ".wav")
+    a = E.cmd(cmd="listen", mode=mode, ceil=ceiling)
+    e = E.cmd(cmd="bounce", scene=sp, out=b, rate=SR, to=1, tail=0, seed=1)
+    check(a.get("ok") and e.get("ok"), f"offline export with {mode} monitoring", e)
+    exports.append(wav_floats(b) if e.get("ok") else [])
+E.cmd(cmd="quit"); E.p.wait(5)
+check(bool(exports[0]) and exports[0] == exports[1] and max(map(abs, exports[0])) > .8,
+      "Small Speaker and the safety ceiling leave offline export samples identical")
 print("%d/%d" % (sum(results), len(results))); sys.exit(0 if all(results) else 1)

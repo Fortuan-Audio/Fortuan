@@ -315,6 +315,8 @@ bool OutputStream::start(uint32_t device, RenderFn f, void* u, std::string& err)
         const bool recAll = getenv("AL_NULL_RECORD_ALL") != nullptr, micAll = getenv("AL_NULL_MIC_ALL") != nullptr;
         const int chans = infoChannels(), step = micAll ? std::max(0, atoi(getenv("AL_NULL_MIC_ALL"))) : 0; const double drop = getenv("AL_NULL_MIC_DROP") ? atof(getenv("AL_NULL_MIC_DROP")) : 0;
         std::vector<std::vector<float>> wide((size_t)chans, std::vector<float>(8192, 0.f)), room((size_t)chans); std::vector<size_t> roomW((size_t)chans, 0); std::vector<float> roomG((size_t)chans, 1.f), mic(8192, 0.f);
+        SampleFormat sf; sf.isFloat = self->vFloat; sf.bits = self->vBits; sf.bytes = self->vBytes;
+        std::vector<uint8_t> bytes(sf.isFloat ? 0 : (size_t)8192 * sf.bytes);
         for (int c = 0; c < chans; c++) { room[(size_t)c].assign((size_t)(c * step), 0.f); roomG[(size_t)c] = (float)std::pow(10.0, -drop * c / 20); }
         const bool lateHoles = getenv("AL_NULL_LATE") != nullptr;   // tests: a block that comes later than its own length is a hole, as on a real card
         while (r->run.load()) {
@@ -324,33 +326,38 @@ bool OutputStream::start(uint32_t device, RenderFn f, void* u, std::string& err)
             at += gClockJump.exchange(0); self->clock(at, n); at += n;
             auto t0 = clk::now();
             const bool ups = self->up.on(); const uint32_t made = (uint32_t)self->render(ups, out, chans, (int)n);
-            if (ups) for (int c = 0; c < 2; c++) std::copy(self->up.out(outFirst(chans) + c), self->up.out(outFirst(chans) + c) + n, out[c]);   // what an integer format below reads
             uint64_t ns = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(clk::now() - t0).count();
             self->callbacks++; self->framesTotal += made; self->sumNs += ns;
             if (ns > self->worstNs.load()) self->worstNs = ns;
             if (ns > self->peakNs.load()) self->peakNs = ns;
-            if (lateHoles && ns > (uint64_t)(n / rate * 1e9)) for (int c = 0; c < 2; c++) std::fill(out[c], out[c] + n, 0.f);
+            const bool hole = lateHoles && ns > (uint64_t)(n / rate * 1e9);
             if (made < self->minFrames.load()) self->minFrames = made;
             if (made > self->maxFrames.load()) self->maxFrames = made;
-            if (!self->vFloat) {   // task NB-R4: an integer format: the bytes are written as for the DAC, the recording is what they decode to
-                SampleFormat sf; sf.isFloat = false; sf.bits = self->vBits; sf.bytes = self->vBytes; sf.alignedHigh = true;
-                Dither dth; dth.s = self->ditherState; std::vector<uint8_t> by((size_t)n * sf.bytes * 2);
-                for (int c = 0; c < 2; c++) writeChannel(out[c], (int)n, by.data() + c * sf.bytes, sf.bytes * 2, sf, (sf.bits <= 16 && (self->dither16 || ups)) ? &dth : nullptr);
-                self->ditherState = dth.s;
-                double sc = (double)((int64_t)1 << (sf.bits - 1));
-                for (uint32_t i = 0; i < n; i++) for (int c = 0; c < 2; c++) {
-                    uint32_t u = 0; const uint8_t* p = by.data() + ((size_t)i * 2 + c) * sf.bytes; for (int b = 0; b < sf.bytes; b++) u |= (uint32_t)p[b] << (8 * b);
-                    int32_t s = (int32_t)u >> (sf.bytes * 8 - sf.bits);   // aligned high: the sign comes down with the value
-                    out[c][i] = (float)((double)s / sc);
+            const int all = chans, first = outFirst(all);
+            const float ceiling = self->outputCeiling();
+            Dither dth; dth.s = self->ditherState;
+            for (int c = 0; c < all; c++) {
+                const OutputSource source = hole ? OutputSource{} : self->outputSource(ups, out, c, all, (int)n, first);
+                const float* x = source.samples;
+                const float cap = source.ceiling(ceiling);
+                float* dst = wide[(size_t)c].data();
+                if (!x) std::fill(dst, dst + n, 0.f);
+                else if (sf.isFloat) {
+                    for (uint32_t i = 0; i < n; i++) dst[i] = outputSample(x[i], cap);
+                } else {   // record the samples the DAC would decode
+                    writeChannel(x, (int)n, bytes.data(), sf.bytes, sf, (sf.bits <= 16 && (self->dither16 || ups)) ? &dth : nullptr, cap);
+                    const int shift = sf.bytes * 8 - sf.bits;
+                    const int64_t sign = int64_t{1} << (sf.bits - 1);
+                    for (uint32_t i = 0; i < n; i++) {
+                        uint32_t u = 0; const uint8_t* p = bytes.data() + (size_t)i * sf.bytes;
+                        for (int b = 0; b < sf.bytes; b++) u |= (uint32_t)p[b] << (8 * b);
+                        const int64_t code = u >> shift;
+                        const int64_t sample = (code ^ sign) - sign;
+                        dst[i] = (float)((double)sample / sign);
+                    }
                 }
             }
-            // every output of the device (speaker setups): what the channel function gives, else left and right on the chosen pair
-            const int all = infoChannels(), c0 = outFirst(all); const ChannelFn ef = self->each.load(std::memory_order_relaxed);
-            for (int c = 0; c < all; c++) {
-                const float* x = ups ? (c >= c0 && c < c0 + 2 ? nullptr : self->up.out(c)) : ef ? ef(self->user, c, all, (int)n) : nullptr;
-                if (!x && c >= c0 && c < c0 + 2) x = out[c - c0];
-                if (x) std::transform(x, x + n, wide[(size_t)c].begin(), outputSample); else std::fill(wide[(size_t)c].begin(), wide[(size_t)c].begin() + n, 0.f);
-            }
+            self->ditherState = dth.s;
             std::copy(wide[0].begin(), wide[0].begin() + n, L.begin()); std::copy(wide[1].begin(), wide[1].begin() + n, R.begin());   // the cable (and the recording) is on 1 and 2
             if (micAll) {   // tests: one microphone in a room hears every output, output c that many frames later and that much quieter
                 for (uint32_t i = 0; i < n; i++) {

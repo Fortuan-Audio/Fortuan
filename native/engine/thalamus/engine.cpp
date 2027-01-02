@@ -714,15 +714,15 @@ static std::thread gRoomThread;
 #include "../mix/carry_on.h"
 #include "../mix/due_gate.h"
 #include "../mix/mem_lock.h"
-static al::np::Cards NPK;
+static al::np::Cards NPK(&NPL.outCeiling);
 namespace outb = al::outb;
 static bool shieldBusy(), shieldWaits(), shieldSounds();   // parts/shield.inc
 static const float* ltcChannel(int ch, int chans, int n);   // parts/ltc.inc
-static const float* leaderChannel(void*, int ch, int chans, int n) {   // speakers: each output of the open device; the pairs that Outboards send to are theirs
-    if (const float* x = ltcChannel(ch, chans, n)) return x;   // audio time code: an output of its own, also while a block is late
-    if (shieldBusy()) return nullptr;   // the block is still being made: its other outputs are not ours to read (Outboards and speakers are never shielded, so there is nothing in them)
-    if (const float* x = outb::hub().channel(ch, chans, n, al::outFirst(chans))) return x;
-    return NPK.channel(ch, chans, n);
+static al::OutputSource leaderChannel(void*, int ch, int chans, int n) {   // speakers: each output of the open device; the pairs that Outboards send to are theirs
+    if (const float* x = ltcChannel(ch, chans, n)) return {x, false};   // audio time code: an output of its own, also while a block is late
+    if (shieldBusy()) return {};   // the block is still being made: its other outputs are not ours to read (Outboards and speakers are never shielded, so there is nothing in them)
+    if (const float* x = outb::hub().channel(ch, chans, n, al::outFirst(chans))) return {x, false};
+    return {NPK.channel(ch, chans, n)};
 }
 #include "../mix/np_buses.h"   // a track or group to speakers of its own
 static al::np::Buses NPB;

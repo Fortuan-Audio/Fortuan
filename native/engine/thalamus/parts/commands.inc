@@ -338,7 +338,7 @@ static bool commandLine(const std::string& line) {
         else if (!al::np::trimParse(m.has("trim"), m.str("trim"), npTr)) say(re + "\"ok\":false,\"error\":\"trim is -24 to 0 dB (left out: none)\"}");   // Mixer part 3: Match loudness
         else { NPL.want.store(al::np::listenPack(md, m.flag("mono"), m.flag("swap"), m.flag("dim"), m.flag("dc"), (int)std::lround(bal)));
                NPL.trimWant.store((int)std::lround(npTr * 100));
-               NPL.ceilWant.store(std::isfinite(npCe) ? (int)std::lround(npCe * 100) : al::np::kCeilOff);   // task NP 18 (alengine 0.65): the safety ceiling
+               NPL.setCeiling(std::isfinite(npCe) ? (int)std::lround(npCe * 100) : al::np::kCeilOff);
                NPL.changes++; say(re + "\"ok\":true,\"word\":" + std::to_string(NPL.want.load()) + ",\"ceil\":" + (std::isfinite(npCe) ? jnum(npCe) : std::string("null")) + ",\"trim\":" + jnum(npTr) + "}"); } }
     else if (c == "tone") {   // Settings > Audio: the test tone
         const int ty = al::np::toneType(m.has("type") ? m.str("type") : std::string("sine")); const double hz = m.num("hz", 447), db = m.num("db", -24);

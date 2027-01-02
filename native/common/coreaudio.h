@@ -89,13 +89,16 @@ bool recordInput(uint32_t dev, double seconds, std::vector<float>& interleaved, 
 // The render function fills planar buffers; called on the device's own real-time thread.
 typedef void (*RenderFn)(void* user, float** out, int channels, int frames);
 
-// which two outputs of a device with more than two play left and right: 0 = 1 and 2, 1 = 3 and 4 ... (every stream; a pair
-// the device does not have plays on 1 and 2)
-// Every output of a device, not only one pair (speaker setups, engine/mix/np_cards.h): asked after the render function, once for each of
-// the device's `channels` outputs, on its thread. What it returns (frames samples) plays on that output; nullptr = as without it
-// (left and right on the chosen pair, silence elsewhere).
-typedef const float* (*ChannelFn)(void* user, int channel, int channels, int frames);
+// Asked after render, once per device output on its thread. Null samples use the default route:
+// left and right on the chosen pair, silence elsewhere.
+struct OutputSource {
+    const float* samples = nullptr;
+    bool monitor = true;   // hardware sends and time code use the full-scale guard
+    float ceiling(float listenCeiling) const { return monitor ? listenCeiling : 1.f; }
+};
+typedef OutputSource (*ChannelFn)(void* user, int channel, int channels, int frames);
 
+// Which pair plays left and right: 0 = 1 and 2, 1 = 3 and 4 ... An unavailable pair falls back to 1 and 2.
 inline std::atomic<int>& outPair() { static std::atomic<int> p{0}; return p; }
 inline int outFirst(int channels) { const int p = outPair().load(std::memory_order_relaxed); return p > 0 && (p + 1) * 2 <= channels ? p * 2 : 0; }
 
@@ -104,6 +107,8 @@ struct OutputStream {
     void* procId = nullptr;
     RenderFn fn = nullptr; void* user = nullptr;
     std::atomic<ChannelFn> each{nullptr};   // set before start(), with the same user
+    const std::atomic<float>* ceiling = nullptr;   // optional shared listening ceiling, set before start()
+    float outputCeiling() const { return ceiling ? ceiling->load(std::memory_order_relaxed) : 1.f; }
     std::atomic<uint64_t> callbacks{0}, framesTotal{0}, overloads{0};
     std::atomic<uint32_t> minFrames{0xffffffffu}, maxFrames{0};
     std::atomic<uint64_t> worstNs{0}, sumNs{0};   // time spent inside the render function
@@ -128,12 +133,29 @@ struct OutputStream {
     // numbers above count the engine's frames then. render: one callback of N frames of the device: the engine's part and, when it
     // is on, the filters'; answers the frames the engine made. extra(ch, n): what is mixed to left and right before the filters
     UpStage up;
+    bool upMonitor[UpStage::OUTS] = {};   // route from the last render, also used when the filter has frames left over
+    OutputSource outputSource(bool ups, float* const* stereo, int c, int all, int n, int first) const {
+        if (ups) {
+            if (const float* x = up.out(c)) return {x, upMonitor[c]};
+            return {};
+        }
+        const ChannelFn route = each.load(std::memory_order_relaxed);
+        if (route) {
+            const OutputSource source = route(user, c, all, n);
+            if (source.samples) return source;
+        }
+        return {c >= first && c < first + 2 ? stereo[c - first] : nullptr};
+    }
     template <class Extra> int render(bool ups, float** ch, int all, int N, Extra&& extra) {
         if (!ups) { fn(user, ch, 2, N); extra(ch, N); return N; }
         const int n = up.need(N); float** in = up.input();
         if (n > 0) { fn(user, in, 2, n); extra(in, n); }
-        const int c0 = outFirst(all); const ChannelFn ef = each.load(std::memory_order_relaxed);
-        up.run(N, n, [&](int c) -> const float* { if (c >= all) return nullptr; if (const float* x = ef ? ef(user, c, all, n) : nullptr) return x; return c >= c0 && c < c0 + 2 ? in[c - c0] : nullptr; });
+        const int first = outFirst(all);
+        up.run(N, n, [&](int c) {
+            const OutputSource source = c < all ? outputSource(false, in, c, all, n, first) : OutputSource{};
+            upMonitor[c] = source.monitor;
+            return source.samples;
+        });
         return n;
     }
     int render(bool ups, float** ch, int all, int N) { return render(ups, ch, all, N, [](float**, int) {}); }

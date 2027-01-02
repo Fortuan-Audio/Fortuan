@@ -26,7 +26,7 @@ struct Retro {
     struct Buf {
         size_t n = 0; std::vector<float> L, R, P;   // n frames; P: one peak per 128 frames
         std::atomic<uint64_t> w{0};                 // frames written so far (the next write goes to w % n)
-        double rate = 48000; int sec = 0;
+        double rate = 48000; int sec = 0, source = 0;
         SilenceGate gate;                           // the writer's
         std::atomic<bool> live{false};              // sound is coming in
         std::atomic<double> beat{NAN};              // the song's beat at w (NaN = the song stood)
@@ -40,30 +40,38 @@ struct Retro {
     mutable std::recursive_mutex m;
     std::vector<std::unique_ptr<Buf>> retired;      // rings a callback might still hold
 
-    // device's thread, once per callback (src 4 only)
-    void push(const float* l, const float* r, int frames) {
-        inPush.fetch_add(1, std::memory_order_seq_cst);
-        Buf* b = cur.load(std::memory_order_acquire);
-        if (b && b->n) {
-            uint64_t w = b->w.load(std::memory_order_relaxed);
-            for (int i = 0; i < frames; i++) {
-                const size_t k = (size_t)(w % b->n); const float a = l[i], c = r[i];
-                b->L[k] = a; b->R[k] = c;
-                float& p = b->P[k >> 7]; if ((k & 127) == 0) p = 0.f;   // a block starts again from nothing
-                const float x = std::max(std::fabs(a), std::fabs(c)); if (x > p) p = x;
-                w++;
-            }
-            b->w.store(w, std::memory_order_release);
+private:
+    static void write(Buf& b, const float* l, const float* r, int frames) {
+        uint64_t w = b.w.load(std::memory_order_relaxed);
+        for (int i = 0; i < frames; i++) {
+            const size_t k = (size_t)(w % b.n); const float a = l[i], c = r[i];
+            b.L[k] = a; b.R[k] = c;
+            float& p = b.P[k >> 7]; if ((k & 127) == 0) p = 0.f;   // a block starts again from nothing
+            const float x = std::max(std::fabs(a), std::fabs(c)); if (x > p) p = x;
+            w++;
         }
-        inPush.fetch_sub(1, std::memory_order_seq_cst);
+        b.w.store(w, std::memory_order_release);
     }
+public:
+    // A caller with its own gate may write directly from the ring's single writer.
+    void push(const float* l, const float* r, int frames) {
+        if (!cur.load(std::memory_order_relaxed)) return;
+        inPush.fetch_add(1);
+        if (Buf* b = cur.load(); b && b->n) write(*b, l, r, frames);
+        inPush.fetch_sub(1);
+    }
+
     // a device's thread: its block, when the ring listens to it (who as in from) and it is not silence
     // beat = the song's beat at the block's end
     void feed(int who, const float* l, const float* r, int frames, double beat) {
-        inPush.fetch_add(1, std::memory_order_seq_cst);
-        Buf* b = from.load(std::memory_order_seq_cst) == who ? cur.load(std::memory_order_acquire) : nullptr;
-        if (b && b->n) { if (b->gate.pass(l, r, frames)) { push(l, r, frames); b->beat.store(beat, std::memory_order_release); } b->live.store(b->gate.active(), std::memory_order_relaxed); }
-        inPush.fetch_sub(1, std::memory_order_seq_cst);
+        if (!cur.load(std::memory_order_relaxed)) return;
+        inPush.fetch_add(1);
+        Buf* b = cur.load();
+        if (b && b->n && b->source == who) {
+            if (b->gate.pass(l, r, frames)) { write(*b, l, r, frames); b->beat.store(beat, std::memory_order_release); }
+            b->live.store(b->gate.active(), std::memory_order_relaxed);
+        }
+        inPush.fetch_sub(1);
     }
     // command thread: listen to the other source, with an empty ring of the same length
     bool listen(int who, int sec, double rate) {
@@ -79,16 +87,17 @@ struct Retro {
         if (sec > 0 && b && b->sec == sec && std::fabs(b->rate - rate) < 0.5) return true;
         std::unique_ptr<Buf> nb;
         if (sec > 0) {
-            nb.reset(new Buf()); nb->rate = rate; nb->sec = sec; nb->gate.rate = rate; gen++;
+            nb.reset(new Buf()); nb->rate = rate; nb->sec = sec; nb->source = from.load(); nb->gate.rate = rate;
             nb->n = (size_t)std::llround(rate * sec); nb->n = (nb->n + 127) / 128 * 128;
             try { nb->L.assign(nb->n, 0.f); nb->R.assign(nb->n, 0.f); nb->P.assign(nb->n / 128, 0.f); } catch (...) { return false; }
         }
-        cur.store(nb.get(), std::memory_order_release);
-        // the old ring goes once the device's thread is surely past it (a callback is short; 200 ms at most)
-        for (int i = 0; i < 100 && inPush.load(std::memory_order_seq_cst); i++) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        std::this_thread::sleep_for(std::chrono::milliseconds(3));
-        if (inPush.load(std::memory_order_seq_cst)) retired.push_back(std::move(own)); else retired.clear();
+        // Close entry to the old ring before waiting. A reader that saw it has already incremented
+        // inPush in the same sequentially consistent order. Only the command thread waits.
+        cur.store(nullptr);
+        while (inPush.load()) std::this_thread::sleep_for(std::chrono::microseconds(200));
         own = std::move(nb);
+        if (own) gen++;
+        cur.store(own.get());
         return true;
     }
     int sec() const { std::lock_guard<std::recursive_mutex> g(m); Buf* b = cur.load(); return b ? b->sec : 0; }

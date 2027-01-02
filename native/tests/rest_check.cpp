@@ -9,6 +9,7 @@
 //   - it never rests while the song plays, something is armed, listens, measures, is exported, sounds or shows.
 //   alrestcheck [folder for its scene file]
 #include <filesystem>
+#include <future>
 #include "../engine/thalamus/engine.cpp"
 
 static int bad = 0, good = 0;
@@ -31,6 +32,31 @@ static void block(int n, std::vector<float>* out = nullptr) {
 static void run(double sec, int n, std::vector<float>* out = nullptr) { for (long k = 0, to = std::lround(sec * SR / n); k < to; k++) block(n, out); }
 static void cmd(const std::string& l) { commandLine(l); }
 static float loudest(const std::vector<float>& x) { float m = 0; for (float v : x) m = std::max(m, std::fabs(v)); return m; }
+
+static void lineReaderHeld() {
+    using namespace std::chrono;
+    al::np::Cards cards;
+    cards.armFor(2, SR, 0, 0, .1, false);
+    std::promise<void> finished;
+    auto done = finished.get_future();
+    std::thread stop;
+    bool held = false;
+    {
+        const al::np::Cards::LineRead leader(cards);
+        {
+            const al::np::Cards::LineRead follower(cards);
+            check(leader.active && follower.active, "both output callbacks read the measurement");
+            stop = std::thread([&] { cards.disarm(); finished.set_value(); });
+            const auto until = steady_clock::now() + seconds(2);
+            while (cards.lining() && steady_clock::now() < until) std::this_thread::sleep_for(milliseconds(1));
+            held = !cards.lining() && done.wait_for(milliseconds(150)) == std::future_status::timeout;
+        }
+        held = held && done.wait_for(milliseconds(20)) == std::future_status::timeout;
+    }
+    stop.join();
+    const al::np::Cards::LineRead after(cards);
+    check(held && !after.active, "card calibration disarm waits for output callbacks held past 60 ms");
+}
 
 static void writeScene() {
     std::string notes; for (int i = 0; i < 16; i++) notes += (i ? "," : "") + std::string("{\"s\":") + std::to_string(i * 0.5) + ",\"l\":0.4,\"p\":" + std::to_string(45 + i * 5 % 24) + ",\"v\":0.9}";
@@ -93,6 +119,7 @@ static void checkOutput() {
 }
 
 int main(int argc, char** argv) {
+    lineReaderHeld();
     if (argc > 1) std::filesystem::create_directories(argv[1]);
     scenePath = std::string(argc > 1 ? argv[1] : ".") + "/rest-scene.json"; writeScene();
     thal::setSink([](const std::string&) {}, [] {});   // the answers are not read here

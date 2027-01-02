@@ -231,6 +231,7 @@ jobs:
       - name: 'The bugs other AIs claimed that proved real (native/tests/claim_check.cpp)'
         if: ${{ !cancelled() }}
         run: |
+          set -o pipefail
           build/alclaimcheck | tee out/claims.txt
           build-asan/alclaimcheck | tee out/claims-asan.txt
           build/alshutcheck | tee out/claims-shutdown.txt

@@ -102,7 +102,7 @@ private:
 class RoomEq {
 public:
     static constexpr int MOST = 32, CHANNELS = 8; static constexpr double kLatest = 100;   // bells and channels; ms
-    ~RoomEq() { delete next.exchange(nullptr); delete trash.exchange(nullptr); delete cur; if (old != &none) delete old; }
+    ~RoomEq() { delete next.exchange(nullptr); collect(); delete cur; if (old != &none) delete old; }
     // who asks for it, never the device's thread
     void set(const RoomSet& s, double rate) { std::lock_guard<std::mutex> g(m); want = s; build(rate); }
     void prepare(double rate) { std::lock_guard<std::mutex> g(m); if (rate != built && want.any()) build(rate); }   // the device runs at another rate now
@@ -112,7 +112,11 @@ public:
 
     // the device's thread. ceil: the safety ceiling as a linear level (above 1 = none: held at full scale)
     void process(float* const* x, int channels, int n, double rate, double ceil) {
-        if (!old && !trash.load(std::memory_order_acquire)) if (Chain* c = next.exchange(nullptr, std::memory_order_acq_rel)) { old = cur; cur = c; fade = 1; step = 1 / (0.02 * rate); if (!old) old = &none; }
+        if (!old && next.load(std::memory_order_relaxed)) {
+            if (Chain* c = next.exchange(nullptr, std::memory_order_acq_rel)) {
+                old = cur ? cur : &none; cur = c; fade = 1; step = 1 / (0.02 * rate);
+            }
+        }
         if ((!cur || cur->plain) && !old) return;
         channels = std::min(channels, CHANNELS); bool quiet = true;
         for (int c = 0; c < channels; c++) for (int i = 0; i < n && quiet; i++) quiet = x[c][i] == 0;
@@ -146,6 +150,7 @@ private:
     };
     struct Chain {
         double rate = 0; bool plain = true; std::vector<Channel> ch; std::unique_ptr<RoomCeiling> hold; std::unique_ptr<RoomCross> cross;
+        Chain* retired = nullptr;
         void run(float* const* x, int channels, int n, double r, float ceil) {
             if (plain || r != rate) return;                        // made for another rate: nothing rather than something wrong
             float* p[CHANNELS]; channels = std::min(channels, (int)ch.size());
@@ -156,7 +161,18 @@ private:
         void reset() { for (Channel& c : ch) c.reset(); if (hold) hold->reset(); if (cross) cross->reset(); }
         void flush() { if (cross) cross->flush(); for (Channel& c : ch) for (dsp::Biquad& b : c.q) b.flushState(); }
     };
-    void done() { if (old && old != &none) trash.store(old, std::memory_order_release); old = nullptr; fade = 0; }
+    void done() {
+        if (old && old != &none) {
+            Chain* head = trash.load(std::memory_order_relaxed);
+            // Only this thread adds to the list. The command thread can only swap the head to nullptr.
+            do { old->retired = head; } while (!trash.compare_exchange_strong(head, old, std::memory_order_release, std::memory_order_relaxed));
+        }
+        old = nullptr; fade = 0;
+    }
+    void collect() {
+        Chain* head = trash.exchange(nullptr, std::memory_order_acquire);
+        while (head) { Chain* next = head->retired; delete head; head = next; }
+    }
     void build(double rate) {
         Chain* c = new Chain; c->rate = rate; const size_t S = want.side.size(); double late = 0;
         if (want.any() && rate > 0) {
@@ -178,7 +194,7 @@ private:
             late = (double)c->hold->D + (phase ? (double)mid : 0);
         }
         built = rate; builtRate = rate; works = !c->plain; lead = late;
-        delete trash.exchange(nullptr, std::memory_order_acq_rel); delete next.exchange(c, std::memory_order_acq_rel);
+        collect(); delete next.exchange(c, std::memory_order_acq_rel);
     }
     static constexpr int PIECE = 256;
     std::mutex m; RoomSet want; double built = 0; std::atomic<double> builtRate{0}, lead{0}; std::atomic<bool> works{false}; std::atomic<Chain*> next{nullptr}, trash{nullptr};

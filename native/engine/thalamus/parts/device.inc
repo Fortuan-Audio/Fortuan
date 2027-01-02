@@ -158,6 +158,7 @@ static std::string openDevice(const Msg& m) {
     if (E.monWant.load()) { E.monPrimed = false; lowMargin(upDown(deviceBuffer(want))); }   // a bigger buffer takes more of the input at once
     if (stood) STAND.catchUp();
     if (daw) al::daw::transportHook(dawAt); else gDawRolls = false;
+    E.stream.ceiling = &NPL.outCeiling;
     E.stream.each = leaderChannel; bool ok = E.stream.start(want, render, nullptr, err);
     if (ups > 1 && (!ok || !E.stream.up.on())) {   // it does not start that way: as without upsampling
         E.stream.stop(); gUp.note = "the output did not start at the higher rate" + (err.empty() ? std::string() : " (" + err + ")") + ", so nothing is upsampled"; err.clear();

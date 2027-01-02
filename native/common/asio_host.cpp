@@ -161,9 +161,9 @@ Fmt fmtOf(ASIOSampleType t) {
     }
     return r;
 }
-void toDriver(const float* s, int n, void* d, const Fmt& f, Dither* dth) {
-    if (f.dbl) { double* o = (double*)d; for (int i = 0; i < n; i++) o[i] = outputSample(s[i]); return; }
-    writeChannel(s, n, (uint8_t*)d, f.f.bytes, f.f, dth);
+void toDriver(const float* s, int n, void* d, const Fmt& f, Dither* dth, float ceiling) {
+    if (f.dbl) { double* o = (double*)d; for (int i = 0; i < n; i++) o[i] = outputSample(s[i], ceiling); return; }
+    writeChannel(s, n, (uint8_t*)d, f.f.bytes, f.f, dth, ceiling);
 }
 void fromDriver(const void* s, int n, float* o, const Fmt& f) {
     if (f.dbl) { const double* p = (const double*)s; for (int i = 0; i < n; i++) o[i] = (float)p[i]; return; }
@@ -212,13 +212,13 @@ void block(int half, const ASIOTime* t) {
         if (ns > s->worstNs.load()) s->worstNs = ns;
         if ((uint32_t)made < s->minFrames.load()) s->minFrames = (uint32_t)made;
         if ((uint32_t)made > s->maxFrames.load()) s->maxFrames = (uint32_t)made;
-        const int c0 = outFirst(S.nOut); const ChannelFn ef = s->each.load(std::memory_order_relaxed);
+        const float ceiling = s->outputCeiling();
+        const int first = outFirst(S.nOut);
         Dither d; d.s = s->ditherState;
         for (int k = 0; k < S.nOut; k++) {
-            const float* src = ups ? s->up.out(k) : ef ? ef(s->user, k, S.nOut, n) : nullptr;
-            if (!ups && !src && k >= c0 && k < c0 + std::min(2, S.nOut)) src = ch[k - c0];
+            const OutputSource source = s->outputSource(ups, ch, k, S.nOut, n, first);
             const Fmt& f = S.fmt[(size_t)(S.nIn + k)]; void* to = S.buf[(size_t)(S.nIn + k)].buffers[half];
-            if (src) toDriver(src, n, to, f, !f.f.isFloat && f.f.bits <= 16 && (s->dither16 || ups) ? &d : nullptr);
+            if (source.samples) toDriver(source.samples, n, to, f, !f.f.isFloat && f.f.bits <= 16 && (s->dither16 || ups) ? &d : nullptr, source.ceiling(ceiling));
             else memset(to, 0, (size_t)n * (size_t)f.f.bytes);
         }
         s->ditherState = d.s;

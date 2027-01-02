@@ -699,15 +699,13 @@ bool OutputStream::start(uint32_t device, RenderFn f, void* u, std::string& err)
             if (ns > worstNs.load()) worstNs = ns;
             if (made < minFrames.load()) minFrames = made;
             if (made > maxFrames.load()) maxFrames = made;
-            // left and right on the chosen pair, the other channels silent; a card with one channel gets the left
             std::fill(buf.begin(), buf.end(), (uint8_t)0);
             dth.s = ditherState;
-            const int c0 = outFirst(p.ch);
-            const ChannelFn ef = each.load(std::memory_order_relaxed);   // every output its own sound (speaker setups)
+            const float ceiling = outputCeiling();
+            const int first = outFirst(p.ch);
             for (int k = 0; k < p.ch; k++) {
-                const float* src = ups ? up.out(k) : ef ? ef(user, k, p.ch, (int)n) : nullptr;
-                if (!ups && !src && k >= c0 && k < c0 + std::min(2, p.ch)) src = ch[k - c0];
-                if (src) writeChannel(src, (int)n, buf.data() + (size_t)k * p.f.bytes, (int)frame, sf, !p.f.isFloat && p.f.bits <= 16 && (dither16 || ups) ? &dth : nullptr);
+                const OutputSource source = outputSource(ups, ch, k, p.ch, (int)n, first);
+                if (source.samples) writeChannel(source.samples, (int)n, buf.data() + (size_t)k * p.f.bytes, (int)frame, sf, !p.f.isFloat && p.f.bits <= 16 && (dither16 || ups) ? &dth : nullptr, source.ceiling(ceiling));
             }
             ditherState = dth.s;
             bool ok = true;

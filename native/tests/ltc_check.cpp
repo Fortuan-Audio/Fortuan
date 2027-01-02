@@ -68,7 +68,7 @@ static std::vector<float> mainOut, tcOut;
 static void block(int n) {
     static std::vector<float> L(8192), R(8192); float* o[2] = {L.data(), R.data()};
     tlBlockNs = clockNs; render(nullptr, o, 2, n); tlBlockNs = 0;
-    const float* t = leaderChannel(nullptr, 2, 8, n);
+    const float* t = leaderChannel(nullptr, 2, 8, n).samples;
     mainOut.insert(mainOut.end(), o[0], o[0] + n);
     if (t) tcOut.insert(tcOut.end(), t, t + n); else tcOut.insert(tcOut.end(), (size_t)n, 0.f);
     clockNs += (int64_t)(n * 1e9 / SR);
@@ -102,7 +102,7 @@ static void engineChecks() {
         char more[160]; snprintf(more, sizeof more, "%zu frames, first number %lld, worst %.2f samples, the kick %.0f samples after 01:00:02:00", f.size(), f.empty() ? -1 : f[0].second - 90000, worst, off);
         check(f.size() >= 95 && f[0].second <= 90001 && worst < 3 && std::fabs(off) <= 64, std::string("sent: time code under the song's sound, ") + std::to_string(n) + " samples a block", more);
     }
-    check(leaderChannel(nullptr, 3, 8, 128) == nullptr, "no other output is taken");
+    check(leaderChannel(nullptr, 3, 8, 128).samples == nullptr, "no other output is taken");
     stopNow(false); for (int i = 0; i < 100; i++) block(128);
     { tcOut.clear(); for (int i = 0; i < 100; i++) block(128); float m = 0; for (float v : tcOut) m = std::max(m, std::fabs(v)); check(m == 0, "stopped: silence on that output"); }
     {   // a block that comes too late: the time code runs on
@@ -145,12 +145,58 @@ static void engineChecks() {
     LTC.follow = false; stopNow(false);
 }
 
+static void outputCeilingChecks() {
+    constexpr int channels = 6, frames = 128;
+    thal::LtcWant w; w.send = true; w.out = 2; w.levelDb = -12; thal::ltcSet(w);
+    outb::hub().make();
+    np::Listen listen;
+    listen.setCeiling(-2400);
+    OutputStream stream;
+    stream.ceiling = &listen.outCeiling;
+    stream.each = leaderChannel;
+    stream.fn = [](void*, float** out, int, int n) {
+        std::fill_n(out[0], n, .3f);
+        std::fill_n(out[1], n, 0.f);
+        LtcStamp stamp; stamp.playing = true;
+        ltcMake(&stamp, n, SR, 0);
+        auto& hub = outb::hub();
+        hub.begin(n, clockNs, SR, nullptr, 0, 0, 0, 0);
+        hub.quantum(0, n);
+        hub.use(2, n);   // outputs 5 and 6
+        for (int i = 0; i < n; i++) { hub.send(2, i, .3f, -.3f); hub.put(i, i, 1.f); }
+    };
+    float left[frames], right[frames]; float* stereo[] = {left, right};
+    const float ceiling = stream.outputCeiling();
+    auto peak = [&](int ch) {
+        const auto source = stream.outputSource(false, stereo, ch, channels, frames, 0);
+        float p = 0.f;
+        if (source.samples) for (int i = 0; i < frames; i++) p = std::max(p, std::fabs(outputSample(source.samples[i], source.ceiling(ceiling))));
+        return p;
+    };
+    stream.render(false, stereo, channels, frames);
+    check(peak(0) == ceiling, "the -24 dB listening ceiling holds the speaker feed");
+    check(peak(2) > .2f, "the -24 dB listening ceiling preserves the time code level");
+    check(peak(4) == .3f && peak(5) == .3f, "the -24 dB listening ceiling preserves both Outboard sends");
+
+    stream.up.ask(2, dsp::HqPreset::reference);
+    stream.up.begin(channels, 2 * frames);
+    if (!stream.up.on()) { check(false, "the test output upsamples"); return; }
+    stream.render(true, stereo, channels, 2 * frames - 1);
+    auto cap = [&](int ch) { return stream.outputSource(true, stereo, ch, channels, 1, 0).ceiling(ceiling); };
+    check(cap(0) == ceiling && cap(2) == 1.f && cap(4) == 1.f && cap(5) == 1.f,
+          "upsampling preserves the output ceilings for all routes");
+    const int made = stream.render(true, stereo, channels, 1);
+    check(made == 0 && cap(0) == ceiling && cap(2) == 1.f && cap(4) == 1.f && cap(5) == 1.f,
+          "a carried upsampled frame keeps its output ceilings");
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) std::filesystem::create_directories(argv[1]);
     scenePath = std::string(argc > 1 ? argv[1] : ".") + "/ltc-scene.json"; writeScene();
     thal::setSink([](const std::string&) {}, [] {});
     signalChecks();
     engineChecks();
+    outputCeilingChecks();
     printf("%d ok, %d failed\n", good, bad);
     return bad ? 1 : 0;
 }

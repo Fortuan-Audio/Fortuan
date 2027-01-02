@@ -274,11 +274,10 @@ static OSStatus ioProc(AudioObjectID, const AudioTimeStamp*, const AudioBufferLi
     s->sumNs += ns;
     if (ns > s->worstNs) s->worstNs = ns;
     if (ns > s->peakNs.load(std::memory_order_relaxed)) s->peakNs.store(ns, std::memory_order_relaxed);
-    // the device's buffers: one interleaved buffer, or one buffer per channel / stream. Left and right go to
-    // the chosen two channels (outPair), everything else is silence.
-    const UInt32 c0 = (UInt32)outFirst((int)all);   // the chosen pair of outputs
-    const ChannelFn each = s->each.load(std::memory_order_relaxed);   // every output its own sound (speaker setups)
-    auto sound = [&](UInt32 c) -> const float* { if (ups) return s->up.out((int)c); if (const float* x = each ? each(s->user, (int)c, (int)all, (int)frames) : nullptr) return x; return c >= c0 && c < c0 + 2 ? ch[c - c0] : nullptr; };
+    // The device's buffers: one interleaved buffer, or one buffer per channel / stream.
+    const float ceiling = s->outputCeiling();
+    const int first = outFirst((int)all);
+    auto sound = [&](UInt32 c) { return s->outputSource(ups, ch, (int)c, (int)all, (int)frames, first); };
     for (UInt32 i = 0; i < out->mNumberBuffers; i++) {
         AudioBuffer& b = out->mBuffers[i];
         UInt32 nch = b.mNumberChannels ? b.mNumberChannels : 1;
@@ -293,13 +292,16 @@ static OSStatus ioProc(AudioObjectID, const AudioTimeStamp*, const AudioBufferLi
             UInt32 fri = b.mDataByteSize / (UInt32)stride;
             memset(b.mData, 0, b.mDataByteSize);
             for (UInt32 c = 0; c < nch; c++, chanIndex++) {
-                if (const float* src = sound(chanIndex)) writeChannel(src, (int)(fri < frames ? fri : frames), (uint8_t*)b.mData + c * sf.bytes, stride, sf, (sf.bits <= 16 && (s->dither16 || ups)) ? &dth : nullptr);   // upsampled: never the song's own bits, so 16 bits are dithered
+                const OutputSource source = sound(chanIndex);
+                if (source.samples) writeChannel(source.samples, (int)(fri < frames ? fri : frames), (uint8_t*)b.mData + c * sf.bytes, stride, sf, (sf.bits <= 16 && (s->dither16 || ups)) ? &dth : nullptr, source.ceiling(ceiling));
             }
             s->ditherState = dth.s;
             continue;
         }
         for (UInt32 c = 0; c < nch; c++, chanIndex++) {
-            if (const float* src = sound(chanIndex)) { for (UInt32 k = 0; k < fr; k++) d[k * nch + c] = k < frames ? outputSample(src[k]) : 0.f; }
+            const OutputSource source = sound(chanIndex);
+            const float cap = source.ceiling(ceiling);
+            if (source.samples) { for (UInt32 k = 0; k < fr; k++) d[k * nch + c] = k < frames ? outputSample(source.samples[k], cap) : 0.f; }
             else for (UInt32 k = 0; k < fr; k++) d[k * nch + c] = 0.f;
         }
     }
