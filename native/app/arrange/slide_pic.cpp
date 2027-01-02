@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/ui/relief.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkPixmap.h"
@@ -58,7 +59,7 @@ bool SlidePic::draw(SkCanvas* c, const SkRect& a, float k1, SkIPoint to, bool cl
   const float ox = a.left() * k1 + m.getTranslateX(), oy = a.top() * k1 + m.getTranslateY();
   const size_t bytes = (size_t)std::max(0, want.width()) * (size_t)std::max(0, want.height()) * (size_t)std::max(4, c->imageInfo().bytesPerPixel());
   // its upper left corner on a whole pixel; its clip rounds the other two sides as `want` does
-  if (!c->getSurface() || want.isEmpty() || bytes > kMost || std::fabs(ox - std::round(ox)) > 0.02f || std::fabs(oy - std::round(oy)) > 0.02f || !m.isScaleTranslate() || m.getScaleX() != k1 || m.getScaleY() != k1) {
+  if (!surfaceOf(c) || want.isEmpty() || bytes > kMost || std::fabs(ox - std::round(ox)) > 0.02f || std::fabs(oy - std::round(oy)) > 0.02f || !m.isScaleTranslate() || m.getScaleX() != k1 || m.getScaleY() != k1) {
     all = true;
     return false;
   }
@@ -107,7 +108,7 @@ bool SlidePic::draw(SkCanvas* c, const SkRect& a, float k1, SkIPoint to, bool cl
       y += h;
     }
   };
-  SkCanvas* q = s->getCanvas();
+  const Depth q(s->getCanvas(), k1);  // with the 3D look what is drawn into the picture has its depth too
   for (const SkIRect& r : draw) {
     if (r.isEmpty()) continue;
     pieces(r, [&](const SkIRect& v, SkIPoint in) {

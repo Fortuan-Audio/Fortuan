@@ -6,6 +6,8 @@
 #include "crash/crash.h"
 #include "crash/use_log.h"
 #include "core/ui/view.h"
+
+#include "core/ui/relief.h"
 #include "core/ui/notice_heard.h"
 
 #include "core/ui/dot_filter.h"
@@ -472,7 +474,8 @@ void Window::takeSheet(SkCanvas* c, const Ctx& x) {
   fSheetTaken = fNow;
 }
 
-void Window::paintAside(SkCanvas* q, const Ctx& x, const SkIRect& px, float k, Part part, const View* at, const SkRect& r) {  // px = the picture, k = its pixels a point, r = what of it is painted
+void Window::paintAside(SkCanvas* on, const Ctx& x, const SkIRect& px, float k, Part part, const View* at, const SkRect& r) {  // px = the picture, k = its pixels a point, r = what of it is painted
+  const Depth q(on, k);
   q->translate(-(float)px.left(), -(float)px.top());
   q->scale(k, k);
   q->drawColor(fTheme.bg, SkBlendMode::kSrc);
@@ -807,6 +810,9 @@ void Window::layoutAll() {
   float down = (bell.isEmpty() ? 40 : bell.bottom()) + 8, up = fSize.height() - 12;
   const SkRect clear = noteClear ? noteClear() : SkRect::MakeEmpty();
   const bool band = noteAvoidBottom > noteAvoidTop;
+  // the windows first, so a notice knows where their buttons are (a window that has just made them anew too)
+  auto notice = [&](const Layer& l) { return std::find(fToasts.begin(), fToasts.end(), l.v.get()) != fToasts.end(); };
+  for (auto& l : fLayers) if (!notice(l)) layoutLayer(l);
   for (auto it = fToasts.rbegin(); it != fToasts.rend(); ++it)
     for (auto& l : fLayers)
       if (l.v.get() == *it) {
@@ -847,7 +853,7 @@ void Window::layoutAll() {
         if (corner) up = y - 8;
         else down = y + h + 8;
       }
-  for (auto& l : fLayers) layoutLayer(l);
+  for (auto& l : fLayers) if (notice(l)) layoutLayer(l);
 }
 
 // ---- drawing
@@ -891,7 +897,7 @@ void Window::paintTree(View* v, SkCanvas* c, const Ctx& x, const SkRect& clip) {
     if (fMat) fMat->meters.flush(c, fTheme);
     const float k = pixelScale();
     SkRect r = sheet.reads();
-    SkSurface* s = c->getSurface();
+    SkSurface* s = surfaceOf(c);
     if (s && r.intersect(SkRect::MakeWH(fSize.width(), fSize.height()))) {
       const SkIRect px = SkRect::MakeLTRB(r.left() * k, r.top() * k, r.right() * k, r.bottom() * k).roundOut();
       if (sk_sp<SkImage> img = s->makeImageSnapshot(px))
@@ -1232,7 +1238,7 @@ bool Window::keepUp(Kept& kept, const View* v, SkCanvas* c, const Ctx& x) {
     const SkPoint off = up ? up->scrollOff : SkPoint{0, 0};
     SkMatrix back;
     if (!m.invert(&back)) return false;
-    SkCanvas* q = kept.s->getCanvas();
+    const Depth q(kept.s->getCanvas(), k);
     for (const SkRect& s : kept.stale) {
       SkIRect px = SkRect::MakeLTRB(s.left() * k, s.top() * k, s.right() * k, s.bottom() * k).roundOut();
       if (!px.intersect(at)) continue;
@@ -1265,7 +1271,7 @@ void Window::paintBehind(SkCanvas* c, const Ctx& x) {
   if (!fBehind || fBehindAt.size() != px.size() || fBehind->imageInfo().colorType() != want.colorType()) fBehind = c->makeSurface(want);
   if (!fBehind) return;
   fBehindAt = px;
-  SkCanvas* q = fBehind->getCanvas();
+  const Depth q(fBehind->getCanvas(), k);
   q->save();
   q->translate(-(float)px.left(), -(float)px.top());
   q->scale(k, k);
@@ -1624,6 +1630,8 @@ void Window::draw(SkCanvas* target, int widthPx, int heightPx, float scale, doub
       }
       rects = std::move(cut);
     }
+    const Depth deep(c, k);
+    c = deep;
     for (const SkRect& r : rects) {
       area += r.width() * r.height();
       if (r.width() * r.height() > fStats.dirtyBig.width() * fStats.dirtyBig.height()) fStats.dirtyBig = r;

@@ -4,7 +4,7 @@
 // Fortuan Native: the song slides while it scrolls (arrange/timeline_slide.cpp). Two apps do the same on the test clock, one draws
 // every frame whole as before: at rest both windows are the same pixel for pixel, on the way they show the same, and it says what
 // a frame takes in each.
-//   fortuan_native_slide_test --out DIR [--song FILE] [--size normal] [--width 1280 --height 800] [--zoom 1] [--gpu 1] [--frames 60] [--parts 1] [--only zoomed]
+//   fortuan_native_slide_test --out DIR [--song FILE] [--size normal] [--width 1280 --height 800] [--zoom 1] [--gpu 1] [--frames 60] [--parts 1] [--only zoomed] [--depth 1: with the 3D look]
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -21,6 +21,7 @@
 #include "arrange/arrange.h"
 #include "bench/b1.h"
 #include "core/app_core.h"
+#include "core/ui/relief.h"
 #include "include/core/SkBitmap.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkStream.h"
@@ -84,7 +85,7 @@ int main(int argc, char** argv) {
   std::string out = "slide-out", size = "normal", song, only;
   int W = 1280, H = 800, N = 60;
   float zoom = 1;
-  bool gpu = false, byPart = false;
+  bool gpu = false, byPart = false, depth = false;
   for (int i = 1; i + 1 < argc; ++i) {
     const std::string a = argv[i], v = argv[i + 1];
     if (a == "--out") out = v;
@@ -95,6 +96,7 @@ int main(int argc, char** argv) {
     if (a == "--zoom") zoom = (float)std::atof(v.c_str());
     if (a == "--only") only = v;
     if (a == "--parts") byPart = v == "1";
+    if (a == "--depth") depth = v == "1";
     if (a == "--gpu") gpu = v == "1";
     if (a == "--frames") N = std::atoi(v.c_str());
   }
@@ -174,6 +176,8 @@ int main(int argc, char** argv) {
     check(s.app->openSong(song), "the song opens");
     s.app->showArrangement(true);
   }
+  ui::ReliefCanvas::on = depth;  // as the setting does
+  for (Side& s : side) s.app->ui().invalidateAll();
   auto settle = [&](double secs) { for (const double end = now + secs; now < end;) both(); };
   settle(8);
   auto of = [&](const ui::View* v) {  // where a part of the window lies, in pixels
