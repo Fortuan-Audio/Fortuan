@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NUI stage 15): the Generate engine (generate.h).
 #include "ai/generate.h"
+#include "song/song_key.h"
 
 #include <algorithm>
 #include <cmath>
@@ -321,23 +322,13 @@ std::vector<GNote> transform(const std::vector<GNote>& in, const std::string& w,
 }
 
 MusicKey matchKey(const std::vector<GNote>& n) {
-  static const double MAJ[12] = {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88},
-                      MIN[12] = {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
-  double h[12] = {};
-  for (auto& x : n) h[((x.p % 12) + 12) % 12] += std::min(4.0, x.l);
-  MusicKey best;
-  double bc = -2;
-  for (int r = 0; r < 12; ++r)
-    for (int m = 0; m < 2; ++m) {
-      const double* P = m ? MIN : MAJ;
-      double mp = 0, mc = 0, A = 0, B = 0, D = 0;
-      for (int i = 0; i < 12; ++i) { mp += P[i]; mc += h[(i + r) % 12]; }
-      mp /= 12; mc /= 12;
-      for (int i = 0; i < 12; ++i) { const double u = P[i] - mp, v = h[(i + r) % 12] - mc; A += u * v; B += u * u; D += v * v; }
-      const double c = A / std::sqrt(B * D > 0 ? B * D : 1);
-      if (c > bc) { bc = c; best.root = r; best.minor = m == 1; }
-    }
-  return best;
+  std::vector<std::pair<int, double>> notes;
+  for (auto& x : n) notes.push_back({x.p, x.l});
+  const song::HeardKey k = song::keyFromNotes(notes);
+  MusicKey out;
+  out.root = k.root;
+  out.minor = k.minor;
+  return out;
 }
 
 std::vector<Chord> matchChords(const std::vector<GNote>& n, int bars) {

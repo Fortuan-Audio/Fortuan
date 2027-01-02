@@ -278,18 +278,23 @@ mac:
 # The Microsoft Store package of the newest published release (unsigned .msix; the Store signs it). Builds nothing:
 # it packs the released Windows app. The Mac mini fetches the artifact, compares every file with the release and submits it.
 msix:
+  stage: deploy
+  needs: [{job: publish-windows, optional: true}]   # so the package is of the version this run just published
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
     - if: $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "tests"   # a check's run packs nothing
       when: never
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger"
+      when: always   # also when a job before it failed or was cancelled: it only packs what is already released
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"
+      when: always
   script:
     - |
       $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-      $m = Invoke-RestMethod 'https://downloads.fortuan421.com/latest/fortuan-native-manifest.json'
-      if (-not $m.win) { Write-Host 'The newest release has no Windows build yet: nothing to package'; exit 0 }
+      # the Windows list: the newest released Windows app, also while a newer version is out for other systems only
+      $m = Invoke-RestMethod 'https://github.com/Fortuan421/Fortuan/releases/download/update-lists/fortuan-native-manifest-win.json'
+      if (-not $m.win) { Write-Host 'No Windows release in the list'; exit 1 }
       if ("$($m.version)" -notmatch '^[1-9][0-9]*\.[0-9]+$' -or "$($m.build)" -notmatch '^[1-9][0-9]*$') { throw 'Unexpected release' }
       if ($m.win.url -notmatch '^https://github\.com/[^/]+/[^/]+/releases/download/([^/]+/[^/]+)$') { throw 'Unexpected address' }
       try {
