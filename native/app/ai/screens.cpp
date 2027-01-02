@@ -1079,10 +1079,17 @@ class UnmixList : public View {
   static constexpr float kRow = 25;
   std::function<void(const std::vector<int>& order)> onOrder;  // a part was dropped somewhere else
   UnmixList(std::vector<bool>& keep, std::function<void()> changed) : fKeep(keep), fChanged(std::move(changed)) {
-    height(kRow * kUnmixParts).shrink(0);
+    shrink(0);
     cursor = fn::Cursor::Point;
   }
-  void order(const std::vector<int>& o, bool move) {
+  void more() {  // the parts that start unticked as well, until the window closes
+    fMore = true;
+    for (int p = kOther + 1; p < kUnmixParts; ++p) { fY[p].to = (float)(unmixOrder().size()); fY[p].end(); }
+    order(unmixOrder(fOrder), true);
+  }
+  void order(std::vector<int> o, bool move) {
+    if (!fMore) std::erase_if(o, isMore);
+    if (o.size() != fOrder.size()) height(kRow * (float)o.size());
     fOrder = o;
     for (size_t i = 0; i < o.size(); ++i) {
       if (move) fY[o[i]].aim((float)i, 0.28);
@@ -1114,7 +1121,9 @@ class UnmixList : public View {
     for (int part : draw) {
       const bool held = fMoved && part == fDrag, on = fKeep[(size_t)part], hot = (held || (part == fHot && !fMoved)) && !busy;
       const bool now = std::count(fNow.begin(), fNow.end(), part), done = std::count(fDone.begin(), fDone.end(), part);
-      const int nr = 1 + (int)std::count_if(fOrder.begin(), std::find(fOrder.begin(), fOrder.end(), part), [&](int q) { return fKeep[(size_t)q]; });
+      const int nr = 1 + (int)std::count_if(fOrder.begin(), std::find(fOrder.begin(), fOrder.end(), part), [&](int q) { return fKeep[(size_t)q] && !isKit(q); });
+      const bool kit = isKit(part);
+      const float in = kit ? 18.f : 0.f;  // the kit stands under Drums
       const float y = held ? fHeldY : fY[part].at(x.now) * kRow, mid = y + kRow / 2;
       if (held) {
         p.setColor(x.th.panel2);
@@ -1130,14 +1139,15 @@ class UnmixList : public View {
         if (right) at -= f.measureText(s.data(), s.size(), SkTextEncoding::kUTF8);
         c->drawSimpleText(s.data(), s.size(), SkTextEncoding::kUTF8, at, mid + 4, f, p);
       };
-      if (on) text(std::to_string(nr), 20, num, x.th.mut, true);
-      ui::drawTick(c, x.th, SkRect::MakeXYWH(30, mid - 7, 14, 14), on ? 1.f : 0.f, hot);
+      if (on && !kit) text(std::to_string(nr), 20, num, x.th.mut, true);
+      ui::drawTick(c, x.th, SkRect::MakeXYWH(30 + in, mid - 7, 14, 14), on ? 1.f : 0.f, hot);
       p.setColor(SkColorSetA(m.colors[(size_t)part], on ? 0xff : 0x55));
-      c->drawCircle(57, mid, 4.5f, p);
-      text(m.stems[(size_t)part], 70, name, on ? x.th.ink : x.th.dis);
-      const std::string note = done ? "done" : now ? "working\u2026" : part == kOther ? "what is left" : on ? "" : "stays in Other";
-      if (!note.empty()) text(note, w - (part == kOther || busy ? 10 : 28), small, x.th.mut, true);
-      if (part != kOther && !busy) {  // the grip
+      c->drawCircle(57 + in, mid, 4.5f, p);
+      text(m.stems[(size_t)part], 70 + in, name, on ? x.th.ink : x.th.dis);
+      const std::string note = done ? "done" : now ? "working\u2026" : part == kOther ? "what is left" : on ? part == kDrums && kitOn() ? "without the parts below" : ""
+                               : kit && fKeep[kDrums] ? "stays in Drums" : "stays in Other";
+      if (!note.empty()) text(note, w - (part == kOther || kit || busy ? 10 : 28), small, x.th.mut, true);
+      if (part != kOther && !kit && !busy) {  // the grip
         p.setColor(hot ? x.th.ink : x.th.dis);
         for (int k = -1; k < 2; ++k) c->drawRect(SkRect::MakeXYWH(w - 20, std::floor(mid) + 3.f * (float)k, 10, 1), p);
       }
@@ -1154,13 +1164,21 @@ class UnmixList : public View {
       return true;
     }
     if (e.kind == PointerEvent::Move) {
-      if (fDrag >= 0 && fDrag != kOther && !busy && (fMoved || std::fabs(q.y() - fFrom) > 5)) {
+      if (fDrag >= 0 && fDrag != kOther && !isKit(fDrag) && !busy && (fMoved || std::fabs(q.y() - fFrom) > 5)) {
         fMoved = true;
         const int home = (int)(std::find(fWas.begin(), fWas.end(), fDrag) - fWas.begin());
-        fHeldY = std::clamp(home * kRow + q.y() - fFrom, 0.f, kRow * (kUnmixParts - 2));
-        std::vector<int> o = fWas;
-        o.erase(o.begin() + home);
-        o.insert(o.begin() + (int)std::lround(fHeldY / kRow), fDrag);
+        fHeldY = std::clamp(home * kRow + q.y() - fFrom, 0.f, kRow * (float)(fWas.size() - 2));
+        std::vector<int> rest = fWas, o;
+        std::erase_if(rest, [&](int q) { return q == fDrag || isKit(q); });
+        float best = 1e9f;
+        for (size_t at = 0; at < rest.size(); ++at) {  // Other is the last of them: in front of it at the latest
+          std::vector<int> t = rest;
+          t.insert(t.begin() + (long)at, fDrag);
+          t = unmixOrder(t);
+          if (!fMore) std::erase_if(t, isMore);
+          const float off = std::fabs((float)(std::find(t.begin(), t.end(), fDrag) - t.begin()) * kRow - fHeldY);
+          if (off < best) { best = off; o = t; }
+        }
         if (o != fOrder) order(o, true);
         invalidate();
       } else if (fDrag < 0 && part != fHot) { fHot = part; invalidate(); }
@@ -1188,8 +1206,10 @@ class UnmixList : public View {
   }
 
  private:
+  bool kitOn() const { return fKeep[kKick] || fKeep[kSnare] || fKeep[kToms]; }
   std::vector<bool>& fKeep;
   std::function<void()> fChanged;
+  bool fMore = false;
   std::vector<int> fOrder, fNow, fDone;
   ui::Glide fY[kUnmixParts];
   int fHot = -1, fDrag = -1;  // fDrag: the part under the pressed button
@@ -1222,10 +1242,16 @@ class SplitView : public Panel {
     fStems->row().gap(10).wrap();
     fUnmix = add<View>();
     fUnmix->gap(6);
-    fKeep.assign(kUnmixParts, true);
+    usualParts();
     fList = fUnmix->add<UnmixList>(fKeep, [this] { say(); });
     fList->order(unmixOrder(), false);
     fList->onOrder = [this](const std::vector<int>& o) { ownOrder(o); };
+    fMore = fUnmix->add<Button>("More: kick, snare, toms, strings, synth", [this] {
+      fMore->setHidden(true);
+      fList->more();
+      relayout();
+    });
+    fMore->tip = "Parts for songs that have them. Each is a 74 MB download once";
     View* opt = fUnmix->add<View>();
     opt->row().gap(8).alignItems(1);
     fHow = opt->add<Label>("", 2, Label::Lab);
@@ -1252,10 +1278,14 @@ class SplitView : public Panel {
     refresh();
   }
   ~SplitView() override { *fCancel = true; drop(); }
+  void usualParts() {
+    fKeep.assign(kUnmixParts, true);
+    for (int p = 0; p < kUnmixParts; ++p) if (isMore(p)) fKeep[(size_t)p] = false;
+  }
   bool folded() const { return fKey == "um" && !fParts.empty(); }
   SplitWant want() const { return {fKey, fKeep, fQuality, fOrder}; }
   void ownOrder(std::vector<int> o) {
-    std::erase(o, (int)kOther);
+    std::erase_if(o, [](int p) { return p == kOther || isKit(p); });
     if (std::is_sorted(o.begin(), o.end())) o.clear();
     fOrder = o;
     fList->order(unmixOrder(o), true);
@@ -1269,6 +1299,7 @@ class SplitView : public Panel {
     fStems->clearChildren();
     fStems->setHidden(um);
     fUnmix->setHidden(!um || folded());
+    if (um && fKeep.size() != kUnmixParts) usualParts();
     if (fKeep.size() != m->stems.size()) fKeep.assign(m->stems.size(), true);
     for (size_t i = 0; i < m->stems.size() && !um; ++i) {
       View* s = fStems->add<View>();
@@ -1346,8 +1377,12 @@ class SplitView : public Panel {
         const std::string out = A->dir + "/stems/" + U8(fs::u8path(path).stem()) + "-" + key;
         std::error_code ec;
         fs::create_directories(fs::u8path(out), ec);
-        for (size_t i = 0; i < res.stems.size(); ++i) {
-          if (res.stems[i].ch.empty()) continue;
+        std::vector<int> turn;  // Unmix: as its list shows them, the kit beside Drums
+        if (ask.key == "um") turn = unmixOrder();
+        else for (size_t i = 0; i < res.stems.size(); ++i) turn.push_back((int)i);
+        for (const int at : turn) {
+          const size_t i = (size_t)at;
+          if (i >= res.stems.size() || res.stems[i].ch.empty()) continue;
           const std::string f = out + "/" + (i < res.names.size() ? res.names[i] : "stem" + std::to_string(i)) + ".wav";
           if (writeWav(f, res.stems[i], err)) files.push_back(f);
           const StemModel* m = stemModel(key);
@@ -1569,6 +1604,7 @@ class SplitView : public Panel {
   frame::SegRow* fSeg;
   Label* fHow;
   Button* fUsual;
+  Button* fMore = nullptr;
   int fQuality = 1;
   std::vector<int> fOrder;    // own order of Unmix, empty = the usual one
   // after the split

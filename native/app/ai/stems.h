@@ -36,7 +36,7 @@ struct StemModel {
   // kara = the karaoke file's packed input and complex-mask output
   int L = 0, nfft = 2048, hop = 512, ns = 1;
   bool comp = false, kara = false;
-  bool wind = false;             // packed input like kara, a mask of the same shape
+  bool wind = false;             // an instrument of the 53: packed input like kara, a mask of the same shape for each one that is asked for
   bool fission = false;          // two graphs: one listens to a picture of the sound, the other masks the spectrogram with it
   ModelFile file2;               // fission: the second one's weights
 };
