@@ -14,6 +14,7 @@
 #include "arrange/arrange.h"
 #include "devices/catalog.h"
 #include "devices/song_link.h"
+#include "devices/track_pick.h"
 #include "frame/frame.h"
 #include "rest/analysis.h"
 #include "rest/foresight.h"
@@ -71,7 +72,25 @@ class FindingRow : public ui::Box {
     if (f.fix != Finding::None) l->add<ui::Label>("Fix: " + f.fixText, 1, ui::Label::Accent)->lines(2);
     if (f.beat >= 0 || (!f.tracks.empty() && !f.tracks[0].empty()))
       add<ui::Button>("Show me", [ap, f] { showFinding(*ap, f); })->tip = f.beat >= 0 ? "Go to " + barOf(*ap, f.beat) : "Select track";
-    if (f.fix != Finding::None) add<ui::Button>("Fix", [ap, f] { applyFix(*ap, f); })->tip = f.fixText + " (one undo step)";
+    if (f.fix == Finding::Dip && f.tracks.size() > 1) {  // a clash: three ways of making room
+      ui::Button* b = add<ui::Button>("Fix", nullptr)->drop();
+      b->tip = "Make room, three ways (one undo step)";
+      b->onClick = [ap, f, b] {
+        song::Song* S = songOf(*ap);
+        const int o = S ? S->trackIndex(f.tracks[1]) : -1;
+        if (o < 0 || !b->window()) return;
+        const std::string other = S->tracks[o].name;
+        std::vector<ui::MenuItem> items;
+        if (!dev::feeds(S->value().get("tracks"), f.tracks[0], f.tracks[1])) {  // else listening to it would close a circle
+          items.push_back({"Cut Only While " + other + " Plays", [ap, f] { applyFix(*ap, f, Dip::WhileOther); }});
+          items.push_back({"Cut Only While " + other + " Plays, Middle Only", [ap, f] { applyFix(*ap, f, Dip::WhileOtherMiddle); }});
+          for (auto& m : items) m.typed = true;  // a track's name is in them
+        }
+        items.push_back({"Cut All the Time", [ap, f] { applyFix(*ap, f); }});
+        const SkRect r = b->winRect();
+        ui::openMenu(*b->window(), std::move(items), {r.left(), r.bottom() + 2});
+      };
+    } else if (f.fix != Finding::None) add<ui::Button>("Fix", [ap, f] { applyFix(*ap, f); })->tip = f.fixText + " (one undo step)";
   }
 };
 
@@ -188,7 +207,7 @@ void showFinding(AppCore& app, const Finding& f) {
 
 namespace {
 // the track's devices with one more Pro EQ at the end, with this one band
-Value withBand(song::Song& S, int t, const dev::Band& b) {
+Value withBand(song::Song& S, int t, const dev::Band& b, const std::string& key = "") {
   Value F = S.trackValue(t).get("fx");
   std::vector<Value> xs;
   for (size_t i = 0; i < F.size(); ++i) xs.push_back(F.at(i));
@@ -196,12 +215,13 @@ Value withBand(song::Song& S, int t, const dev::Band& b) {
   if (!d) return Value();
   dev::DeviceState st = dev::DeviceState::fresh(*d, "mx" + std::to_string(S.history().seq()) + "-" + std::to_string(t));
   st.bands = {b};
-  xs.push_back(dev::fxValue(Value(), st));
+  const Value fx = dev::fxValue(Value(), st);
+  xs.push_back(key.empty() ? fx : dev::withSidechain(fx, key));
   return fm::makeArr(std::move(xs));
 }
 }  // namespace
 
-bool applyFix(AppCore& app, const Finding& f) {
+bool applyFix(AppCore& app, const Finding& f, Dip way) {
   song::Song* S = songOf(app);
   if (!S || f.fix == Finding::None || f.tracks.empty()) return false;
   const size_t before = S->history().undoSteps().size();
@@ -222,13 +242,24 @@ bool applyFix(AppCore& app, const Finding& f) {
     }
     case Finding::Width: S->setMixValue(t, "width", Value::num(f.amount)); break;
     case Finding::LowCut: { dev::Band b; b.t = "highpass"; b.f = f.hz; b.q = .7; S->setTrackDevices(t, "fx", withBand(*S, t, b), false); break; }
-    case Finding::Dip: { dev::Band b; b.t = "peaking"; b.f = f.hz; b.q = 1.4; b.g = -f.amount; S->setTrackDevices(t, "fx", withBand(*S, t, b), false); break; }
+    case Finding::Dip: {
+      dev::Band b; b.t = "peaking"; b.f = f.hz; b.q = 1.4; b.g = -f.amount;
+      std::string key;
+      if (way != Dip::Always) {  // the same depth, only while the other track is heard there
+        if (f.tracks.size() < 2 || S->trackIndex(f.tracks[1]) < 0 || dev::feeds(S->value().get("tracks"), f.tracks[0], f.tracks[1])) return false;
+        key = f.tracks[1];
+        b.g = 0; b.dyn = true; b.dr = -f.amount; b.th = f.th;
+        if (way == Dip::WhileOtherMiddle) b.pl = "m";
+      }
+      S->setTrackDevices(t, "fx", withBand(*S, t, b, key), false);
+      break;
+    }
     default: return false;
   }
   if (S->history().undoSteps().size() <= before) return false;
   S->squashSince(before, "Mix check: " + (f.fix == Finding::Fit ? std::string("fit to headroom") : name));
   app.arrangement()->edited(true);
-  app.ui().notify(f.fixText, 1);
+  app.ui().notify(way == Dip::Always || f.fix != Finding::Dip ? f.fixText : f.fixText + ", only while " + S->tracks[S->trackIndex(f.tracks[1])].name + " plays" + (way == Dip::WhileOtherMiddle ? ", middle only" : ""), 1);
   MixStore::of(app).want();
   return true;
 }

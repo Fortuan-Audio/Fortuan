@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <ctime>
 #include <vector>
 
 #include "ctl/playable.h"
@@ -72,6 +73,9 @@ class SoundCards;
 namespace clipfx { class ClipFx; class ClipDock; }
 
 class SetList;
+
+// what Save a Copy suggests: the song, date and time (local), ".421"
+std::string copyFileName(const std::string& song, std::time_t at);
 
 namespace visuals { class Wall; }
 class AppCore {
@@ -227,6 +231,7 @@ class AppCore {
   void wireAccount();
   void dropAccount();
   void accountPump();
+  std::function<void()> fCommunityPump;  // community/window.h: what the server answered there
   // the Browser's Splice tab (core/app_splice.cpp)
   struct SpliceTab;
   std::shared_ptr<SpliceTab> fSplice;

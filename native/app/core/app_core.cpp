@@ -805,6 +805,17 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fFrame->prefs.define("devices.slimChannel", frame::Json(false));  // the channel panel beside the devices is folded
   fDevices->strip()->setSlim(fFrame->prefs.flag("devices.slimChannel"));
   fDevices->strip()->onSlim = [this](bool on) { fFrame->prefs.set("devices.slimChannel", frame::Json(on)); };
+  fFrame->prefs.define("devices.closedLook", frame::Json((double)dev::FoldStrip::Details));  // the strip of the closed panel (devices/fold_strip.h)
+  fFrame->prefs.define("devices.openButton", frame::Json((double)dev::FoldStrip::Arrow));
+  fDevices->setStripLook((int)fFrame->prefs.number("devices.closedLook"), (int)fFrame->prefs.number("devices.openButton"));
+  fDevices->saveStripLook = [this](int look, int open) {
+    fFrame->prefs.set("devices.closedLook", frame::Json((double)look));
+    fFrame->prefs.set("devices.openButton", frame::Json((double)open));
+  };
+  fDevices->trackPicture = [this](SkCanvas* c, const std::string& id, const SkRect& r, SkColor col) {
+    song::Song* s = fArr->song();
+    if (const int i = s ? s->trackIndex(id) : -1; i >= 0) ui::drawTrackIcon(c, s->tracks[(size_t)i], r, col);
+  };
   fFrame->prefs.define("devices.hiddenSketches", frame::Json(std::string()));  // drawings of + Add effect that are never used (add_sketch.h)
   fDevices->setHiddenSketches(fFrame->prefs.text("devices.hiddenSketches"));
   fDevices->saveHiddenSketches = [this](const std::string& ids) { fFrame->prefs.set("devices.hiddenSketches", frame::Json(ids)); };
@@ -1002,7 +1013,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   wirePlugs(startup);
   wireAra();
   fFrame->fillAbout = [this](frame::AboutInfo& a) {
-    if (fFrame->cmds.find("ctl.pushEditor")) a.openPush = [this] { fFrame->cmds.run("ctl.pushEditor"); };
+    if (fFrame->cmds.find("push.window3d")) a.openPush = [this] { fFrame->cmds.run("push.window3d"); };
     if (a.build.empty()) {  // "Dec 22 2026" -> "22 December 2026"
       static const char* full[12] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
       const std::string d = __DATE__;

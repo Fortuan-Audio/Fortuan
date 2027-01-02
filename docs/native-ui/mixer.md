@@ -238,9 +238,10 @@ bit darker." This is the look of the Mixer's channels now; the Level meters view
   is white, its tick red. The fader's cap is **a plain line across the column** (in the accent while the channel is selected), so the
   column is the fader's groove: the level is drawn on the fader's own scale (`faderPos`, 0 dB at 0.707 of the height), so a level
   that reaches the line of 0 dB is at 0 dB. No mark of the other mix on the fader.
-- Fader designs (⚙ menu, right-click a fader, `mixer.fader`): 11, all drawn by the Console itself (`fader_looks.*`,
-  `columnSize`): Fortuan's **Column** (7, the standard), **Cap** (32) and **Lamps** (34), and one for each of eight programs
-  (38..45). Older designs that a setting still names show as the Column.
+- Fader designs (⚙ menu, right-click a fader, `mixer.fader`): 18, all drawn by the Console itself (`fader_looks.*`,
+  `columnSize`): Fortuan's ten, **Column** (7, the standard), **Cap** (32), **Lamps** (34), **Block** (33), **Zones** (35),
+  **Number Cap** (36), **Dots** (37), **Arrow Right** (25), **Slim** (28) and **Flat Cap** (31), and one for each of eight
+  programs (38..45). Older designs that a setting still names show as the Column.
 - **The orange bar** (what the channel's compressors, gates and limiters take away) stands right of the column, from the top.
 - **Selected**: the number moves onto a chip in a darker shade of the channel's colour (66 % colour, 34 % black), the key stays
   solid and keeps its size, no outline. The channel stands on an even ground of its own from top to bottom (a good half step of grey in
@@ -873,3 +874,6 @@ the buttons in the row. The route button (every look) is three strokes: plays, s
 
 Not from the programs' screens: the button colours and orders are from memory of them. The Level meters view and the Focus
 rows keep Fortuan's buttons.
+
+Ilja's pick of 2 Jan 2027 keeps seven more of the older own designs beside Column, Cap and Lamps: Arrow right, Slim, Flat cap,
+Block, Zones, Number cap and Dots (numbers 25, 28, 31, 33, 35 to 37, as before, so a saved choice shows again).

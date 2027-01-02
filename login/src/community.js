@@ -252,7 +252,7 @@ export async function route(env, req, url, ops) {
     return json({ error: 'Not found' }, 404);
   }
   if (api && m === 'GET') {
-    if (path === 'rooms') return json({ rooms: Object.entries(ROOMS).map(([id, [name]]) => ({ id, name })), owner: me.owner });
+    if (path === 'rooms') return json({ rooms: Object.entries(ROOMS).map(([id, [name]]) => ({ id, name })), owner: me.owner, me: me.id });
     if (path === 'posts') return json({ posts: await posts(env, me.id, url.searchParams.get('room')) });
     if (path === 'post') { const t = await thread(env, me.id, url.searchParams.get('id') || ''); return t ? json(t) : json({ error: 'Not found' }, 404); }
     if (path === 'music') return json({ items: await items(env, me.id, '', +url.searchParams.get('before') || 0) });

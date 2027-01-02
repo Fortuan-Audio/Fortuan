@@ -36,6 +36,8 @@ A headless test in CI that fails when a change makes things worse: samples from 
 mode (Low delay stays 4 ms), the small buffer engaging for pads, and stored sound measures (level, null against a stored render
 within a tolerance) for one voice phrase and one pad pattern. A worse number needs a reason written in the change.
 
+Built on 2 Jan 2027: `tests/live_delay_check.cpp`, what it measures is in `docs/live/delay-and-sound.md`.
+
 **J5. One shape of a performance, and kept takes teach it** (design ChatGPT Astra medium, then build; Claude checks after 2 Jan).
 One stored record per performance: notes or hits with beat, strength, timing habit (from `follow_you`), pitch curve and loudness.
 Pads write it from `perform::Deck::heard`, the voice from the Sing tracker (`instruments/sing_front.h`). A kept take (the user
