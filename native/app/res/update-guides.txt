@@ -2,6 +2,13 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== Find where sound changed
+click: Put playhead on the bars, or loop them
+click: Open Time Machine
+click: Press Find where sound changed
+listen: It picks the version and says what changed
+show: project.timeMachine
+
 == Snapshot library
 menu: Right-click a track, Freeze, Keep dials
 click: Pick a kind, then Record copy
