@@ -45,6 +45,81 @@ int main() {
         u.begin(2, 512); check("off after begin() without ask()", !u.on(), 0);
         u.ask(4, HqPreset::reference); check("ask() alone changes nothing", !u.on(), 0);
     }
+    {
+        constexpr int f = 8;
+        const auto preset = HqPreset::extreme;
+        UpStage u;
+        u.ask(f, preset);
+        u.begin(2, 777);
+        check("Extreme: active on the monitor output", u.on() && u.factor() == f, u.factor());
+        if (u.on()) {
+            al::dsp::HqUpsampler direct;
+            direct.prepare(f, preset, 777);
+            const int second = direct.tailFrames() + 2048;
+            const int frames = second + direct.tailFrames();
+            Song s;
+            s.l.resize((size_t)frames);
+            std::copy_n(noise.l.begin(), 700, s.l.begin());
+            s.l[(size_t)second] = 0.5f;
+            bool one = true;
+            long allocations = 0, engineFrames = 0;
+            const auto heard = play(u, s, 0, 2, [&] { one = !one; return one ? 1 : 777; },
+                                    (long)frames * f, &engineFrames, &allocations);
+            std::vector<float> expected(heard.size());
+            for (int at = 0; at < frames; at += 777)
+                direct.process(s.l.data() + at, expected.data() + (size_t)at * f, std::min(frames - at, 777));
+            double error = 0;
+            for (size_t i = 0; i < heard.size(); i++)
+                error = std::max(error, (double)std::fabs(heard[i] - expected[i] * u.gain()));
+            check("Extreme: irregular callbacks preserve the filtered signal and its tail", error < 1e-7, error);
+            const float peak = heard[(size_t)second * f + u.latency()];
+            check("Extreme: an impulse after a long pause resumes at the same delay", std::fabs(peak - 0.5 * u.gain()) < 2e-4, peak);
+            check("Extreme: device callbacks allocate nothing", allocations == 0, allocations);
+            check("Extreme: latency is reported in device frames", u.latency() == direct.latency() && u.latency() > 48000 * f / 2, u.latency());
+            check("Extreme: engine frame count", engineFrames == frames, engineFrames);
+        }
+        u.ask(1, preset);
+        u.begin(2, 777);
+        check("Extreme: bypass restores the native rate, unity gain and zero delay",
+              !u.on() && u.factor() == 1 && u.gain() == 1.f && u.latency() == 0, u.latency());
+    }
+    for (HqPreset p : {HqPreset::reference, HqPreset::extreme}) {
+        const std::string name = std::string(al::dsp::hqPresetInfo(p).id) + ": panic ";
+        constexpr int rate = 48000, f = 2, block = 257, fadeFrames = rate * f / 200;
+        UpStage u;
+        u.ask(f, p);
+        u.begin(2, block);
+        if (!u.on()) { check(name + "can run with upsampling", false, u.factor()); continue; }
+        float in[2][(block + f - 1) / f];
+        std::fill_n(in[0], (block + f - 1) / f, 0.5f);
+        std::fill_n(in[1], (block + f - 1) / f, -0.25f);
+        auto render = [&](int frames, bool sounding) {
+            const int n = u.need(frames);
+            u.run(frames, n, [&](int c) -> const float* { return sounding ? in[c] : nullptr; });
+        };
+        for (int i = 0; i < u.latency() + 8192; i += block - 1) render(block - 1, true);
+        render(block, true);   // one filtered frame left over
+        float prev[2] = {u.out(0)[block - 1], u.out(1)[block - 1]};
+        const float level = std::min(std::fabs(prev[0]), std::fabs(prev[1]));
+        float step = 0.f, tail = 0.f;
+        u.discardPending(rate);
+        for (int at = 0; at < fadeFrames + block;) {
+            const int frames = at == 0 ? 1 : block;
+            render(frames, at == 1);   // the first frame uses only the leftover, then the fade spans callbacks
+            for (int c = 0; c < 2; c++) {
+                const float* out = u.out(c);
+                for (int i = 0; i < frames; i++) {
+                    const float v = out[i];
+                    step = std::max(step, std::fabs(v - prev[c]));
+                    if (at + i >= fadeFrames - 1) tail = std::max(tail, std::fabs(v));
+                    prev[c] = v;
+                }
+            }
+            at += frames;
+        }
+        check(name + "keeps the sample step below 0.01 on both outputs", level > 0.1f && step < 0.01f, step);
+        check(name + "clears the old sound within 5 ms", tail == 0.f, tail);
+    }
     for (int f : {2, 4, 8}) for (HqPreset p : LIVE) {
         const std::string name = std::string(al::dsp::hqPresetInfo(p).id) + " " + std::to_string(f) + "x: ";
         const long total = 20000L * f; long eng = 0, made = 0;

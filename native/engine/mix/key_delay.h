@@ -29,9 +29,10 @@ struct KeyDelay {
     struct Result { bool ok = false; double ms = 0, lo = 0, hi = 0, insideMs = 0, level = 0; int found = 0, played = 0; std::string why; };
 
     // the command thread; the streams are open
-    void arm(double outRate, double inRate, double seconds, bool byItself, double inLateMs) {
+    void arm(double outRate, double inRate, double seconds, bool byItself, double inLateMs, double filterDelaySeconds = 0) {
         disarm();
-        oRate = outRate; iRate = inRate; self = byItself; inLate = inLateMs; pulse = chirp(oRate); heard.assign((size_t)(seconds * iRate) + 1, 0.f);
+        oRate = outRate; iRate = inRate; self = byItself; inLate = inLateMs; filterDelay = filterDelaySeconds;
+        pulse = chirp(oRate); heard.assign((size_t)((seconds + filterDelay) * iRate) + 1, 0.f);
         oPos = iPos = 0; oT0 = iT0 = INT64_MAX; lastAt = INT64_MIN / 2; offNow = -1; nKeys.store(0); finished = false;
         run.store(true);
     }
@@ -82,11 +83,11 @@ struct KeyDelay {
         std::vector<double> ms, inside; int sounds = 0;
         for (int k = 0; k < r.played; k++) {
             const double sent = ((double)(oT0 - iT0) * 1e-9 + ev[k].at / oRate) * iRate;   // about where the chirp left, in the input's frames
-            const double snd = chirpAt(sent, N); if (snd < 0) continue;
+            const double snd = chirpAt(sent + filterDelay * iRate, N); if (snd < 0) continue;
             sounds++;
             double t;
             if (self) t = (snd / iRate - (double)(ev[k].ns - iT0) * 1e-9) * 1000 - inLate;
-            else { const double key = hitBefore((int64_t)snd); if (key < 0) continue; t = (snd - key) / iRate * 1000; }
+            else { const double key = hitBefore((int64_t)(snd - filterDelay * iRate)); if (key < 0) continue; t = (snd - key) / iRate * 1000; }
             ms.push_back(t); inside.push_back((double)(ev[k].outNs - ev[k].ns) * 1e-6);
         }
         if (!sounds) { r.why = "nosound"; return r; }
@@ -140,7 +141,7 @@ private:
 public:
     std::atomic<bool> finished{false};
 private:
-    bool self = false; double oRate = 48000, iRate = 48000, inLate = 0;
+    bool self = false; double oRate = 48000, iRate = 48000, inLate = 0, filterDelay = 0;
     int64_t oPos = 0, iPos = 0, oT0 = INT64_MAX, iT0 = INT64_MAX, lastAt = 0, nsNow = 0; int offNow = -1;
     Key ev[MOST]; std::vector<float> pulse, heard;
 };

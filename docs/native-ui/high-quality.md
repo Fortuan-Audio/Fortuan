@@ -20,11 +20,15 @@ Whole-song rendering changes how some sounds come out: the engine has not been m
 
 Menu File > Export > Upsample File…, also a button in the Export window (`files/improve.cpp`). The source file is never changed, and no existing file is overwritten. Filters are the six presets of `al_hqsrc.h`; detail is `al_detail.h` (clarity, sharpen, new highs, inner detail, warmth; 100 % is the musical range, up to 300 % is for sound design). New highs are invented from what is below them, not recovered. Whole-number files are turned down if their peaks would clip.
 
-The "extreme" filter has 65,536 taps per source sample: it reaches a million taps only at 16 times the rate.
+The Extreme filter spans 65,536 samples at the lower rate, or about a million samples at 16×.
 
 ## Live upsampling to the DAC
 
 `audio.upsample` and `audio.upsampleFilter` in Settings > Audio, off by default. The engine keeps running at the song's rate; the device layer (`common/live_rate.h`) upsamples on the way out. The sound is turned down to leave room for peaks between samples: 1.5 dB with a linear-phase filter, 3 dB intermediate, 4 dB minimum phase.
+
+Choose **Extreme** for the same very long, linear-phase filter as **Render filter > Extreme** in Export. It uses a partitioned FFT on the device output, adds about 0.7 seconds at 44.1 or 48 kHz, and reports the delay in Settings > Audio. **Upsample to sound card > Off** bypasses the filter and restores the normal device rate. Export keeps its own filter setting.
+
+The DSP check measures the impulse responses of both paths. It requires less than 0.00001 dB of passband gain error through 99.96% of the source Nyquist frequency, and a stopband below −170 dB from source Nyquist up, measured before device gain and format conversion.
 
 ## Tests
 

@@ -106,9 +106,10 @@ struct RoundTrip {
     struct Result { bool ok = false; double ms = 0, spread = 0, level = 0; int found = 0; std::string why; };
 
     // the command thread; the streams are open. inCh: the input channel to listen to (-1 = all of them, added)
-    void arm(double outRate, double inRate, int inCh) {
+    void arm(double outRate, double inRate, int inCh, double filterDelaySeconds = 0) {
         disarm();
-        oRate = outRate; iRate = inRate; ch = inCh; pulse = chirp(oRate); heard.assign((size_t)(SECONDS * iRate) + 1, 0.f);
+        oRate = outRate; iRate = inRate; ch = inCh; filterDelay = filterDelaySeconds;
+        pulse = chirp(oRate); heard.assign((size_t)((SECONDS + filterDelay) * iRate) + 1, 0.f);
         oPos = iPos = 0; oT0 = iT0 = INT64_MAX; finished = false;
         run.store(true);
     }
@@ -154,7 +155,7 @@ struct RoundTrip {
         std::vector<double> ms;
         for (int c = 0; c < CLICKS; c++) {
             const double sent = oT0 * 1e-9 + at(c, oRate) / oRate;                     // the callback clock, seconds
-            const int64_t a = std::max<int64_t>(0, (int64_t)std::floor((sent - iT0 * 1e-9) * iRate)), b = std::min(N - M, a + (int64_t)(WINDOW * iRate));
+            const int64_t a = std::max<int64_t>(0, (int64_t)std::floor((sent + filterDelay - iT0 * 1e-9) * iRate)), b = std::min(N - M, a + (int64_t)(WINDOW * iRate));
             double best = 0; int64_t bi = -1; std::vector<double> q((size_t)std::max<int64_t>(0, b - a + 1));
             double e = 0; for (int64_t k = 0; k < M && a + k < N; k++) e += heard[(size_t)(a + k)] * (double)heard[(size_t)(a + k)];
             for (int64_t i = a; i <= b; i++) {
@@ -195,7 +196,7 @@ private:
 public:
     std::atomic<bool> finished{false}, cancel{false}, working{false};
 private:
-    double oRate = 48000, iRate = 48000; int ch = -1;
+    double oRate = 48000, iRate = 48000, filterDelay = 0; int ch = -1;
     int64_t oPos = 0, iPos = 0, oT0 = INT64_MAX, iT0 = INT64_MAX;
     std::vector<float> pulse, heard;
 };

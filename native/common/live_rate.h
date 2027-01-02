@@ -21,7 +21,7 @@ public:
     void ask(int factor, dsp::HqPreset p) { ask_ = factor; preset_ = p; }
     // most: the frames of the largest callback of the device
     void begin(int outs, int most) {
-        live_ = false; over = 0;
+        live_ = false; over = 0; discard_ = 0; fadeLeft_ = 0;
         if (ask_ < 2) { lines_.clear(); lines_.shrink_to_fit(); in_[0] = in_[1] = std::vector<float>(); latency_ = 0; return; }
         f_ = ask_; most_ = std::max(most, f_); have_ = taken_ = 0;
         // headroom: the steps in between rise above the samples, most with a filter that moves the phase (a loud master, measured: +0.8 dB
@@ -33,7 +33,7 @@ public:
         lines_.clear(); lines_.resize((size_t)std::min(std::max(outs, 2), (int)OUTS));
         for (Line& l : lines_) { if (!l.up.prepare(f_, preset_, rows)) { lines_.clear(); latency_ = 0; return; } l.out.assign((size_t)(rows + 1) * f_, 0.f); }
         latency_ = lines_[0].up.latency();
-        still_ = (int)dsp::HqFilter::get(preset_)->taps().size() / 2 + dsp::hq::kShort;
+        still_ = lines_[0].up.tailFrames();
         for (Line& l : lines_) l.quiet = still_;
         live_.store(true, std::memory_order_release);
     }
@@ -44,6 +44,9 @@ public:
     int latency() const { return on() ? latency_ : 0; }      // the filter's delay in frames of the device
     dsp::HqPreset preset() const { return preset_; }
     float gain() const { return on() ? gain_ : 1.f; }        // the headroom
+    void discardPending(double engineRate) {
+        discard_.store(std::max(1, (int)std::lround(engineRate * 0.005)), std::memory_order_relaxed);
+    }
     std::atomic<uint64_t> over{0};                           // samples the filter lifted over full scale, held there
 
     // ---- the device's thread, in this order, for N frames of the device (at most most())
@@ -55,16 +58,31 @@ public:
     float** input() { return ptr_; }                         // left and right of the engine
     // from(c): the n samples of output c at the engine's rate, nullptr = silence
     template <class From> void run(int N, int n, From&& from) {
-        uint64_t held = 0;
-        for (size_t c = 0; n > 0 && c < lines_.size(); c++) {
-            Line& l = lines_[c]; const float* x = from((int)c); float* o = l.out.data() + have_; const int m = n * f_;
-            bool zero = true; if (x) for (int i = 0; i < n; i++) if (x[i] != 0) { zero = false; break; }
-            if (zero && l.quiet >= still_) { std::memset(o, 0, sizeof(float) * (size_t)m); continue; }   // the filter has rung out
-            l.quiet = zero ? l.quiet + n : 0;
-            if (zero && !x) { std::memset(zeros_, 0, sizeof zeros_); for (int i = 0; i < n; i += ZEROS) l.up.process(zeros_, o + i * f_, std::min(ZEROS, n - i)); }
-            else l.up.process(x, o, n);
-            for (int i = 0; i < m; i++) { const float v = o[i] *= gain_; if (!std::isfinite(v)) o[i] = 0.f; else if (v > 1.f) { o[i] = 1.f; held++; } else if (v < -1.f) { o[i] = -1.f; held++; } }
+        const int discard = discard_.exchange(0, std::memory_order_relaxed);
+        if (discard && fadeLeft_ == 0) {
+            fadeLeft_ = discard * f_;
+            fadeStep_ = 1.f / fadeLeft_;
         }
+        // The engine's fade is upstream of the filter delay. Fade the device output, including any leftover frames.
+        const int faded = std::min(N, fadeLeft_);
+        const bool reset = faded > 0 && faded == fadeLeft_;
+        const int beforeReset = reset ? (std::max(0, faded - have_) + f_ - 1) / f_ : n;
+        uint64_t held = 0;
+        for (size_t c = 0; (n > 0 || faded > 0) && c < lines_.size(); c++) {
+            Line& l = lines_[c];
+            const float* x = n > 0 ? from((int)c) : nullptr;
+            float* o = l.out.data();
+            append(l, x, o + have_, beforeReset, held);
+            for (int i = 0; i < faded; i++) o[i] *= (fadeLeft_ - i - 1) * fadeStep_;
+            if (reset) {
+                l.up.reset();
+                l.quiet = still_;
+                const int next = have_ + beforeReset * f_;
+                std::fill(o + faded, o + next, 0.f);   // discard the rest of the last filtered input frame
+                append(l, x ? x + beforeReset : nullptr, o + next, n - beforeReset, held);
+            }
+        }
+        fadeLeft_ -= faded;
         have_ += n * f_; taken_ = N;
         if (held) over.fetch_add(held, std::memory_order_relaxed);
     }
@@ -73,8 +91,21 @@ public:
 private:
     static constexpr int ZEROS = 64;
     struct Line { dsp::HqUpsampler up; std::vector<float> out; int quiet = 0; };   // quiet: frames of silence that went in
+    void append(Line& l, const float* x, float* o, int n, uint64_t& held) {
+        if (n == 0) return;
+        const int m = n * f_;
+        bool zero = true; if (x) for (int i = 0; i < n; i++) if (x[i] != 0) { zero = false; break; }
+        if (zero && l.quiet >= still_) { std::memset(o, 0, sizeof(float) * (size_t)m); return; }   // the filter has rung out
+        l.quiet = zero ? l.quiet + n : 0;
+        if (zero && !x) { std::memset(zeros_, 0, sizeof zeros_); for (int i = 0; i < n; i += ZEROS) l.up.process(zeros_, o + i * f_, std::min(ZEROS, n - i)); }
+        else l.up.process(x, o, n);
+        for (int i = 0; i < m; i++) { const float v = o[i] *= gain_; if (!std::isfinite(v)) o[i] = 0.f; else if (v > 1.f) { o[i] = 1.f; held++; } else if (v < -1.f) { o[i] = -1.f; held++; } }
+    }
     std::atomic<bool> live_{false};
+    std::atomic<int> discard_{0};                            // fade length requested in engine frames
     int ask_ = 1, f_ = 1, most_ = 0, latency_ = 0, have_ = 0, taken_ = 0, still_ = 0;   // have_: samples in out, of which taken_ went to the device
+    int fadeLeft_ = 0;                                       // device frames still to fade
+    float fadeStep_ = 0.f;
     float gain_ = 1.f;
     dsp::HqPreset preset_ = dsp::HqPreset::reference;
     std::vector<Line> lines_; std::vector<float> in_[2]; float* ptr_[2] = {}; float zeros_[ZEROS] = {};

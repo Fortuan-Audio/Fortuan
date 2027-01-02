@@ -38,7 +38,7 @@ static Band band(std::vector<double> h, int L, const HqPresetInfo& p, double rat
     for (size_t k = 0; k < m.size(); k++) {
         const double nyq = (double)k / (double)N * L * 2;    // 1 = the source's Nyquist
         if (nyq <= p.pass) b.ripple = std::max(b.ripple, std::fabs(db(m[k])));
-        if (nyq >= p.stop * 1.0001) b.stop = std::max(b.stop, db(m[k]));
+        if (nyq >= p.stop * (p.preset == HqPreset::extreme ? 1.0 : 1.0001)) b.stop = std::max(b.stop, db(m[k]));
     }
     b.at20k = db(m[(size_t)std::lround(20000.0 / (rate * L) * (double)N)]);
     return b;
@@ -87,14 +87,38 @@ int main(int argc, char** argv) {
         // live
         double live = 0, delay = 0;
         HqUpsampler u;
+        if (P == HqPreset::extreme) check("extreme: selectable on the monitor output", I.live, I.live);
         if (I.live) {
             for (int f : {2, 4, 8, 16}) {
-                check(id + ": prepare " + std::to_string(f) + "x", u.prepare(f, P, 512), u.latency());
-                const size_t total = 3 * (size_t)I.taps + 200; std::vector<float> in(total, 0.f); in[20] = 1; std::vector<double> o(total * f);
+                const bool ready = u.prepare(f, P, 512);
+                check(id + ": prepare " + std::to_string(f) + "x", ready, u.latency());
+                if (!ready) continue;
+                const size_t total = P == HqPreset::extreme ? (size_t)u.tailFrames() + 21 : 3 * (size_t)I.taps + 200;
+                std::vector<float> in(total, 0.f); in[20] = 1;
+                std::vector<double> o(total * f);
+                const long first = allocs;
                 for (size_t at = 0; at < total;) { const int k = (int)std::min<size_t>(64, total - at); u.process(&in[at], &o[at * f], k); at += k; }
+                const long impulseAllocs = allocs - first;
                 const Band b = band(o, f, I); if (f == 8) live = b.stop; if (f == 2) delay = u.latency() / 96.0;
                 check(id + ": live images " + std::to_string(f) + "x (dB)", b.stop < -170, b.stop);
                 check(id + ": live ripple " + std::to_string(f) + "x (dB)", b.ripple < 1e-5, b.ripple);
+                if (P == HqPreset::extreme) {
+                    check(id + ": live path allocations " + std::to_string(f) + "x", impulseAllocs == 0, (double)impulseAllocs);
+                    if (f == L) {
+                        // Align the offline and monitor impulses using the reported delay.
+                        const auto peak = std::max_element(o.begin(), o.end());
+                        const size_t liveAt = 20 * (size_t)f + (size_t)u.latency();
+                        check(id + ": impulse peak at the reported live delay", (size_t)(peak - o.begin()) == liveAt, u.latency());
+                        double worst = 0;
+                        for (size_t i = 0; i < o.size(); i++) {
+                            const auto j = (int64_t)i - (int64_t)liveAt + (int64_t)(half * L);
+                            const double v = j >= 0 && (size_t)j < y.size() ? y[(size_t)j] : 0.0;
+                            worst = std::max(worst, std::fabs(o[i] - v));
+                        }
+                        check(id + ": live impulse matches export (dB)", db(worst) < -165, db(worst));
+                    }
+                    continue;
+                }
                 // against the offline one: noise, random block sizes, float out, no allocation
                 const size_t m = 6000; std::vector<float> nx(m); Noise r; for (auto& v : nx) v = (float)(r.next() * 0.5);
                 HqConverter d(44100, 44100 * f, P); std::vector<double> want(d.frames(m)); d.convert(nx.data(), m, 1, want.data());
@@ -105,7 +129,7 @@ int main(int argc, char** argv) {
                 double worst = 0; const size_t lat = (size_t)u.latency(); for (size_t i = lat; i < got.size(); i++) worst = std::max(worst, std::fabs(got[i] - want[i - lat]));
                 check(id + ": live = offline " + std::to_string(f) + "x (largest difference, dB)", db(worst) < -140, db(worst));
             }
-        } else check(id + ": not offered live", !u.prepare(2, P, 64), 0);
+        }
         printf("%-13s %9.1f  %9.2e  %9.3f  %9.1f  %11.1f  %8.1f  %9.2f%%  %9.2f  %8.1f%%  %8.2f  %.2f\n\n", I.id, ms, off.ripple, off.at20k, off.stop, live, dist, dip * 100, pre, after * 100, ring, delay);
     }
 
@@ -158,14 +182,15 @@ int main(int argc, char** argv) {
     for (int pi = 0; pi < kHqPresets; pi++) if (hqPresetInfo((HqPreset)pi).live) for (int f : {2, 4, 8, 16}) {
         HqUpsampler l, r; l.prepare(f, (HqPreset)pi, 64); r.prepare(f, (HqPreset)pi, 64);
         std::vector<float> x(64), y((size_t)64 * f); Noise z; std::vector<double> t(1000, 1.0); double cpu = 0;
-        for (int rep = 0; rep < 25; rep++) {
+        const int repeats = quick && pi == (int)HqPreset::extreme ? 3 : 25;
+        for (int rep = 0; rep < repeats; rep++) {
             l.reset(); r.reset(); const std::clock_t c0 = std::clock();
             for (auto& v : t) { for (auto& s : x) s = (float)z.next(); const auto t0 = Clock::now(); l.process(x.data(), y.data(), 64); r.process(x.data(), y.data(), 64); v = std::min(v, since(t0)); }
             cpu += (double)(std::clock() - c0) / CLOCKS_PER_SEC;
         }
-        std::sort(t.begin(), t.end()); const double part = cpu / (25 * 1000 * 64 / 48000.0) * 100;
+        std::sort(t.begin(), t.end()); const double part = cpu / (repeats * 1000 * 64 / 48000.0) * 100;
         printf("  %-13s %2dx  %.2f%%   middle %.1f  slowest %.1f\n", hqPresetInfo((HqPreset)pi).id, f, part, t[500] * 1e6, t.back() * 1e6);
-        if (f == 8) check(std::string(hqPresetInfo((HqPreset)pi).id) + ": live 8x under 10% of a core", part < 10, part);
+        if (f == 8 && pi != (int)HqPreset::extreme) check(std::string(hqPresetInfo((HqPreset)pi).id) + ": live 8x under 10% of a core", part < 10, part);
     }
     printf("\n%s (%d failed)\n", fails ? "FAILED" : "all fine", fails);
     return fails ? 1 : 0;

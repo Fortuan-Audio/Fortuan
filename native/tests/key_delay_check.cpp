@@ -9,14 +9,14 @@
 using al::np::KeyDelay;
 static int bad = 0;
 static void check(bool ok, const char* w, const KeyDelay::Result& r) { bad += !ok; printf("%s %s  (%.2f ms, %.2f to %.2f, %d of %d, %s)\n", ok ? "ok  " : "FAIL", w, r.ms, r.lo, r.hi, r.found, r.played, r.why.c_str()); }
-struct Room { double outR = 48000, inR = 48000, delayMs = 12, wayMs = 9, noise = .0005, click = .05, sound = .2, echo = 0, jitterMs = 0, bumpMs = 0; int keys = 6, buf = 128; bool self = false, voice = false; };
+struct Room { double outR = 48000, inR = 48000, delayMs = 12, wayMs = 9, noise = .0005, click = .05, sound = .2, echo = 0, jitterMs = 0, bumpMs = 0, filterDelay = 0; int keys = 6, buf = 128; bool self = false, voice = false; };
 // one clock: outputs heard wayMs after their callback, the microphone's samples handed over 7 ms late
 static KeyDelay::Result run(const Room& o) {
     static KeyDelay K; std::mt19937 g(3); std::normal_distribution<float> no(0, 1); std::uniform_real_distribution<double> un(0, 1);
     const double S = .5 + o.keys * .6 + .5; const int64_t T0 = 5000000000LL; const double late = .007;
-    K.arm(o.outR, o.inR, S, o.self, late * 1000);
+    K.arm(o.outR, o.inR, S, o.self, late * 1000, o.filterDelay);
     std::vector<double> keyAt; for (int k = 0; k < o.keys; k++) keyAt.push_back(.5 + k * .6 + un(g) * .01);
-    std::vector<float> air((size_t)((S + 1) * o.inR));
+    std::vector<float> air((size_t)((S + o.filterDelay + 1) * o.inR));
     for (float& v : air) v = (float)(o.noise * no(g));
     if (o.voice) for (size_t i = 0; i < air.size(); i++) air[i] += (float)(.03 * std::sin(2 * M_PI * 180 * i / o.inR));
     std::vector<float> L((size_t)o.buf), R(L); size_t next = 0;
@@ -27,14 +27,14 @@ static KeyDelay::Result run(const Room& o) {
         }
         K.out(L.data(), R.data(), o.buf, T0 + (int64_t)(t * 1e9));
         for (int i = 0; i < o.buf; i++) if (L[i] != 0) for (int e = 0; e < (o.echo > 0 ? 2 : 1); e++) {   // into the air, a straight line between samples
-            const double p = (t + i / o.outR + o.wayMs * 1e-3 + e * .004) * o.inR; const size_t a = (size_t)p; const double f = p - a, v = L[i] / .35 * o.sound * (e ? o.echo : 1) * o.inR / o.outR;
+            const double p = (t + i / o.outR + o.wayMs * 1e-3 + o.filterDelay + e * .004) * o.inR; const size_t a = (size_t)p; const double f = p - a, v = L[i] / .35 * o.sound * (e ? o.echo : 1) * o.inR / o.outR;
             if (a + 1 < air.size()) { air[a] += (float)(v * (1 - f)); air[a + 1] += (float)(v * f); }
         }
     }
     if (!o.self) for (double k : keyAt) for (int e = o.bumpMs > 0 ? 0 : 1; e < 2; e++) {   // a finger that lands (soft), then the key's hit
         const size_t a = (size_t)((k - (e ? 0 : o.bumpMs * 1e-3)) * o.inR); for (size_t i = 0; i < (size_t)(.004 * o.inR); i++) air[a + i] += (float)((e ? 1 : .12) * o.click * no(g) * std::exp(-(double)i / (.0012 * o.inR)));
     }
-    for (size_t i = 0; i + 256 <= (size_t)(S * o.inR) + 256; i += 256) { const float* x[1] = {air.data() + i}; K.in(x, 1, 256, T0 + (int64_t)((i / o.inR + late) * 1e9)); }
+    for (size_t i = 0; i + 256 <= (size_t)((S + o.filterDelay) * o.inR) + 256; i += 256) { const float* x[1] = {air.data() + i}; K.in(x, 1, 256, T0 + (int64_t)((i / o.inR + late) * 1e9)); }
     K.disarm(); return K.measure();
 }
 int main() {
@@ -46,6 +46,11 @@ int main() {
     { Room o; o.voice = true; o.noise = .002; const auto r = run(o); check(near(r, 12, .8), "a low hum and noise", r); }
     { Room o; o.jitterMs = 2; o.delayMs = 15; const auto r = run(o); check(near(r, 15, .7) && r.hi - r.lo > 3, "uneven keys: the middle, and how far apart", r); }
     { Room o; o.self = true; o.delayMs = 11; const auto r = run(o); check(near(r, 11, .3) && r.found == 6, "by itself, through a cable", r); }
+    for (bool self : {false, true}) {
+        Room o; o.self = self; o.filterDelay = .72;
+        const auto r = run(o);
+        check(near(r, 732, .6) && r.found == 6, self ? "long filter through a cable" : "long filter, with the key heard by the microphone", r);
+    }
     { Room o; o.click = 0; const auto r = run(o); check(!r.ok && r.why == "nohits", "keys that cannot be heard are said so", r); }
     { Room o; o.sound = 0; const auto r = run(o); check(!r.ok && r.why == "nosound", "a sound that cannot be heard too", r); }
     { Room o; o.sound = o.click = o.noise = 0; const auto r = run(o); check(!r.ok && r.why == "silent", "a silent microphone", r); }

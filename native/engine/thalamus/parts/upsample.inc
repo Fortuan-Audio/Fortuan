@@ -3,7 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // 421Thalamus (libthalamus), part of thalamus/engine.cpp: included there in order, not compiled alone.
 // Upsampling of the live output (Settings > Audio, 29 Dec 2026): 'open' takes "upsample" (0 off, 2, 4, 8, or -1 = the highest up to 8
-// that the card takes) and "upsampleFilter" (reference, apodizing, intermediate, minimum, gentle). "rate" stays the ENGINE's rate: the
+// that the card takes) and "upsampleFilter" (see dsp/al_hqsrc.h). "rate" stays the ENGINE's rate: the
 // song, the meters and every number of frames the engine says or takes are at that rate, and the card is opened at a multiple of it.
 // The filters sit in the streams (common/live_rate.h); this file chooses the factor, sets the card's rate and buffer and puts both back
 // when upsampling ends, the output is closed or another one opens. Without "upsample" nothing here runs.
@@ -39,7 +39,10 @@ static void inAsk() { E.input.down.ask(upF(), E.rate.load()); }   // before ever
 static bool upWish(const Msg& m, int& want, al::dsp::HqPreset& p, std::string& bad) {
     const double w = m.num("upsample", 0); const std::string f = m.str("upsampleFilter"); p = al::dsp::HqPreset::reference; want = 0;
     if (w != 0 && w != 2 && w != 4 && w != 8 && w != -1) { bad = "upsample is 0, 2, 4, 8 or -1 (the highest)"; return false; }
-    if (!f.empty() && (!al::dsp::hqPresetById(f, p) || !al::dsp::hqPresetInfo(p).live)) { bad = "upsampleFilter is reference, apodizing, intermediate, minimum or gentle"; return false; }
+    if (!f.empty() && (!al::dsp::hqPresetById(f, p) || !al::dsp::hqPresetInfo(p).live)) {
+        bad = "Unknown output upsampling filter: " + f;
+        return false;
+    }
     want = (int)w; return true;
 }
 static bool upCan(const DeviceInfo& d, double r) {

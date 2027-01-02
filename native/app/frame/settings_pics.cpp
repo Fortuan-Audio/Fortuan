@@ -379,6 +379,7 @@ const std::map<std::string, Entry>& table() {
       {"audio.upsample=8", {"8 × the rate", [](const P& p) { steps(p, 8); }}},
       {"audio.upsample=max", {"Highest it takes", [](const P& p) { p.wave(-18, 18, 0, 9, 1, p.acc, 1.8f); }}},
       {"audio.upsampleFilter=reference", {"Reference", [](const P& p) { click(p, 7.0f, 7.0f); }}},
+      {"audio.upsampleFilter=extreme", {"Extreme", [](const P& p) { click(p, 11.0f, 11.0f); }}},
       {"audio.upsampleFilter=apodizing", {"Apodizing", [](const P& p) { click(p, 4.5f, 4.5f); }}},
       {"audio.upsampleFilter=intermediate", {"Intermediate phase", [](const P& p) { click(p, 2.0f, 10.0f); }}},
       {"audio.upsampleFilter=minimum", {"Minimum phase", [](const P& p) { click(p, 0.0f, 11.0f); }}},

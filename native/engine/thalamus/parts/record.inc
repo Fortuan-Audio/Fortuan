@@ -347,6 +347,10 @@ static std::string inputCmd(const Msg& m) {
     const std::string warn = "";
     return "\"ok\":true,\"on\":true,\"device\":" + jstr(d.name) + ",\"uid\":" + jstr(d.uid) + ",\"channels\":" + std::to_string(E.input.channels) + ",\"rate\":" + jnum(E.input.rate) + ",\"latencyFrames\":" + std::to_string(E.input.latencyFrames) + ",\"warning\":" + jstr(warn);
 }
+// Extreme can delay a click past the next one. Tune the search by the known filter delay; shorter presets fit the usual window.
+static double measurementFilterDelay() {
+    return E.stream.up.preset() == al::dsp::HqPreset::extreme ? gUp.ms.load() * 0.001 : 0;
+}
 // {"cmd":"roundtrip"[,"uid":input][,"ch":0..]}: the way from the output back into the input, measured with six clicks (3 s).
 // {"ev":"roundtrip","ok":b,"ms":total,"deviceMs":what the two devices report,"extraMs":the rest: what a take would land late by}
 static std::string tripCmd(const Msg& m) {
@@ -360,13 +364,15 @@ static std::string tripCmd(const Msg& m) {
     if (opened) { Msg on; on.v["on"] = "true"; if (m.has("uid")) on.v["uid"] = m.str("uid"); const std::string r = inputCmd(on); if (r.compare(0, 9, "\"ok\":true") != 0) return r; }
     const DeviceInfo d = outInfo(); const double outR = E.rate.load(), inR = E.input.rate;
     const double dev = d.way() / outR * 1000 + E.input.latencyFrames / inR * 1000;
+    const double filterDelay = measurementFilterDelay();
     const int ch = m.has("ch") ? (int)m.num("ch", -1) : -1;
     NPX.cancel = false; NPX.working = true;
-    gTripThread = std::thread([opened, dev, outR, inR, ch] {
+    gTripThread = std::thread([opened, dev, outR, inR, ch, filterDelay] {
         auto rest = [](int ms) { for (int k = 0; k < ms / 10 && !NPX.cancel.load(); k++) std::this_thread::sleep_for(std::chrono::milliseconds(10)); };
-        rest(150);   // the song has faded out
-        NPX.arm(outR, inR, ch);
-        for (int k = 0; k < 500 && !NPX.done() && !NPX.cancel.load(); k++) rest(10);
+        rest(150 + (int)std::ceil(filterDelay * 1000));   // the song's fade has reached the output
+        NPX.arm(outR, inR, ch, filterDelay);
+        const int timeout = 500 + (int)std::ceil(filterDelay * 100);
+        for (int k = 0; k < timeout && !NPX.done() && !NPX.cancel.load(); k++) rest(10);
         NPX.disarm();
         if (!NPX.cancel.load()) {
             const al::np::RoundTrip::Result r = NPX.measure();
@@ -381,7 +387,7 @@ static std::string tripCmd(const Msg& m) {
         }
         NPX.working = false;
     });
-    return "\"ok\":true,\"seconds\":" + jnum(al::np::RoundTrip::SECONDS);
+    return "\"ok\":true,\"seconds\":" + jnum(al::np::RoundTrip::SECONDS + filterDelay);
 }
 // {"cmd":"keydelay"[,"uid":input][,"n":track: the engine plays the notes itself, through a cable or a microphone][,"stop":true]}: key_delay.h.
 // {"ev":"keydelay","keys":n,"of":6} for each key heard, then {"ev":"keydelay","ok":b,"ms":the middle,"lo","hi","found","played",
@@ -400,20 +406,21 @@ static std::string keyDelayCmd(const Msg& m) {
     if (opened) { Msg on; on.v["on"] = "true"; if (m.has("uid")) on.v["uid"] = m.str("uid"); const std::string r = inputCmd(on); if (r.compare(0, 9, "\"ok\":true") != 0) return r; }
     latencyFresh();
     const double outR = E.rate.load(), inR = E.input.rate, card = E.outLat.load() / outR * 1000, late = inLate() / inR * 1000, secs = self.empty() ? 25 : 5;
+    const double filterDelay = measurementFilterDelay();
     NPX.cancel = false; NPX.working = true;
-    gTripThread = std::thread([opened, self, outR, inR, card, late, secs] {
+    gTripThread = std::thread([opened, self, outR, inR, card, late, secs, filterDelay] {
         auto rest = [](int ms) { for (int k = 0; k < ms / 10 && !NPX.cancel.load(); k++) std::this_thread::sleep_for(std::chrono::milliseconds(10)); };
-        rest(150);   // the song has faded out
-        KEYD.arm(outR, inR, secs, !self.empty(), late);
+        rest(150 + (int)std::ceil(filterDelay * 1000));   // the song's fade has reached the output
+        KEYD.arm(outR, inR, secs, !self.empty(), late, filterDelay);
         int said = 0, k = 0; uint32_t rnd = 2463534242u;
-        for (int t = 0; t < (int)(secs * 100) + 200 && !KEYD.done() && !NPX.cancel.load(); t++) {
+        for (int t = 0; t < (int)((secs + filterDelay) * 100) + 200 && !KEYD.done() && !NPX.cancel.load(); t++) {
             if (!self.empty() && t >= 30 && (t - 30) % 45 == 0 && k < 8) {   // at any moment of a block, as a player's
                 rnd ^= rnd << 13; rnd ^= rnd >> 17; rnd ^= rnd << 5; std::this_thread::sleep_for(std::chrono::microseconds(rnd % 12000));
                 pushLive(self, LV_ON, 60, .8f); rest(20); pushLive(self, LV_OFF, 60, 0); k++;
             }
             rest(10);
             const int now = KEYD.keys(); if (now != said) { said = now; if (self.empty()) say("{\"ev\":\"keydelay\",\"keys\":" + std::to_string(std::min(now, al::np::KeyDelay::KEYS)) + ",\"of\":" + std::to_string(al::np::KeyDelay::KEYS) + "}"); }
-            if (said >= (self.empty() ? al::np::KeyDelay::KEYS : 8)) { rest(500); break; }   // the last one still comes in
+            if (said >= (self.empty() ? al::np::KeyDelay::KEYS : 8)) { rest(500 + (int)std::ceil(filterDelay * 1000)); break; }   // the last one still comes in
         }
         KEYD.disarm();
         if (!NPX.cancel.load()) {
@@ -428,7 +435,7 @@ static std::string keyDelayCmd(const Msg& m) {
         }
         NPX.working = false;
     });
-    return "\"ok\":true,\"seconds\":" + jnum(secs) + ",\"keys\":" + std::to_string(al::np::KeyDelay::KEYS);
+    return "\"ok\":true,\"seconds\":" + jnum(secs + filterDelay) + ",\"keys\":" + std::to_string(al::np::KeyDelay::KEYS);
 }
 // {"cmd":"outboard","id":the device's name[,"synth":true: the instrument, id its track's]}: the way through the hardware of this Outboard, measured in the device itself with six chirps
 // (3 s). The answer comes when it is done: "ms", or "error" ("silent": nothing came back; "lost": something else did; "busy")

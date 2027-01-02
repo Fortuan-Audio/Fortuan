@@ -8,7 +8,7 @@
 // How: every filter is one row of taps at twice the lower of the two rates, worked out in double precision
 // (Kaiser-windowed sinc; minimum and intermediate phase through the cepstrum). A file is converted block by block in the
 // frequency domain, the ratio exact; odd ratios go through 4x and a short interpolator. The live path runs the same taps
-// directly (no blocks, so no CPU spikes and no delay but the filter's own), then a short wide interpolator from 2x up.
+// directly for short filters or by partitioned convolution for Extreme, then a short wide interpolator from 2x up.
 // All sums are double. No clipping here: a filter can lift peaks above full scale (about 1 dB in loud masters), so leave
 // room or limit afterwards.
 #pragma once
@@ -27,6 +27,7 @@
 #include <vector>
 #include "al_dsp_base.h"
 #include "al_fft.h"
+#include "al_long_fir.h"
 
 namespace al {
 namespace dsp {
@@ -45,7 +46,7 @@ constexpr int kHqPresets = 6;
 inline const HqPresetInfo& hqPresetInfo(HqPreset p) {
     static const HqPresetInfo t[kHqPresets] = {
         {HqPreset::reference, "reference", "Reference", "Best for every song: flat and clean. Safe choice.", true, 512, 0.95, 1.0, 185, 0},
-        {HqPreset::extreme, "extreme", "Extreme", "Best for a last master to keep. Sharpest, slow, files only.", false, 65536, 0.9996, 1.0, 185, 0},
+        {HqPreset::extreme, "extreme", "Extreme", "Sharpest filter. Very long and slow.", true, 65536, 0.9996, 1.0, 185, 0},
         {HqPreset::apodizing, "apodizing", "Apodizing", "Best for CD-rate recordings: softens ringing left by converters.", true, 264, 0.88, 0.975, 185, 0},
         {HqPreset::minimum, "minimum", "Minimum phase", "Best for drums: no ringing before a hit.", true, 384, 0.93, 1.0, 185, 1},
         {HqPreset::intermediate, "intermediate", "Intermediate phase", "Best for acoustic music: little ringing before a hit.", true, 448, 0.92, 1.0, 185, 0.4},
@@ -295,33 +296,49 @@ private:
 // The live output, one per channel. Only prepare() allocates.
 class HqUpsampler {
 public:
-    // factor 2, 4, 8 or 16; false (and process() gives silence) for another factor or a preset that is for files only
+    // factor 2, 4, 8 or 16. Returns false for an unsupported factor, preset or block size.
     bool prepare(int factor, HqPreset preset, int maxBlockIn) {
         factor_ = 0; latency_ = 0;
         if ((factor != 2 && factor != 4 && factor != 8 && factor != 16) || !hqPresetInfo(preset).live || maxBlockIn < 1) return false;
         if (!filter_ || filter_->info().preset != preset) filter_ = HqFilter::get(preset);
         const auto& h = filter_->taps(); T_ = (int)h.size() / 2; up_ = factor / 2;
-        a_.resize((size_t)T_); b_.resize((size_t)T_);
-        for (int k = 0; k < T_; k++) { a_[(size_t)(T_ - 1 - k)] = h[(size_t)(2 * k)]; b_[(size_t)(T_ - 1 - k)] = h[(size_t)(2 * k + 1)]; }   // oldest sample first
+        if (preset == HqPreset::extreme) {
+            static const auto kernel = std::make_shared<const hq::LongFir2x::Kernel>(h);
+            longFir_ = std::make_unique<hq::LongFir2x>(kernel);
+            a_.clear(); b_.clear(); x_.clear();
+        } else {
+            longFir_.reset();
+            a_.resize((size_t)T_); b_.resize((size_t)T_);
+            for (int k = 0; k < T_; k++) { a_[(size_t)(T_ - 1 - k)] = h[(size_t)(2 * k)]; b_[(size_t)(T_ - 1 - k)] = h[(size_t)(2 * k + 1)]; }   // oldest sample first
+            x_.resize((size_t)2 * T_);
+        }
         rows_.resize((size_t)up_ * hq::kShort);
         const hq::ShortKernel sk; for (int p = 0; p < up_; p++) sk.row((double)p / up_, &rows_[(size_t)p * hq::kShort]);
-        x_.assign((size_t)2 * T_, 0.0); std::memset(u_, 0, sizeof u_); xAt_ = uAt_ = 0;
-        latency_ = (filter_->centre() + (up_ > 1 ? hq::kShort / 2 : 0)) * up_;
+        reset();
+        latency_ = (filter_->centre() + blockDelay() + (up_ > 1 ? hq::kShort / 2 : 0)) * up_;
         factor_ = factor;
         return true;
     }
     int factor() const { return factor_; }
     int latency() const { return latency_; }                 // output samples, the same for every block size
-    void reset() { std::fill(x_.begin(), x_.end(), 0.0); std::memset(u_, 0, sizeof u_); xAt_ = uAt_ = 0; }
+    int tailFrames() const { return T_ + blockDelay() / 2 + hq::kShort; }  // at the input rate
+    void reset() {
+        if (longFir_) longFir_->reset();
+        std::fill(x_.begin(), x_.end(), 0.0); std::memset(u_, 0, sizeof u_); xAt_ = uAt_ = 0;
+    }
     // n input samples (1 to maxBlockIn) to n * factor output samples; in and out must not overlap. Out is float or double.
     template <class Out> void process(const float* in, Out* out, int n) {
         if (!factor_) return;
         const int T = T_, up = up_;
         for (int i = 0; i < n; i++) {
-            // each history is kept twice, one after the other, so the last T samples always lie in one piece
-            const double v = in[i]; x_[(size_t)xAt_] = x_[(size_t)(xAt_ + T)] = v;
-            if (++xAt_ == T) xAt_ = 0;
-            double y[2]; hq::dot2(x_.data() + xAt_, a_.data(), b_.data(), T, y[0], y[1]);
+            double y[2];
+            if (longFir_) longFir_->process(in[i], y);
+            else {
+                // each history is kept twice so the last T samples always lie in one piece
+                const double v = in[i]; x_[(size_t)xAt_] = x_[(size_t)(xAt_ + T)] = v;
+                if (++xAt_ == T) xAt_ = 0;
+                hq::dot2(x_.data() + xAt_, a_.data(), b_.data(), T, y[0], y[1]);
+            }
             if (up == 1) { out[0] = (Out)y[0]; out[1] = (Out)y[1]; out += 2; continue; }
             for (double w : y) {
                 u_[uAt_] = u_[uAt_ + hq::kShort] = w; uAt_ = (uAt_ + 1) & (hq::kShort - 1);
@@ -333,7 +350,9 @@ public:
     }
 
 private:
+    int blockDelay() const { return longFir_ ? hq::LongFir2x::delay() : 0; }  // samples at 2x
     std::shared_ptr<const HqFilter> filter_;
+    std::unique_ptr<hq::LongFir2x> longFir_;
     int factor_ = 0, up_ = 1, T_ = 0, latency_ = 0, xAt_ = 0, uAt_ = 0;
     std::vector<double> a_, b_, rows_, x_;
     double u_[2 * hq::kShort] = {};

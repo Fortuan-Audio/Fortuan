@@ -472,7 +472,7 @@ class ThalEngine : public Engine {
     }
     return fSongBeat = b;
   }
-  double late() override { return fParts && liveNow().on ? 0 : std::min(thal::position().late, kLateMost); }
+  double late() override { return fParts && liveNow().on ? 0 : thal::position().late; }
   double heardBeat(double age, int* pass) override {
     const long long now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     countPass(thal::position());
@@ -1124,9 +1124,8 @@ class ThalEngine : public Engine {
   }
   // one measurement of the engine (its meter thread, about 60 a second): kept until the UI looks (meters())
   // The levels, spectra and scopes are measured when the engine makes the sound: they wait until the ear hears it, with the playhead
-  static constexpr double kLateMost = 0.5;
   void meterIn(thal::MeterFrame& f) {
-    const double late = std::min(thal::position().late, kLateMost);
+    const double late = thal::position().late;
     std::lock_guard<std::mutex> g(fLateM);
     if (late < 0.008 && fLate.empty()) { meterFrame(f); return; }  // less than half a picture: not worth a copy
     fLate.push_back({std::chrono::steady_clock::now() + std::chrono::microseconds((int64_t)((late - 0.004) * 1e6)), std::move(f)});
@@ -1135,7 +1134,7 @@ class ThalEngine : public Engine {
   }
   void metersDue() { std::lock_guard<std::mutex> g(fLateM); takeDue(); }
   void takeDue() {  // under fLateM
-    for (const auto now = std::chrono::steady_clock::now(); !fLate.empty() && (fLate.front().first <= now || fLate.size() > 64); fLate.pop_front()) meterFrame(fLate.front().second);
+    for (const auto now = std::chrono::steady_clock::now(); !fLate.empty() && fLate.front().first <= now; fLate.pop_front()) meterFrame(fLate.front().second);
   }
   std::mutex fLateM;  // before fM
   std::deque<std::pair<std::chrono::steady_clock::time_point, thal::MeterFrame>> fLate;

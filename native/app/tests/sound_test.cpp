@@ -769,7 +769,38 @@ int main(int argc, char** argv) {
     check(runs(1, 96000, 96000) && hint("Off for now: "), "Upsampling: a card that takes no more plays as without it: " + live["audio.upsample"].hint());
     P.set("audio.output", Json("al-null-1"));
     P.set("audio.sampleRate", Json("44100"));
+    P.set("audio.upsampleFilter", Json("extreme"));
+    P.set("audio.upsample", Json("2"));
+    check(runs(2, 88200, 44100) && songRate() == 44100 && up("ms") > 700 && up("ms") < 750,
+          "Extreme upsampling: the setting opens the card at 2x and reports the long filter's delay");
+    const double filterMs = up("ms");
+    check(A->engine().late() * 1000 >= filterMs - 1 && filterMs > 700,
+          "Extreme upsampling: the playhead waits for the full output delay");
+    r.app->sound()->measure();
+    const bool measured = r.until(8, [&] { return !r.app->sound()->measuring(); });
+    const std::string trip = live["audio.measure"].hint(), prefix = "Out and back in: ";
+    const double tripMs = trip.rfind(prefix, 0) == 0 ? std::atof(trip.c_str() + prefix.size()) : 0;
+    check(measured && std::fabs(tripMs - filterMs - 10) < 20,
+          "Extreme upsampling: round-trip measurement includes the filter delay: " + trip);
+
+    const Json input = r.ask("{\"cmd\":\"input\",\"on\":true,\"uid\":\"al-null-1\"}");
+    check(input.find("ok") && input.find("ok")->boolean(), "Extreme upsampling: the loopback input opens");
+    auto inputPeak = [&] { return r.ask("{\"cmd\":\"status\"}").getNum("inPeak", -1); };
+    std::vector<float> preview(26460);
+    for (size_t i = 0; i < preview.size(); ++i)
+      preview[i] = 0.2f * std::sin(6.283185307179586 * 440 * i / 44100);
+    A->engine().playPreview(preview, preview, 44100, 1);
+    check(r.until(3, [&] { return inputPeak() > 0.02; }), "Extreme upsampling: the loopback hears the buffered preview");
+    r.app->frame().cmds.run("audio.panic");
+    r.run(0.12);
+    inputPeak();   // the input peak still holds the samples from before panic
+    r.run(0.10);
+    const double afterPanic = inputPeak();
+    check(afterPanic >= 0 && afterPanic < 0.002, "Extreme upsampling: Stop all sound discards the buffered preview");
+    r.ask("{\"cmd\":\"input\",\"on\":false}");
+
     P.set("audio.upsample", Json("off"));
+    check(runs(1, 44100, 44100) && up("ms") == 0, "Extreme upsampling: Off bypasses the long filter");
     P.reset("audio.upsampleFilter");
     check(runs(1, 44100, 44100) && live["audio.upsample"].hint() == row, "Upsampling off: the card is back at the engine's rate");
     r.run(1);
