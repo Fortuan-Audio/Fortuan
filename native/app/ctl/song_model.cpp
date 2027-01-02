@@ -369,7 +369,10 @@ void SongModel::setKey(int root, const std::string& s) {
   fRoot = (root % 12 + 12) % 12;
   for (size_t i = 0; i < pr::scales().size(); ++i)
     if (low(pr::scales()[i].name) == s) fScale = (int)i;
-  if (ui::PianoRoll* r = fArr.pianoRoll()) r->setKey(fRoot, fScale);
+  if (ui::PianoRoll* r = fArr.pianoRoll()) {
+    r->setKey(fRoot, fScale);
+    r->keyPicked();  // the song's key too: before this the next edit of the song took the Push's choice back
+  }
 }
 
 bool SongModel::playing() { return fArr.playing(); }

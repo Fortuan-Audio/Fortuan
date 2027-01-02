@@ -286,6 +286,37 @@ void skillsTest(const std::string& dir, const std::string& out) {
     check(text(p("trans", "bl")) == "true" && p("clip", "os").str() == "4x" && text(p("limit", "tp")) == "true" && p("deess", "mode").str() == "split", "an effect added by the assistant works as a new one does");
   }
 
+  {  // "more of this": what sets the marked part apart is offered to carry on by itself
+    Edit e(start);
+    const int t = e.addInstrument("pad", "Riser");
+    e.addClip(t, 16, 8, "Riser", hits({0}, 2, 57, 2));
+    s->restore(e.build(), "Riser");
+    const std::string id = s->tracks[(size_t)t].id, pid = "t:" + id + ":vol";
+    fm::Value lane;
+    std::string err;
+    fm::json::read(("{\"" + pid + "\":[{\"b\":16,\"v\":0.2},{\"b\":24,\"v\":0.8},{\"b\":24.001,\"v\":0.2}]}").c_str(), lane, err);
+    Edit w(s->value());
+    w.setTop("pauto", lane);
+    s->restore(w.build(), "Riser volume");
+    r.app->arrangement()->edited(true);
+    const auto marked = ai->bridge.markedRange;
+    ai->bridge.markedRange = [t, pid](song::RangeSel& sel) { sel = {16, 24, {t}, {pid}}; return true; };
+    const std::string before = text(root());
+    const std::string said = ask("more of this");
+    check(said.find("Riser comes in") != std::string::npos && said.find("1 knob moves") != std::string::npos && said.find("Carry Riser") != std::string::npos, "more of this says what stands out: " + said);
+    auto last = [&] {
+      double end = 0;
+      for (const song::Clip& c : s->tracks[(size_t)t].clips) end = std::max(end, c.start + c.len);
+      return end;
+    };
+    check(std::fabs(last() - 32) < 1e-6, "A repeats the marked part once");
+    ask("hear B");
+    check(last() > 32 + 1e-6, "B carries the track that stands out on, without adding time");
+    ai->bridge.markedRange = marked;
+    while (text(root()) != before && r.app->arrangement()->undo()) {}
+    reset();
+  }
+
   {  // one song key everywhere: what was chosen wins over what the notes suggest
     const std::string guessed = ask("What key is this?");
     fm::Value k;

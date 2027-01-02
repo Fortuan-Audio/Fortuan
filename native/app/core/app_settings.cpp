@@ -570,6 +570,7 @@ void AppCore::wireSettings() {
     fArr->songOverview()->byZoom = p.flag("arrange.overview");
     fArr->setGridAfter(p.text("arrange.gridAfter"));
     fArr->setLiveOptions(p.flag("live.zoom"), p.flag("live.lowLatency"));
+    fArr->playGoes().on = p.flag("live.playGoes");
     fArr->setLiveDials(p.flag("live.clipDials"));
     fArr->setLiveLook({p.text("live.edge"), p.flag("live.edgeThick"), p.flag("live.bigParts"), p.flag("live.stepBack"), p.flag("live.beat"),
                        p.flag("live.countdown"), p.flag("live.partSigns"), p.flag("live.clips"), p.flag("live.tracks"), p.flag("live.lines"), p.flag("live.dials"), p.flag("live.warn"), p.text("live.light")});

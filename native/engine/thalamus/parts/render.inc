@@ -354,7 +354,6 @@ static void renderProject(float* L, float* R, int frames) {
             if (cuStep(g, r, sl)) nl--;   // task NB H26 step 3: a quiet live node on its way back plays from the catch-up ring
             E.tbLiveN.store(nl, std::memory_order_relaxed); E.tbPlayN.store((int)N - nl, std::memory_order_relaxed);
             g->beginMagnetBlock((long)pf);
-            if (sl.pn.seams()) partsNodes(g, E.lvDev, E.lvDevCfg, E.cbLive.data(), 1);
             E.passDev = sl.pass;
             applyQuantumInput(g, i, (long)pf, 1);
             applyAuto(g, pf);
@@ -374,7 +373,7 @@ static void renderProject(float* L, float* R, int frames) {
             partsTake(E.lvDevCfg); E.lvDev.pos = pf; partClock(E.lvDev, E.lvDevCfg, g->quantum, la, lb);   // Live with parts, or the loop
             pf = E.lvDev.pos; if (E.lvDev.cut >= 0) E.passDev = ++E.passGen;
             g->beginMagnetBlock((long)pf);
-            g->loopHere(E.lvDev); if (E.lvDev.seams()) partsNodes(g, E.lvDev, E.lvDevCfg, nullptr, 0);
+            g->loopHere(E.lvDev);
             applyQuantumInput(g, i, (long)pf, 0);
             applyAuto(g, pf);   // task NB, automation in the engine
             monFetch(g); outb::hub().quantum(i, g->quantum);        // task NB, input monitoring

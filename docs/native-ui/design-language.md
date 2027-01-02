@@ -287,6 +287,12 @@ As in the drawing Ilja picked from. Everything below is `Theme::flat` only; ever
 
 ## The top row, the ruler, the transport bar and the Map in the flat theme
 
+**Order of the top row (Ilja's picks in the Desktop SDK, 2 Jan 2027: LY 4, GR 3, MK 2).** Left, beside the song tabs and ＋: Undo, Redo,
+Time Machine, ended by a thin line. Right: Help, Notifications, a thin line, Account (while signed in) and the Fortuan button. Send
+Feedback has no button as it comes (`top.feedback` is `off`; Help's right-click menu and Help in the menu bar open it; Show again
+brings the button back). The lines are painted by `TopBar` after and before the views it is given, so they follow Customise. The
+corner mark of a button's own right-click menu shows only under the pointer (`Button::menuMarkOnHover`).
+
 Built 24 December from the drawing on the review page. Other themes keep their shapes. Nothing was taken away.
 
 - **Song tabs** (`SongTab`, arrange/frame_bars.cpp): as high as the row and square. The song that shows is a piece of

@@ -1426,7 +1426,27 @@ void topGround(SkCanvas* c, const Theme& th, const SkRect& b) {
 class TopBar : public View {
  public:
   TopBar() { movesWindow = true; row(); fit(1); alignItems(0); height(27); YGNodeStyleSetPadding(node(), YGEdgeLeft, 8); YGNodeStyleSetPadding(node(), YGEdgeRight, 10); gap(4); outset = 0; }
-  void paint(SkCanvas* c, const Ctx& x) override { topGround(c, x.th, bounds()); }
+  // thin lines that end a group of buttons (Ilja's pick GR 3, 2 Jan 2027): after each of `after`, before the first of `before` that is there, in
+  // the middle of the gap to its neighbour. They follow the buttons wherever Customise puts them
+  std::vector<View*> after, before;
+  void paint(SkCanvas* c, const Ctx& x) override {
+    topGround(c, x.th, bounds());
+    auto seen = [](const View* v) { return v && !v->hidden() && v->frame().width() > 0; };
+    auto rule = [&](float at) { c->drawRect(SkRect::MakeXYWH(std::round(at), 6, 1, bounds().height() - 12), fillP(shaded(x.th.flat ? x.th.line : pageC(0xff3d3f44)))); };
+    const auto& all = children();
+    for (size_t i = 0; i < all.size(); ++i) {
+      const View* v = all[i].get();
+      if (!seen(v)) continue;
+      if (std::count(after.begin(), after.end(), v))
+        for (size_t j = i + 1; j < all.size(); ++j) if (seen(all[j].get())) { rule((v->frame().right() + all[j]->frame().left()) / 2); break; }
+    }
+    for (const View* v : before) {  // before the first of them that is there
+      if (!seen(v)) continue;
+      const auto at = std::find_if(all.begin(), all.end(), [&](auto& q) { return q.get() == v; });
+      for (auto j = at; j != all.begin();) if (seen((--j)->get())) { rule((v->frame().left() + (*j)->frame().right()) / 2); break; }
+      break;
+    }
+  }
 };
 
 // The row the top bar stands in. The window has no title bar, so its own buttons have their room here (setWindowRoom),
@@ -1553,6 +1573,32 @@ void ArrangeScreen::buildTopBar() {
                                    {"Start me a loop", [this] { if (runCmd) runCmd("project.startLoop"); }}}),
              {r.left(), r.bottom() + 2});
   };
+  // undo, redo and Time Machine: history stands at the left, beside the song tabs (Ilja's pick LY 4 "Edit left", 2 Jan 2027)
+  WebGroup* gu = group(64);
+  auto* un = gu->add<WebButton>("", &kUndo, [this] { undo(); });
+  fUndoBtn = un;
+  un->cmd = "edit.undo";
+  un->first = true;
+  un->grow();
+  un->ink = 0xffcfd3db;
+  auto* re = gu->add<WebButton>("", &kRedo, [this] { redo(); });
+  fRedoBtn = re;
+  re->cmd = "edit.redo";
+  re->grow();
+  re->ink = 0xffcfd3db;
+  // right-click: the list of steps (the web app's Undo, Redo and Time Machine buttons)
+  auto steps = [this](WebButton* b, int dir) {
+    return [this, b, dir] { SkRect r = b->winRect(); if (onHistory) onHistory({r.left(), r.bottom() + 4}, dir); };
+  };
+  un->onRightClick = steps(un, -1);
+  re->onRightClick = steps(re, 1);
+  // Time Machine (lit, the page's .tmic)
+  WebGroup* gm = group(32);
+  auto* tm = fHistB = gm->add<HistoryButton>([this] { if (onTimeMachine) onTimeMachine(); });
+  tm->first = true;
+  tm->onRightClick = steps(tm, 0);
+  tm->grow();
+  tm->tip = "Time Machine: every saved version of this song on a timeline. Go back to any point, or fork from it";
   userBar = bar->add<View>();  // task NGP5: My toolbar (the Workshop's command buttons)
   userBar->row().alignItems(1).gap(4);
   userBar->height(24);
@@ -1580,32 +1626,6 @@ void ArrangeScreen::buildTopBar() {
   leaf->first = true;
   leaf->grow();
   leaf->onRightClick = [this] { leafMenu(); };
-  // undo / redo
-  WebGroup* gu = group(64);
-  auto* un = gu->add<WebButton>("", &kUndo, [this] { undo(); });
-  fUndoBtn = un;
-  un->cmd = "edit.undo";
-  un->first = true;
-  un->grow();
-  un->ink = 0xffcfd3db;
-  auto* re = gu->add<WebButton>("", &kRedo, [this] { redo(); });
-  fRedoBtn = re;
-  re->cmd = "edit.redo";
-  re->grow();
-  re->ink = 0xffcfd3db;
-  // right-click: the list of steps (the web app's Undo, Redo and Time Machine buttons)
-  auto steps = [this](WebButton* b, int dir) {
-    return [this, b, dir] { SkRect r = b->winRect(); if (onHistory) onHistory({r.left(), r.bottom() + 4}, dir); };
-  };
-  un->onRightClick = steps(un, -1);
-  re->onRightClick = steps(re, 1);
-  // Time Machine (lit, the page's .tmic)
-  WebGroup* gm = group(32);
-  auto* tm = fHistB = gm->add<HistoryButton>([this] { if (onTimeMachine) onTimeMachine(); });
-  tm->first = true;
-  tm->onRightClick = steps(tm, 0);
-  tm->grow();
-  tm->tip = "Time Machine: every saved version of this song on a timeline. Go back to any point, or fork from it";
   // Fortuan OS: the web, and how loud its video is while it is open (os/web.cpp)
   if (const char* own = std::getenv("FORTUAN_SYSTEM"); own && *own) {
     WebGroup* gw = group(32);
@@ -1678,6 +1698,14 @@ void ArrangeScreen::buildTopBar() {
   logo->lowLatency = [this] { return latency == 0 ? 0 : latencyActive() ? 2 : 1; };
   barControl("transport.logo", "Fortuan menu button", logo, SettingsMark::kWidth, true, logo);
   for (WebButton* b : std::initializer_list<WebButton*>{leaf, un, re, tm, hp, fb, bell}) b->ground = WebButton::Ghost;
+  // the mark of a menu of its own shows only under the pointer (Ilja's pick MK 2, 2 Jan 2027)
+  for (Button* b : std::initializer_list<Button*>{leaf, un, re, tm, hp, bell}) b->menuMarkOnHover = true;
+  // a thin line ends history, and one stands before who is signed in and the app's own button
+  YGNodeStyleSetMargin(gm->node(), YGEdgeRight, 5);
+  YGNodeStyleSetMargin(ga->node(), YGEdgeLeft, 5);
+  YGNodeStyleSetMargin(logo->node(), YGEdgeLeft, 4);
+  static_cast<TopBar*>(bar)->after = {gm};
+  static_cast<TopBar*>(bar)->before = {ga, logo};
   // what can be hidden, renamed and moved (bar_menus.cpp, controls.cpp)
   barControl("top.new", "New song button", plus, 22, false, plus);
   barControl("top.energy", "Energy saver sign", leaf, 30, false, leaf, true);
@@ -1689,6 +1717,9 @@ void ArrangeScreen::buildTopBar() {
   barControl("top.timeMachine", "Time Machine button", tm, 30, false, tm, true);
   barControl("top.help", "Help button", hp, 34, false, hp, true);
   barControl("top.feedback", "Feedback button", fb, 30, false, fb, true);
+  fBarControls.back().off = true;  // Send Feedback opens from Help's menus; its button comes back with Show again (Ilja's pick LY 4)
+  fb->setHidden(true);
+  gw->setHidden(true);
   barControl("top.notifications", "Notifications button", bell, 30, false, bell, true);
 }
 

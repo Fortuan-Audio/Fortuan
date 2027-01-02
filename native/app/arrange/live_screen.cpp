@@ -199,10 +199,12 @@ std::vector<MenuItem> ArrangeScreen::liveItems() {
     v.push_back(choice(label, now == id, [this, w = std::string(id)] { fPartPlay.setWhen(w); livePartsChanged(); }));
   v.push_back({"-"});
   if (prefItem) {
-    MenuItem z = prefItem("live.zoom", "Zoom to playing part"), l = prefItem("live.lowLatency", "Low latency while Live is on"), d = prefItem("live.clipDials", "Clip dials");
+    MenuItem z = prefItem("live.zoom", "Zoom to playing part"), l = prefItem("live.lowLatency", "Low latency while Live is on"), d = prefItem("live.clipDials", "Clip dials"), g = prefItem("live.playGoes", "Follow what I play");
     z.sub = "Off: song stays as is";
-    z.onOff = z.keep = l.onOff = l.keep = d.onOff = d.keep = true;
+    g.sub = "Play a part's notes: band goes there";
+    g.onOff = g.keep = z.onOff = z.keep = l.onOff = l.keep = d.onOff = d.keep = true;
     d.sub = "Four per track, for playing clip";
+    v.push_back(std::move(g));
     v.push_back(std::move(z));
     v.push_back(std::move(l));
     v.push_back(std::move(d));

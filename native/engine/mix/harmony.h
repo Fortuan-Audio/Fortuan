@@ -24,6 +24,7 @@ struct TrackSettings {
         follow = followMode(v["source"].s);
         leader = v["leader"].s;
         pull.mode = trackMode(v["mode"].s, v["role"].s);
+        pull.held = trackHeld(v["held"].s);
         const auto& strength = v["strength"].s;
         pull.strength = strength == "gentle" ? Strength::Gentle : strength == "firm" ? Strength::Firm :
                         strength == "strict" ? Strength::Strict : Strength::Auto;

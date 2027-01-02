@@ -86,7 +86,7 @@ struct Eng {
     // the command thread frees what is done: no allocation or freeing on a render thread)
     struct ClipSwap { bool frz = false;   // the track's recording was made with these clips already (parts/freeze.inc)
         int node = -1; uint64_t gen = 0; long long at = -1; bool hasNotes = false, hasAc = false; int state = 0;   // 0 waiting, 1 done, 2 dropped
-        std::vector<NoteEv> notes; std::vector<AClip> ac; std::vector<ClipEnv> cenv; LeaderClips leaderClips; };
+        std::vector<NoteEv> notes; std::vector<AClip> ac; std::vector<ClipEnv> cenv; LeaderClips leaderClips; ClipControls clipControls; };
     std::mutex clipM; std::vector<std::unique_ptr<ClipSwap>> clipQ; std::atomic<int> clipPend{0};
     std::atomic<uint64_t> clipIn{0}, clipApplied{0}, clipLate{0}, clipEnded{0}, clipDropped{0}, clipRefused{0};
     std::atomic<uint64_t> parDone{0}, parApplied{0}, loads{0};
@@ -158,6 +158,8 @@ struct Eng {
         uint64_t take = 0;
         magnet::Strength strength = magnet::Strength::Gentle;
     };
+    struct QuantumLiveEvent { LiveEv event; int node, off; bool cancelled = false; };
+    std::array<QuantumLiveEvent, 512> lvBatch; // due inputs and hand-over inputs, owned by the device thread
     static constexpr size_t LIVEN = 1024;
     LiveEv liveQ[LIVEN]; std::atomic<uint64_t> lvW{0}, lvR{0};
     std::array<std::atomic<uint64_t>, 4096> recordedPitches{}; // attack id and pitch, published in one word
