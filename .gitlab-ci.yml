@@ -1,15 +1,24 @@
 include:
   - local: .gitlab/own-system.yml   # Fortuan OS, after the Linux package
 
+# Release builds (Mac, Windows, Linux) and the Microsoft Store package. The same file on main and on claude/store-msix:
+# that branch has the 6-hourly schedule, so merging main in there starts new builds without anyone pressing a button.
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"'
 
 variables:
   SYSTEM:
     value: all
-    options: [all, mac, windows, linux, own-system]
+    options: [all, mac, windows, linux, tests, own-system]
     description: Choose which release builds to run.
+  CCACHE_DIR: $CI_PROJECT_DIR/.ccache
+  CCACHE_BASEDIR: $CI_PROJECT_DIR
+  CCACHE_NOHASHDIR: 'true'
+  CCACHE_COMPILERCHECK: content
+  CCACHE_SLOPPINESS: time_macros
+  CCACHE_MAXSIZE: 2G
 
 .unix:
   before_script:
@@ -17,6 +26,11 @@ variables:
       export GITHUB_RUN_NUMBER=$((2000 + CI_PIPELINE_IID))
       version=$(head -n1 native/app/res/daw-version.txt | tr -d '[:space:]')
       printf 'version=%s\nbuild=%s\ncommit=%s\n' "$version" "$GITHUB_RUN_NUMBER" "$CI_COMMIT_SHA" > build-info.txt
+      # The timer starts a run every 6 hours. When this version is out for this system there is nothing to build, and a
+      # Mac run costs 12 times its minutes. A run started by hand always builds.
+      if [ "$CI_PIPELINE_SOURCE" = schedule ] && python3 tools/native-app/is_out.py "$FN_SYSTEM" "$version"; then
+        echo "Nothing new to build"; exit 0
+      fi
       export PATH="$HOME/.cargo/bin:$PATH"
       if ! command -v rustup >/dev/null; then
         curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -25,24 +39,34 @@ variables:
       export VST3_SDK_ROOT="$PWD/vst3sdk"
 
 linux:
+  allow_failure: true   # the Store package must stay downloadable if one system fails
   rules:
     - if: '$SYSTEM == "all" || $SYSTEM == "linux"'
-  tags: [saas-linux-medium-amd64]
+  # 16 cores. The open-source programme gives the group Ultimate, which allows the big Linux machines; until 2 Jan 2027 this
+  # ran on 4. A minute here counts 6 times, on 4 cores 2 times, so a full build costs about the same and is done sooner.
+  tags: [saas-linux-xlarge-amd64]
   image: ubuntu:22.04
   timeout: 3h
   variables:
     DEBIAN_FRONTEND: noninteractive
+    FN_SYSTEM: linux
     CC: gcc-12
     CXX: g++-12
+    CMAKE_C_COMPILER_LAUNCHER: ccache
+    CMAKE_CXX_COMPILER_LAUNCHER: ccache
   cache:
-    key:
-      files: [native/app/skia.lock]
-      prefix: linux
-    paths: [.skia/]
+    - key:
+        files: [native/app/skia.lock]
+        prefix: linux
+      paths: [.skia/]
+    - &ccache
+      key: ccache-$CI_JOB_NAME
+      when: always   # a build that fails or runs out of time still hands on what it compiled
+      paths: [.ccache/]
   before_script:
     - apt-get update -q > /dev/null
     - >
-      apt-get install -y -q git curl ca-certificates unzip python3-pip ninja-build pkg-config g++-12 file
+      apt-get install -y -q git curl ca-certificates unzip python3-pip ninja-build ccache pkg-config g++-12 file
       libasound2-dev libfontconfig1-dev libcurl4-openssl-dev libdbus-1-dev libgl-dev libegl-dev libxkbcommon-dev
       libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev
       libwayland-dev wayland-protocols libdecor-0-dev dpkg-dev rpm squashfs-tools xvfb xauth libgl1-mesa-dri
@@ -50,9 +74,13 @@ linux:
     - pip3 install -q 'cmake>=3.28,<4'
     - *prepare
   script:
+    - echo '== configure'
     - SK=$(tools/native-app/fetch_skia.sh linux-Release-x64 "$PWD/.skia")
     - cmake -S native/app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFN_LINUX_APP=ON -DSKIA_DIR="$SK" -DVST3_SDK_ROOT="$VST3_SDK_ROOT"
+    - echo '== compile'
     - cmake --build build --target fortuan_native
+    - ccache --show-stats
+    - echo '== test and package'
     - tools/native-app/linux/package.sh build dist
     - rc=0; dist/tree/usr/lib/fortuan/fortuan-singer || rc=$?; test "$rc" = 2
     - mkdir -p nui-out/window
@@ -70,19 +98,84 @@ linux:
       - nui-out/gpu/summary.json
       - nui-out/window/window.json
 
+# The whole test suite (the list is the linux job of native-ui.yml). Nothing ran it after GitHub stopped on 1 Jan 2027.
+# It never holds up a release; tools/release-watch/build_times.py names it when it fails. A commit that passed is not
+# tested again by the timer.
+tests:
+  allow_failure: true
+  needs: []
+  rules:
+    - if: '$SYSTEM == "all" || $SYSTEM == "tests"'
+  tags: [saas-linux-xlarge-amd64]
+  image: ubuntu:24.04
+  timeout: 2h
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+    CMAKE_C_COMPILER_LAUNCHER: ccache
+    CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    RUNNER_TEMP: /tmp/runner
+  cache:
+    - key:
+        files: [native/app/skia.lock]
+        prefix: linux
+      paths: [.skia/]
+    - *ccache
+  script:
+    - if [ "$CI_PIPELINE_SOURCE" = schedule ] && [ "$(cat .ccache/passed 2>/dev/null)" = "$CI_COMMIT_SHA" ]; then echo "This commit passed already"; exit 0; fi
+    - echo '== install'
+    - apt-get update -q > /dev/null
+    - >
+      apt-get install -y -q build-essential git curl ca-certificates unzip zip cmake ninja-build pkg-config ccache python3 python3-yaml file
+      libasound2-dev libfontconfig1-dev libcurl4-openssl-dev libdbus-1-dev libgl-dev libegl-dev libxkbcommon-dev
+      libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxrandr-dev libxss-dev libxtst-dev
+      fonts-dejavu-core > /dev/null
+    - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
+    - export PATH="$HOME/.cargo/bin:$PATH"; mkdir -p "$RUNNER_TEMP"
+    - SK=$(tools/native-app/fetch_skia.sh linux-Release-x64 "$PWD/.skia")
+    - git clone --quiet --depth 1 --branch v3.8.1_build_84 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk"
+    - echo '== configure'
+    - cmake -S native/app -B build -G Ninja -DSKIA_DIR="$SK" -DVST3_SDK_ROOT="$RUNNER_TEMP/vst3sdk" -DAL_SDK_EXAMPLES=ON
+    - echo '== compile'
+    - cmake --build build
+    - cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck almodel allatecheck alshieldcheck alrestcheck
+    - ccache --show-stats
+    - echo '== test'
+    - python3 tools/native-app/run_checks.py -j 12
+    - echo "$CI_COMMIT_SHA" > .ccache/passed
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths: [checks/]   # what each test said; its pictures are too many to keep
+
 mac:
+  allow_failure: true   # the Store package must stay downloadable if one system fails
   rules:
     - if: '$SYSTEM == "all" || $SYSTEM == "mac"'
   tags: [saas-macos-large-m2pro]
   image: macos-26-xcode-26
   timeout: 3h
+  variables:
+    FN_SYSTEM: mac
+    CMAKE_C_COMPILER_LAUNCHER: ccache
+    CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    CMAKE_OBJC_COMPILER_LAUNCHER: ccache
+    CMAKE_OBJCXX_COMPILER_LAUNCHER: ccache
+  cache:
+    - key:
+        files: [native/app/skia.lock]
+        prefix: mac
+      paths: [.skia/]
+    - *ccache
   before_script:
-    - brew install cmake ninja
+    - brew install cmake ninja ccache
     - *prepare
     - rustup target add aarch64-apple-darwin x86_64-apple-darwin
     - export PATH="$(dirname "$(rustup which cargo)"):$PATH"
   script:
-    - bash tools/native-app/build_mac.sh "$HOME/skia" nui-out
+    - echo '== compile'
+    - bash tools/native-app/build_mac.sh "$PWD/.skia" nui-out
+    - ccache --show-stats
+    - echo '== test and package'
     - |
       if ! "nui-out/Fortuan Native.app/Contents/MacOS/Fortuan Native" --selftest nui-out/gpu; then
         grep -q 'no GPU context' nui-out/gpu/summary.json || exit 1
@@ -101,17 +194,64 @@ mac:
     expire_in: 7 days
     paths: [Fortuan-Native-mac-universal.zip, Fortuan-macOS.pkg, build-info.txt, nui-out/gpu/summary.json]
 
-windows:
+# The Microsoft Store package of the newest published release (unsigned .msix; the Store signs it). Builds nothing:
+# it packs the released Windows app. The Mac mini fetches the artifact, compares every file with the release and submits it.
+msix:
+  tags: [saas-windows-medium-amd64]
+  timeout: 20m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"
+  script:
+    - |
+      $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+      $m = Invoke-RestMethod 'https://downloads.fortuan421.com/latest/fortuan-native-manifest.json'
+      if (-not $m.win) { Write-Host 'The newest release has no Windows build yet: nothing to package'; exit 0 }
+      if ("$($m.version)" -notmatch '^[1-9][0-9]*\.[0-9]+$' -or "$($m.build)" -notmatch '^[1-9][0-9]*$') { throw 'Unexpected release' }
+      if ($m.win.url -notmatch '^https://github\.com/[^/]+/[^/]+/releases/download/([^/]+/[^/]+)$') { throw 'Unexpected address' }
+      try {
+        Invoke-WebRequest -UseBasicParsing "https://downloads.fortuan421.com/$($Matches[1])" -OutFile app.zip
+        if ((Get-FileHash app.zip).Hash -ne $m.win.sha256) { throw 'Wrong Windows zip from mirror' }
+      } catch {
+        Invoke-WebRequest -UseBasicParsing $m.win.url -OutFile app.zip
+        if ((Get-FileHash app.zip).Hash -ne $m.win.sha256) { throw 'Wrong Windows zip' }
+      }
+      Expand-Archive app.zip app
+      $installedSdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" -File -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath "$($_.DirectoryName)\makepri.exe" -PathType Leaf } | Select-Object -First 1
+      if (!$installedSdk) {
+        # no complete SDK on this machine: Microsoft's own package of its tools, used only if Microsoft's signature on them holds
+        Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.buildtools/10.0.26100.1742/microsoft.windows.sdk.buildtools.10.0.26100.1742.nupkg' -OutFile sdk.zip
+        Expand-Archive sdk.zip 'sdk\Windows Kits\10'
+        foreach ($t in Get-ChildItem 'sdk\Windows Kits\10\bin\10.*\x64\make*.exe') {
+          $sig = Get-AuthenticodeSignature $t.FullName
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "Not Microsoft's: $($t.Name)" }
+        }
+        ${env:ProgramFiles(x86)} = "$PWD\sdk"
+      }
+      & .\tools\store\make_msix.ps1 -App 'app\Fortuan Native' -Version $m.version -Build $m.build -Out "$PWD\Fortuan.msix"
+  artifacts:
+    paths: [Fortuan.msix]
+    expire_in: 2 weeks
+
+# ---- Windows. One free Windows machine has 2 cores, and a job there is cut off at about 2 hours. A cold compile alone takes
+# about that, so it is shared out (2 Jan 2027):
+#   windows        one machine with the whole compile cache of the runs before: the quick way when little has changed
+#   windows-part   4 machines compile a quarter each and keep the cache filled
+#   windows-fast   joins the four parts: the sure way when much has changed
+# Whichever passes first is published. Half of a Windows job was setting the machine up, so the slow installs run beside
+# the downloads. "== name" lines mark the steps for tools/release-watch/build_times.py.
+.windows:
+  tags: [saas-windows-medium-amd64]
+  timeout: 110m
+  allow_failure: true   # the Store package must stay downloadable if one system fails
   rules:
     - if: '$SYSTEM == "all" || $SYSTEM == "windows"'
-  tags: [saas-windows-medium-amd64]
-  timeout: 3h
   variables:
     RUSTFLAGS: '-C target-feature=+crt-static'
-    # 2 cores: compile the files of one project side by side too, or fn_core goes file by file and the job runs out of time
-    UseMultiToolTask: 'true'
-    EnforceProcessCountAcrossBuilds: 'true'
-    CL_MPCount: '2'
+    RUNNER_SCRIPT_TIMEOUT: 95m   # stop the script first, so the cache and artifacts are still uploaded
+    RUNNER_AFTER_SCRIPT_TIMEOUT: 5m
+    CCACHE_DIR: '$CI_PROJECT_DIR\.ccache'
   before_script:
     - |
       $ErrorActionPreference = 'Stop'
@@ -119,49 +259,130 @@ windows:
       $env:GITHUB_RUN_NUMBER = 2000 + [int]$env:CI_PIPELINE_IID
       $version = (Get-Content native/app/res/daw-version.txt -First 1).Trim()
       "version=$version", "build=$env:GITHUB_RUN_NUMBER", "commit=$env:CI_COMMIT_SHA" | Set-Content build-info.txt -Encoding ascii
+      if ($env:CI_PIPELINE_SOURCE -eq 'schedule') {
+        try { $there = (Invoke-RestMethod 'https://github.com/Fortuan421/Fortuan/releases/download/update-lists/fortuan-native-manifest-win.json').version } catch { $there = '' }
+        if ("$there" -eq $version) { Write-Host "win $version is out already: nothing new to build"; exit 0 }
+      }
+    - |
+      Write-Host '== install'
+      # Visual Studio's missing parts take about 10 minutes: they install beside everything else here
+      $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+      $vs = & "$installer\vswhere.exe" -latest -products * -version '[17.0,19.0)' -property installationPath
+      $want = 'VC.Tools.x86.x64', 'VC.Llvm.Clang' | ForEach-Object { "Microsoft.VisualStudio.Component.$_" }
+      $missing = @($want | Where-Object { !$vs -or !(& "$installer\vswhere.exe" -latest -products * -version '[17.0,19.0)' -requires $_ -property installationPath) })
+      $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.*\um\Windows.h" -ErrorAction SilentlyContinue |
+        Where-Object { [version]$_.Directory.Parent.Name -ge [version]'10.0.22000.0' }
+      if (!$sdk) { $missing += 'Microsoft.VisualStudio.Component.Windows11SDK.22621' }
+      Write-Host "Visual Studio: '$vs', missing: $(if ($missing.Count) { $missing -join ', ' } else { 'nothing' })"
+      $job = $null
+      if ($missing.Count) {
+        $setup = "$installer\setup.exe"; $first = "modify --installPath `"$vs`" --quiet --norestart --add "
+        if (!$vs) {
+          Invoke-WebRequest -UseBasicParsing https://aka.ms/vs/17/release/vs_buildtools.exe -OutFile vs_buildtools.exe
+          $setup = "$PWD\vs_buildtools.exe"; $first = '--wait --quiet --norestart --add '
+        }
+        $job = Start-Job -ArgumentList $setup, ($first + ($missing -join ' --add ')) -ScriptBlock {
+          param($exe, $arguments) (Start-Process $exe -ArgumentList $arguments -Wait -PassThru).ExitCode
+        }
+      }
       $bash = "$env:ProgramFiles\Git\bin\bash.exe"
-      if (!(Test-Path $bash)) { choco install git.install -y --force }
-      if (!(Get-Command pwsh -ErrorAction SilentlyContinue)) { choco install powershell-core -y }
-      $env:Path = "$env:ProgramFiles\PowerShell\7;$env:ProgramFiles\7-Zip;$env:USERPROFILE\.cargo\bin;$env:Path"
+      $tools = @('ninja', 'ccache')
+      if (!(Test-Path $bash)) { $tools += 'git.install' }
+      if (!(Get-Command pwsh -ErrorAction SilentlyContinue)) { $tools += 'powershell-core' }
+      choco install $tools -y --force --no-progress
+      if ($LASTEXITCODE) { Write-Host 'Installing the tools failed'; exit 1 }
+      $env:Path = "C:\ProgramData\chocolatey\bin;$env:ProgramFiles\PowerShell\7;$env:ProgramFiles\7-Zip;$env:USERPROFILE\.cargo\bin;$env:Path"
       if ([version]((cmake --version)[0].Split(' ')[2]) -lt [version]'3.25') {
-        choco upgrade cmake -y
-        if ($LASTEXITCODE) { throw 'CMake upgrade failed' }
+        choco upgrade cmake -y --no-progress
+        if ($LASTEXITCODE) { Write-Host 'CMake upgrade failed'; exit 1 }
       }
       if (!(Get-Command rustup -ErrorAction SilentlyContinue)) {
         Invoke-WebRequest -UseBasicParsing https://win.rustup.rs/x86_64 -OutFile rustup-init.exe
         .\rustup-init.exe -y --profile minimal --default-host x86_64-pc-windows-msvc
-        if ($LASTEXITCODE) { throw 'Rust installation failed' }
+        if ($LASTEXITCODE) { Write-Host 'Rust installation failed'; exit 1 }
       }
-    - |
-      # Build Tools can be present without the C++ compiler, SDK or ClangCL integration.
-      $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
-      $components = 'VC.Tools.x86.x64','VC.Llvm.Clang','VC.Llvm.ClangToolset','Windows11SDK.22621' |
-        ForEach-Object { "Microsoft.VisualStudio.Component.$_" }
-      $vs = & "$installer\vswhere.exe" -latest -products * -version '[17.0,19.0)' -property installationPath
-      if ($vs -and (& "$installer\vswhere.exe" -latest -products * -version '[17.0,19.0)' -requires $components -property installationPath)) {
-        Write-Host 'ClangCL and Windows SDK already installed'
-      } elseif ($vs) {
-        $argsVS = "modify --installPath `"$vs`" --quiet --norestart --add " + ($components -join ' --add ')
-        $p = Start-Process "$installer\setup.exe" -ArgumentList $argsVS -Wait -PassThru
-      } else {
-        Invoke-WebRequest -UseBasicParsing https://aka.ms/vs/17/release/vs_buildtools.exe -OutFile vs_buildtools.exe
-        $argsVS = '--wait --quiet --norestart --add ' + ($components -join ' --add ')
-        $p = Start-Process .\vs_buildtools.exe -ArgumentList $argsVS -Wait -PassThru
+      Write-Host '== download'
+      $skiash = @'
+      set -eo pipefail
+      export PATH="/mingw64/bin:/usr/bin:$PATH"
+      sed -i 's/\r$//' tools/native-app/fetch_skia.sh tools/native-app/fetch_fonts.sh
+      SK=$(bash tools/native-app/fetch_skia.sh windows-Release-x64 skia)
+      cygpath -am "$SK" > skia-dir.txt
+      # CMake itself cannot fetch the fonts here: started from PowerShell it does not find Git's bash, and the app was
+      # then built without them (2 Jan 2027, pipeline 3273026579)
+      FD=$(bash tools/native-app/fetch_fonts.sh "$PWD/fonts-dl")
+      cygpath -am "$FD" > fonts-dir.txt
+      '@
+      [IO.File]::WriteAllText("$PWD\skia.sh", $skiash.Replace("`r", ""))
+      & $bash skia.sh
+      if ($LASTEXITCODE) { Write-Host 'Skia or font download failed'; exit 1 }
+      $skia = (Get-Content skia-dir.txt | Select-Object -Last 1).Trim()
+      $fonts = (Get-Content fonts-dir.txt | Select-Object -Last 1).Trim()
+      git -c advice.detachedHead=false clone --quiet --depth 1 --branch v3.8.1_build_84 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git vst3sdk
+      if ($LASTEXITCODE) { Write-Host 'VST3 SDK download failed'; exit 1 }
+      Write-Host '== wait for Visual Studio'
+      if ($job) {
+        $code = $job | Wait-Job | Receive-Job | Select-Object -Last 1
+        if ($code -notin 0, 3010) { Write-Host "Visual Studio setup failed ($code)"; exit 1 }
+        $vs = & "$installer\vswhere.exe" -latest -products * -version '[17.0,19.0)' -property installationPath
       }
-      if ($p -and $p.ExitCode -notin 0,3010) { throw "Visual Studio setup failed ($($p.ExitCode))" }
+      cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+        if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
+      }
+      $env:Path = "$vs\VC\Tools\Llvm\x64\bin;$env:Path"
+      Write-Host '== configure'
+      cmake -S native/app -B build -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache "-DSKIA_DIR=$skia" "-DFN_FONT_DIR=$fonts" "-DVST3_SDK_ROOT=$($PWD.Path -replace '\\','/')/vst3sdk" -DAL_SDK_EXAMPLES=OFF
+      if ($LASTEXITCODE) { Write-Host 'CMake configure failed'; exit 1 }
+      foreach ($f in 'Inter-Regular', 'Inter-SemiBold', 'Inter-Bold', 'JetBrainsMono-Regular') {
+        if (!(Select-String -Path build/fn_resources.cpp -SimpleMatch "fonts/$f.ttf" -Quiet)) { Write-Host "The app would miss its font $f"; exit 1 }
+      }
+
+windows-part:
+  extends: .windows
+  parallel: 4
+  cache:
+    key: winccache-$CI_NODE_INDEX
+    when: always
+    paths: [.ccache/]
   script:
     - |
-      # Use Git Bash for the same Skia and Visual Studio helpers as native-ui.yml.
+      Write-Host '== compile'
+      $objs = @(ninja -C build -f build-Release.ninja -t inputs fortuan_native fortuan_native_update_test |
+        Where-Object { $_ -match '\.obj"?$' } | ForEach-Object { $_.Trim('"') } | Sort-Object -Unique)
+      if (!$objs.Count) { Write-Host 'No object files listed'; exit 1 }
+      $mine = @(for ($i = [int]$env:CI_NODE_INDEX - 1; $i -lt $objs.Count; $i += [int]$env:CI_NODE_TOTAL) { $objs[$i] })
+      Write-Host "Part $env:CI_NODE_INDEX of $($env:CI_NODE_TOTAL): $($mine.Count) of $($objs.Count) files"
+      # one call for all files: each call first looks through every source folder again, which took a minute
+      $list = ($mine | ForEach-Object { " $`n  " + ($_ -replace '([$ :])', '$$$1') }) -join ''
+      [IO.File]::WriteAllText("$PWD\build\part.ninja", "include build-Release.ninja`nbuild fn_part: phony$list`n")
+      ninja -C build -f part.ninja -k 0 -j 2 fn_part   # -k 0: show every error at once
+      if ($LASTEXITCODE) { Write-Host 'Compile failed'; exit 1 }
+  after_script:
+    - C:\ProgramData\chocolatey\bin\ccache.exe --show-stats
+  artifacts:
+    when: always
+    expire_in: 1 day
+    paths: [.ccache/]
+
+windows-fast:
+  extends: .windows
+  needs: [windows-part]
+  script:
+    - &winmake |
+      Write-Host '== compile'
+      ninja -C build -f build-Release.ninja -j 2 -k 0 fortuan_native fortuan_native_update_test   # -k 0: every error in one run
+      if ($LASTEXITCODE) { Write-Host 'Build failed'; exit 1 }
+      ccache --show-stats
+      Write-Host '== test and package'
+      pwsh -NoProfile -File tools/native-app/windows/server_core_libs.ps1
+      if ($LASTEXITCODE) { Write-Host 'Preparing the machine for the checks failed'; exit 1 }
       $script = @'
       set -eo pipefail
       export PATH="/mingw64/bin:/usr/bin:$PATH"
-      sed -i 's/\r$//' tools/native-app/fetch_skia.sh tools/native-lab/win_cmake.sh
-      SK=$(bash tools/native-app/fetch_skia.sh windows-Release-x64 skia)
-      git clone --quiet --depth 1 --branch v3.8.1_build_84 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git vst3sdk
-      source tools/native-lab/win_cmake.sh
-      al_win_cmake native/app build cmake.txt -DSKIA_DIR="$(cygpath -am "$SK")" -DVST3_SDK_ROOT="$(cygpath -am vst3sdk)" -DAL_SDK_EXAMPLES=OFF || exit 1
-      cmake --build build --config Release --parallel 2 --target fortuan_native fortuan_native_update_test
-      timeout 300 "build/Release/Fortuan Native.exe" --selftest nui-out/gpu
+      # the app is a window program and prints nothing by itself: say how it ended, and what it wrote
+      rc=0; timeout 300 "build/Release/Fortuan Native.exe" --selftest nui-out/gpu || rc=$?
+      echo "graphics check: exit $rc"; cat nui-out/gpu/summary.json || true
+      test "$rc" = 0
       mkdir -p "pkg/Fortuan Native"
       cp "build/Release/Fortuan Native.exe" build/Release/{icudtl.dat,*-OFL.txt,fortuan-singer.exe} "pkg/Fortuan Native/"
       cp -r build/Release/{bench,licences} "pkg/Fortuan Native/"
@@ -172,11 +393,24 @@ windows:
       '@
       [IO.File]::WriteAllText("$PWD\release.sh", $script.Replace("`r", ""))
       & $bash release.sh
-      if ($LASTEXITCODE) { throw 'Windows build or package check failed' }
-    - pwsh -NoProfile -File tools/native-app/windows/make_installer.ps1 -Zip Fortuan-Native-windows-x64.zip -Out .
-  artifacts:
+      if ($LASTEXITCODE) { Write-Host 'Windows package check failed'; exit 1 }
+      pwsh -NoProfile -File tools/native-app/windows/make_installer.ps1 -Zip Fortuan-Native-windows-x64.zip -Out .
+      if ($LASTEXITCODE) { Write-Host 'Windows installer failed'; exit 1 }
+  artifacts: &winfiles
+    when: always   # also after a failed check: then the built app is there to look at
     expire_in: 7 days
     paths: [Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe, build-info.txt, nui-out/gpu/summary.json]
+
+windows:
+  extends: .windows
+  cache:
+    - {key: winccache-1, policy: pull, paths: [.ccache/]}
+    - {key: winccache-2, policy: pull, paths: [.ccache/]}
+    - {key: winccache-3, policy: pull, paths: [.ccache/]}
+    - {key: winccache-4, policy: pull, paths: [.ccache/]}
+  script:
+    - *winmake
+  artifacts: *winfiles
 
 # Each system publishes itself the moment its build passes; none waits for another. Needs the CI/CD variable
 # RELEASE_GITHUB_TOKEN (a GitHub token with Contents read and write on Fortuan421/Fortuan). resource_group: one at a time.
@@ -186,16 +420,14 @@ windows:
   tags: [saas-linux-small-amd64]
   resource_group: publish
   allow_failure: true
+  retry: 2   # runs again by itself; nobody has to press anything or approve on a Mac
   before_script:
     - apt-get update -q > /dev/null
     - apt-get install -y -q gh curl ca-certificates python3 > /dev/null
     - export GH_TOKEN="$RELEASE_GITHUB_TOKEN"
     - version=$(sed -n 's/^version=//p' build-info.txt); build=$(sed -n 's/^build=//p' build-info.txt)
     - |
-      out() {   # true when this version's list for the system is already out: a rebuild is not offered again
-        curl -fsSL "https://github.com/Fortuan421/Fortuan/releases/download/update-lists/fortuan-native-manifest-$1.json" |
-          python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["version"] != sys.argv[1])' "$version"
-      }
+      out() { python3 tools/native-app/is_out.py "$1" "$version"; }   # a rebuild of a version that is out is not offered again
       publish() {
         python3 tools/native-app/hand_publish.py --version "$version" --build "$build" --sha "$CI_COMMIT_SHA" \
           --notes native/app/res/update-notes.txt --publish "$@"
@@ -205,7 +437,7 @@ publish-mac:
   extends: .publish
   needs: [mac]
   rules:
-    - if: '$RELEASE_GITHUB_TOKEN && ($SYSTEM == "all" || $SYSTEM == "mac") && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/'
+    - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "mac")'
   script:
     - if out mac; then echo "Mac $version is out already"; else publish --mac-zip Fortuan-Native-mac-universal.zip --mac-pkg Fortuan-macOS.pkg; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'
@@ -214,16 +446,21 @@ publish-windows:
   extends: .publish
   needs: [windows]
   rules:
-    - if: '$RELEASE_GITHUB_TOKEN && ($SYSTEM == "all" || $SYSTEM == "windows") && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/'
+    - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "windows")'
   script:
     - if out win; then echo "Windows $version is out already"; else publish --win-zip Fortuan-Native-windows-x64.zip --win-setup Fortuan-Windows-Setup.exe; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'
+
+# the four-part Windows build may pass first; whichever does publishes, the other finds it out already
+publish-windows-fast:
+  extends: publish-windows
+  needs: [windows-fast]
 
 publish-linux:
   extends: .publish
   needs: [linux]
   rules:
-    - if: '$RELEASE_GITHUB_TOKEN && ($SYSTEM == "all" || $SYSTEM == "linux") && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/'
+    - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "linux")'
   script:
-    - publish --linux dist
+    - if out linux; then echo "Linux $version is out already"; else publish --linux dist; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'

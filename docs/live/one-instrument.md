@@ -42,6 +42,16 @@ Pads write it from `perform::Deck::heard`, the voice from the Sing tracker (`ins
 keeps it, nothing is learned from thrown-away takes) feeds both: the pads' timing habit helps the voice expect the next note,
 the sung take feeds "Sing it once". Stays on this computer. Forget and Undo from day one.
 
+Built on 2 Jan 2027, the live half (for 1.874):
+- **Your playing**, a modulator (`core/hands.h`, app side `song/hands.cpp`). Five numbers describe the playing: how many notes, how hard,
+  how high, how long, how much pressure. A knob turned while somebody plays becomes a moment of that route; the engine reads the moments
+  as a weighted mean (at most 48, 0.4 microseconds a block). Measured: a change in the playing moves the knob in the next block (2.7 ms),
+  one moment is enough. It lives in the route ("ex"), so save, undo, copies and export have it. Learning is a toggle; nothing is random.
+- **Learns you** in Voice Effects (`core/note_sense.h`): which note follows which, counted while the singer hears themselves through it.
+  It only leans the choice between two notes. Measured with a made-up singer up to 65 cents off: wrong notes from 10.1 to 2.8 percent.
+  Kept with the take ("mem"), so playback and export are what was heard. New Voice Effects start with Low delay.
+- Not built: the tap timing habit for the voice, and learning from kept takes only (a turned knob is already a decision of the hand).
+
 ## Rules for every job
 - Never make something good worse: J4's numbers first, then J2, J3, J5.
 - The sound thread takes no memory and never waits.

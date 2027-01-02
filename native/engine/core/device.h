@@ -71,6 +71,8 @@ struct RenderContext {
     } currentFrame;
     // task ARA stage 2: whether the block being rendered on this thread is the song playing (false: the transport stands
     // still and only live playing is rendered). Plug-ins that play the song themselves (ARA) read it.
+    // somebody sings or plays into the track being rendered right now (its input is heard live); never in an export
+    static bool& sung() { static thread_local bool x = false; return x; }
     static bool& rolling() { static thread_local bool x = true; return x; }
     // how often the song of the track being rendered has gone round its loop or part (which notes play: chance.h)
     static uint32_t& round() { static thread_local uint32_t r = 0; return r; }
@@ -132,6 +134,8 @@ struct Processor {
     void init(const JValue& np) { p.assign(np); p.room(); }
     // task NB FX run 47: called once on the loading thread after init (Chain::add), before the first block
     virtual void ready() {}
+    // the loading thread, after ready(): its place in the song, "track:device", for what it keeps from one scene to the next
+    virtual void named(const std::string& place) { (void)place; }
     // port.onmessage {p}: Object.assign(this.p, d.p); this.pv++
     virtual void set(const JValue& np) { p.assign(np); pv++; }
     // np is on its way to set(), and this is the thread that sends it: what the device has to make for it (memory, tables) is made

@@ -214,6 +214,51 @@ int main() {
         run(VP({{"corr", "100"}, {"spd", "0"}}), L, R, v, 128, [&](vox::Voice& d, size_t i) { if (i == 72000 / 128 * 128) d.set(jv(q)); });
         check("live switched on while singing: no click (largest step)", maxStep(L, 70000, 76000) < 1.6 * maxStep(L, b0, b1), maxStep(L, 70000, 76000) / maxStep(L, b0, b1));
     }
+    {   // ---- learns your notes: somebody sings a phrase again and again, off by up to 65 cents; which notes are they pulled to? ----
+        static const int phrase[] = {57, 60, 62, 64, 62, 60, 57, 55, 57, 64, 67, 64}; const int NN = 12, ROUNDS = 8;
+        struct Sung { std::vector<float> x; std::vector<int> note; std::vector<double> off; };
+        auto take = [&](uint32_t seed, int rounds, double most) {
+            Sung S; uint32_t r = seed; auto rnd = [&] { r ^= r << 13; r ^= r >> 17; r ^= r << 5; return r / 4294967296.0; }; double ph = 0;
+            for (int q = 0; q < rounds * NN; q++) {
+                const double off = std::max(-most, std::min(most, .32 * std::sqrt(-2 * std::log(rnd() + 1e-9)) * std::cos(2 * M_PI * rnd()))), hz = 440 * std::exp2((phrase[q % NN] + off - 69) / 12); const int n = (int)(.28 * SR);
+                for (int i = 0; i < n; i++) { ph += hz / SR; ph -= std::floor(ph); double b = 0; for (int h = 1; h <= 10; h++) b += std::sin(2 * M_PI * h * ph) / h; const double g = std::min(1.0, std::min(i, n - i) / (.008 * SR)); S.x.push_back((float)(.2 * g * b)); }
+                S.note.push_back(phrase[q % NN]); S.off.push_back(off);
+            }
+            return S;
+        };
+        // wrong: how often the note it is pulled to is not the one that was meant, in rounds [from, to)
+        auto wrong = [&](const Sung& S, const std::string& set, bool sung, const std::string& name, int from, int to, int block, std::vector<double>* seen = nullptr) {
+            RenderContext c; c.sampleRate = SR; vox::Voice d(c); d.init(jv(set)); if (!name.empty()) d.named(name);
+            std::vector<float> l((size_t)block), rr((size_t)block); const int n = (int)(.28 * SR); long bad = 0, all = 0; RenderContext::sung() = sung;
+            for (size_t i = 0; i + (size_t)block <= S.x.size(); i += (size_t)block) {
+                d.process(&S.x[i], &S.x[i], l.data(), rr.data(), block); const size_t at = i + (size_t)block - 1; const int q = (int)(at / (size_t)n), in = (int)(at % (size_t)n);
+                double m = 0; for (auto& k : d.meters()) if (k.first == "m") m = k.second;
+                if (seen) seen->push_back(m);
+                if (q < (int)S.note.size() && q / NN >= from && q / NN < to && in > .07 * SR && in < .26 * SR) { all++; bad += m != 0 && (int)m != S.note[(size_t)q]; }
+            }
+            RenderContext::sung() = false; return 100.0 * bad / std::max(1L, all);
+        };
+        const auto base = VP({{"corr", "100"}, {"spd", "0"}, {"live", "true"}}), on = base.substr(0, base.size() - 1) + ",\"sense\":true}";
+        double plain = 0, first = 0, later = 0;
+        for (uint32_t seed : {11u, 222u, 3333u, 44444u}) {
+            const Sung S = take(seed * 7919, ROUNDS, .65);
+            plain += wrong(S, base, true, "", 2, ROUNDS, 128) / 4; first += wrong(S, on, true, "a:" + std::to_string(seed), 0, 1, 128) / 4; later += wrong(S, on, true, "b:" + std::to_string(seed), 2, ROUNDS, 128) / 4;
+        }
+        printf("info sung off by up to 65 cents, pulled to a wrong note: without learning %.1f %%, first time %.1f %%, from the third time on %.1f %%\n", plain, first, later);
+        check("learns your notes: from the third time on at most a third of the wrong notes (%)", plain > 3 && later < plain / 3, later);
+        {   const Sung S = take(99, 2, .65); std::vector<double> a, b; wrong(S, base, false, "", 0, 2, 128, &a); wrong(S, on, false, "", 0, 2, 128, &b); check("learns your notes: a song that plays, nothing kept: as before", a == b, (double)a.size());
+            auto s1 = noteSense("keep", true); wrong(S, on, false, "keep", 0, 2, 128); check("learns your notes: what plays from the song is not learned from", s1->empty(), 0);
+            wrong(S, on, true, "keep", 0, 2, 128); const std::string mem = s1->text(); check("learns your notes: what is sung is", mem.size() == 144, (double)mem.size());
+            const auto with = on.substr(0, on.size() - 1) + ",\"mem\":\"" + mem + "\"}"; std::vector<double> p1, p2, p3;
+            wrong(S, with, false, "play", 0, 2, 128, &p1); wrong(S, with, false, "", 0, 2, 128, &p2); check("learns your notes: playback and an export take the same notes", p1 == p2, (double)p1.size());
+            wrong(S, with, false, "", 0, 2, 32, &p3); long d = 0; for (size_t i = 0; i < p2.size() && i * 4 + 3 < p3.size(); i++) d += p2[i] != p3[i * 4 + 3]; check("learns your notes: the same at any buffer size", d == 0, (double)d); }
+        {   // somebody who means another note gets it: clean notes, never sung in that order before
+            auto s1 = noteSense("free", true); const Sung L1 = take(5, 6, .2); wrong(L1, on, true, "free", 0, 6, 128);
+            Sung S; double ph = 0; static const int other[] = {57, 61, 63, 58, 56, 65, 66, 59}; const int n = (int)(.28 * SR);
+            for (int q = 0; q < 8; q++) { const double hz = 440 * std::exp2((other[q] + (q & 1 ? .28 : -.28) - 69) / 12); for (int i = 0; i < n; i++) { ph += hz / SR; ph -= std::floor(ph); double b = 0; for (int h = 1; h <= 10; h++) b += std::sin(2 * M_PI * h * ph) / h; S.x.push_back((float)(.2 * b * std::min(1.0, std::min(i, n - i) / (.008 * SR)))); } S.note.push_back(other[q]); }
+            const double w = wrong(S, on, true, "free", 0, 1, 128); check("learns your notes: a new note sung within 28 cents is never taken away (%)", w == 0, w); }
+        {   NoteSense q; for (int i = 0; i < 1000; i++) q.heard(60, 62); check("learns your notes: counts stay small", q.at(60, 62) <= 15 && q.pull(60, 62) <= NoteSense::PULL && q.pull(60, 62) > .2, q.pull(60, 62)); q.take("zzz"); check("learns your notes: a damaged text is nothing", q.empty(), 0); }
+    }
     // ---- cost ----
     {
         const auto t0 = std::chrono::steady_clock::now(); run(VP({{"nv", "8"}, {"spr", "45"}, {"det", "18"}, {"fsp", "1.2"}, {"corr", "80"}, {"dbl", "100"}}), L, R, v, 128);

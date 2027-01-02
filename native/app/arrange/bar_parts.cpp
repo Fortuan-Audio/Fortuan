@@ -710,7 +710,7 @@ void AskButton::paint(SkCanvas* c, const Ctx& x) {
     utf8::draw(c, "Ask", std::round(kW / 2 - utf8::width(f, "Ask") / 2) - 3, 27, f, fillP(x.th.flat ? x.th.lab : calmC(pageC(tinyInk))));
   }
   if (!drawWorn(c, worn, SkRect::MakeXYWH((kW - 28) / 2, cy - 9, 28, 18), ink))  // its drawing sits a little low in its box
-    drawAnimal(c, Animal::Fennec, SkRect::MakeXYWH((kW - size) / 2, cy - size * 0.52f, size, size), {ink}, fMoves && fMove >= 0 ? (float)(fNow - fMove) : -1);
+    drawAnimal(c, Animal::Axolotl, SkRect::MakeXYWH((kW - size) / 2, cy - size * 0.52f, size, size), {ink}, fMoves && fMove >= 0 ? (float)(fNow - fMove) : -1);
 }
 
 // ============================================================================================ the automation pill

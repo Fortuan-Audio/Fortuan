@@ -50,6 +50,7 @@
 #include "song/live_play.h"
 #include "song/arrange_range.h"
 #include "song/engine.h"
+#include "song/hands.h"
 #include "song/knobs.h"
 #include "arrange/hdr_layout.h"
 #include "arrange/master_map.h"
@@ -1846,6 +1847,10 @@ class ArrangeScreen : public View, public ClipsHost {
   void recFinish(double beat);
   struct Turn { double n = 0, at = 0; bool dirty = false; };
   std::map<std::string, Turn> fTurns;      // knob_turn.cpp
+  void handsMove(const std::string& pid, double base, double v, int phase);  // a hand on a knob that "Your playing" moves (song/hands.h)
+  bool handsStep();
+  std::map<std::string, double> fHandsFrom;  // where the knob stood when it was taken
+  std::vector<song::HandsLesson> fLessons;
   std::set<std::string> fHands;            // knobs held by a hand on the controller
   bool fMasterLive = false;
   struct Learn { std::string tid, item, pid; bool made = false; std::map<std::string, double> base; } fLearn;

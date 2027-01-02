@@ -32,6 +32,7 @@
 #include "devices/dev_mods.h"
 #include "devices/mods.h"
 #include "devices/vol_shape.h"
+#include "../engine/core/note_sense.h"
 #include "song/mod_dials.h"
 #include "devices/song_link.h"
 #include "scene.h"
@@ -188,6 +189,7 @@ DevicesDock::DevicesDock() {
   fHost.zones = [this] { if (zones && fTrack >= 0) zones(trackId()); };
   fHost.tablesEditor = [this] { if (tablesEditor && fTrack >= 0) tablesEditor(trackId()); };
   fHost.vocal = [this] { if (vocal) vocal(); };
+  fHost.forgetNotes = [this](const std::string& id) { if (const auto s = al::noteSense(trackId() + ":" + id, false)) s->clear(); };
   fHost.learnPart = [this] { return learnPart && fTrack >= 0 ? learnPart(trackId()) : std::string(); };
   fHost.rackWindow = [this](const std::string& id) { if (rackWindow && fTrack >= 0) { flush(); rackWindow(trackId(), id); } };
   fHost.tables = [this] { return tables ? tables() : std::vector<std::pair<std::string, std::string>>(); };

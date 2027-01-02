@@ -234,6 +234,7 @@ static void renderShielded(float** out, int frames, LtcStamp& ltc, bool& have) {
     if (steadyNs() - t0 > period - 20000 && woke - H.due > 100000) H.missed.fetch_add(1, std::memory_order_relaxed);
 }
 static void render(void*, float** out, int, int frames) {
+    twinAlive();
     LtcStamp ltc; bool have = false;
     renderShielded(out, frames, ltc, have);
     ltcMake(have ? &ltc : nullptr, frames, E.rate.load(std::memory_order_relaxed), eqLead() + NPK.leadFrames());

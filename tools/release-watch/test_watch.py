@@ -87,6 +87,19 @@ class Tests(unittest.TestCase):
         w.own['fortuan-native-manifest-mac.json']['url'] = 'https://x/gone.zip'
         self.assertIn('gets no update', watch.look(w).problems[0])
 
+    def test_the_linux_list_and_a_replaced_list(self):
+        w = World()
+        w.own = {'fortuan-native-manifest-linux.json': {'linux': {'url': 'https://x/' + ZIPS[0], 'size': 5, 'sha256': 'aa'}},
+                 'previous-1-fortuan-native-manifest-mac.json': {'url': 'https://x/gone.zip'}}
+        self.assertEqual(watch.look(w).problems, [])
+
+    def test_a_release_out_for_mac_only(self):
+        w = World()
+        both = w.manifest(None)
+        del both['win']
+        w.manifest = lambda asset: both
+        self.assertEqual(watch.look(w).problems, [])
+
     def test_a_red_linux_suite_is_reported(self):
         w = World()
         w.history['native-ui.yml'] = [run()]

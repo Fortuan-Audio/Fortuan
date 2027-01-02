@@ -1,6 +1,6 @@
 // made by tools/native-app/mixer_fx_table.py from index.html (FXCAT, SDL_FX, SDL_INST) and native/model/params.json (the page is gone: edit here now)
 static const FxCat kFxCats[] = {
-  {"Dynamics", {"comp", "glue", "mlim", "gate", "ott", "mband", "trans", "deess", "side", "reson", "loud", "duck"}},
+  {"Dynamics", {"comp", "glue", "mlim", "slim", "limit", "gate", "ott", "mband", "trans", "deess", "side", "reson", "loud", "duck"}},
   {"EQ & filter", {"eq", "detail", "filter", "afilt", "comb", "tide"}},
   {"Space & time", {"ech", "delay", "tdelay", "reverb", "conv", "blur"}},
   {"Colour & distortion", {"drive", "clip", "crush", "dbus", "sat", "heat", "wear"}},

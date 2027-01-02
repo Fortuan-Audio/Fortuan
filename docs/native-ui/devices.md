@@ -1016,8 +1016,9 @@ device goes to another track.
 ## Limiter (type `mlim`, `fx_pics_limiter.cpp`, `rest/limiter_scan.cpp`, 28 Dec 2026)
 - One **Limiter** in the lists (Roast Room r11, 2 Jan 2027; before that each stood alone): its switch in the lower right corner
   goes Standard (`mlim`), Light (`slim`), Classic (`limit`). Types, dials and engines stay, so old songs sound as before.
-  `Catalog::inner` keeps Light and Classic out of the lists; their presets, a star or a tag on them, and a search for their
-  names still find them. The Clipper (`clip`) stays apart. Engine:
+  Every joined effect is listed like this (`Catalog::inner`: each mode but the first stands inside). Their presets, a star or a
+  tag, and a search for their own names still find them (`Catalog::listed`). Lists with no switch to reach a mode (Push,
+  Serpent, Rack, clip effects, the command search) have them all. The Clipper (`clip`) stays apart. Engine:
   `engine/core/dev_limiter.h`, the four stages in `limiter_core.h`, the characters Velvet, Glass, Ember and Flint in
   `limiter_char.h`, Zita, ADClip and Calf in `limiter_algos.h`. Dials and presets: `tools/native-lab/limiter_catalog.py`
   writes them into `catalog.json`. Layout: `design.cpp` (tabs Main and Stages).

@@ -1267,6 +1267,7 @@ class Song {
   // ---- undo names: label() names the next Mixer step, amendNext() merges it into the newest
   void label(const std::string& l) { fLabel = l; }
   void amendNext(bool on = true) { fAmend = on; }
+  void reopenStep() { fStore.reopenStep(); }  // after endGesture(): what the gesture taught joins its step (song/hands.cpp)
   // task NGP5 (macros): the undo steps made since there were `steps` become one step named `label`
   bool squashSince(size_t steps, const std::string& label);  // the next change merges into the newest undo step (a slider drag)
   const fm::Store& history() const { return fStore; }

@@ -235,7 +235,7 @@
      "kind": "notes",
      "icon": "mod",
      "name": "Modulation",
-     "sub": "moves any dial"
+     "sub": "moves any dial, and learns from your hand as you play"
     },
     {
      "id": "record",
@@ -286,6 +286,21 @@
       "native/engine/mix",
       "native/app/rest/ltc_sync.cpp"
      ]
+    },
+    {
+     "id": "spare",
+     "kind": "sound",
+     "icon": "out",
+     "name": "Spare computer",
+     "sub": "takes over",
+     "code": [
+      "native/engine/thalamus"
+     ],
+     "note": "A second computer plays the same song silently and is heard when the first one stops making sound (View, Helper Computer).",
+     "now": "Proven with two programs on one computer. Not yet tried on two computers.",
+     "goal": "A show that a dead computer cannot stop.",
+     "next": "Try it on two Macs.",
+     "step": 2
     },
     {
      "id": "asio",
@@ -465,12 +480,13 @@
      "kind": "net",
      "icon": "chat",
      "name": "Assistant",
-     "sub": "a team of animals",
+     "sub": "the axolotl and its team",
      "code": [
       "native/app/ai/team.cpp",
+      "native/app/ai/screens.cpp",
       "native/app/arrange/animals.cpp"
      ],
-     "note": "One engine, a helper per job; runs on the service you choose."
+     "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."
     },
     {
      "id": "updates",

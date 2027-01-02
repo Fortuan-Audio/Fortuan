@@ -1943,7 +1943,7 @@ void ArrangeScreen::buildBottom() {
   auto* ai = fAsk = bar->add<AskButton>([this] { if (runCmd) runCmd("help.assistant"); });
   ai->style = WebButton::Plain;
   ai->height(kBarTall);
-  ai->tip = "Ask Fen, the assistant. A second press closes it";
+  ai->tip = "Ask Axolotl, the assistant. A second press closes it";
   ai->onFn = [this] { return cmdOn && cmdOn("help.assistant"); };
   bar->gapL = bar->add<View>();
   bar->gapL->width(BottomBar::kTight);

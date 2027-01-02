@@ -108,7 +108,7 @@ class SerpentSheet : public TrackSheet {
   }
   void addMenu(SkPoint at) {
     std::vector<ui::MenuItem> groups;
-    for (const auto& g : dev::Catalog::get().groups(false)) {
+    for (const auto& g : dev::Catalog::get().groups(false, false, false, true)) {
       ui::MenuItem gi;
       gi.label = g.name;
       for (const dev::DeviceDef* d : g.items) {

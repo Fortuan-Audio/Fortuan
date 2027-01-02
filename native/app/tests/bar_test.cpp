@@ -1074,7 +1074,7 @@ int main(int argc, char** argv) {
     const std::vector<SkRect> was = B->isles();
     r.png(out + "/ask-rest.png", around(K, 8));
     r.rest(mid(K), 20);
-    check(!K->stirs() && B->isles() == was, "under the pointer the fennec stands, and no part moves");
+    check(!K->stirs() && B->isles() == was, "under the pointer the axolotl stands, and no part moves");
     r.png(out + "/ask-hover.png", around(K, 8));
     r.away();
     K->think(true);
@@ -1283,11 +1283,11 @@ int main(int argc, char** argv) {
       waves += Q->waves();
       secs(4);
       if (Q->waves()) check(false, "now and then: it ends");
-      check(!X->stirs(), "now and then: the fennec moves only while the assistant thinks");
+      check(!X->stirs(), "now and then: the axolotl moves only while the assistant thinks");
     }
     check(waves >= 6 && waves <= 12, "in five minutes the logo's wave moves " + std::to_string(waves) + " times");
     X->think(true);
-    for (int i = 0; i < 6; ++i) { r.frames(24); shot(("fennec-" + std::to_string(i)).c_str(), X, 2); }
+    for (int i = 0; i < 6; ++i) { r.frames(24); shot(("axolotl-" + std::to_string(i)).c_str(), X, 2); }
     X->think(false);
     secs(3);
     Q->stir();

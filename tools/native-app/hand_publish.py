@@ -197,20 +197,24 @@ def publish(gh, a):
     existing, have = gh.release(tag)
     lists, names = gh.release(ps.LISTS)
     print('Latest:', latest, '  Check', ps.LISTS)
+    behind = False  # a newer version is out for another system: this one goes out, and Latest stays where it is
     if latest:
-        match = re.search(r'-build(\d+)$', latest)
-        builds = [int(match[1])] if match else []
+        match = re.search(r'-([0-9.]+)-build(\d+)$', latest)
+        ranks = [ps.rank(*match.groups())] if match else []
         if MANIFEST in old:
-            builds.append(json.loads(gh.read(latest, MANIFEST))['build'])
-        if not builds or max(builds) > a.build:
+            m = json.loads(gh.read(latest, MANIFEST))
+            ranks.append(ps.rank(m.get('version') or (match[1] if match else '0'), m['build']))
+        mine = ps.rank(a.version, a.build)
+        behind = bool(ranks) and max(ranks)[0] > mine[0]
+        if not ranks or not behind and max(ranks) > mine:
             errors.append(f'Cannot advance from Latest {latest} to {tag}')
     feeds = {}
     for s, label in SYSTEMS.items():
         name = ps.manifest_name(s)
         m = json.loads(gh.read(lists, name)) if name in names else {}
         if s in zips or (a.mac_pkg if s == 'mac' else a.win_setup):
-            if m and m['build'] > a.build:
-                errors.append(f'{label} already has build {m["build"]}')
+            if m and ps.rank(m['version'], m['build']) > ps.rank(a.version, a.build):
+                errors.append(f'{label} already has {m["version"]} build {m["build"]}')
         # the other system's entry stays when it is the same version from an earlier build
         if m and m['version'] == a.version and (m['build'] == a.build or s not in zips and m['build'] < a.build):
             feeds[s] = m
@@ -222,7 +226,9 @@ def publish(gh, a):
     missing = [label for s, label in SYSTEMS.items() if s not in feeds and s not in zips]
     # Whatever is ready goes out (Ilja, 2 Jan 2027). A system that is not there gets no entry in the list, so its
     # installed copies stay as they are and read "still being published".
-    move = latest != tag and bool(feeds or zips or a.linux)  # an installer alone offers nothing
+    move = latest != tag and not behind and bool(feeds or zips or a.linux)  # an installer alone offers nothing
+    if behind:
+        print('Latest stays', latest, 'because it is a newer version')
     if missing:
         print('Going out without', ' and '.join(missing), 'for', tag)
     verify_errors = []
@@ -268,6 +274,16 @@ def publish(gh, a):
         return
 
     with tempfile.TemporaryDirectory() as tmp:
+        # the page comes first: when it cannot be made, no update list has changed and the whole job can simply run again
+        if files and not existing:
+            create = ['release', 'create', tag, '--latest=false', '--title', f'Fortuan {a.version} (build {a.build})',
+                      '--notes', f'Built from {a.sha}.']
+            try:
+                gh.run(*create, '--target', a.sha)
+            except subprocess.CalledProcessError:
+                # GitHub refuses a tag on a commit whose workflow files main has since changed (403 for a token
+                # without the Workflows right); the tag then goes on main, and the notes name the built commit
+                gh.run(*create)
         for s, path in zips.items():
             a.system, a.zip = s, str(path)
             if not ps.publish(gh, a, tmp):
@@ -279,9 +295,6 @@ def publish(gh, a):
             ps.publish(gh, a, tmp)
         if verify_errors:
             raise ValueError('\n'.join(verify_errors))
-        if files and not existing:
-            gh.run('release', 'create', tag, '--latest=false', '--target', a.sha, '--title',
-                   f'Fortuan {a.version} (build {a.build})', '--notes', f'Built from {a.sha}.')
         if offers:
             combined = {k: v for k, v in (feeds.get('mac') or feeds['win']).items() if k not in ('url', 'size', 'sha256', 'macx64', 'win')}
             # the lowest build, or a copy already on the older one would be offered the same file again and again
