@@ -487,10 +487,20 @@ windows:
       if ($LASTEXITCODE) { Write-Host 'Windows package check failed'; exit 1 }
       pwsh -NoProfile -File tools/native-app/windows/make_installer.ps1 -Zip Fortuan-Native-windows-x64.zip -Out .
       if ($LASTEXITCODE) { Write-Host 'Windows installer failed'; exit 1 }
+      # it plays (the engine on the silent device: this machine has no sound card), and the installed app starts
+      $bad = $null
+      & .\build\Release\check\fortuan_native_play_test.exe --starts new
+      if ($LASTEXITCODE) { $bad = 'The engine did not play' }
+      if (!$bad) {
+        pwsh -NoProfile -File tools/native-app/windows/test_installer.ps1 -Installer Fortuan-Windows-Setup.exe -Out installer-test
+        if ($LASTEXITCODE) { $bad = 'The installed app failed its check' }
+      }
+      # a failed check leaves nothing to publish: the publish job runs even after a job that is allowed to fail
+      if ($bad) { Remove-Item Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe -Force; Write-Host $bad; exit 1 }
   artifacts:
     when: always
     expire_in: 7 days
-    paths: [Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe, symbols/, build-info.txt, nui-out/gpu/summary.json]
+    paths: [Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe, symbols/, build-info.txt, nui-out/gpu/summary.json, installer-test/]
 
 # Each system publishes itself the moment its build passes; none waits for another. Needs the CI/CD variable
 # RELEASE_GITHUB_TOKEN (a GitHub token with Contents read and write on Fortuan421/Fortuan). resource_group: one at a time.
@@ -509,6 +519,8 @@ windows:
     - version=$(sed -n 's/^version=//p' build-info.txt | tr -d '\r'); build=$(sed -n 's/^build=//p' build-info.txt | tr -d '\r')
     - |
       out() { python3 tools/native-app/is_out.py "$1" "$version"; }   # a rebuild of a version that is out is not offered again
+      # a copy on GitLab first (installed copies ask there too), so a GitHub outage holds nothing back
+      mirror() { python3 tools/native-app/gitlab_mirror.py --version "$version" --build "$build" --notes native/app/res/update-notes.txt "$@" || echo 'GitLab copy failed; GitHub goes on.'; }
       publish() {
         python3 tools/native-app/hand_publish.py --version "$version" --build "$build" --sha "$CI_COMMIT_SHA" \
           --notes native/app/res/update-notes.txt --publish "$@"
@@ -523,6 +535,7 @@ publish-mac:
   rules:
     - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "mac")'
   script:
+    - mirror --system mac --zip Fortuan-Native-mac-universal.zip Fortuan-macOS.pkg
     - if out mac; then echo "Mac $version is out already"; else names; publish --mac-zip Fortuan-Native-mac-universal.zip --mac-pkg Fortuan-macOS.pkg; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'
 
@@ -532,6 +545,7 @@ publish-windows:
   rules:
     - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "windows")'
   script:
+    - mirror --system win --zip Fortuan-Native-windows-x64.zip Fortuan-Windows-Setup.exe
     - if out win; then echo "Windows $version is out already"; else names; publish --win-zip Fortuan-Native-windows-x64.zip --win-setup Fortuan-Windows-Setup.exe; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'
 
@@ -541,5 +555,6 @@ publish-linux:
   rules:
     - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "linux")'
   script:
+    - mirror --system linux --zip dist/Fortuan-Native-linux-x64.AppImage dist/Fortuan-Native-linux-x64.deb dist/Fortuan-Native-linux-x64.rpm
     - if out linux; then echo "Linux $version is out already"; else names; publish --linux dist; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'

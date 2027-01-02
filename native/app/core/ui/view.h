@@ -195,6 +195,7 @@ class View {
   bool slides = false;       // a glass window on its way in: its picture reaches over the whole window until it stands
   std::string winId;         // name its place is remembered under; "" = describe(), else its first label
   float alpha = 1;           // whole-view opacity (fades); < 1 paints through one layer
+  bool away = false;         // keeps its place in the layout but takes no pointer; with alpha 0 it is not there to see
   // while this view is not drawn at all (alpha 0) because another one covers it: that one hears of every change in here
   View* stand = nullptr;
 

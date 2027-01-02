@@ -263,6 +263,7 @@
       "Linux: ALSA",
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
+      "DAC takes the record's rate while you listen",
       "Upsampling to DAC, off at start",
       "One choice: Best sound, Playing live, Own",
       "Two filters compared blind",
@@ -442,6 +443,62 @@
      "next": "Use the same quiet render to have an export ready at once."
     },
     {
+     "id": "playgoes",
+     "kind": "work",
+     "icon": "music",
+     "name": "Live follows you",
+     "sub": "play a part, the band goes there",
+     "about": false,
+     "code": [
+      "native/app/song/part_ear.h",
+      "native/app/song/play_goes.cpp"
+     ],
+     "now": "With Live on, your last bars are compared with every part of the song. A clear match sends the band there at the next bar line, at the bar you are in. In 200 pop songs it found the right part within two bars 9 times out of 10.",
+     "next": "Try it with a person at the keys."
+    },
+    {
+     "id": "still",
+     "kind": "work",
+     "icon": "music",
+     "name": "Stand still",
+     "sub": "a chord that stays while you edit",
+     "about": false,
+     "code": [
+      "native/app/arrange/stand_still.cpp",
+      "native/dsp/al_hold.h",
+      "native/engine/mix/pv_hold.h"
+     ],
+     "now": "The chord under the playhead goes on sounding, and edits are heard in it. In 200 made-up moments the chord was right 189 times.",
+     "next": "Sounds of plug-ins that play live."
+    },
+    {
+     "id": "sametake",
+     "kind": "work",
+     "icon": "mic",
+     "name": "Same as last time",
+     "sub": "what differs from the old take",
+     "about": false,
+     "code": [
+      "native/app/ai/take_compare.h",
+      "native/app/files/same_take.cpp"
+     ],
+     "now": "Sing a line and Fortuan says in words what differs from the old take. Closer or further is told only when the room gives it away.",
+     "next": "Tuning."
+    },
+    {
+     "id": "blind",
+     "kind": "work",
+     "icon": "speaker",
+     "name": "Blind spots",
+     "sub": "what your room hides",
+     "about": false,
+     "code": [
+      "native/app/core/blind_spots.h"
+     ],
+     "now": "What Room correction measured is shaded in the EQ, and the bass notes of the song that fall into a hole are named. In three recorded rooms a note was predicted within 3 dB.",
+     "next": "Try it in a real room."
+    },
+    {
      "id": "soundhist",
      "kind": "work",
      "icon": "clock",
@@ -603,7 +660,7 @@
       "login",
       "native/app/account"
      ],
-     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys."
+     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys. The website has the account page and a community closed to invited people: forum, shared presets and previews."
     },
     {
      "id": "daily-run",

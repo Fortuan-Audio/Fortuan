@@ -86,6 +86,7 @@ bool ArrangeSampleHost::preview(const Sample& s, double rate, std::string* why) 
   if (!decodeFile(s.path, p, 60, &err) || p.L.empty()) { if (why) *why = "Could not read " + s.name + (err.empty() ? "" : ": " + err); return false; }
   song::Engine& e = fArr->engine();
   e.previewStop();  // one preview at a time from the browser: a new pick cuts the last one
+  if (onRecord && (rate <= 0 || rate == 1)) onRecord(p.sr, (double)p.L.size() / p.sr);
   e.preview(p.L, p.ch > 1 ? p.R : std::vector<float>(), p.sr * (rate > 0 ? rate : 1.0));
   if (why) *why = "Preview: " + s.name;
   return true;

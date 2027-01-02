@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ai/gen_maker.h"
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
 #include "edits.h"
@@ -100,6 +101,24 @@ void PianoRoll::fillProgression(double a, double e, const pr::Lane& pattern, con
   if (window()) window()->notify(name + ": " + std::to_string(f.size()) + " chords, one per bar from bar " + barNo(a) + ".", 1);
 }
 
+// The whole song's chords from its notes (the finder Follow uses). Chords outside what was heard stay.
+int PianoRoll::findSongChords() {
+  song::Song* S = fS->song();
+  if (!S || !window()) return 0;
+  const pr::Lane found = ai::gen::songChords(*S);
+  if (found.empty()) { window()->notify("No notes to find chords in. Add notes on an instrument track first.", 0); return 0; }
+  pr::Lane l = S->chords();
+  for (const pr::LaneChord& c : found) l = pr::lanePlace(l, c);
+  writeLane(l, "Find chords in song");
+  chordSel = pr::laneFind(lane, found.front().b);
+  refreshChords();
+  const int unsure = (int)std::count_if(found.begin(), found.end(), [](const pr::LaneChord& c) { return c.u; });
+  std::string say = std::to_string(found.size()) + (found.size() == 1 ? " chord found." : " chords found.");
+  if (unsure) say += " " + std::to_string(unsure) + " marked ? " + (unsure == 1 ? "is a guess: click it to check." : "are guesses: click one to check.");
+  window()->notify(say, 1);
+  return (int)found.size();
+}
+
 // ---- menus
 void PianoRoll::chordPick(SkPoint at, int i) {
   song::Song* S = fS->song();
@@ -110,9 +129,10 @@ void PianoRoll::chordPick(SkPoint at, int i) {
   if (fS->chordRow) fS->chordRow->invalidate();
   const pr::LaneChord c = lane[(size_t)i];
   const pr::Key7 k = laneKey7();
-  auto change = [this, i, c](auto f) { return [this, i, c, f] { pr::LaneChord n = c; f(n); setLaneChord(i, n, "Change chord"); }; };
+  auto change = [this, i, c](auto f) { return [this, i, c, f] { pr::LaneChord n = c; f(n); n.u = false; setLaneChord(i, n, "Change chord"); }; };
   std::vector<MenuItem> it, row;
   it.push_back(head(pr::chordName(c.r, c.q) + " · bar " + barNo(c.b) + " · " + pr::roman(k, c)));
+  if (c.u) { it.push_back(item("Keep " + pr::chordName(c.r, c.q) + ", it is right", change([](pr::LaneChord&) {}))); }
   it.push_back(head("Chords of key (" + laneKeyName() + ")"));
   for (int d = 1; d <= 7; ++d) {
     const pr::LaneChord x = pr::degree(k, d);
@@ -186,6 +206,8 @@ std::vector<MenuItem> PianoRoll::laneItems(SkPoint at, double sb) {
     for (const auto& c : set) list += pr::chordName(c.r, c.q) + " ";
     if (!set.empty()) { it.push_back(item("Fill from chord set “" + name + "”", [this, a, e, set, name] { fillProgression(a, e, set, name); })); it.back().sub = list + "one per bar"; }
   }
+  it.push_back(item("Find chords in song", [this] { findSongChords(); }));
+  it.back().sub = "From every instrument's notes";
   it.push_back(item("Chords from this clip", [this] { chordsFromClip(); }));
   it.back().disabled = clipId.empty();
   it.push_back(item("Fit notes to chord lane", [this] { fitToLane(); }));
@@ -264,7 +286,7 @@ class ChordStrip : public View {
       c->drawRoundRect(r.makeInset(.5f, .5f), ctlCorner(6), ctlCorner(6), ui::curveP(on ? x.th.accentFill : withAlpha(x.th.line, .9f)));
       c->save();
       c->clipRect(r.makeInset(2, 0));
-      textAt(c, x, pr::chordName(k.r, k.q), r.left() + 6, 22, 13, x.th.ink, false, true);
+      textAt(c, x, pr::chordName(k.r, k.q) + (k.u ? "?" : ""), r.left() + 6, 22, 13, x.th.ink, false, true);
       textAt(c, x, barNo(k.b), r.left() + 6, 37, 10, x.th.mut);
       c->restore();
     }
@@ -346,6 +368,8 @@ class ChordsWindow : public LaneWindow {
     addWinTab(this, h, "Chord track", [this] { shut(); }, [this] {
       return std::vector<MenuItem>{lit("Show the chords as a lane on the timeline", fShow->on(), [this] { fR->showChordRow(!fShow->on()); refresh(); })};
     });
+    Button* find = add<Button>("Find chords in song", [this] { fR->findSongChords(); refresh(); });
+    find->tip = "Reads every instrument's notes and writes the chord track. ? marks a guess. One undo step";
     strip = add<ChordStrip>(r);
     strip->tip = "Every chord of the song. Click one to change it, right-click for everything it can do.";
     View* sh = add<View>();
@@ -362,9 +386,9 @@ class ChordsWindow : public LaneWindow {
         {"6", "6th"}, {"m6", "Minor 6"}, {"9", "9th"}, {"add9", "Add 9"}, {"7sus4", "7 sus4"}};
     for (auto& k : kKind) kinds.push_back(k.second);
     static const std::vector<double> kLen = {1, 2, 4, 8, 16};
-    fEdit.push_back(drop(c, notes, [this] { auto* k = cur(); return k ? k->r : -1; }, [this](int i) { edit([i](pr::LaneChord& x) { x.r = i; }); }, "Root note of selected chord"));
+    fEdit.push_back(drop(c, notes, [this] { auto* k = cur(); return k ? k->r : -1; }, [this](int i) { edit([i](pr::LaneChord& x) { x.r = i; x.u = false; }); }, "Root note of selected chord"));
     fEdit.push_back(drop(c, kinds, [this] { auto* k = cur(); for (size_t i = 0; k && i < kKind.size(); ++i) if (k->q == kKind[i].first) return (int)i; return -1; },
-                         [this](int i) { edit([i](pr::LaneChord& x) { x.q = kKind[(size_t)i].first; }); }, "Quality of selected chord"));
+                         [this](int i) { edit([i](pr::LaneChord& x) { x.q = kKind[(size_t)i].first; x.u = false; }); }, "Quality of selected chord"));
     fEdit.push_back(drop(c, {"1 beat", "2 beats", "4 beats", "8 beats", "16 beats"}, [this] { auto* k = cur(); for (size_t i = 0; k && i < kLen.size(); ++i) if (std::fabs(k->l - kLen[i]) < 1e-6) return (int)i; return -1; },
                          [this](int i) { edit([i](pr::LaneChord& x) { x.l = kLen[(size_t)i]; }); }, "Length of selected chord"));
     View* b = add<View>();

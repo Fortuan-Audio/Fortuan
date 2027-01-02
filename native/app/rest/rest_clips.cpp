@@ -12,6 +12,7 @@
 #include <set>
 #include <thread>
 
+#include "rest/analysis.h"
 #include "arrange/arrange.h"
 #include "core/live_parts.h"
 #include "edits.h"
@@ -679,6 +680,8 @@ void install(AppCore& app) {
   installHardwareNotes(app);
   installLink(app, C);
   installRecComputer(app, C);
+  AppCore* ap = &app;
+  app.arrangement()->offThread = app.fileServices().offThread = [ap](std::function<std::function<void()>()> w) { background(*ap, std::move(w)); };
 }
 
 }  // namespace fn::rest

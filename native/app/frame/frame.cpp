@@ -161,6 +161,8 @@ void AppFrame::begin() {
   updater.setOlderFeed(downloads + "older-versions/older-versions.json",
                        "https://github.com/Fortuan421/Fortuan/releases/download/older-versions/older-versions.json");
   updater.setOrigin("https://github.com/Audio-lab-DAW/", "https://github.com/Fortuan-Audio/", "https://github.com/Fortuan421/", downloads);
+  updater.addOrigin("https://gitlab.com/api/v4/projects/90964595/packages/generic/");
+  updater.setKey(FN_UPDATE_KEY);
   updater.onFound = [this] {
     const std::string v = updater.manifest().label();
     if (updateMark) updateMark(v);

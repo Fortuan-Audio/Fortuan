@@ -244,6 +244,80 @@ bool carryOn(RangeWork& w, const RangeSel& r, double until, bool rise, CarryDone
   return true;
 }
 
+namespace {
+// how many notes of the track start in [a, b)
+size_t startsIn(RangeWork& w, int t, double a, double b) { return notesIn(w.clips(t), a, b).size(); }
+}  // namespace
+
+bool carryEcho(RangeWork& w, const RangeSel& r, double until) {
+  bool any = false;
+  for (int t : r.tracks) {
+    const std::vector<Value> was = w.clips(t);
+    const double e = std::ceil(lastSound(was, r.a, r.b) - 0.01), len = std::min(8.0, until - e);
+    if (e <= r.a + 1 || len < 2) continue;
+    bool taken = startsIn(w, t, e, e + len) > 0;  // the drop has its own material there: it stays
+    for (const Value& c : was) taken = taken || (!muted(c) && !c.get("notes").isArr() && startOf(c) < e + len - kEps && endOf(c) > e + kEps);
+    if (taken) continue;
+    Value from;
+    std::vector<std::pair<double, Value>> last;  // the notes of the last beat: place in it, note
+    for (const Value& c : was) {
+      const Value ns = c.get("notes");
+      if (muted(c) || !ns.isArr()) continue;
+      const double at = startOf(c) - num(c.get("off"));
+      for (size_t i = 0; i < ns.size(); ++i) {
+        const double s = at + num(ns.at(i).get("s"));
+        if (s >= std::max(e - 1, startOf(c)) - kEps && s < std::min(e, endOf(c)) - kEps) { last.push_back({s - (e - 1), ns.at(i)}); from = c; }
+      }
+    }
+    if (last.empty()) continue;
+    std::vector<Value> notes;
+    double level = 1;
+    for (int k = 0; k < (int)len; ++k) {
+      level *= 0.7;
+      for (const auto& [s, n] : last)
+        notes.push_back(with(with(n, "s", Value::num(k + s)), "v", Value::num(num(n.get("v"), 0.8) * level)));
+    }
+    Value c = fm::objWithout(fm::objWithout(fm::objWithout(fm::objWithout(from, K("rg")), K("rgL")), K("env")), K("envL"));
+    c = with(with(with(with(c, "id", Value::str(fm::edits::newId())), "start", Value::num(e)), "len", Value::num(len)), "off", Value::num(0));
+    w.clips(t).push_back(with(c, "notes", fm::makeArr(std::move(notes))));
+    any = true;
+  }
+  return any;
+}
+
+bool carryBack(RangeWork& w, const RangeSel& r, double until) {
+  const double bar = w.s.barBeats(std::max(0.0, r.b - kEps));
+  const double rest = std::min(4 * bar, std::floor((until - r.b) / bar / 2 + kEps) * bar);
+  CarryDone d;
+  if (rest < bar - kEps || !carryOn(w, r, until, false, d) || !d.tracks) return false;
+  w.clear({r.b, r.b + rest, r.tracks, {}});
+  bool back = false;
+  for (int t : r.tracks) back = back || startsIn(w, t, r.b + rest, until) > 0;
+  return back;
+}
+
+bool carryThin(RangeWork& w, const RangeSel& r, double until) {
+  CarryDone d;
+  if (!carryOn(w, r, until, false, d) || !d.tracks) return false;
+  size_t gone = 0;
+  for (int t : r.tracks)
+    for (Value& c : w.clips(t)) {
+      const Value ns = c.get("notes");
+      const double at = startOf(c) - num(c.get("off"));
+      if (muted(c) || !ns.isArr() || startOf(c) >= until - kEps || endOf(c) <= r.b + kEps) continue;
+      std::vector<Value> keep;
+      for (size_t i = 0; i < ns.size(); ++i) {
+        const Value n = ns.at(i);
+        const double s = at + num(n.get("s"));
+        if (s < r.b - kEps) { keep.push_back(n); continue; }  // the build stays as it is
+        if (std::fabs(s * 2 - std::round(s * 2)) > 0.02) { ++gone; continue; }
+        keep.push_back(with(n, "v", Value::num(num(n.get("v"), 0.8) * 0.7)));
+      }
+      c = with(c, "notes", fm::makeArr(std::move(keep)));
+    }
+  return gone > 0;  // nothing left out: it would be All The Way again, only softer
+}
+
 std::string carrySaid(const Song& s, const CarryDone& d, double b, bool rise) {
   const double bar = s.barBeats(b);
   auto n = [](int v, const char* one, const char* more) { return std::to_string(v) + " " + (v == 1 ? one : more); };

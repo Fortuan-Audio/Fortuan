@@ -128,7 +128,8 @@ double Arp::beatAt(double now) const {
   if (fM.playing()) return fM.edgeBeat();
   return fB0 + (now - fT0) * std::max(20.0, fM.tempoNow()) / 60.0;
 }
-double Arp::stepStart(long n) const { return (n + ((n & 1) ? set.swing : 0.f)) * rateBeats(set.rate); }
+float Arp::share() const { return set.swing > 0 ? set.swing : fM.swingShare(); }
+double Arp::stepStart(long n) const { return (n + ((n & 1) ? share() : 0.f)) * rateBeats(set.rate); }
 
 std::vector<int> Arp::order() const {
   std::vector<int> base;

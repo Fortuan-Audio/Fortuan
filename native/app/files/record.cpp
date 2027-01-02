@@ -250,6 +250,9 @@ void FileServices::armMenu(int ti, SkPoint at) {
     MenuItem k;
     k.label = "Capture audio"; k.disabled = !fArr->armed(id) || !earlySeconds(); k.run = [this] { keepPlayed(); };
     items.push_back(k);
+    MenuItem cmp;
+    cmp.label = "Compare With Old Take"; cmp.disabled = k.disabled; cmp.run = [this, id] { compareTake(fArr->song() ? fArr->song()->trackIndex(id) : -1); };
+    items.push_back(cmp);
     MenuItem mon;
     mon.label = "Hear input (monitoring)";
     const std::string m = monitoring(ti);

@@ -6,6 +6,7 @@
 //   fortuan_native_play_test --dials <song>   (a dial while the song is made anew)
 //   fortuan_native_play_test --reductions   (what the gain reduction bars read, one effect after the other)
 //   fortuan_native_play_test --pads <song, or new>  (new: the empty song the app starts with; Shapeshift: a loop from the pads through the real engine, also out of its rest)
+//   fortuan_native_play_test --starts <song, or new>  (the start of --pads only: loads, wakes and plays, no tempo check)
 //   fortuan_native_play_test --ara <folder with an ARA VST3>        (task ARA: the app's ARA host with the real engine;
 //                            then --ara-again <folder>: the saved song in a new run)
 //   fortuan_native_play_test --plugins <folder with VST3 bundles>   (task NUI13: scan, load one, its parameters/presets)
@@ -874,7 +875,7 @@ int stopCheck(const std::string& path) {
 
 // a loop played from the pads: the way from a hit to the sound card's callback, with the engine asleep before it. FN_PAD_SONG = a
 // loop's folder; without it one of sixteen notes at 120.
-int padsCheck(const std::string& path) {
+int padsCheck(const std::string& path, bool startOnly = false) {
   using Clock = std::chrono::steady_clock;
   using namespace fn::perform;
   auto ms = [](double x) { std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(x)); };
@@ -919,6 +920,13 @@ int padsCheck(const std::string& path) {
   d->play(true);
   const double woke = comes();
   need(woke < 120, "Play sounds after " + std::to_string((int)woke) + " ms, out of the rest");
+  if (startOnly) {   // --starts: it loads, wakes and goes on playing. For a shared build machine, too slow to judge the tempo
+    const double b = d->beat();
+    for (int i = 0; i < 50; ++i) { d->tick(); ms(10); }
+    need(d->beat() > b, "and it goes on playing");
+    d->play(false);
+    return all ? 0 : 1;
+  }
   // learn: one pad on every beat
   const double fpb = 60. / loop->song.bpm;
   auto along = [&](double beats, double& late, int& sent) {
@@ -1102,6 +1110,7 @@ int main(int argc, char** argv) {
   if (argc > 2 && std::string(argv[1]) == "--plugins") return pluginsCheck(argv[0], argv[2]);
   if (argc > 1 && std::string(argv[1]) == "--reductions") return reductionsCheck();
   if (argc > 2 && std::string(argv[1]) == "--pads") return padsCheck(argv[2]);
+  if (argc > 2 && std::string(argv[1]) == "--starts") return padsCheck(argv[2], true);
   if (argc > 2 && std::string(argv[1]) == "--stop") return stopCheck(argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--dials") return dialCheck(argv[2]);
   if (argc < 2) { std::fprintf(stderr, "usage: fortuan_native_play_test <song> [seconds]\n"); return 2; }

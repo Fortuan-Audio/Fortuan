@@ -97,7 +97,7 @@ class SoundPage {
   std::function<bool()> keysAllowed; // the computer lets Fortuan take them
   std::function<void()> askKeys;     // its own question for that permission
   bool switching() const { return fBusy; }
-  double engineRate() const { return fNow.open ? fNow.rate : 0; }  // what the song is made at now; 0 = not known yet
+  double engineRate() const { return fRateSoon > 0 ? fRateSoon : fNow.open ? fNow.rate : 0; }  // what the song is made at now; 0 = not known yet
   bool quietStart() const { return fLow; }
   bool tone() const { return fTone; }
   double wantedRate() const;   // to open the output with; 0 = the rate the sound card has
@@ -121,6 +121,14 @@ class SoundPage {
                   std::function<void()> ended = nullptr);
   double highestRate() const;  // the highest multiple, up to 8, of 44.1 or 48 kHz that the output takes; the engine's rate when there is none
   void giveOutput();           // back to the song and its rate
+  // You only listen: the DAC takes the rate of the record (Roast Room, 2 Jan 2027). Call it just before the record is played; what
+  // is played from then on waits until the output has opened. true: the output runs, or will run, at that rate. false: it stays as
+  // it is (the song plays, a recording, Live, a rate of your own, no DAC to itself, a rate it does not have).
+  // sounds: whether the record is still heard. Some seconds after its end, or when the song starts, the song's rate is back.
+  bool recordRate(double rate, std::function<bool()> sounds);
+  void recordOver();
+  void movedDirect();  // settings of an earlier version, once at the start
+  double atRecord() const { return fRecord; }  // the record's rate that holds the output now, 0 = none
   bool measuring() const { return fMeasuring || fKeying; }
 
  private:
@@ -221,6 +229,11 @@ class SoundPage {
   mutable std::string fKnownFor = "?";
   mutable DeviceProfile fKnown;
   mutable bool fIsKnown = false;
+  double fRecord = 0, fRecordQuiet = 0, fRateSoon = 0, fRecordFrom = 0;  // recordRate(): since when it is silent; when what waits may begin; the song's rate until the output says it
+  std::function<bool()> fRecordSounds;
+  struct RecordWatch;
+  RecordWatch* fRecordWatch = nullptr;  // a hidden view of the window's root
+  void rateBack();
   double fPullRate = 0;    // takeOutput(): the rate asked for, > 0 while it lasts and the device has it
   double wantedRateOwn() const;  // without takeOutput()
   double fPullBack = 0;    // what the engine ran at before the first one, and on which output

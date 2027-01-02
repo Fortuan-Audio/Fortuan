@@ -9,6 +9,7 @@
 
 #include "arrange/arrange.h"
 #include "core/app_core.h"
+#include "core/sound_page.h"
 #include "core/track_presets.h"
 #include "devices/catalog.h"
 #include "devices/dock.h"
@@ -68,12 +69,19 @@ void AppCore::hearFile(const std::string& path) {
   if (!smp::decodeFile(path, p, 60, &err) || p.L.empty()) { fUi.notify("That sound could not be read" + (err.empty() ? std::string() : ": " + err), 2); return; }
   song::Engine& e = fArr->engine();
   e.previewStop();
+  heardRecord(p.sr, (double)p.L.size() / p.sr);
   e.preview(p.L, p.ch > 1 ? p.R : std::vector<float>(), p.sr);
+}
+
+// a record, no one-shot or loop: the DAC takes its rate while you only listen
+void AppCore::heardRecord(double rate, double sec) {
+  if (fSound && sec >= 30) fSound->recordRate(rate, [this] { return fArr->engine().soundingPreview() >= 0; });
 }
 
 void AppCore::browserFiles() {
   fPlaces = std::make_shared<Places>([this] { fHost.wakeFromThread(); });
   smp::SamplesFeature* F = fSamples;
+  F->sampleHost.onRecord = [this](double rate, double sec) { heardRecord(rate, sec); };
   dev::BrowserDrawer* B = fDevices->browser();
   fFrame->prefs.define("browser.files", frame::Json(std::string()));  // the pinned folders and the place last shown
   places::FilesHost h;
