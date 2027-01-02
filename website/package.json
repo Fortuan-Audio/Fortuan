@@ -1,5 +1,5 @@
 {
   "name": "fortuan-website", "private": true, "type": "module",
-  "scripts": { "test": "node --test", "downloads": "node refresh.mjs", "preview": "node preview.mjs", "dev": "wrangler dev", "deploy": "node --test && wrangler deploy" },
+  "scripts": { "test": "node --test", "downloads": "node refresh.mjs", "preview": "node preview.mjs", "dev": "wrangler dev", "check": "node check.mjs", "deploy": "node --test && wrangler deploy && node check.mjs https://fortuan421.com" },
   "devDependencies": { "wrangler": "^4.0.0" }
 }
