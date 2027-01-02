@@ -303,7 +303,7 @@ void views(App& a) {
   a.settle();
   check(C->picked(2) == 1, "the down arrow goes on");
   a.png("43-columns.png");
-  while (C->current() && !C->current()->item && C->level() < 5) { hit(Key::Right, 0); a.settle(); }
+  while (C->current() && C->current()->it.kind != dev::BrowseItem::Preset && C->level() < 6) { hit(Key::Right, 0); a.settle(); }  // (past a joined device's versions)
   const std::string preset = C->current() ? C->current()->name : "";
   check(C->current() && C->current()->it.kind == dev::BrowseItem::Preset, "in the last column there are presets: " + preset);
   check(B->preview()->shown().has, "and the preview shows it");

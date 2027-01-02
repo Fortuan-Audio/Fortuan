@@ -913,6 +913,42 @@ void PrCanvas::fit() {
   ppb = std::clamp(w / (len + 0.5), 4.0, 400.0);
   x0 = a - 0.25;
   fitRows();
+  fitRow = rowH;
+  fitY = y0;
+  fitRoom = gridBottom();
+}
+
+// Notes that lie over or under the rows in sight are never a secret (Ilja's roast answer r15-low)
+int PrCanvas::notesHidden(bool above) const {
+  if (fR->drums() || (folded() && fR->packed())) return 0;
+  const float top = RUL, low = gridBottom() - foot;
+  int n = 0;
+  for (const pr::Note& q : fR->notes) {
+    if (!mine(q)) continue;
+    const auto& P = fR->partAt(q.part);
+    if (q.s < P.from() - 1e-6 || q.s >= P.from() + P.len) continue;
+    const float mid = pitchY(q.p);
+    n += above ? mid < top : mid > low;
+  }
+  return n;
+}
+SkRect PrCanvas::hiddenTab(bool above) const {
+  if (bounds().width() < KEYW + 200 || gridBottom() - foot - RUL < 70 || !notesHidden(above)) return SkRect::MakeEmpty();
+  const float w = 84, h = 18, x = std::round((KEYW + bounds().width() - w) / 2);
+  return SkRect::MakeXYWH(x, above ? RUL + 5 : gridBottom() - foot - h - 5, w, h);
+}
+void PrCanvas::showHidden(bool above) {
+  fitRows();
+  if (notesHidden(above)) {  // they don't fit: to the ones nearest to what was in sight
+    const float top = RUL, low = gridBottom() - foot;
+    float by = 1e9f;
+    for (const pr::Note& q : fR->notes)
+      if (const float mid = pitchY(q.p); mine(q) && (above ? mid < top : mid > low)) by = std::min(by, above ? top - mid : mid - low);
+    if (by < 1e9f) y0 = std::clamp(y0 + (above ? -1 : 1) * (by + 3 * rowH), 0.f, maxY());
+  }
+  invalidate();
+  fR->pushToArrange(this);
+  fR->shareRows(this);
 }
 
 void PrCanvas::fitRows() {
@@ -978,6 +1014,24 @@ void PrCanvas::playheadTo(double cb) {
   }
 }
 
+void PrCanvas::drawHidden(SkCanvas* c, const Ctx& x) {
+  for (const bool above : {true, false}) {
+    const SkRect r = hiddenTab(above);
+    if (r.isEmpty()) continue;
+    c->drawRRect(SkRRect::MakeRectXY(r, cardCorner(5), cardCorner(5)), fillP(x.th.accentFill));
+    const int n = notesHidden(above);
+    const std::string t = std::to_string(n) + (n == 1 ? " note" : " notes");
+    const float w = textW(x, t, 10.5f, false), l = std::round(r.centerX() - (w + 13) / 2), m = r.centerY();
+    SkPath a;
+    a.moveTo(l, m + (above ? 2.5f : -2.5f));
+    a.lineTo(l + 8, m + (above ? 2.5f : -2.5f));
+    a.lineTo(l + 4, m + (above ? -2.5f : 2.5f));
+    a.close();
+    c->drawPath(a, fillP(SK_ColorWHITE));
+    textAt(c, x, t, l + 13, m + 3.8f, 10.5f, SK_ColorWHITE);
+  }
+}
+
 void PrCanvas::paintOverlay(SkCanvas* c, const Ctx& x) {
   loopOverlay(c, x);
   if (!fAim.empty()) drawToolAim(c, x, this, fAim, SkRect::MakeLTRB(KEYW, RUL, bounds().width(), gridBottom()));
@@ -989,6 +1043,12 @@ void PrCanvas::paintOverlay(SkCanvas* c, const Ctx& x) {
 void PrCanvas::paint(SkCanvas* c, const Ctx& x) {
   ++paints;
   if (needFit && bounds().width() > 100 && bounds().height() > 80) { needFit = false; fit(); }
+  else if (!fR->inClip && fitRow == rowH && fitY == y0 && std::fabs(fitRoom - gridBottom()) > 0.5f && !fR->dragging()) {
+    fitRows();  // the editor or the lane changed its height and nobody moved the rows: every note stays in view
+    fitRow = rowH;
+    fitY = y0;
+    fitRoom = gridBottom();
+  }
   if (!fR->dragging()) foldCalc();
   if (fR->drums()) padStretch();
   else if (folded()) stretch();
@@ -1057,6 +1117,7 @@ void PrCanvas::paint(SkCanvas* c, const Ctx& x) {
   if (fR->velLane) drawVel(c, x, bright);
   drawKeys(c, x, gb, lit);
   drawLaneNames(c, x, lit);
+  drawHidden(c, x);
 }
 
 // Every second bar a touch lighter, a hairline between all rows, then bars (counted in song beats), beats and snap steps, each
@@ -1239,6 +1300,8 @@ bool PrCanvas::press(const PointerEvent& e, SkPoint p) {
     fG = G::None;
     fLaneAt = -1;
     if (e.button == 0 && laneLineAt(p)) { fG = G::LaneH; fH0 = laneH(); return true; }
+    for (const bool above : {true, false})
+      if (e.button == 0 && hiddenTab(above).contains(p.x(), p.y())) { fRight = false; showHidden(above); return true; }
     if (laneNameDown(e, p)) { fRight = false; return true; }
     if (!(R->velLane && p.y() >= gridBottom())) dropLine();
     if (const SkRect b = waveBtn(); b.contains(p.x(), p.y())) { fRight = false; R->waveMenu({winRect().left() + b.left(), winRect().top() + b.bottom() + 2}); return true; }

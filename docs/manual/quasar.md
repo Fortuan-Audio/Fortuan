@@ -31,7 +31,7 @@ Other controls here: **One-shot** (key length ignored; off means the key length 
 - Curve: 0 = the real law, where the pitch hardly moves until the very end. Higher = a more even rise.
 - Start: how far below the note the climb begins (in octaves).
 - Ratio: how unequal the two holes are. Unequal holes add two weaker tones.
-- Eccentric: makes the orbit oval, so the chirp wobbles.
+- Wobble: makes the orbit oval (eccentric), so the chirp wobbles.
 - Tilt: the angle you see it from. Seen from the side, the extra tones are stronger.
 - Harmonics and Wave: from a pure sine to a brighter, richer tone.
 

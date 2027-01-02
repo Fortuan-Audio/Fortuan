@@ -9,6 +9,7 @@
 //   - it never rests while the song plays, something is armed, listens, measures, is exported, sounds or shows.
 //   alrestcheck [folder for its scene file]
 #include <filesystem>
+#include <future>
 #include "../engine/thalamus/engine.cpp"
 
 static int bad = 0, good = 0;
@@ -52,6 +53,52 @@ static void setup(bool rest, int n, double quiet) {
     playAt(0, 0); run(1, n); stopNow(false); run(quiet, n);
 }
 
+static void playDuringLoad() {
+    setup(true, 128, 6);
+    check(RST.now, "engine rests before Play during a load");
+    E.isOpen = true;   // the test calls the output callback by hand
+    const uint32_t song = VS.song;
+    const long long start = std::llround(framesPerBeat());
+    std::future<bool> started;
+    bool ready;
+    {
+        std::lock_guard<std::mutex> busy(E.cmdM);
+        E.loadBusy = true;
+        started = std::async(std::launch::async, [song, start] {
+            const bool sent = thal::playAtOnce(1, song);
+            std::vector<float> samples;
+            block(128, &samples);
+            const bool first = E.playing && !RST.now && E.outPub == start;
+            run(0.03, 128, &samples);
+            return sent && first && loudest(samples) > 0.01f;
+        });
+        ready = started.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    }
+    const bool played = started.get();
+    check(ready && played, "Play wakes and sounds at the requested beat while the command lock is held");
+    const bool stopped = thal::stopAtOnce();
+    run(0.03, 128);
+    const bool armed = thal::playAtOnce(1, song);
+    thal::stopAtOnce();
+    block(128);
+    check(stopped && armed && !E.playing, "Stop cancels a Play waiting for the next block");
+
+    check(!thal::playAtOnce(1, song + 1), "Play for a song still loading uses the ordered path");
+    NPC.put(new al::np::CinSet());
+    check(!thal::playAtOnce(1, song), "an armed count-in uses the ordered path");
+    NPC.put(nullptr);
+
+    SceneDoc next;
+    std::string err;
+    const bool read = readScene(scenePath, next, err);
+    const bool sent = thal::playAtOnce(1, song);
+    const bool swapped = read && thal::applyScene(next, true, song + 1).rfind("\"ok\":true", 0) == 0;
+    block(128);
+    check(sent && swapped && !E.playing, "a pending Play for the old song cannot start its replacement");
+    E.loadBusy = false;
+    E.isOpen = false;
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) std::filesystem::create_directories(argv[1]);
     scenePath = std::string(argc > 1 ? argv[1] : ".") + "/rest-scene.json"; writeScene();
@@ -64,6 +111,8 @@ int main(int argc, char** argv) {
     run(0.3, 128); check(RST.now, "5.1 s after Stop it rests");
     { std::vector<float> x; run(1, 128, &x); check(loudest(x) == 0 && RST.now, "resting is silence"); }
     { bool z = true; for (int i = 0; i < 2; i++) z = z && E.mt[i].pkL == 0 && E.mt[i].rmsR == 0 && E.mt[i].luM == -70; check(z, "the tracks' meters read silence"); }
+
+    playDuringLoad();
 
     // ---- waking: the same sound from the same sample
     struct Cause { const char* name; std::function<void()> wake; bool sounds; };

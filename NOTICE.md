@@ -23,6 +23,7 @@ Parts of this repository and libraries it uses keep their own licences, all comp
 | VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), the short voice samples the singers take their voices from | `native/app/singer/voices/`, part of `fortuan-singer` | CC BY 4.0 |
 | VocalSet, singer f3 (Wilkins, Seetharaman, Wahl, Pardo), a voice sample for the timing test | `tools/soulx-lab/case-f3.gguf` | CC BY 4.0 |
 | ONNX Runtime 1.22.0 C API header (Microsoft); the runtime library itself is downloaded on first use with a pinned SHA-256 | `native/third_party/onnxruntime/` (stem split, Cortex in the native app) | MIT ([LICENSE](native/third_party/onnxruntime/LICENSE)) |
+| llama.cpp (llama-server) and the Qwen3.5 4B model Fortuan's own model was trained from: files of their own in the settings folder, not in the app | `<settings>/models/fortuan-4b/` | llama.cpp MIT, Qwen3.5 Apache-2.0 |
 | CMU Pronouncing Dictionary (Carnegie Mellon University): how English words sound, packed | `native/singing/words.bin` (made by `tools/singing/make_words.py`) | BSD-2-Clause style ([LICENSE](native/singing/LICENSE-cmudict)) |
 | wordfreq 3.1.1 (Robyn Speer): one bit per word, whether it is among the 30,000 most used | `native/singing/words.bin` | data CC BY-SA 4.0, code Apache-2.0 |
 | VocalSet voice blends (tone colours of the three built-in AI voices, from the page's table); the OpenVoice V2 model itself (MyShell, MIT; ONNX export moonbox-dev, MIT) is downloaded on first use with pinned SHA-256s | `native/app/ai/voice.cpp` | CC BY 4.0 (VocalSet, Wilkins et al. 2018) |
