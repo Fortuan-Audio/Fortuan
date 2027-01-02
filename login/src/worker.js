@@ -11,6 +11,7 @@ import { users, PRIVATE } from './users.js';
 import { web, webIn, ours, go } from './web.js';
 import * as community from './community.js';
 import * as brands from './brands.js';
+import { privacy } from './privacy.js';
 
 const LIFE = 15 * MIN, YEAR = 365 * DAY;
 // Above this share of the day's mail, the page also points to the other ways in; above RESERVE,
@@ -453,6 +454,7 @@ async function resend(env, req, email, request) {
 async function route(req, env) {
   const url = new URL(req.url), path = url.pathname, m = req.method;
   if (m === 'GET' && brands.files[path]) return brands.file(path);
+  if (path === '/privacy' && m === 'GET') return privacy();
   if (path === '/logo.png' && m === 'GET') return new Response(unb64(LOGO), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
   if (path === '/api/daily-run' && m === 'POST') return countRun(env, req);
   if (path === '/users' || path.startsWith('/users/'))
