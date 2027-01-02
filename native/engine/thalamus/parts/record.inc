@@ -4,11 +4,11 @@
 // 421Thalamus (libthalamus), part of thalamus/engine.cpp: included there in order, not compiled alone (task NUI1).
 // ---- task NB, recording (alengine 0.12) ----------------------------------------------------------------
 static int64_t steadyNs() { return (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-static void recPushEv(int kind, uint64_t at, double beat, uint64_t early = ~0ull) {   // the input's thread (or the command thread once the input has stopped)
+static bool recPushEv(int kind, uint64_t at, double beat, uint64_t early = ~0ull) {   // the input's thread (or the command thread once the input has stopped)
     const uint64_t w = E.evW.load(std::memory_order_relaxed);
-    if (w - E.evR.load(std::memory_order_acquire) >= 64) return;
+    if (w - E.evR.load(std::memory_order_acquire) >= 64) return false;
     E.recEv[w % 64].kind = kind; E.recEv[w % 64].at = at; E.recEv[w % 64].beat = beat; E.recEv[w % 64].early = early;
-    E.evW.store(w + 1, std::memory_order_release);
+    E.evW.store(w + 1, std::memory_order_release); return true;
 }
 // the input's thread: a meter, and while armed and playing every frame into the ring
 // task CXR (alengine 1.57): the monitoring input at the output's rate when the two differ. Input's thread only; no allocation.
@@ -141,25 +141,33 @@ static void onInput(void*, const float* const* in, int ch, int frames) {
     // alengine 0.15: a take starts only once the device has taken the play's seek (seekReq consumed, outPub fresh); a
     // stale outPub from an earlier play (stopped by an export or a reload, not by the callback) placed takes 30 beats late
     const bool want = E.recArmed.load() && std::fabs(E.input.rate - gRecRate.load(std::memory_order_relaxed)) < 0.5 && E.playing.load() && E.source.load() == 4 && pub >= 0 && E.seekReq.load() < 0 && !exporting() && E.inCap > 0 && (!NETIN.on() || NETIN.ready());
-    if (!want) { if (E.recOn.load()) { recPushEv(2, E.inW.load(std::memory_order_relaxed), 0); E.recOn = false; } return; }
+    if (!want) { if (E.recOn.load() && recPushEv(2, E.inW.load(std::memory_order_relaxed), 0)) E.recOn = false; return; }
+    uint64_t w = E.inW.load(std::memory_order_relaxed); const uint64_t r = E.inR.load(std::memory_order_acquire), over = E.inOverruns.load(std::memory_order_relaxed);
+    // What is lost (the writer fell 4 s behind, the input was silent for longer than the ring holds) ends the take, and what comes
+    // after it is a take of its own at its own beat: put behind what was lost, all of it would play too early
+    const bool lost = over != E.recOver0.load(std::memory_order_relaxed);
+    if (w - r + (uint64_t)frames > E.inCap || (lost && w - r > E.inCap / 2)) {
+        if (!lost) E.recDisk++;
+        if (E.recOn.load() && recPushEv(2, w, 0)) E.recOn = false;
+        E.inOverruns += (uint64_t)frames; return;
+    }
+    if (E.recOn.load()) {   // alengine 0.16: the input stopped calling for a while (more than 4 buffers): silence for the gap, so what follows stays in place
+        const double gap = lastNs > 0 ? (double)(nowNs - lastNs) * 1e-9 * E.input.rate - frames : 0;
+        if (gap > 4.0 * frames) {
+            const uint64_t g = (uint64_t)std::min(gap, 1e12); const int C0 = E.inCh;
+            if (g <= E.inCap / 2 && w - r + g + (uint64_t)frames <= E.inCap) { for (uint64_t i = 0; i < g; i++) { float* d = E.inRing.data() + ((w + i) % E.inCap) * (size_t)C0; for (int c = 0; c < C0; c++) d[c] = 0.f; } w += g; E.inGapFill += (int64_t)g; }
+            else if (recPushEv(2, w, 0)) E.recOn = false;
+        }
+    }
     if (!E.recOn.load()) {
         // the graph frame the device takes now, less the way out (output latency) and the way in (input latency, this
         // buffer included): the frame that was heard when this buffer's first sample came in; less the lead: the beat
         const double nowFrame = (double)pub + (double)(steadyNs() - E.outPubNs.load()) * 1e-9 * E.rate.load();
         const double f0 = nowFrame - E.outLat.load() - inLate() * (E.input.rate > 0 ? E.rate.load() / E.input.rate : 1.0) - gRecOffMs.load() * 1e-3 * E.rate.load() - E.graphLead.load();
-        recPushEv(1, E.inW.load(std::memory_order_relaxed), f0 / E.outFpb.load(), early);
+        if (!recPushEv(1, w, f0 / E.outFpb.load(), early)) { E.inOverruns += (uint64_t)frames; return; }
         E.recOn = true;
     }
-    uint64_t w = E.inW.load(std::memory_order_relaxed); const uint64_t r = E.inR.load(std::memory_order_acquire);
-    if (w - r + (uint64_t)frames > E.inCap) { if (E.inOverruns.load(std::memory_order_relaxed) == E.recOver0.load(std::memory_order_relaxed)) E.recDisk++; E.inOverruns += (uint64_t)frames; return; }   // the writer fell 4 s behind
-    E.recOver0.store(E.inOverruns.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    {   // alengine 0.16: the input stopped calling for a while (more than 4 buffers): silence for the gap, so what follows stays in place
-        const double gap = lastNs > 0 ? (double)(nowNs - lastNs) * 1e-9 * E.input.rate - frames : 0;
-        if (gap > 4.0 * frames && E.recOn.load(std::memory_order_relaxed)) {
-            const uint64_t g = (uint64_t)std::min(gap, (double)(E.inCap / 2)); const int C0 = E.inCh;
-            if (w - r + g + (uint64_t)frames <= E.inCap) { for (uint64_t i = 0; i < g; i++) { float* d = E.inRing.data() + ((w + i) % E.inCap) * (size_t)C0; for (int c = 0; c < C0; c++) d[c] = 0.f; } w += g; E.inGapFill += (int64_t)g; }
-        }
-    }
+    E.recOver0.store(over, std::memory_order_relaxed);
     const int C = E.inCh;
     for (int i = 0; i < frames; i++) { float* d = E.inRing.data() + ((w + (uint64_t)i) % E.inCap) * (size_t)C; for (int c = 0; c < C; c++) d[c] = c < ch ? in[c][i] : 0.f; }
     E.inW.store(w + (uint64_t)frames, std::memory_order_release);
@@ -189,6 +197,7 @@ static void recEarlyWrite(RecFile& f, uint64_t end) {
 // {"cmd":"record","now":true} (alengine 1.80): what is recorded so far is on the disk, as valid files, and the answer lists it as the
 // end of the recording would. The writer does it between two pieces, so the files are never read half written.
 static std::atomic<int> gRecAsk{0}, gRecTold{0}; static std::string gRecNow;   // gRecNow: under E.recM
+static std::atomic<int> gRecSlowMs{0};
 static void recWriter() {
     RecSync sync;
     std::vector<RecFile> open; std::vector<float> st; bool firstTake = true; uint64_t dropBase = E.stream.overloads.load();
@@ -219,6 +228,7 @@ static void recWriter() {
     };
     for (;;) {
         const bool running = E.recRun.load();
+        if (const int ms = gRecSlowMs.exchange(0)) std::this_thread::sleep_for(std::chrono::milliseconds(ms));   // tests only: a disk that hangs
         const uint64_t w = E.inW.load(std::memory_order_acquire);
         uint64_t r = E.inR.load(std::memory_order_relaxed);
         for (;;) {

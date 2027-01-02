@@ -1867,7 +1867,7 @@ void DevicesDock::magnetMenu() {
   const fm::Value settings = trackValue().get("kmag");
   const std::string track = trackId();
   using Choice = std::pair<const char*, const char*>;
-  auto menu = [this, &settings, &track](const char* label, const char* key, const char* fallback,
+  auto choice = [this, &settings, &track](const char* label, const char* key, const char* fallback,
                                          std::initializer_list<Choice> choices) {
     ui::MenuItem group;
     group.label = label;
@@ -1875,20 +1875,27 @@ void DevicesDock::magnetMenu() {
       ui::MenuItem row;
       row.label = name;
       row.check = true;
-      const auto current = settings.get(key).str();
+      auto current = settings.get(key).str();
+      if (std::string_view(key) == "held") current = al::magnet::heldName(al::magnet::trackHeld(current));
       row.checked = current.empty() ? std::string_view(id) == fallback : current == id;
       row.run = [this, track, key, id] { if (trackId() == track) magnetSet(key, fm::Value::str(id)); };
       group.kids.push_back(std::move(row));
     }
     return group;
   };
+  auto item = [](const char* label, al::magnet::Held held) -> Choice {
+    return {al::magnet::heldName(held), label};
+  };
   const SkRect at = fMagnetOptions->winRect();
   openMenu(*window(), {
-    menu("Mode", "mode", "auto", {{"auto", "Auto"}, {"guide", "Guide"}, {"root", "Root"}, {"chord", "Chord"},
+    choice("Mode", "mode", "auto", {{"auto", "Auto"}, {"guide", "Guide"}, {"root", "Root"}, {"chord", "Chord"},
                                   {"colour", "Colour"}, {"scale", "Scale"}, {"melody", "Melody"}}),
-    menu("Role", "role", "melody", {{"melody", "Melody"}, {"bass", "Bass"}, {"chords", "Chords"}}),
-    menu("Keyboard Layout", "layout", "pitches", {{"pitches", "Pitches"}, {"key", "White Keys Follow Key"},
-                                                   {"chord", "White Keys Follow Chord"}})
+    choice("Role", "role", "melody", {{"melody", "Melody"}, {"bass", "Bass"}, {"chords", "Chords"}}),
+    choice("Keyboard Layout", "layout", "pitches", {{"pitches", "Pitches"}, {"key", "White Keys Follow Key"},
+                                                   {"chord", "White Keys Follow Chord"}}),
+    choice("When the chord changes", "held", al::magnet::heldName(al::magnet::defaultHeld),
+           {item("Keep ringing", al::magnet::Held::Hold), item("Move to fit", al::magnet::Held::Restrike),
+            item("Stop", al::magnet::Held::Stop)})
   }, {at.left(), at.bottom()});
 }
 

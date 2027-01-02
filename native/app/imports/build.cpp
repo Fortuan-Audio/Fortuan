@@ -474,6 +474,12 @@ bool build(const Project& P, Built& B, std::string& err) {
 
   fm::ObjBuilder S;
   S.set(K("bpm"), N(P.bpm));
+  if (P.keyRoot >= 0) {  // the song's key, which all of Fortuan asks for
+    fm::ObjBuilder k;
+    k.set(K("root"), N(P.keyRoot));
+    k.set(K("scale"), fm::Value::str(P.keyScale));
+    S.set(K("prKey"), k.build());
+  }
   if (P.sigN != 4 || P.sigD != 4) { S.set(K("sigN"), N(P.sigN)); S.set(K("sigD"), N(P.sigD)); }
   // as loud as it was there: what the headroom of Settings takes away comes back at the Master
   const double masterDb = P.masterVol <= 0.001 ? -60 : std::clamp(20 * std::log10(P.masterVol) - (P.sameLevel ? song::headroomDb() : 0), -60.0, 6.0);

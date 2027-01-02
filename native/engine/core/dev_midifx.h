@@ -36,14 +36,29 @@ struct Pass : Processor {
     void flushTiny() override {}
 };
 
-struct NoteEvt { long at = 0; int p = 60; double v = .8; long len = -1; bool on = true; int ctl = 0; };   // at: frames from the block's start; len -1: not known (a live key)
+struct NoteEvt { long at = 0; int p = 60; double v = .8; long len = -1; bool on = true; int ctl = 0; unsigned releases = 1; };   // at: frames from the block's start; len -1: not known (a live key)
 // ctl (below): not a note but a controller a note device sends to the instrument (Bend, Note LFO): kind 1 a MIDI controller
 // (p its number, 1 the mod wheel), 3 pressure, 4 pitch in semitones; v the value. It holds for one block: a device says it
 // again each block for as long as it means it, and the engine sets it back to 0 when no device does (BusNode::noteFxRun).
 struct NoteList {
     static constexpr int kCap = 512;
-    NoteEvt e[kCap]; int n = 0;
-    void add(const NoteEvt& x) { if (n < (x.on ? kCap - 160 : kCap)) e[n++] = x; }   // the last places are kept for note ends
+    static constexpr int kAttackCap = kCap - 160;
+    NoteEvt e[kCap + 128]; int n = 0;
+    void add(NoteEvt x) {
+        if (x.on || x.ctl) { if (n < kAttackCap) e[n++] = x; return; }
+        if (n >= kCap) {
+            // One final release per pitch survives even after the ordinary release reserve fills.
+            for (int i = kCap; i < n; ++i) if (e[i].p == x.p) {
+                x.at = std::max(x.at, e[i].at);
+                x.releases += e[i].releases;
+                for (int j = i + 1; j < n; ++j) e[j - 1] = e[j];
+                --n;
+                break;
+            }
+            if (n >= kCap + 128) return; // the note path uses MIDI pitches only
+        }
+        e[n++] = x;
+    }
 };
 
 // beats of a note value; 0: not one of them
@@ -95,7 +110,10 @@ struct NoteFx : Pass {
                 else if (e.on) {
                     if (cnt[k]++ > 0) keyOff(t, k); else if (nHeld++ == 0 && !c.rolling && startsOver()) { free0 = t; freeStart(); }
                     onAt[k] = t; onLen[k] = e.len; keyOn(t, k, e.v, e.len);
-                } else if (cnt[k] > 0 && --cnt[k] == 0) { nHeld--; keyOff(t, k); }
+                } else if (cnt[k] > 0) {
+                    cnt[k] -= (int)std::min(e.releases, (unsigned)cnt[k]);
+                    if (!cnt[k]) { nHeld--; keyOff(t, k); }
+                }
             }
             else if (what == 3) { const Pend e = q[x]; q[x] = q[--nq]; sound(t, e.p, e.v, e.len, e.echo ? -1 : e.src, e.shift, e.own); }
             else own(t);

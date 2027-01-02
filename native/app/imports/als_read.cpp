@@ -617,6 +617,14 @@ struct Reader {
       }
     else if (const XmlNode* S2 = LS->child("SceneNames"))
       for (auto& s : S2->kids) P.scenes.push_back({s.attr("Value"), 0});
+    // the key: only one somebody chose. A set nobody touched says C Major with its scale mode off.
+    if (const XmlNode* k = LS->child("ScaleInformation")) {
+      const std::string name = val(k, "Name");
+      const int root = (int)numOf(k, "RootNote", 0);
+      if (root >= 0 && root < 12 && (yes(LS, "InKey") || root != 0 || name != "Major"))
+        for (const ScaleName& n : kLiveScales)
+          if (name == n.live) { P.keyRoot = root; P.keyScale = n.song; }
+    }
     if (const XmlNode* tr = LS->child("Transport")) {
       P.loopOn = yes(tr, "LoopOn");
       P.loopA = std::max(0.0, numOf(tr, "LoopStart", 0));

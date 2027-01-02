@@ -49,7 +49,7 @@ constexpr int kGrowers = 8, kSteps = 7;
 const char* name(Grower g);
 
 struct Steer {
-  float far = .5f, busy = .5f, loose = .15f, bright = .5f, space = .5f;  // busy, bright, space: .5 = as the clip is
+  float howFar = .5f, busy = .5f, loose = .15f, bright = .5f, space = .5f;  // busy, bright, space: .5 = as the clip is
   float identity = .5f;  // how much of what makes the clip itself stays as it is: its beats, accents and recurring notes
   bool live = false;
   bool keepRhythm = false, keepNotes = false, keepSound = false;

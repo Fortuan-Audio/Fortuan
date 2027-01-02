@@ -93,7 +93,7 @@ int main() {
     for (int run = 0; run < 150; ++run) {
       Steer s;
       s.live = true;
-      s.far = u(rng), s.busy = u(rng), s.loose = u(rng), s.bright = u(rng), s.space = u(rng);
+      s.howFar = u(rng), s.busy = u(rng), s.loose = u(rng), s.bright = u(rng), s.space = u(rng);
       const Bank l = bank(c, b.cell[(size_t)(run % 56)], s, others, (uint32_t)run);  // even when asked to grow from a Build variation
       for (const Child& v : l.cell) {
         if (!v.ok) continue;
@@ -107,21 +107,21 @@ int main() {
             for (auto& n : v.notes) there |= n.p == 36 && std::fabs(n.s - k) < .05;
             anchors &= there;
           }
-        if (!c.knobs.empty()) anchors &= v.knobs[1] == c.knobs[1].v && std::fabs(v.knobs[0] - c.knobs[0].v) <= .0501f;
+        for (size_t k = 0; k < c.knobs.size(); ++k) anchors &= v.knobs[k] == c.knobs[k].v;
       }
       for (int row = 0; row < kSteps; ++row) allSafe &= !l.at((int)Grower::Wild, row).ok;
     }
     check(allSafe, "Live: every offered variation is safe, and Wild is off");
     check(liveKey, "Live: every note in the key");
     check(quiet, "Live: never more notes than the clip");
-    check(anchors, "Live: the kick stays, resonance stays, cutoff moves a hair at most");
+    check(anchors, "Live: the kick stays, no knob moves");
     check(live > 1000, "Live still offers variations");
   }
   // Identity: the more of it, the more of the clip's own notes are still there
   const Clip c = lead();
   auto kept = [&](float identity) {
     Steer s;
-    s.identity = identity, s.far = 1;
+    s.identity = identity, s.howFar = 1;
     int n = 0;
     for (const Child& v : bank(c, same(c), s, {}, 3).cell)
       for (auto& a : c.notes)
@@ -139,7 +139,7 @@ int main() {
     for (int seed = 1; seed <= 40; ++seed)
       for (bool live : {false, true}) {
         Steer s;
-        s.live = live, s.far = 1, s.busy = seed % 2 ? .2f : .9f, s.identity = 0;
+        s.live = live, s.howFar = 1, s.busy = seed % 2 ? .2f : .9f, s.identity = 0;
         const Bank b = bank(c, same(c), s, {{{0, .75, 1.5}, 2}}, (uint32_t)seed);
         for (auto& v : b.cell) {
           if (!v.ok) continue;
@@ -157,7 +157,7 @@ int main() {
     Clip d = kit();
     auto lastBefore = [](const Child& v, double from, double to) { int n = 0; for (auto& x : v.notes) n += x.s >= from && x.s < to; return n; };
     Steer s;
-    s.far = 1, s.identity = 0;
+    s.howFar = 1, s.identity = 0;
     d.ends = {{4, false}, {8, true}};
     const Child two = grow(d, Grower::Answer, kSteps - 1, s, {}, 3);
     d.ends.clear(), d.mid = true;

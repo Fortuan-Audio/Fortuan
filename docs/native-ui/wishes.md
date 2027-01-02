@@ -15,7 +15,7 @@ building into the drop, and on the drop it stays at the build and keeps going").
 |---|---|---|
 | Keep Going Into Drop | range menu; "keep this synth going into the drop" | song/carry.{h,cpp} |
 | Keep Rising Into Drop | range menu; "keep it rising" (version B by words) | song/carry.{h,cpp} |
-| More of this | "more of this" (the marked time once more, every track) | ai/skills_arrange.cpp |
+| More of this | "more of this": A repeats the marked time; B and on carry just what stands out in it | ai/skills_arrange.cpp |
 
 **Carry rules** (`song::carryOn`)
 - How far: to the end of the section that starts at the range's end (`carryUntil`), else 8 bars.
@@ -29,6 +29,9 @@ building into the drop, and on the drop it stays at the build and keeps going").
 - An FX synth effect drawn over its note's length (riser, sweep) is left alone when it is one held note: a longer note
   would make its build quieter. Holding its peak needs the engine (not built).
 - A track that does not play in the build is left alone. Locked clips stay.
+- Marked automation rows alone work too: every marked lane is held.
+- What stands out (`standsOut`): up to two tracks that only play here or are busier than in the same stretch before, and
+  the knobs that move here. Found from notes and automation, not by listening.
 - Test: `fortuan_native_carry_test` (ctest `carry`).
 
 ## Next ideas (not promised to users)
