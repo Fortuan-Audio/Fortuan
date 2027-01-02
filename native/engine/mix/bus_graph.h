@@ -2922,7 +2922,7 @@ inline int BusNode::magnetPitch(int p, double frame, double inputMs, bool rollin
                                              std::abs(magnetGraph->magnetFrame(std::ceil(beat)) - frame)) * msPerFrame : -1;
     magnet::Settings settings = kmag.pull;
     settings.automatic = automatic;
-    settings.bypass = magnetBypass || source.leader == -2;
+    settings.bypass = magnetBypass || source.leader == -2 || !kmag.follows(p);
     // Keep the original key alongside the attack pitch saved by a take.
     const int key = settings.bypass ? p : kmag.key(p, source);
     const bool recall = takePitch >= 0 && !magnetBypass && settings.mode != magnet::Mode::Off && settings.mode != magnet::Mode::Guide;
@@ -2944,7 +2944,7 @@ inline int BusNode::chasePitch(const NoteEv& e, uint64_t epoch, long frame) {
     if (e.asPressed) return e.pitch;
     const auto& g = *magnetGraph;
     int pitch = replayPitch(e, epoch);
-    if (!heldEnabled() || magnetBypass || !e.pairedPitch()) return pitch;
+    if (!heldEnabled() || magnetBypass || !e.pairedPitch() || !kmag.follows(e.pitch)) return pitch;
     if (e.replayed != epoch) {
         magnet::History attack;
         pitch = magnetPitch(e.pitch, e.frame, clipTimeMs(e.frame, g.sr), true, attack, nullptr,
@@ -3051,7 +3051,7 @@ inline int BusNode::clipAttack(const NoteEv& e, uint64_t epoch, magnet::Counts& 
         };
         if (preparedPitch >= 0 || (heldEnabled() && !spendHeldWork())) {
             if (preparedPitch >= 0) p = preparedPitch;
-            e.adapts = magnetPitched && !e.asPressed && !magnetBypass && magnet::adaptsHeld(kmag.pull);
+            e.adapts = magnetPitched && !e.asPressed && !magnetBypass && kmag.follows(e.pitch) && magnet::adaptsHeld(kmag.pull);
         } else {
             if (phrase.silentCount) {
                 auto pitches = owners;

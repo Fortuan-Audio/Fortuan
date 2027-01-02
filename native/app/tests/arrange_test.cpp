@@ -3410,6 +3410,37 @@ int main(int argc, char** argv) {
       };
       checkPlayPorts(5, false);
       checkPlayPorts(8, true);
+      {  // devices on cables: a range on each kind, as one step, kept in the song
+        using song::CableGate;
+        const TrackCable play{Cable::Play, "dense-0", b};
+        check(rail->connect(play) && rail->gateOf(play).open(), "a new cable has no device");
+        const size_t steps = testSong->history().undoSteps().size();
+        check(rail->setGate(play, CableGate{0, 59, 20, 127}) && testSong->history().undoSteps().size() == steps + 1 &&
+              TrackCableRail::gate(*A, "dense-0", b).high == 59 && !TrackCableRail::gate(*A, "dense-0", b).pass(60, .8f) &&
+              !TrackCableRail::gate(*A, "dense-0", b).pass(50, .05f) && TrackCableRail::gate(*A, "dense-0", a).open(),
+              "Key Range and Touch Range stand on one cable, as one step");
+        check(rail->setOn(play, false) && rail->setOn(play, true) && rail->gateOf(play).high == 59, "switching a cable off and on keeps its devices");
+        check(rail->setGate(songHarmony, CableGate{48, 72}) && testSong->trackValue(first).get("kmag").get("keys").at(0).num() == 48, "a Magnet cable takes a Key Range");
+        settle(0.2);
+        shot("cables-devices");
+        int signs = 0;
+        for (const auto& d : TrackCableRailTest::drawn(*rail)) signs += d.link.device;
+        check(signs == 2, "both cables show their device");
+        const std::string path = out + "/cable-devices.421";
+        std::string why;
+        song::Song again;
+        check(testSong->saveCopy(path, why, false) && again.open(path, why) &&
+              CableGate::read(again.trackValue(again.trackIndex(b)).get("playCables").at(0)).soft == 20 &&
+              CableGate::read(again.trackValue(again.trackIndex(a)).get("kmag")).low == 48, "a .421 file keeps devices on cables " + why);
+        ui::View* window = rail->openGate(play, false, {300, 300});
+        settle(0.2);
+        shot("cables-key-range");
+        check(window && app.ui().hasLayer(window), "Key Range opens its window");
+        app.ui().closeLayersAbove(nullptr);
+        check(rail->setGate(play, {}) && testSong->trackValue(second).get("playCables").at(0).get("keys").isNull() &&
+              rail->setGate(songHarmony, {}) && testSong->trackValue(first).get("kmag").get("keys").isNull(), "an open range takes the device off");
+        check(rail->remove(play), "take the cable off again");
+      }
       {  // the plain list: every link in words, a row opens the same menu as its cable
         TrackCableRailTest::list(*rail, true);
         settle(0.2);

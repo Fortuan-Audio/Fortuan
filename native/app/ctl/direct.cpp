@@ -104,7 +104,9 @@ std::shared_ptr<const MidiSounded> DirectNotes::play(const std::string& port, co
     }
     if (r.tracks.empty() && !r.pushHarmony) return;
     if (c == 0x90 && d2) {
-      if (!r.pads) strike(p, key, {r.tracks, {d1}}, v);
+      if (!r.pads) {
+        if (auto to = r.tracksFor(d1, v); !to.empty()) strike(p, key, {std::move(to), {d1}}, v);
+      }
       else if (const auto& notes = (*r.pads)[(size_t)(d1 & 127)]; !notes.empty())
         strike(p, key, {r.tracks, notes, true, r.pushHarmony ? al::magnet::packVoicing(notes) : 0},
                r.vel ? (*r.vel)[(size_t)(d2 & 127)] : v);
@@ -115,8 +117,9 @@ std::shared_ptr<const MidiSounded> DirectNotes::play(const std::string& port, co
     } else if (c == 0xD0 && r.pressure) {
       for (auto& t : r.tracks) press(t, -1, v);
     } else if (c == 0xA0 && r.pressure) {
-      if (!r.pads) for (auto& t : r.tracks) press(t, d1, v);
-      else if (const auto h = p.held.find(key); h != p.held.end())
+      const auto h = p.held.find(key);
+      if (!r.pads && r.gates.empty()) for (auto& t : r.tracks) press(t, d1, v);
+      else if (h != p.held.end())
         for (auto& t : h->second.tracks) for (int note : h->second.notes) press(t, note, v);
     }
   }();

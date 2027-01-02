@@ -917,6 +917,32 @@ static void unplugSharedMagnetPitch() {
   direct.play("keyboard B", up, sizeof up);
   check(shared && one && sounding.empty() && owners[60] == 0,
         "disconnecting one keyboard releases only its owner when two corrected pitches coincide");
+
+  // devices on the cables: one keyboard split over two tracks, and a hard-only third
+  std::vector<std::string> log;
+  const auto tell = [&](const std::string& t, const Event& e) {
+    if (e.kind == Event::On || e.kind == Event::Off || e.kind == Event::Press)
+      log.push_back(t + (e.kind == Event::On ? "+" : e.kind == Event::Off ? "-" : "~") + std::to_string(e.a));
+  };
+  using L = std::vector<std::string>;
+  DirectRoute split;
+  split.tracks = {"bass", "lead", "bell"};
+  split.gates = {{0, 59}, {60, 127}, {0, 127, 100, 127}};
+  split.pressure = true;
+  direct.route({{"split", split}}, tell);
+  auto send = [&](uint8_t s, uint8_t k, uint8_t v) { log.clear(); const uint8_t m[] = {s, k, v}; direct.play("split", m, 3); return log; };
+  check(send(0x90, 59, 80) == L{"bass+59"} && send(0x90, 60, 80) == L{"lead+60"}, "Key Range splits a keyboard, each key on its own side");
+  check(send(0xA0, 60, 50) == L{"lead~60"}, "a key's pressure goes only where it plays");
+  auto moved = split;
+  moved.gates = {{0, 70}, {71, 127}, {}};
+  direct.route({{"split", moved}}, tell);
+  const L off = send(0x80, 60, 0);
+  check(off.size() == 2 && off[0] == "lead-60" && send(0x80, 59, 0) == L{"bass-59"}, "a key that is down ends where it started, whatever its range is by then");
+  direct.route({{"split", split}}, tell);
+  check(send(0x90, 61, 110) == L{"lead+61", "bell+61"} && send(0x80, 61, 0) == L{"lead-61", "bell-61"}, "Touch Range adds a track to hard keys");
+  split.gates = {{0, 10}, {0, 10}, {0, 10}};
+  direct.route({{"split", split}}, tell);
+  check(send(0x90, 61, 110).empty() && send(0x80, 61, 0).empty(), "a key outside every range is silent");
 }
 
 static void pushLeaderChecks() {
@@ -1916,6 +1942,24 @@ int main(int argc, char** argv) {
   model.notes.clear();
   m.inject("in:kb", {0x90, 60, 64});
   check(!model.notes.empty() && model.notes.back().p == 60, "keyboard keys play the selected track");
+  m.inject("in:kb", {0x80, 60, 0});
+  {  // the same devices for what the app's thread plays and records
+    song::CableGate gate{0, 59};
+    hub.cableGate = [&](const std::string&, const std::string&) { return gate; };
+    hub.routeKeys();
+    model.notes.clear();
+    m.inject("in:kb", {0x90, 60, 64});
+    const bool silent = model.notes.empty();
+    m.inject("in:kb", {0x90, 59, 64});
+    const bool plays = model.notes.size() == 1 && model.notes.back().on && model.notes.back().p == 59;
+    gate = {60, 127};
+    hub.routeKeys();
+    m.inject("in:kb", {0x80, 59, 0});
+    check(silent && plays && model.notes.size() == 2 && !model.notes.back().on && model.notes.back().p == 59,
+          "a cable's Key Range keeps other keys off its track, and never a key's end");
+    hub.cableGate = {};
+    hub.routeKeys();
+  }
   model.vals["fx:t0:0:Drive"] = 0.4;
   hub.maps().learnOne("fx:t0:0:Drive");
   m.inject("in:kb", {0xB0, 21, 5});

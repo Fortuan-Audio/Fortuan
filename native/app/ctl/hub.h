@@ -23,6 +23,7 @@
 #include "ctl/midi.h"
 #include "ctl/model.h"
 #include "ctl/templates.h"
+#include "song/cable_gate.h"
 
 namespace fn::frame { class Prefs; }
 
@@ -145,6 +146,8 @@ class Hub {
   bool pressure() const;  // Settings: pad and key pressure
   std::vector<int> keyboardPlays(const std::string& box);  // the tracks a keyboard plays now (ctl/key_tracks.h)
   std::function<std::optional<std::vector<std::string>>(const std::string&)> cablePins;  // the tracks a keyboard is cabled to, none saved = as usual
+  std::function<song::CableGate(const std::string& box, const std::string& track)> cableGate;  // the devices on that cable
+  std::vector<song::CableGate> gates(const std::string& box, const std::vector<int>& tracks);  // one for each, none = all open
   std::optional<std::vector<std::string>> pushTargets(const Surface& push) const;
   std::string pushHarmonySource(const Surface& push) const;
   uint32_t inputPlayer(const Surface& surface) const;

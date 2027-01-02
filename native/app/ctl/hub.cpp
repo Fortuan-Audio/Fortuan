@@ -101,7 +101,15 @@ class Generic : public Surface, Fingers<int> {
     r.pressure = mpe.pressure;
     r.wheel = DirectRoute::Bend;
     if (!fNotes || channels() || mpe.use == Mpe::Off)  // the fingers of MIDI 2.0 have no channels: the app's thread plays them
-      for (int t : targets()) if (std::string id = fHub.model().soundId(t); !id.empty()) r.tracks.push_back(std::move(id));
+    {
+      const auto to = targets();
+      const auto gates = fHub.gates(fBox, to);
+      for (size_t i = 0; i < to.size(); ++i)
+        if (std::string id = fHub.model().soundId(to[i]); !id.empty()) {
+          r.tracks.push_back(std::move(id));
+          if (!gates.empty()) r.gates.push_back(gates[i]);
+        }
+    }
   }
   void refresh() override {  // another track, another song, or the switch in Settings
     const song::PlayingFrom player(fHub.inputPlayer(*this));
@@ -134,7 +142,7 @@ class Generic : public Surface, Fingers<int> {
     auto tracks = targets();
     const int key = ch << 8 | d1;
     if (c == 0x90 && d2 > 0) {
-      for (int t : tracks) m.key(t, true, d1, v, ch), fOn.emplace_back(key, t); // every one of them lets go later
+      for (int t : targetsFor(d1, v)) m.key(t, true, d1, v, ch), fOn.emplace_back(key, t); // every one of them lets go later
       return true;
     }
     if (c == 0x80 || c == 0x90) {
@@ -148,7 +156,10 @@ class Generic : public Surface, Fingers<int> {
       else { fPedal.insert(tracks.begin(), tracks.end()); tracks.assign(fPedal.begin(), fPedal.end()); fPedal.clear(); }
     }
     if (c == 0xB0) { for (int t : tracks) m.cc(t, d1, v); return true; }
-    if (c == 0xA0) { for (int t : tracks) m.pressure(t, d1, v); return true; }
+    if (c == 0xA0) {  // only where this key plays
+      for (int t : tracks) if (fHub.gates(fBox, {t}).empty() || std::find(fOn.begin(), fOn.end(), std::pair<int, int>{key, t}) != fOn.end()) m.pressure(t, d1, v);
+      return true;
+    }
     if (c == 0xD0) { for (int t : tracks) m.pressure(t, -1, v); return true; }
     return false;
   }
@@ -179,6 +190,12 @@ class Generic : public Surface, Fingers<int> {
     refresh();
   }
   std::vector<int> targets() override { return fHub.keyboardPlays(fBox); }  // armed instrument tracks, else the selected one
+  std::vector<int> targetsFor(int pitch, float vel) override {
+    std::vector<int> to = targets();
+    const auto gates = fHub.gates(fBox, to);
+    for (size_t i = gates.size(); i-- > 0;) if (!gates[i].pass(pitch, vel)) to.erase(to.begin() + (long)i);
+    return to;
+  }
   // MIDI 2.0: the notes of one channel, each with a finger of its own
   bool named(int ch, int c, int d1, int d2, float v) {
     if (c == 0xE0) { hand(v); return false; }
@@ -300,6 +317,18 @@ std::vector<int> Hub::keyboardPlays(const std::string& box) {
     return r;
   }
   return fKeys.of(box, keyboards(), fModel.tracks(), fModel.selectedTrack(), eachItsOwn());
+}
+std::vector<song::CableGate> Hub::gates(const std::string& box, const std::vector<int>& tracks) {
+  std::vector<song::CableGate> r;
+  if (!cableGate) return r;
+  const auto ts = fModel.tracks();
+  bool any = false;
+  for (int t : tracks) {
+    r.push_back(t >= 0 && t < (int)ts.size() ? cableGate(box, ts[(size_t)t].id) : song::CableGate{});
+    any |= !r.back().open();
+  }
+  if (!any) r.clear();
+  return r;
 }
 std::optional<std::vector<std::string>> Hub::pushTargets(const Surface& push) const {
   if (cablePins) for (const auto& d : fDevs) if (d->s.get() == &push) return cablePins(d->box);

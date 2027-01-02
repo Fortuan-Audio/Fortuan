@@ -807,6 +807,17 @@ std::string fitName(const Ctx& x, std::string name, float room) {  // a long nam
 }
 
 SkColor cableColour(Cable::Kind kind) { return kind == Cable::Magnet ? kGold : kViolet; }
+
+// a device on a cable: a small box with its range in it
+void deviceSign(SkCanvas* c, SkPoint at, SkColor ground, SkColor colour) {
+  const SkRect box = SkRect::MakeXYWH(at.x() - 5, at.y() - 5, 10, 10);
+  c->drawRect(box, fillP(ground));
+  SkPaint edge = fillP(colour);
+  edge.setStroke(true);
+  edge.setStrokeWidth(1.2f);
+  c->drawRect(box, edge);
+  c->drawRect(SkRect::MakeXYWH(at.x() - 2.5f, at.y() - 1, 5, 2), fillP(colour));
+}
 }  // namespace
 
 TrackCableRail::TrackCableRail(ArrangeScreen* screen) : fScreen(screen) {
@@ -842,6 +853,118 @@ std::optional<std::vector<std::string>> TrackCableRail::playTargets(const Arrang
     if (!isOff(inputs.at(slot).get("on")) && cableTrack(s, t)) result->push_back(s->tracks[t].id);
   }
   return result;
+}
+
+song::CableGate TrackCableRail::gate(const ArrangeScreen& screen, const std::string& source, const std::string& track) {
+  const auto* s = screen.song();
+  const int t = s ? s->trackIndex(track) : -1;
+  if (t < 0) return {};
+  const Value inputs = s->trackValue(t).get("playCables");
+  return song::CableGate::read(inputs.at(playSlot(inputs, source)));
+}
+
+song::CableGate TrackCableRail::gateOf(const TrackCable& cable) const {
+  if (cable.kind == Cable::Play) return gate(*fScreen, cable.source, cable.target);
+  const auto* s = fScreen->song();
+  const int t = s ? s->trackIndex(cable.target) : -1;
+  return t < 0 ? song::CableGate{} : song::CableGate::read(s->trackValue(t).get("kmag"));
+}
+
+bool TrackCableRail::setGate(const TrackCable& cable, const song::CableGate& gate) {
+  auto* s = fScreen->song();
+  const int t = s ? s->trackIndex(cable.target) : -1;
+  if (t < 0) return false;
+  const bool magnet = cable.kind == Cable::Magnet;
+  auto with = [](Value v, const char* name, bool open, int from, int to) {
+    return open ? fm::objWithout(v, fm::key(name)) : field(v, name, fm::makeArr({Value::num(from), Value::num(to)}));
+  };
+  const bool changed = s->editTrack(t, "Cable device", [&](Value& track) {
+    if (magnet) {
+      if (!track.get("kmag").isObj()) return false;
+      track = field(track, "kmag", with(track.get("kmag"), "keys", gate.anyKey(), gate.low, gate.high));
+      return true;
+    }
+    const Value inputs = track.get("playCables");
+    const size_t i = playSlot(inputs, cable.source);
+    if (i == inputs.size()) return false;
+    const Value route = with(with(inputs.at(i), "keys", gate.anyKey(), gate.low, gate.high), "touch", gate.anyTouch(), gate.soft, gate.hard);
+    track = field(track, "playCables", withItem(inputs, i, route));
+    return true;
+  });
+  if (changed) { fScreen->edited(magnet); refresh(); }
+  return changed;
+}
+
+std::string TrackCableRail::gateText(const song::CableGate& g) {
+  std::string r;
+  if (!g.anyKey()) r = pr::noteName(g.low) + " to " + pr::noteName(g.high);
+  if (!g.anyTouch()) r += (r.empty() ? "Touch " : ", touch ") + std::to_string(g.soft) + " to " + std::to_string(g.hard);
+  return r;
+}
+
+// Key Range or Touch Range: from, to, and for keys the two hands in one click
+View* TrackCableRail::openGate(const TrackCable& cable, bool touch, SkPoint win) {
+  Window* W = window();
+  const auto* s = fScreen->song();
+  const int t = s ? s->trackIndex(cable.target) : -1;
+  if (!W || t < 0) return nullptr;
+  auto box = std::make_unique<Box>(Box::Panel, 8, true);
+  View* P = box.get();
+  P->padding(10).gap(7).width(286);
+  P->add<Label>(touch ? "Touch Range" : "Key Range", 3, Label::Ink, 700);
+  P->add<Label>(sourceName(cable) + " to " + s->tracks[t].name, 1, Label::Lab);
+  P->add<Label>(cable.kind == Cable::Magnet ? "Keys in this range follow chords. Others play as pressed."
+                : touch ? "Only keys struck this hard play this track." : "Only these keys play this track.", 2)->width(266);
+  const int first = touch ? 1 : 0;
+  auto say = [touch](int v) { return touch ? std::to_string(v) : pr::noteName(v); };
+  const auto now = gateOf(cable);
+  Slider* ends[2];
+  Label* reads[2];
+  for (int i = 0; i < 2; ++i) {
+    View* row = P->add<View>();
+    row->row().gap(8).alignItems(1);
+    row->add<Label>(i ? "To" : "From", 2)->width(34);
+    ends[i] = row->add<Slider>(170);
+    const int v = touch ? (i ? now.hard : now.soft) : (i ? now.high : now.low);
+    reads[i] = row->add<Label>(say(v), 2, Label::Ink);
+    reads[i]->width(36);
+    ends[i]->steps = 128 - first;
+    ends[i]->defaultValue = i ? 1.f : 0.f;
+    ends[i]->onRelease = true;
+    ends[i]->setValue(float(v - first) / (127 - first));
+  }
+  const size_t serial = fSongSerial;
+  auto value = [first](float v) { return first + (int)std::lround(v * (127 - first)); };
+  auto put = [=, this](int from, int to) {  // and what the song holds afterwards is what the window shows
+    if (fSongSerial != serial) return;
+    song::CableGate g = gateOf(cable);
+    (touch ? g.soft : g.low) = from;
+    (touch ? g.hard : g.high) = to;
+    setGate(cable, g);
+    const int v[] = {from, to};
+    for (int i = 0; i < 2; ++i) { ends[i]->setValue(float(v[i] - first) / (127 - first)); reads[i]->setText(say(v[i])); }
+  };
+  for (int i = 0; i < 2; ++i) {
+    ends[i]->onDrag = [=](float v) { reads[i]->setText(say(value(v))); };
+    ends[i]->onChange = [=, this](float v) {  // the two ends never pass each other: the one that moves takes the other along
+      const auto g = gateOf(cable);
+      const int x = value(v), other = touch ? (i ? g.soft : g.hard) : (i ? g.low : g.high);
+      i ? put(std::min(x, other), x) : put(x, std::max(x, other));
+    };
+  }
+  View* row = P->add<View>();
+  row->row().gap(6);
+  if (!touch) {
+    row->add<Button>("Below " + pr::noteName(60), [put] { put(0, 59); })->tip = "Left hand";
+    row->add<Button>("From " + pr::noteName(60), [put] { put(60, 127); })->tip = "Right hand";
+  } else {
+    row->add<Button>("Soft", [put] { put(1, 79); })->tip = "Touch 1 to 79";
+    row->add<Button>("Hard", [put] { put(80, 127); })->tip = "Touch 80 to 127";
+  }
+  row->add<Button>("All", [put, first] { put(first, 127); })->tip = "Takes device off cable";
+  const float h = 170;
+  return W->openLayer(std::move(box), {std::clamp(win.x() + 10, 4.f, std::max(4.f, W->size().width() - 292)),
+                                       std::clamp(win.y() - 20, 4.f, std::max(4.f, W->size().height() - h - 6))});
 }
 
 bool TrackCableRail::followsInLoop(const TrackCable& cable) const {
@@ -906,7 +1029,7 @@ bool TrackCableRail::change(const TrackCable& cable, std::optional<bool> on, boo
       magnet = field(magnet, "leader", Value::str(cable.source));
       if (magnet.get("strength").isNull()) magnet = field(magnet, "strength", Value::str("gentle"));
     }
-    if (!on) magnet = fm::objWithout(fm::objWithout(magnet, fm::key("source")), fm::key("leader"));
+    if (!on) magnet = fm::objWithout(fm::objWithout(fm::objWithout(magnet, fm::key("source")), fm::key("leader")), fm::key("keys"));
     track = field(track, "kmag", field(magnet, "on", Value::boolean(on.value_or(false))));
     return true;
   });
@@ -941,7 +1064,7 @@ std::vector<TrackCableRail::Link> TrackCableRail::links() const {
         !leader.empty() && !magnetTrack(s, fScreen->trackRowOf(leader));
     if (magnet.get("on").boolean() || magnet.get("source").str() == "song" || !leader.empty()) {
       const bool automatic = leader.empty() ? magnet.get("source").str().empty() : magnet.get("leader").str().empty();
-      result.push_back({{Cable::Magnet, leader, id}, !magnet.get("on").boolean(), automatic, missing});
+      result.push_back({{Cable::Magnet, leader, id}, !magnet.get("on").boolean(), automatic, missing, !song::CableGate::read(magnet).anyKey()});
     }
     const size_t firstPlay = result.size();
     const Value play = track.get("playCables");
@@ -950,7 +1073,7 @@ std::vector<TrackCableRail::Link> TrackCableRail::links() const {
       const std::string input(play.at(i).get("source").str());
       if (input.empty()) continue;
       const bool missing = std::none_of(fKeyboards.begin(), fKeyboards.end(), [&](const CableKeyboard& k) { return k.id == input; });
-      result.push_back({{Cable::Play, input, id}, isOff(play.at(i).get("on")), false, missing});
+      result.push_back({{Cable::Play, input, id}, isOff(play.at(i).get("on")), false, missing, !song::CableGate::read(play.at(i)).open()});
       // Place matching routes consecutively so they get different ports even when ports are shared.
       const auto match = std::find_if(live.begin(), live.end(), [&](const auto* k) { return k && k->id == input; });
       if (match != live.end()) {
@@ -1292,6 +1415,7 @@ void TrackCableRail::paint(SkCanvas* c, const Ctx& x) {
       c->save();
       c->clipRect(tag.makeInset(2, 0));
       txt(c, x, sourceName(cable), tag.left() + 3, tag.centerY() + 3, 9, colour);
+      if (d.link.device) deviceSign(c, {tag.right() - 7, tag.centerY()}, ground, colour);
       c->restore();
       return;
     }
@@ -1333,6 +1457,7 @@ void TrackCableRail::paint(SkCanvas* c, const Ctx& x) {
     arrow.moveTo(end); arrow.lineTo(end.x() - 6, end.y() - 3);
     arrow.lineTo(end.x() - 6, end.y() + 3); arrow.close();
     c->drawPath(arrow, fillP(colour));
+    if (d.link.device) deviceSign(c, {end.x() - 15, end.y()}, ground, colour);
   };
   for (const Drawn& d : fDrawn) if (!bright(d.link.cable)) draw(d, false);
   for (const Drawn& d : fDrawn) if (bright(d.link.cable)) draw(d, true);
@@ -1439,6 +1564,7 @@ void TrackCableRail::paintList(SkCanvas* c, const Ctx& x) {
       p.moveTo(88, mid);
       p.lineTo(103, mid);
       c->drawPath(p, line);
+      if (link.device) deviceSign(c, {95.5f, mid}, mix(x.th.panel, SK_ColorBLACK, 0.79f), dim ? withAlpha(cableColour(kind), .55f) : cableColour(kind));
       txt(c, x, fitName(x, t >= 0 ? s->tracks[t].name : "Missing track", b.right() - 114), 109, mid + 3.5f, 10, ink);
       fDrawn.push_back({link, {{0, mid}, {b.right(), mid}}});
     }
@@ -1564,7 +1690,7 @@ Cursor TrackCableRail::cursorAt(SkPoint p, uint32_t) const {
 std::string TrackCableRail::hintAt(SkPoint p) const {
   if (const int i = sourceAt(p); i >= 0)
     return fSources[i].name + (fSources[i].kind == Cable::Play ? " · Drag onto a track: it plays that track" : " · Drag onto a track: it follows this harmony");
-  if (const int i = cableAt(p); i >= 0) return sourceName(fDrawn[i].link.cable) + (fLook == Look::List ? " · Click to open" : " · Click to open, drag to move");
+  if (const int i = cableAt(p); i >= 0) return sourceName(fDrawn[i].link.cable) + (fDrawn[i].link.device ? " · " + gateText(gateOf(fDrawn[i].link.cable)) : "") + (fLook == Look::List ? " · Click to open" : " · Click to open, drag to move");
   if (fLook == Look::List && fAddRow.contains(p.x(), p.y())) return "Click: choose a source, then a track";
   return {};
 }
@@ -1738,6 +1864,26 @@ void TrackCableRail::inspect(const Link& link, SkPoint win) {
     if (playSlot(pins, cable.source) == pins.size()) items.push_back({"Pin Cable", [edit] { edit(true, true); }});
   } else {
     items.push_back({link.off ? "Enable Cable" : "Disable Cable", [edit, off = link.off] { edit(off); }});
+    if (!link.missing || link.device) {
+      const auto gate = gateOf(cable);
+      auto device = [&](const char* name, bool on, std::string text, bool touch) {
+        MenuItem item{name, [this, serial, cable, touch, win] { if (fSongSerial == serial) openGate(cable, touch, win); }};
+        item.check = true;
+        item.checked = on;
+        item.sub = std::move(text);
+        items.push_back(std::move(item));
+      };
+      info("Devices");
+      song::CableGate keys = gate, touch = gate;
+      keys.soft = 1, keys.hard = 127, touch.low = 0, touch.high = 127;
+      const bool push = al::magnet::isPushSource(cable.source) || std::any_of(fKeyboards.begin(), fKeyboards.end(), [&](const CableKeyboard& k) { return k.push && k.id == cable.source; });
+      if (cable.kind == Cable::Magnet) device("Key Range…", !keys.open(), keys.open() ? "All keys follow chords" : gateText(keys), false);
+      else if (!push) {  // a Push's pads play chords and steps of its own
+        device("Key Range…", !keys.open(), keys.open() ? "All keys play" : gateText(keys), false);
+        device("Touch Range…", !touch.open(), touch.open() ? "Soft and hard" : gateText(touch), true);
+      }
+      items.push_back({"-"});
+    }
     items.push_back({"Remove Cable", [edit] { edit(std::nullopt); }});
   }
   openMenu(*window(), std::move(items), win);
@@ -1770,9 +1916,6 @@ void TrackCableRail::options(SkPoint win) {
     }
     items.push_back(std::move(sources));
   }
-  MenuItem devices{"Devices on Cables"};
-  devices.soon = true;
-  items.push_back(std::move(devices));
   items.push_back({"Hide Cables", [this] { fScreen->showTrackCables(false); }});
   openMenu(*window(), std::move(items), win);
 }

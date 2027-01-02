@@ -1053,6 +1053,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
                                              [this] { fHost.wakeFromThread(); });
   auto* cableRail = fArr->trackCables();
   fCtl->hub().cablePins = [this](const std::string& box) { return ui::TrackCableRail::playTargets(*fArr, box); };
+  fCtl->hub().cableGate = [this](const std::string& box, const std::string& track) { return ui::TrackCableRail::gate(*fArr, box, track); };
   cableRail->keyboards = [this] {
     std::vector<ui::CableKeyboard> inputs;
     auto& hub = fCtl->hub();
