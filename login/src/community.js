@@ -4,6 +4,7 @@ import { DAY, HOUR, address, addresses, allow, esc, json, page, random, sql, str
 import { go, text, webSession } from './web.js';
 import { HEADERS, button, icon, shell, title } from './shell.js';
 import * as waves from './waves.js';
+import * as direct from './direct.js';
 
 export const ROOMS = { how: ['How do I…?', 'chat'], feedback: ['Feedback', 'eye'], together: ['Collaborate', 'people'], sounds: ['Sounds and presets', 'wave'] };
 // Server light: small files and short previews only, long things stay in the sharer's own cloud.
@@ -38,6 +39,7 @@ export const mine = async (env, id) => {
 export const filesOf = async (env, id) => (await sql(env, 'SELECT id FROM items WHERE author = ?', id).all()).results.map(x => x.id);
 export const dropFiles = async (env, ids) => { for (const id of ids) { await env.FILES?.delete(id); await env.FILES?.delete(id + '-p'); } };
 export const forgetting = (env, id) => [
+  ...direct.forgetting(env, id),
   sql(env, 'DELETE FROM replies WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)', id),
   sql(env, 'DELETE FROM posts WHERE author = ?', id),
   sql(env, 'DELETE FROM items WHERE author = ?', id),
@@ -134,6 +136,27 @@ async function judge(env, m, b) {
     sql(env, 'DELETE FROM reports WHERE target = ?', r.target)]);
 }
 
+// The artist pages that anybody may see: a member's, unless they chose members only or hidden.
+const PUBLIC = `(COALESCE(a.visible, 3) = 3 AND (a.email IN (SELECT email FROM members) OR a.email IN (SELECT value FROM json_each(?2))))`;
+const open_ = (env, id) => sql(env, `SELECT a.* FROM accounts a WHERE a.id = ?1 AND ${PUBLIC}`, id, JSON.stringify(addresses(env.OWNER_EMAIL))).first();
+const seenByAll = async (env, item) => !!await sql(env, `SELECT 1 FROM items x JOIN accounts a ON a.id = x.author WHERE x.id = ?1 AND x.hidden IS NULL AND ${PUBLIC}`, item, JSON.stringify(addresses(env.OWNER_EMAIL))).first();
+
+const lines = (label, v) => v ? `<p><span class="tag">${label}</span></p><p class="text">${esc(v)}</p>` : '';
+// What an artist page shows: songs, sounds and presets, what they are available for, credits, studio.
+async function artist(env, m, a, foot = '') {
+  const own = await items(env, m.id, a.id), songs = own.filter(x => kind(x)[2] === 'Song' || kind(x)[2] === 'Sound'), rest = own.filter(x => !songs.includes(x));
+  const group = (name, rows) => rows.length ? `<h1>${name}</h1>${rows.map(x => item(m, x)).join('')}` : '';
+  return `<section class="box">${title('user', a.artist || 'Member ' + a.id.slice(0, 4))}<p class="text">${esc(a.bio || '')}</p>${a.skills ? `<p><span class="tag">Available for</span> ${esc(a.skills)}</p>` : ''}${lines('Credits', a.credits)}${lines('Studio', a.studio)}${foot}</section>${group('Songs and sounds', songs)}${group('Presets and MIDI', rest)}`;
+}
+
+// Somebody without an account, or not in the community: public pages and their files, nothing else.
+async function visitor(env, path) {
+  const file = /^(file|preview)\/([\w-]{10,40})$/.exec(path), who = /^artist\/([\w-]{10,60})$/.exec(path);
+  if (file && await seenByAll(env, file[2])) return { file };
+  const a = who && await open_(env, who[1]);
+  return a ? { page: shell('Artist', await artist(env, { id: '', visitor: true }, a)) } : null;
+}
+
 async function download(env, req, me, id, short) {
   const x = await sql(env, `SELECT x.name, x.size, x.preview FROM items x WHERE ${SEEN} AND x.id = ?2`, me, id).first();
   const body = x && (short ? x.preview : x.size) && await env.FILES?.get(short ? id + '-p' : id);
@@ -153,7 +176,7 @@ async function download(env, req, me, id, short) {
 // ---- the pages ----
 const when = at => new Date(at).toISOString().slice(0, 10);
 const size = n => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : (n / 1e6).toFixed(1) + ' MB';
-const by = (m, x, kind) => `<div class="line dim"><a href="/community/artist/${esc(x.author)}">${esc(x.name)}</a><span>${when(x.at)}</span>${x.author === m.id || m.owner ? button('/community/remove', 'Delete', { kind, id: x.id }) : ''}${x.author === m.id ? '' : button('/community/report', 'Report', { kind, id: x.id }) + button('/community/block', 'Block', { who: x.author })}</div>`;
+const by = (m, x, kind) => m.visitor ? `<div class="line dim"><span>${esc(x.name)}</span><span>${when(x.at)}</span></div>` : `<div class="line dim"><a href="/community/artist/${esc(x.author)}">${esc(x.name)}</a><span>${when(x.at)}</span>${x.author === m.id || m.owner ? button('/community/remove', 'Delete', { kind, id: x.id }) : ''}${x.author === m.id ? '' : button('/community/report', 'Report', { kind, id: x.id }) + button('/community/block', 'Block', { who: x.author })}</div>`;
 // What a thing is shows by its colour and icon.
 const kind = x => x.file.endsWith('.421') || (!x.file && !x.preview) ? ['song', 'disk', 'Song'] : AUDIO[ext(x.file)] || x.preview ? ['sound', 'wave', 'Sound'] : x.file.endsWith('.mid') ? ['midi', 'keys', 'MIDI'] : ['preset', 'dial', 'Preset'];
 const item = (m, x) => {
@@ -185,15 +208,17 @@ async function view(env, m, url) {
   if (path === '/music') {
     const rows = await items(env, m.id, '', +url.searchParams.get('before') || 0);
     const older = rows.length === PAGE ? `<p><a class="b" href="/community/music?before=${rows.at(-1).at}">Older</a></p>` : '';
-    return shell('Music and sounds', rows.map(x => item(m, x)).join('') + older + `<form class="box" id="share" method="post" action="/community/share" enctype="multipart/form-data">${title('disk', 'Share a file')}<label for="t">Title</label><input id="t" name="title" maxlength="120" required><label for="a">About it</label><textarea id="a" name="about" maxlength="1000"></textarea><label for="f">Song, sound, MIDI or preset</label><input id="f" type="file" name="file" accept="${KINDS.map(k => '.' + k).join(',')}"><label for="l">Or a link in your own cloud</label><input id="l" type="url" name="link" maxlength="500" placeholder="https://"><p><button class="main">Share</button></p><p id="said" class="dim"></p><p class="dim">Kept here up to 2 MB. Bigger sounds get a 15 second preview, made on your computer; the full file stays with you. Share only what is yours to share.</p></form>`, { ...who, script: waves.SCRIPT(FILE) });
+    return shell('Music and sounds', rows.map(x => item(m, x)).join('') + older + `<form class="box" id="share" method="post" action="/community/share" enctype="multipart/form-data">${title('disk', 'Share a file')}<label for="t">Title</label><input id="t" name="title" maxlength="120" required><label for="a">About it</label><textarea id="a" name="about" maxlength="1000"></textarea><label for="f">Song, sound, MIDI or preset</label><input id="f" type="file" name="file" accept="${KINDS.map(k => '.' + k).join(',')}"><label for="l">Or a link in your own cloud</label><input id="l" type="url" name="link" maxlength="500" placeholder="https://"><p><button class="main">Share</button></p><p id="said" class="dim"></p><p class="dim">Shows on your artist page, which everyone sees unless you change that under Account. Kept here up to 2 MB. Bigger sounds get a 15 second preview, made on your computer; the full file stays with you. Share only what is yours to share.</p></form>`, { ...who, script: waves.SCRIPT(FILE) });
   }
   hit = /^\/artist\/([\w-]{10,60})$/.exec(path);
   if (hit) {
-    const a = await sql(env, 'SELECT id, artist, bio, skills, shown FROM accounts WHERE id = ?', hit[1]).first();
+    const a = await sql(env, 'SELECT * FROM accounts WHERE id = ?', hit[1]).first();
     if (!a) return go('/community');
     const blocked = await sql(env, 'SELECT 1 FROM blocks WHERE account = ? AND blocked = ?', m.id, a.id).first();
-    const about = a.shown ? `<p class="text">${esc(a.bio || '')}</p>${a.skills ? `<p><span class="tag">Available for</span> ${esc(a.skills)}</p>` : ''}` : '';
-    return shell('Artist', `<section class="box">${title('user', a.artist || 'Member ' + a.id.slice(0, 4))}${about}${a.id === m.id ? '<a class="b" href="/account#page">Edit</a>' : button('/community/block', blocked ? 'Unblock' : 'Block', { who: a.id, on: blocked ? '0' : '1' })}</section>` + (await items(env, m.id, a.id)).map(x => item(m, x)).join(''), who);
+    const foot = a.id === m.id ? '<a class="b" href="/account#page">Edit</a>' : button('/community/block', blocked ? 'Unblock' : 'Block', { who: a.id, on: blocked ? '0' : '1' });
+    // A hidden page shows its owner only; others see the name they already saw on posts.
+    const shown = a.visible === 1 && a.id !== m.id ? `<section class="box">${title('user', a.artist || 'Member ' + a.id.slice(0, 4))}<p class="dim">This page is hidden.</p>${foot}</section>` : await artist(env, m, a, foot);
+    return shell('Artist', shown, who);
   }
   if (path === '/reports' && m.owner) {
     const rows = await list(sql(env, 'SELECT * FROM reports ORDER BY at LIMIT 100'));
@@ -207,13 +232,25 @@ const ACTIONS = { post, reply, report, block };
 export async function route(env, req, url, ops) {
   const api = url.pathname.startsWith('/api/'), m = req.method;
   const s = api ? await ops.session(env, req) : await webSession(env, req);
+  const path = url.pathname.replace(/^(\/api)?\/community\/?/, ''), file = /^(file|preview)\/([\w-]{10,40})$/.exec(path);
+  const inside = s && (await member(env, s.account)).in;
+  if (!inside && !api && m === 'GET') {
+    const v = await visitor(env, path);
+    if (v?.page) return v.page;
+    if (v?.file) return download(env, req, '', v.file[2], v.file[1] === 'preview');
+  }
   if (!s) return api ? json({ error: 'Signed out' }, 401) : go('/account');
   if (!api && m === 'POST' && req.headers.get('origin') !== ops.origin) return page('Not saved', '<p>Go back and try again.</p>', { status: 403 });
   const me = await member(env, s.account);
   if (!me.in) return api ? json({ error: 'The community is not open yet' }, 403) : page('Not open yet', '<p class="q">The community opens later.</p><a class="b" href="/account">Your account</a>', { status: 403 });
   if (m !== 'GET' && !await ops.limit()) return api ? json({ error: 'Too many requests' }, 429) : page('Too many tries', '<p>Wait a minute.</p>', { status: 429 });
-  const path = url.pathname.replace(/^(\/api)?\/community\/?/, ''), file = /^(file|preview)\/([\w-]{10,40})$/.exec(path);
   if (file && m === 'GET') return download(env, req, me.id, file[2], file[1] === 'preview');
+  if (path === 'send' || path.startsWith('send/')) {
+    const owners = addresses(env.OWNER_EMAIL), answer = await direct.handle(env, me.id, owners, path, req, url, ops.input);
+    if (answer) return answer;
+    if (!api && m === 'GET' && path === 'send') return direct.view(env, me.id, owners, { community: true });
+    return json({ error: 'Not found' }, 404);
+  }
   if (api && m === 'GET') {
     if (path === 'rooms') return json({ rooms: Object.entries(ROOMS).map(([id, [name]]) => ({ id, name })), owner: me.owner });
     if (path === 'posts') return json({ posts: await posts(env, me.id, url.searchParams.get('room')) });

@@ -382,6 +382,7 @@ double SongModel::beat() { return fArr.playing() ? fArr.beatNow() : fArr.cursor(
 double SongModel::edgeBeat() { return fArr.playing() ? fArr.edgeBeat() : fArr.cursor(); }
 void SongModel::setBeat(double b) { fArr.locate(std::max(0.0, b)); }
 double SongModel::bpm() { return fArr.song() ? fArr.song()->bpm : 120; }
+float SongModel::swingShare() { return fArr.song() ? (float)(fm::scene::songSwing(fArr.song()->store().root()) / 50 - 1) : 0; }
 double SongModel::tempoNow() { return fArr.song() ? fArr.song()->tempo.bpmAt(beat()) : 120; }
 double SongModel::seconds(double b) {
   auto* s = fArr.song();

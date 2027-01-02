@@ -17,7 +17,9 @@
 #include <set>
 #include <thread>
 
+#include "scene.h"
 #include "samples/sound_model.h"
+#include "frame/settings_look.h"
 #include "ai/ai.h"
 #include "ai/chat_parts.h"
 #include "edits.h"
@@ -301,6 +303,19 @@ void skillsTest(const std::string& dir, const std::string& out) {
     check(std::fabs(end - 24) < 1e-6, "3/4: the riser ends on beat 24, where the ruler shows bar 9 (ends at " + std::to_string(end) + ")");
     reset();
     s->setSigMap({{0, 4, 4, 0}}, false);
+    reset();
+  }
+
+  {  // one swing for the song: written drums and the arpeggiator effect follow it
+    s->setSwing(62);
+    const std::string said = ask("Write house drums, 4 bars, at bar 17");
+    check(said.find("62 % swing") != std::string::npos, "written drums take the song's swing -> " + said.substr(0, 140));
+    Edit e(root());
+    e.addFx(0, "arp", "", {});
+    const std::string scene = text(fm::scene::Builder(e.build()).build());
+    check(scene.find("\"swing\":48") != std::string::npos, "the arpeggiator effect takes it too (62 as drum machines count is 48 of its own)");
+    s->setSwing(50);
+    check(root().get("swing").isNull(), "straight leaves nothing in the song");
     reset();
   }
 
@@ -1073,24 +1088,61 @@ static void generateTests(const fs::path& root, const std::string& out) {
 // Unmix (ai/unmix.h): the order, parts that add up to the song, and a split beside the app that can never take it down
 void unmixTest(const std::string&, const fs::path& root) {
   using V = std::vector<int>;
-  check(unmixOrder(1, true) == V{kHorns, kVocals, kDrums, kBass, kGuitar, kPiano, kOther} &&
-        unmixOrder(1, false) == V{kVocals, kDrums, kBass, kGuitar, kPiano, kHorns, kOther}, "Sax & Brass first puts them at the top of the list, else after the band");
-  auto models = [](const std::vector<bool>& keep, int q, bool first) { std::string s; for (auto& k : unmixPlan(keep, q, first)) s += k.model + (k.mean ? "+ " : " "); return s; };
-  check(models({}, 0, false) == "n6 wind " && models({}, 1, false) == "sw6 wind " && models({}, 1, true) == "wind sw6 " && models({}, 2, true) == "wind sw6 vox+ " && models({}, 2, false) == "sw6 wind sw6 vox+ ",
-        "Fast, Balanced and High use their own models: " + models({}, 2, false));
-  check(models({false, true, false, false, false, false, true}, 1, false) == "sw6 " && models({false, true, false, false, false, false, true}, 2, false) == "sw6 " &&
-        models({false, false, false, false, false, false, true}, 1, true).empty() && models({false, false, false, false, false, true, false}, 1, true) == "wind ", "parts that are not ticked cost no work");
+  check(unmixOrder() == V{kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kHorns, kStrings, kSynth, kOther} &&
+            unmixOrder({kHorns, kVocals, kSnare, kHorns, 99}) == V{kHorns, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kStrings, kSynth, kOther},
+        "the usual order has the horns after the band, the kit under Drums; an own order keeps every part, and Other last");
+  auto models = [](const std::vector<bool>& keep, int q, const V& order) { std::string s; for (auto& k : unmixPlan(keep, q, order)) s += k.model + " "; return s; };
+  const V first{kHorns, kVocals, kDrums, kBass, kGuitar, kPiano};
+  check(models({}, 0, {}) == "n6 wind " && models({}, 1, {}) == "sw6 wind " && models({}, 1, first) == "wind sw6 " && models({}, 2, first) == "wind fis sw6 " && models({}, 2, {}) == "sw6 wind fis sw6 ",
+        "Fast, Balanced and High use their own models: " + models({}, 2, {}));
+  check(models({false, true, false, false, false, false, true}, 1, {}) == "sw6 " && models({false, true, false, false, false, false, true}, 2, {}) == "fis " &&
+        models({false, false, false, false, false, false, true}, 1, first).empty() && models({false, false, false, false, false, true, false}, 1, first) == "sw6 wind ", "parts that are not ticked cost no work of their own");
+  {  // drums moved to the top: alone first, the rest of the band in one pass without them, the horns without both
+    const auto p = unmixPlan({}, 1, {kDrums, kVocals, kBass, kGuitar, kPiano, kHorns});
+    check(p.size() == 3 && p[0].parts == V{kDrums} && p[0].minus.empty() && p[1].parts == V{kVocals, kBass, kGuitar, kPiano} && p[1].minus == V{kDrums} &&
+          p[2].model == "wind" && p[2].minus == V{kDrums, kVocals, kBass, kGuitar, kPiano}, "a part that is moved up is taken out before the others hear the song");
+    const auto q = unmixPlan({}, 1, {kVocals, kHorns, kDrums, kBass, kGuitar, kPiano});
+    check(q.size() == 3 && q[1].parts == V{kHorns} && q[1].minus == V{kVocals} && q[2].minus == V{kVocals, kHorns}, "the horns between the vocals and the band");
+    check(unmixPlan({}, 2, {kVocals, kDrums, kBass, kGuitar, kPiano, kHorns}).size() == 4, "the usual order given by hand is the usual plan");
+  }
+  {  // kick and snare come out of Drums, strings out of the same pass as the horns
+    std::vector<bool> k(kUnmixParts, false);
+    k[kKick] = k[kSnare] = true;
+    const auto p = unmixPlan(k, 1);
+    check(p.size() == 2 && p[0].parts == V{kDrums} && p[1].parts == V{kKick, kSnare} && p[1].from == kDrums && p[1].minus.empty(), "the kit: the drums first, then kick and snare out of them");
+    k.assign(kUnmixParts, true);
+    const auto q = unmixPlan(k, 2);
+    check(q.size() == 5 && q[1].parts == V{kHorns, kStrings, kSynth} && q[2].model == "fis" && q[2].minus == V{kHorns, kStrings, kSynth} && q[4].from == kDrums, "all twelve in High: five passes");
+    SplitWant w;
+    w.keep = k;
+    check(modelsFor(w).size() == 7 && modelsFor(w)[1]->key == "wind", "each instrument has a file of its own");
+  }
   { SplitWant w; w.quality = 2; check(modelsFor(w).size() == 3, "a model that works twice is downloaded once"); }
   // stand-in models: each gives a fixed share of what it hears, so the outcome is known
   Audio in = tone(220, 9, .4, 44100, 1500);
   for (size_t i = 0; i < in.frames(); ++i) in.ch[1][i] *= .6f;
   std::vector<std::string> opened;
-  const ModelOpen open = [&](const StemModel& m, std::string&) -> ModelRun {
+  const ModelOpen open = [&](const StemModel& m, const std::vector<bool>& keep, std::string&) -> ModelRun {
     opened.push_back(m.key);
-    return [&m](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string&) {
+    return [&m, want = std::count(keep.begin(), keep.end(), true)](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string&) {
       if (m.wind) {  // a mask of a quarter
         Tensor t = *x[0].second;
         for (size_t i = 0; i < t.data.size(); i += 2) { t.data[i] = .25f; t.data[i + 1] = 0; }
+        o.assign((size_t)want, t);  // one for each instrument that is asked for
+        return true;
+      }
+      if (m.fission) {
+        Tensor t;
+        {  // a mask of a tenth for every stem and both channels
+          const size_t n = x[0].second->count() / 4;
+          double q[4] = {};  // the song's right side is .6 of its left: real and imaginary of one side stand together
+          for (size_t i = 0; i < 4 * n; ++i) q[i / n] += (double)x[0].second->data[i] * x[0].second->data[i];
+          const bool sides = q[0] + q[1] > 0 && std::fabs((q[2] + q[3]) / (q[0] + q[1]) - .36) < 1e-3;
+          const bool right = x[1].first == "mel" && x[1].second->shape == std::vector<int64_t>{1, 800, 128} && sides;
+          t.shape = {1, 16, x[0].second->shape[2], x[0].second->shape[3]};
+          t.data.assign(16 * n, 0.f);
+          if (right) std::fill(t.data.begin(), t.data.begin() + (long)(8 * n), .1f);
+        }
         o = {t};
         return true;
       }
@@ -1122,6 +1174,36 @@ void unmixTest(const std::string&, const fs::path& root) {
     w.keep[kHorns] = true;
     o.clear();
     check(runSplit(w, in, open, o, [](int, int, double) {}, no, err) && std::fabs(share(kHorns) - .125) < 1e-3 && o[kVocals].ch.empty() && o[kDrums].ch.empty(), "only the horns: as clean, and the band stays in Other");
+  }
+  {  // own order, in sound: drums first (a tenth), then vocals a tenth of the nine that are left; every part still adds up
+    std::vector<Audio> o;
+    SplitWant w;
+    w.order = {kDrums, kVocals, kBass, kGuitar, kPiano, kHorns};
+    const bool ok = runSplit(w, in, open, o, [](int, int, double) {}, no, err);
+    auto share = [&](int part) { double a = 0, b = 0; for (size_t i = 44100; i < in.frames() - 44100; ++i) { a += (double)o[(size_t)part].ch[1][i] * in.ch[1][i]; b += (double)in.ch[1][i] * in.ch[1][i]; } return a / b; };
+    check(ok && std::fabs(share(kDrums) - .1) < 1e-3 && std::fabs(share(kVocals) - .09) < 1e-3 && std::fabs(share(kHorns) - .25 * (1 - .1 - 4 * .09)) < 1e-3, "own order: each pass hears the song without the parts above it " + err);
+  }
+  {  // what Stem Fission listens to, against the numbers of Meta's own code (the middle and both ends)
+    std::vector<float> x(44100);
+    for (int i = 0; i < 44100; ++i) { const double t = i / 44100.; x[(size_t)i] = (float)(.3 * std::sin(2 * M_PI * 220 * t) + .1 * std::sin(2 * M_PI * (500 * t + 3000 * t * t))); }
+    const auto m = fissionMel(x.data(), x.size());
+    const struct { int t, b; double v; } want[] = {{0, 5, 1.9825997}, {0, 90, -1.0614891}, {50, 7, 2.5550613}, {50, 70, -3.6670433}, {99, 3, 1.6857418}, {99, 100, -.8760442}};
+    double off = m.size() == 12800 ? 0 : 9;
+    for (auto& w : want) if (off < 9) off = std::max(off, std::fabs(m[(size_t)w.t * 128 + (size_t)w.b] - w.v));
+    check(off < 1e-3, "Stem Fission hears the song as it does in Meta's own program, off by " + std::to_string(off));
+  }
+  {  // the kit, in sound: drums a tenth of the song, kick and snare a quarter of the drums each, Drums keeps the other half
+    std::vector<Audio> o;
+    SplitWant w;
+    w.keep.assign(kUnmixParts, false);
+    w.keep[kDrums] = w.keep[kKick] = w.keep[kSnare] = w.keep[kStrings] = true;
+    const bool ok = runSplit(w, in, open, o, [](int, int, double) {}, no, err);
+    auto share = [&](int part) { double a = 0, b = 0; for (size_t i = 44100; i < in.frames() - 44100; ++i) { a += (double)o[(size_t)part].ch[1][i] * in.ch[1][i]; b += (double)in.ch[1][i] * in.ch[1][i]; } return a / b; };
+    check(ok && std::fabs(share(kKick) - .025) < 1e-3 && std::fabs(share(kSnare) - .025) < 1e-3 && std::fabs(share(kDrums) - .05) < 1e-3 && std::fabs(share(kStrings) - .125) < 1e-3 && o[kToms].ch.empty() && o[kHorns].ch.empty(),
+          "kick and snare are taken out of Drums, and all still add up " + err);
+    w.keep[kDrums] = false;
+    o.clear();
+    check(runSplit(w, in, open, o, [](int, int, double) {}, no, err) && std::fabs(share(kKick) - .025) < 1e-3 && o[kDrums].ch.empty(), "only the kick: what is left of the drums stays in Other");
   }
   // memory: the rule, and what this computer says
   const uint64_t G = 1ull << 30;
@@ -1986,7 +2068,7 @@ int main(int argc, char** argv) {
     ui::View* sp = ai->openSplit((root / "song.wav").string());
     r.settle();
     r.shot("split");
-    {  // Unmix: the switch moves Sax & Brass to the top, row by row, and only Other needs no model
+    {  // Unmix: a drag moves Sax & Brass to the top, row by row, and only Other needs no model
       std::function<ui::View*(ui::View*, const std::function<bool(ui::View*)>&)> first = [&](ui::View* v, const std::function<bool(ui::View*)>& is) -> ui::View* {
         if (v->hidden()) return nullptr;
         if (is(v)) return v;
@@ -1996,11 +2078,28 @@ int main(int argc, char** argv) {
       auto starts = [](std::string s) { return [s](ui::View* v) { return v->describe().rfind(s, 0) == 0; }; };
       auto click = [&](float x, float y) { r.app->pointer({PointerEvent::Down, x, y, 0, 1, 0}); r.app->pointer({PointerEvent::Up, x, y, 0, 1, 0}); };
       ui::View* list = first(sp, starts("unmix parts"));
-      ui::View* sw = first(sp, [](ui::View* v) { return v->tip.rfind("Try this when a sax", 0) == 0; });
-      check(list && sw && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Unmix opens with its seven parts, the horns after the band");
-      const SkRect s = sw->winRect(), l = list->winRect();
-      click(s.centerX(), s.centerY());
-      check(list->describe() == "unmix parts: Sax & Brass, Vocals, Drums, Bass, Guitar, Piano, Other,", "the switch puts Sax & Brass first: " + list->describe());
+      ui::View* usual = first(sp, starts("Usual order"));
+      check(list && !usual && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Unmix opens with its seven parts, the horns after the band");
+      const SkRect l = list->winRect();
+      auto drag = [&](int from, int to, bool drop) {
+        const float x = l.left() + 100, a = l.top() + 25.f * from + 12, b = l.top() + 25.f * to + 12;
+        r.app->pointer({PointerEvent::Down, x, a, 0, 1, 0});
+        for (int k = 1; k <= 6; ++k) { r.app->pointer({PointerEvent::Move, x, a + (b - a) * k / 6, 0, 1, 0}); r.frame(); }
+        if (!drop) { r.settle(); r.shot("split-drag"); }
+        r.app->pointer({PointerEvent::Up, x, b, 0, 1, 0});
+      };
+      drag(6, 0, true);
+      check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Other cannot be dragged, and a drag ticks nothing off");
+      drag(0, 6, true);
+      check(list->describe() == "unmix parts: Drums, Bass, Guitar, Piano, Sax & Brass, Vocals, Other,", "nothing goes under Other: " + list->describe());
+      r.settle(1);
+      usual = first(sp, starts("Usual order"));
+      check(usual != nullptr && first(sp, starts("Own order: 3 passes")) != nullptr, "an own order says how many passes it takes");
+      if (usual) static_cast<ui::Button*>(usual)->onClick();
+      check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other," && !first(sp, starts("Usual order")), "Usual order puts them back");
+      r.settle(1);
+      drag(5, 0, false);
+      check(list->describe() == "unmix parts: Sax & Brass, Vocals, Drums, Bass, Guitar, Piano, Other,", "dragged to the top, Sax & Brass come first: " + list->describe());
       const double was = r.now;
       while (r.now < was + .1) r.frame();
       check(r.app->needsFrame(r.now + 1 / 60.0), "the rows are on their way");
@@ -2026,6 +2125,37 @@ int main(int argc, char** argv) {
       r.settle();
       check(!list->parent()->hidden() && go->describe() == "Split", "Split again brings them back");
       ai->lastSplitInfo.clear();
+      {  // the parts that start unticked: shown by More, the kit goes where Drums goes
+        ui::View* more = first(sp, starts("More: kick"));
+        if (auto* u = first(sp, starts("Usual order"))) static_cast<ui::Button*>(u)->onClick();
+        r.settle(1);
+        const SkRect a = list->winRect();
+        for (int i = 0; i < 6; ++i) click(a.left() + 100, a.top() + 25 * i + 12);
+        const float h7 = list->bounds().height();
+        if (more) static_cast<ui::Button*>(more)->onClick();
+        r.settle(1);
+        check(more && more->hidden() && list->bounds().height() == h7 + 5 * 25 && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "More shows five more parts, unticked");
+        const SkRect b = list->winRect();
+        click(b.left() + 120, b.top() + 25 * 2 + 12);
+        check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is ticked: " + list->describe());
+        r.shot("split-more");
+        auto drag2 = [&](int from, int to) {
+          const float x = b.left() + 120, at = b.top() + 25.f * from + 12, end = b.top() + 25.f * to + 12;
+          r.app->pointer({PointerEvent::Down, x, at, 0, 1, 0});
+          for (int k = 1; k <= 6; ++k) { r.app->pointer({PointerEvent::Move, x, at + (end - at) * k / 6, 0, 1, 0}); r.frame(); }
+          r.app->pointer({PointerEvent::Up, x, end, 0, 1, 0});
+        };
+        drag2(2, 0);
+        check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "the kit stays under Drums");
+        r.settle(1);
+        drag2(1, 0);
+        check(list->describe() == "unmix parts: Drums, Kick, Vocals, Bass, Guitar, Piano, Sax & Brass, Other,", "Drums take their kit along: " + list->describe());
+        r.settle(1);
+        if (auto* u = first(sp, starts("Usual order"))) static_cast<ui::Button*>(u)->onClick();
+        r.settle(1);
+        click(b.left() + 120, b.top() + 25 * 2 + 12);
+        check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is off again");
+      }
     }
     // pick Quick and run it through the screen's own button path
     {
@@ -2083,6 +2213,24 @@ int main(int argc, char** argv) {
         button(3)->onClick();
         r.settle(mixA.seconds() / 2 + .3);
         check(button(3)->describe() == "▶", "at its end it stops by itself");
+        {  // two results: the one before (only Other, from Unmix) against this one
+          auto* two = static_cast<frame::SegRow*>(r.find(sp, "choice result"));
+          check(two && two->value() == "new", "after a second split both results are there, the new one shown");
+          button(0)->onClick();
+          r.settle(.5);
+          const int p1 = en.previewsPlayed;
+          if (two) two->pick("last");
+          r.waitJobs();
+          check(!r.find(sp, "lane Drums") && r.find(sp, "lane Other") && en.previewsPlayed == p1 + 1 && en.previewAt > .3 && button(0)->describe() == "■",
+                "the last result goes on from the same place (" + std::to_string(en.previewAt) + " s)");
+          r.shot("split-compare");
+          two = static_cast<frame::SegRow*>(r.find(sp, "choice result"));
+          check(two && two->value() == "last", "and the switch says which one it is");
+          if (two) two->pick("new");
+          r.waitJobs();
+          check(r.find(sp, "lane Drums") && button(0)->describe() == "■", "back to the new one");
+          button(0)->onClick();
+        }
         for (size_t i = 1; i < 5; ++i) if (!toggle(i)->on()) { toggle(i)->setOn(true); toggle(i)->onChange(true); }
         // two of the four, then all of them
         for (size_t i : {2, 4}) { toggle(i)->setOn(false); toggle(i)->onChange(false); }

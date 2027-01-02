@@ -42,3 +42,12 @@ test('the lines for the terminal lead to scripts this site serves, as text', asy
     for (const u of lines) { const r = await go(u); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), 'https://github.com/Fortuan421/Fortuan/releases/latest/download' + new URL(u).pathname); }
   } finally { globalThis.fetch = was; }
 });
+
+test('Sign in stands in the top bar, whatever bar is chosen', () => { for (const n of [1, 2]) { const S = Site.clean(start.site); S.pick.HD = n; const h = Site.page(S, start.downloads).html; assert.ok(h.slice(0, h.indexOf('</header>')).includes('href="https://login.fortuan421.com/account">Sign in<')); } });
+
+test('the check before each publish sees a system that dropped out', async () => {
+  const { missing } = await import('../check.mjs');
+  for (const n of [1, 2, 3]) { const S = Site.clean(start.site); S.pick.DL = n; assert.deepEqual(missing(Site.page(S, start.downloads).html), []); }
+  const h = Site.page(Site.clean(start.site), start.downloads).html, a = h.indexOf('<article class="sys osbox"'), without = h.slice(0, a) + h.slice(h.indexOf('</article>', a) + 10);
+  assert.ok(missing(without).includes('Fortuan OS is not in the download section')); assert.equal(missing('').length, 13);
+});

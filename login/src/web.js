@@ -93,7 +93,7 @@ async function view(env, s, said) {
   const have = new Set(w.results.map(x => x.provider));
   const parts = [
     ['name', 'Artist name', 'user', `<form method="post" action="/account/artist" class="line"><input name="name" maxlength="40" aria-label="Artist name" value="${esc(me.artist || '')}" placeholder="Your artist name"><button class="main">Reserve</button></form><p class="dim">Anyone may use any name. Reserving one makes it yours alone.</p>`],
-    ['page', 'Artist page', 'eye', `<form method="post" action="/account/profile"><label for="bio">About you</label><textarea id="bio" name="bio" maxlength="600">${esc(me.bio || '')}</textarea><label for="skills">Available for</label><input id="skills" name="skills" maxlength="120" value="${esc(me.skills || '')}" placeholder="Vocals, mixing, feedback"><label><input type="checkbox" name="shown" value="1"${me.shown ? ' checked' : ''}> Show my page to community members</label><button>Save</button></form>${me.shown && m.in ? `<p><a href="/community/artist/${esc(me.id)}">See your page</a></p>` : ''}`],
+    ['page', 'Artist page', 'eye', `<form method="post" action="/account/profile"><label for="bio">About you</label><textarea id="bio" name="bio" maxlength="600">${esc(me.bio || '')}</textarea><label for="skills">Available for</label><input id="skills" name="skills" maxlength="120" value="${esc(me.skills || '')}" placeholder="Vocals, mixing, feedback"><label for="credits">Credits: songs you helped on</label><textarea id="credits" name="credits" maxlength="1000">${esc(me.credits || '')}</textarea><label for="studio">Your studio: gear and plug-ins</label><textarea id="studio" name="studio" maxlength="600">${esc(me.studio || '')}</textarea><label for="visible">Who sees your page</label><select id="visible" name="visible">${[['3', 'Everyone, also without an account'], ['2', 'Members only'], ['1', 'Hidden']].map(([v, t]) => `<option value="${v}"${String(me.visible || 3) === v ? ' selected' : ''}>${t}</option>`).join('')}</select><p><button>Save</button></p></form>${m.in ? `<p><a href="/community/artist/${esc(me.id)}">See your page</a> <span class="dim">It shows your songs and sounds too.</span></p>` : '<p class="dim">Your page appears once you are in the community.</p>'}`],
     ['ways', 'Ways in', 'key', `<p class="dim">${esc(me.email || 'No email on this account')}</p>${w.results.map(x => `<div class="row"><span>${esc(name[x.provider] || x.provider)}</span><span class="dim">since ${date(x.at)}</span></div>`).join('')}<div class="row"><span>Passkeys: ${p.results.length}</span><button id="pk" data-make="1" data-t="${ticket}">Add a passkey</button></div><p id="said" class="dim"></p><div class="line">${ready(env).filter(x => !have.has(x)).map(x => button('/account/add', 'Add ' + SERVICES[x].name, { way: x })).join('')}</div>`],
     ['computers', 'Computers and browsers', 'app', c.results.map(x => `<div class="row"><span>${esc(x.computer)}${x.key === s.key ? ' <span class="tag">this one</span>' : ''}<br><span class="dim">last used ${date(x.seen)}</span></span>${button('/account/signout', 'Sign out', { at: x.key })}</div>`).join('') + button('/account/signout-all', 'Sign out everywhere')],
     ['news', 'News by email', 'mail', me.email ? `<form method="post" action="/account/news"><label><input type="checkbox" name="news" value="yes"${me.news_at ? ' checked' : ''}> Email me Fortuan news</label><button>Save</button></form>` : '<p class="dim">Needs an email address.</p>'],
@@ -101,7 +101,8 @@ async function view(env, s, said) {
     ['data', 'Your data', 'disk', `<p><a class="b" href="/account/data">Download everything kept about you</a></p><form method="post" action="/account/delete"><label for="sure">Type DELETE to remove your account, its posts and shared files</label><div class="line"><input id="sure" name="sure" autocomplete="off"><button class="bad">Delete account</button></div></form><p class="dim">Your songs on your computers are not touched.</p>`]
   ];
   const box = ([id, label, icon, body]) => `<section class="box" id="${id}">${title(icon, label)}${body}</section>`;
-  const body = LAYOUT === 'side' ? `<div class="side"><nav>${parts.map(x => `<a href="#${x[0]}">${x[1]}</a>`).join('')}</nav><div>${parts.map(box).join('')}</div></div>`
+  // Side menu: one section shown at a time.
+  const body = LAYOUT === 'side' ? `<div class="side one"><nav>${parts.map(x => `<a href="#${x[0]}">${x[1]}</a>`).join('')}</nav><div>${parts.map(box).join('')}</div></div>`
     : LAYOUT === 'cards' ? `<div class="cards">${parts.map(box).join('')}</div>` : parts.map(box).join('');
   return shell('Account', body, { who: me.artist || me.email || '', community: m.in, said: SAID[said] || '', script: passkey.SCRIPT });
 }
@@ -122,7 +123,7 @@ export async function web(env, req, url, ops) {
   if (m === 'GET' && path === '/account/data') {
     const q = t => sql(env, `SELECT * FROM ${t} WHERE account = ?`, s.account);
     const [a, ways, computers, signins] = await env.DB.batch([
-      sql(env, 'SELECT email, at, name, artist, bio, skills, shown, news_at, country, version, system, last_seen FROM accounts WHERE id = ?', s.account),
+      sql(env, 'SELECT email, at, name, artist, bio, skills, credits, studio, visible, news_at, country, version, system, last_seen FROM accounts WHERE id = ?', s.account),
       q('ways'), sql(env, 'SELECT computer, at, seen FROM sessions WHERE account = ?', s.account), q('signins')]);
     const res = json({ account: a.results[0], ways: ways.results, computers: computers.results, signins: signins.results, community: await community.mine(env, s.account) });
     res.headers.set('content-disposition', 'attachment; filename="fortuan-account.json"');
@@ -135,8 +136,8 @@ export async function web(env, req, url, ops) {
     return go('/account?said=' + ({ 200: 'saved', 409: 'taken', 429: 'slow' }[r.status] || 'short'));
   }
   if (path === '/account/profile') {
-    await sql(env, 'UPDATE accounts SET bio = ?, skills = ?, shown = ? WHERE id = ?', text(b.bio, 600), str(b.skills, 120), b.shown === '1' ? 1 : 0, s.account).run();
-    return go('/account?said=saved');
+    await sql(env, 'UPDATE accounts SET bio = ?, skills = ?, credits = ?, studio = ?, visible = ? WHERE id = ?', text(b.bio, 600), str(b.skills, 120), text(b.credits, 1000), text(b.studio, 600), ['1', '2', '3'].includes(b.visible) ? +b.visible : 3, s.account).run();
+    return go('/account?said=saved#page');
   }
   if (path === '/account/news') { await saveNews(env, s.account, b.news === 'yes'); return go('/account?said=saved'); }
   if (path === '/account/add' && ready(env).includes(b.way)) {
