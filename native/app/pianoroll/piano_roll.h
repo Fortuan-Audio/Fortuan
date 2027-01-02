@@ -381,6 +381,7 @@ class PianoRoll : public View {
   std::function<int(const char* type, const char* name, const char* label, const std::function<void(fm::Value&)>& more)> newInstrument;
   std::function<pr::Lane(std::string& name)> chordSetNow;  // the first chords of the Chord Match set in use
   int chordsFromClip();                 // fills the lane under this clip from its notes; returns how many chords
+  int findSongChords();                 // the lane from every instrument's notes, ? on a guess; returns how many chords
   int fitToLane();                      // selected notes (all when none) onto the lane's chord tones
   bool chordMatch = false;              // A S D F G H J K play the set's chords, W E T Y U O P easy notes over the last one
   int chordSet = 0, cmLast = 0;

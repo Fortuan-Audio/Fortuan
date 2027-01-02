@@ -1015,6 +1015,12 @@ void Song::setBpm(double b, bool live) {
   t.commit();
   if (live) fLive = true;
 }
+void Song::setSwing(double percent) {
+  fm::Tx t = fStore.begin("Song swing");
+  if (percent > 50) t.set({fm::Seg::key(fm::key("swing"))}, Value::num(std::min(percent, 75.0)));
+  else if (t.root().get("swing").isNum()) t.erase({}, fm::key("swing"));
+  t.commit();
+}
 void Song::setLoop(bool on, double a, double b, bool live) {
   if (liveOn) return;  // the Live page is the loop
   fm::Tx t = tx("Loop", live);
