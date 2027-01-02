@@ -7,10 +7,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "arrange/polyline.h"
 #include "core/ui/theme.h"
 #include "core/ui/view.h"
-#include "include/core/SkPath.h"
-#include "include/core/SkPathBuilder.h"
 #include "include/core/SkRRect.h"
 #include "vocal/parts.h"
 
@@ -152,31 +151,30 @@ int Roll::scalePitch(double beat, int pitch) const {
 void Roll::paintPitch(SkCanvas* c, std::vector<SkRect>& joins, std::vector<SkRect>& pieces) {
   const SkRect g = grid();
   const float h = row();
-  auto pen = [](SkColor ink, float wide) {
-    SkPaint p = stroke(ink, wide);
-    p.setStrokeCap(SkPaint::kRound_Cap);
-    p.setStrokeJoin(SkPaint::kRound_Join);
-    return p;
-  };
   if (!M.pitch.empty()) {
-    SkPathBuilder sung, drawn;
+    std::vector<std::pair<bool, std::vector<SkPoint>>> runs;  // by hand or not, and its points
     size_t note = 0;
-    int was = -1;  // the line before this point: none, sung, drawn
-    SkPoint before{};
+    bool on = false;  // the point before belongs to this line
     for (const Model::At& q : M.pitch) {
       const float px = xOf(q.b);
-      if (!q.cents || px < g.left() - 20 || px > g.right() + 20) { was = -1; continue; }
+      if (!q.cents || px < g.left() - 20 || px > g.right() + 20) { on = false; continue; }
       while (note + 1 < M.notes.size() && M.notes[note + 1].b <= q.b) ++note;
-      const int now = note < M.byHand.size() && M.byHand[note];
+      const bool hand = note < M.byHand.size() && M.byHand[note];
       const SkPoint p{px, yOf(q.cents / 100.)};
-      SkPathBuilder& to = now ? drawn : sung;
-      if (was != now) to.moveTo(was < 0 ? p : before);
-      to.lineTo(p);
-      if (was >= 0) pieces.push_back(SkRect::MakeLTRB(before.x(), std::min(before.y(), p.y()) - 1.5f, p.x(), std::max(before.y(), p.y()) + 1.5f));
-      was = now, before = p;
+      if (!on) runs.push_back({hand, {p}});
+      else {
+        const SkPoint before = runs.back().second.back();
+        pieces.push_back(SkRect::MakeLTRB(before.x(), std::min(before.y(), p.y()) - 1.5f, p.x(), std::max(before.y(), p.y()) + 1.5f));
+        if (runs.back().first != hand) runs.push_back({hand, {before}});
+        runs.back().second.push_back(p);
+      }
+      on = true;
     }
-    c->drawPath(sung.detach(), pen(sungInk(), 1.6f));
-    c->drawPath(drawn.detach(), pen(drawnInk(), 3));
+    for (bool hand : {false, true}) {  // what the hand drew lies on top
+      ui::LineMesh mesh(c, hand ? 3 : 1.6f);
+      for (const auto& [by, p] : runs)
+        if (by == hand) mesh.pen(p.data(), p.size(), hand ? drawnInk() : sungInk());
+    }
   }
   if (M.rap || M.notes.empty()) return;
   size_t at = 0;
@@ -184,7 +182,7 @@ void Roll::paintPitch(SkCanvas* c, std::vector<SkRect>& joins, std::vector<SkRec
     while (at < M.pitch.size() && M.pitch[at].b < n.b) ++at;
     return at < M.pitch.size() && M.pitch[at].b < n.b + n.l;
   };
-  SkPathBuilder line;
+  std::vector<std::vector<SkPoint>> meant;  // one for each run of joined notes
   double end = -1;
   float py = 0;
   for (const vox::Sung& n : M.notes) {
@@ -193,20 +191,31 @@ void Roll::paintPitch(SkCanvas* c, std::vector<SkRect>& joins, std::vector<SkRec
     const float y = yOf(n.m), x0 = xOf(n.b), x1 = xOf(n.b + n.l) - 1;
     const float slide = std::min((x1 - x0) * .4f, (float)(n.scoop * .16 / span() * g.width()));
     const float from = joined ? py : y + (float)n.scoop * h * 1.2f;
-    if (joined) line.lineTo(x0, from);
-    else line.moveTo(x0, from);
+    if (!joined) meant.emplace_back();
+    std::vector<SkPoint>& m = meant.back();
+    m.push_back({x0, from});
     joins.push_back(SkRect::MakeLTRB(x0 - 1, std::min(from, y) - 1, x0 + slide * .7f + 1, std::max(from, y) + 1));
-    line.cubicTo(x0 + slide * .5f, from, x0 + slide * .5f, y, x0 + slide, y);
+    constexpr int kSteps = 12;  // the slide into the note, a curve that is level at both ends
+    for (int i = 1; i <= kSteps; ++i) {
+      const float t = (float)i / kSteps, u = 1 - t, mid = 3 * u * t * .5f + t * t * t;
+      m.push_back({x0 + slide * mid, from + (y - from) * t * t * (3 - 2 * t)});
+    }
     if (n.vib > 0 && n.l >= 1) {
       const float start = x0 + (x1 - x0) * .4f, amp = (float)n.vib * h * .18f, wave = (float)(.36 / span()) * g.width();
-      line.lineTo(start, y);
-      for (float u = start; u < x1; u += 2) line.lineTo(u, y + amp * std::sin((u - start) / wave * 6.2831853f) * std::min(1.f, (u - start) / 24));
+      m.push_back({start, y});
+      for (float u = start + 2; u < x1; u += 2) m.push_back({u, y + amp * std::sin((u - start) / wave * 6.2831853f) * std::min(1.f, (u - start) / 24)});
     }
-    line.lineTo(x1, y);
+    m.push_back({x1, y});
     end = n.b + n.l;
     py = y;
   }
-  c->drawPath(line.detach(), pen(M.robot ? sungInk() : ui::withAlpha(sungInk(), .35f), 1.6f));
+  const SkColor ink = M.robot ? sungInk() : ui::withAlpha(sungInk(), .35f);
+  ui::LineMesh mesh(c, 1.6f);
+  for (const auto& p : meant) {
+    if (p.back().x() < g.left() - 20 || p.front().x() > g.right() + 20) continue;
+    if (M.robot) mesh.pen(p.data(), p.size(), ink);
+    else mesh.line(p.data(), p.size(), [ink](size_t) { return ink; });  // see-through: nothing may lie over itself
+  }
 }
 
 void Roll::paint(SkCanvas* c, const ui::Ctx& x) {
