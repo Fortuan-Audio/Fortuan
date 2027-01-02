@@ -22,6 +22,14 @@ A Cloudflare Worker with a D1 database, on the free plan. `npm install && npm te
 A signed-in computer can let a new one in by its number (`POST /api/letin`), and add ways in (start with its key).
 Also: `/api/me`, `/api/signout`, `/api/signout-all`, `DELETE /api/account`, `/api/ways`, `/api/health`.
 
+## Website account and community
+
+`/account` signs a browser in the same ways as the app (`src/web.js`). A browser is one more "computer" in the sessions table, kept 90 days in an HttpOnly cookie. Forms are accepted only from this address, and a sign-in started in a browser is finished only there.
+
+The community (`src/community.js`) is a forum and shared music and sounds. **Closed:** only the owner (`OWNER_EMAIL`) and addresses the owner invites on the account page can enter. The app uses the same things with its session key: `GET /api/community/rooms|posts?room=|post?id=|music|file/ID|preview/ID`, `POST /api/community/post|reply|share|report|block|remove`.
+
+Server light: the sharer's browser draws the wave and cuts a 15 second preview (`src/waves.js`). Kept here: files up to 2 MB, previews up to 1 MB, 50 MB per account, `SHARE_TOTAL` bytes in all (5 GB if unset); bigger things are a link to the sharer's own cloud. At a limit, sharing pauses; nothing is ever bought. Files lie in `FILES` (default: beside the database); without a file store (the Worker), sharing is off and the forum works.
+
 ## Users Page Draft
 
 Target URL: `https://login.fortuan421.com/users`. Set `ORIGIN` to that HTTPS origin without a trailing slash and set
