@@ -235,7 +235,7 @@ void installWorkshop(AppCore& app, Reg& C) {
     gRefresh = [ap, list, scroll] {
       list->clearChildren();
       const std::vector<Kept> all = keptDevices(*ap);
-      if (all.empty()) list->add<Label>("None yet. In a device: Device…, then Keep in My Devices.", 1, Label::Mut)->lines(2);
+      if (all.empty()) list->add<Label>("None yet. Build one above, then in it: Device… > Keep in My Devices.", 1, Label::Mut)->lines(2);
       for (const Kept& k : all) {
         ui::View* r = list->add<ui::View>();
         r->row().alignItems(1).gap(8);

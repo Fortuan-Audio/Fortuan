@@ -96,7 +96,8 @@ void fill(AppCore& app, View* to, Redraw* again, std::shared_ptr<Shown> shown) {
     P.set("helper.on", frame::Json(std::string(v ? "on" : "off")));
     again->soon();
   })->tip = "Another computer with the code can run its plug-ins here";
-  a->add<Label>(on ? "Code for other computer: " + dashed(P.text("helper.key")) : "Off", 2, Label::Ink);
+  a->add<Label>("Run plug-ins for another computer", 2, Label::Ink);  // named for the thing: a tick called "Off" could be read both ways
+  if (on) to->add<Label>("Code for other computer: " + dashed(P.text("helper.key")), 2, Label::Accent);
   View* s = row(to);
   const bool spare = P.text("spare.on") == "on";
   s->add<ui::Toggle>(spare, [ap, again](bool v) {
@@ -105,7 +106,8 @@ void fill(AppCore& app, View* to, Redraw* again, std::shared_ptr<Shown> shown) {
     P.set("spare.on", frame::Json(std::string(v ? "on" : "off")));
     again->soon();
   })->tip = "Plays other computer's song silently, and is heard when that one stops making sound";
-  s->add<Label>(spare ? "Spare, code " + dashed(P.text("helper.key")) : "Take over if other computer stops", 2, Label::Ink);
+  s->add<Label>("Take over if other computer stops", 2, Label::Ink);
+  if (spare) to->add<Label>("Spare, code " + dashed(P.text("helper.key")), 2, Label::Accent);
   if (spare) to->add<Label>(H->engine().spareState() + ". Switch off to work here again.", 1, Label::Mut);
   if (!err.empty()) to->add<Label>(err, 1, Label::Accent);
 

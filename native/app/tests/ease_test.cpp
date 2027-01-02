@@ -1683,7 +1683,10 @@ void testBlind(Rig& r) {
   auto press = [&](const char* word) { if (View* v = r.find(sh, word)) static_cast<ui::Button*>(v)->onClick(); };
   press("Play 1");
   const std::string one = S->sceneJsonLive(48000, "");
+  View* better = r.find(sh, "1 is better");
+  check(better && !better->enabled(), "Blind test: no pick before both were heard");
   press("Play 2");
+  check(better && better->enabled(), "Blind test: both heard, a pick can be made");
   const std::string two = S->sceneJsonLive(48000, "");
   check(one != two && (one == live || two == live), "Blind test: one side is the song as it is, the other is not");
   check(S->sceneJson(48000, "") == saved && S->tracks[0].fx[0].on, "Blind test: the song itself is not changed");

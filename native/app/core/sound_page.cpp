@@ -215,11 +215,16 @@ void SoundPage::howlLog(size_t offset) {
     if (!body.empty()) body += "\n\n";
     body += fHowlLog[fHowlLog.size() - i - 1];
   }
-  std::vector<std::string> buttons = {"Newer", "Older", "Close"};
+  // a button only where it leads somewhere: an empty or one-page log has Close alone (docs/design/clear-controls.md)
+  const bool newer = offset > 0, older = offset + page < fHowlLog.size();
+  std::vector<std::string> buttons;
+  if (newer) buttons.push_back("Newer");
+  if (older) buttons.push_back("Older");
+  buttons.push_back("Close");
   ui::openDialog(fUi, "Howl Guard Change Log", body.empty() ? "No changes yet" : body,
-                 std::move(buttons), [this, offset](int button) {
-    if (button == 0) howlLog(offset >= page ? offset - page : 0);
-    if (button == 1) howlLog(offset + page < fHowlLog.size() ? offset + page : offset);
+                 std::move(buttons), [this, offset, newer, older](int button) {
+    if (newer && button == 0) howlLog(offset >= page ? offset - page : 0);
+    if (older && button == (newer ? 1 : 0)) howlLog(offset + page);
   });
 }
 

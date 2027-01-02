@@ -124,9 +124,9 @@ class WordsWin : public Box {
     winId = "help.words";
     addFloatPill(this, "Words I've met");
     ScrollView* list = add<ScrollView>();
-    list->width(340).height(std::clamp(a.ui().size().height() - 190, 160.f, 520.f));
-    View* L = list->content();
     const std::vector<Word> words = wordsMet(a);
+    list->width(340).height(words.empty() ? 44.f : std::clamp(a.ui().size().height() - 190, 160.f, 520.f));  // empty: no tall blank window
+    View* L = list->content();
     if (words.empty()) L->add<Label>("Empty. Words arrive as you do tutorial steps.", 2, Label::Mut)->lines(2);
     else L->add<Label>("Click a word to see it in Fortuan.", 1, Label::Mut)->padding(2, 8);
     for (const Word& w : words) L->add<WordLine>(w, [this, w] { fThen = [w] { showWord(w); }; wakeAt(window()->now()); });

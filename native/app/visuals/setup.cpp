@@ -132,6 +132,7 @@ void Setup::fill() {
   clearChildren();
   Set& s = fWall.videos();
   View* top = line(this);
+  top->add<Label>("Look", 2, Label::Ink, 600);  // what Clean, Glow and Calm choose
   for (const Look& k : kLooks) {
     Button* b = top->add<Button>(k.name, [this, k] {
       Set& s = fWall.videos();
@@ -145,6 +146,7 @@ void Setup::fill() {
   top->add<Button>(fWall.on() ? "Stop" : "Start", [this] { fWall.set(!fWall.on()); again(); })->tip = "Visuals on second screen";
 
   View* files = line(this);
+  files->add<Label>("Videos", 2, Label::Ink, 600)->grow();
   files->add<Button>("Add Videos\xE2\x80\xA6", [this] {
     Wall* w = &fWall;
     fApp.host().openFileDialog([w](std::vector<std::string> paths) {
@@ -157,7 +159,6 @@ void Setup::fill() {
   scroll->height(380);
   View* list = scroll->content();
   list->gap(5);
-  list->add<Label>("Videos", 2, Label::Ink, 600);
   if (s.clips.empty())
     list->add<Label>("Add or drop video files. Names with kick, snare, clap or hat go to that sound by themselves.", 1, Label::Mut)->lines(3);
   for (const std::string& c : s.clips) {

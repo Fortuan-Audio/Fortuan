@@ -26,7 +26,7 @@ class BlindSheet : public Sheet {
     for (int k = 0; k < 2; ++k) fPlay[k] = hear->add<ui::Button>(k ? "Play 2" : "Play 1", [this, k] { play(k); });
     View* pick = body->add<View>();
     pick->row().gap(8);
-    for (int k = 0; k < 2; ++k) pick->add<ui::Button>(k ? "2 is better" : "1 is better", [this, k] { choose(k); });
+    for (int k = 0; k < 2; ++k) fPick[k] = pick->add<ui::Button>(k ? "2 is better" : "1 is better", [this, k] { choose(k); });
     fResult = body->add<ui::Label>("Play both, then pick", 1, ui::Label::Mut);
     fResult->lines(3);
     note->setText("Same loudness. Press Play in song.");
@@ -43,6 +43,7 @@ class BlindSheet : public Sheet {
   void shuffle() {
     std::random_device rd;
     fOn = (int)(rd() & 1u);
+    fHeard[0] = fHeard[1] = false;
     play(0);
   }
   void play(int k) {
@@ -50,6 +51,8 @@ class BlindSheet : public Sheet {
     if (k == fOn) fSong->fair.erase(fTrack);
     else fSong->fair[fTrack] = {fFx, std::pow(10, fDb / 20), true};
     for (int i = 0; i < 2; ++i) fPlay[i]->setOn(i == k);
+    fHeard[k] = true;  // "Play both, then pick": the pick buttons are grey until both have been on
+    for (ui::Button* b : fPick) if (b) b->setEnabled(fHeard[0] && fHeard[1]);
     fApp.arrangement()->sendAgain();
   }
   void choose(int k) {
@@ -68,6 +71,8 @@ class BlindSheet : public Sheet {
   bool fHad = false;
   song::Song::Fair fBefore;
   ui::Button* fPlay[2] = {};
+  ui::Button* fPick[2] = {};
+  bool fHeard[2] = {};
   ui::Label* fResult = nullptr;
 };
 

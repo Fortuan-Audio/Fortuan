@@ -198,6 +198,7 @@ class HeadSheet : public rest::Sheet {
     const bool run = fH.matching(), find = !run && (fAdding || !s);
     fPick->setText(s ? s->model.name() : "No headphones yet");
     fOn->setOn(fH.on(), false);
+    fOn->setEnabled(s != nullptr);  // no headphones yet: nothing to correct, so the tick is grey
     const std::string why = !fTrouble.empty() ? fTrouble : !fH.measureTrouble().empty() ? fH.measureTrouble() : fH.why();
     if (fSay->text() != why) fSay->setText(why);
     fHere->setHidden(!s || fH.why().rfind("Only for", 0) != 0 || run);

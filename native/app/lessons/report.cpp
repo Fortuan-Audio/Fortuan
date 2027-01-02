@@ -138,12 +138,12 @@ class ReportWin : public Box {
     addFloatPill(this, "Tutorial report");
     add<Label>("Stays on this computer. Copy it to send it.", 2, Label::Mut);
     fList = add<ScrollView>();
-    fList->width(460).height(std::clamp(a.ui().size().height() - 260, 160.f, 440.f));
-    fill();
+    fList->width(460);
     View* foot = add<View>();
     foot->row().gap(6);
-    foot->add<Button>("Copy", [this] { window()->host().setClipboardText(reportText(app)); app.ui().notify("Report copied", 0); });
-    foot->add<Button>("Empty it", [this] { clearReport(app); fill(); relayout(); invalidate(); });
+    fCopy = foot->add<Button>("Copy", [this] { window()->host().setClipboardText(reportText(app)); app.ui().notify("Report copied", 0); });
+    fEmpty = foot->add<Button>("Empty it", [this] { clearReport(app); fill(); relayout(); invalidate(); });
+    fill();
   }
   std::string describe() const override { return "Tutorial report"; }
   bool key(const KeyEvent& e) override {
@@ -157,6 +157,10 @@ class ReportWin : public Box {
     View* L = fList->content();
     L->clearChildren();
     std::string s = reportText(app);
+    const bool none = s == "Nothing noted yet.";  // an empty report: a short window, and nothing to copy or empty
+    fList->height(none ? 30.f : std::clamp(app.ui().size().height() - 260, 160.f, 440.f));
+    fCopy->setEnabled(!none);
+    fEmpty->setEnabled(!none);
     for (size_t a = 0; a < s.size();) {
       size_t b = s.find('\n', a);
       if (b == std::string::npos) b = s.size();
@@ -166,6 +170,7 @@ class ReportWin : public Box {
   }
   AppCore& app;
   ScrollView* fList;
+  Button *fCopy = nullptr, *fEmpty = nullptr;
 };
 }  // namespace
 
