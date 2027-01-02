@@ -51,6 +51,13 @@ class Lessons(unittest.TestCase):
         self.assertIn('no measured proof', said)
         self.assertIn('"maybe"', said)
 
+    def test_a_problem_in_words_finds_its_card_and_a_place_that_does_it_already_is_no_candidate(self):
+        real = m.cards(ROOT)
+        self.assertEqual(m.find(real, ['scroll', 'redraws', 'everything'])[0]['id'], 'kept-picture')
+        kept = next(c for c in real if c['id'] == 'kept-picture')
+        self.assertTrue(m.tried_there(kept, 'native/app/mixer/stage.h'))
+        self.assertIn('Do not use it when', m.say_card(kept, ['x']))
+
     def test_answers_and_gains_are_read_from_commit_messages(self):
         log = 'Notes slide\n\nBetter: a scrolled frame, 9 ms -> 6 ms\nLesson: kept-picture used, 9 -> 6 ms\nLesson: one-ahead does not fit: nothing to guess\nLesson: vague'
         self.assertEqual(m.said(log), [('kept-picture', 'used, 9 -> 6 ms'), ('one-ahead', 'does not fit: nothing to guess')])
