@@ -216,7 +216,7 @@ void severalClipsChecks(T t) {
     auto tap = [&](ui::View* top, const std::string& title) {
       auto find = [&](auto&& recurse, ui::View* v) -> ui::Button* {
         if (!v || v->hidden()) return nullptr;
-        if (auto* b = dynamic_cast<ui::Button*>(v); b && v->describe() == title) return b;
+        if (v->describe() == title) return static_cast<ui::Button*>(v);  // no RTTI: the one thing of this name is its button
         for (auto& child : v->children())
           if (auto* b = recurse(recurse, child.get())) return b;
         return nullptr;
@@ -233,7 +233,7 @@ void severalClipsChecks(T t) {
     auto* feel = R->toolWindow(ui::PianoRoll::WFeel);
     auto timing = [&](auto&& recurse, ui::View* v) -> ui::Slider* {
       if (!v || v->hidden()) return nullptr;
-      if (auto* slider = dynamic_cast<ui::Slider*>(v); slider && slider->name() == "Timing") return slider;
+      if (v->describe() == "Slider" && static_cast<ui::Slider*>(v)->name() == "Timing") return static_cast<ui::Slider*>(v);
       for (auto& child : v->children())
         if (auto* slider = recurse(recurse, child.get())) return slider;
       return nullptr;

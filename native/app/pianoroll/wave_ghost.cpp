@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 
+#include "edits.h"
 #include "ai/audio.h"
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"

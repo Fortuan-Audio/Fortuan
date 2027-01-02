@@ -500,6 +500,8 @@ class PianoRoll : public View {
   void followLoop(bool round);
   bool loopRound() const;                    // it stands around what is open, on or off
 
+  std::vector<std::string> partIds() const;
+
  private:
   std::vector<double> hitsOf(const std::string& trackId) const;
   void stepNote(int p, float v, bool on);
@@ -511,7 +513,6 @@ class PianoRoll : public View {
   std::set<int> fStepDown;                              // the keys of this step that are still held
   double fStepAt = 0;
   void loadParts(const std::vector<std::string>& ids);  // the clips and their notes
-  std::vector<std::string> partIds() const;
   bool fits(const std::string& id) const;               // a MIDI clip of the song, no step clip
   std::vector<std::string> joinable(const std::vector<std::string>& ids, bool say) const;  // without repeats and linked copies of each other
   bool writeParts(const char* label, bool live);
