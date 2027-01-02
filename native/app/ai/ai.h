@@ -65,6 +65,8 @@ struct SongBridge {
   // the chosen parts as layers of that clip, seen and edited in the Spectrum view (spectral/layers.h); what is in none of them
   // goes into Other, so the layers are the whole clip. original = the clip's recording as it was split
   std::function<bool(const std::string& clip, const StemPart& original, const std::vector<StemPart>&, std::string& said)> addLayers;
+  // `part` taken out of `from` (a layer's key; "" = the clip has no layers yet) as a layer of its own. whole = `from` as it was heard
+  std::function<bool(const std::string& clip, const std::string& from, const StemPart& whole, const StemPart& part, std::string& said)> addLayer;
   // listening outside the song: a stem from `at` seconds, the one before stops; returns its number. hearing(number) =
   // nothing else was started or stopped since
   std::function<int(const StemPart&, double at)> hear;
@@ -145,6 +147,9 @@ struct AiServices {
 
   ui::View* openAssistant(const std::string& text = "");  // text: put in its field, not sent
   ui::View* openGenerate();
+  // Find Instrument (find.h): which instrument sounds in the marked area of a clip's recording or of one of its layers
+  struct FindStart { std::string clip, layer, layerName; StemPart sound; Mark mark; };
+  ui::View* openFind(const FindStart& q);
   ui::View* openSplit(const std::string& wavPath = "", const std::string& clip = "");  // clip: the one that plays that file
   ui::View* openVoices(const std::string& wavPath = "");
   ui::View* openSamples();

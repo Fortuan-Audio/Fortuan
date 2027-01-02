@@ -12,6 +12,8 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <set>
@@ -22,6 +24,7 @@
 #endif
 
 #include "ai/child.h"
+#include "ai/find.h"
 #include "ai/limits.h"
 #include "core/ui/resources.h"
 #include "frame/json.h"
@@ -149,14 +152,15 @@ namespace { fs::path trunkOf(const fs::path& dir) { return dir.parent_path() / "
 std::vector<std::pair<std::string, std::string>> modelPaths(const ModelStore& store, const std::vector<const StemModel*>& models) {
   std::vector<std::pair<std::string, std::string>> v;
   for (auto* m : models) {
-    const fs::path file = P(store.pathOf(m->file));
-    v.push_back({m->key, U(m->wind || m->fission ? file.parent_path() : file)});
-    if (m->wind && std::none_of(v.begin(), v.end(), [](auto& q) { return q.first == "trunk"; })) v.push_back({"trunk", U(trunkOf(file.parent_path()))});
+    const fs::path file = P(store.pathOf(m->file)), dir = file.parent_path();
+    v.push_back({m->key, U(m->finds ? dir.parent_path() : m->wind || m->fission ? dir : file)});
+    if ((m->wind || m->finds) && std::none_of(v.begin(), v.end(), [](auto& q) { return q.first == "trunk"; })) v.push_back({"trunk", U(trunkOf(file.parent_path()))});
   }
   return v;
 }
 
 bool haveModel(const ModelStore& store, const StemModel& m) {
+  if (m.finds) return std::all_of(instruments().begin(), instruments().end(), [&](auto& i) { return haveModel(store, *stemModel("one:" + std::string(i.key))); });
   if (!m.wind) return m.family == 0 || (store.installed(m.file) && (m.file2.url.empty() || store.installed(m.file2)));
   const fs::path dir = P(store.pathOf(m.file)).parent_path();
   std::error_code ec;
@@ -165,27 +169,96 @@ bool haveModel(const ModelStore& store, const StemModel& m) {
   return fs::file_size(file[0], ec) == kWindSharedBytes && fs::file_size(file[1], ec) == kWindHeadBytes;
 }
 
-bool unpackWind(const std::string& ckpt, const std::string& name, const std::string& dir, std::string& err) {
-  std::string trunk, head, bin[2];
-  if (!unzipped("ai/bsr53-trunk.onnx.gz", trunk) || !unzipped("ai/bsr53-head.onnx.gz", head)) { err = "the Sax & Brass graphs are damaged"; return false; }
-  {
-    const std::string arc = readAll(P(ckpt));
-    std::string one;
-    for (int i = 0; i < kWindAll; ++i) {
-      if (!extractMember(arc, "bs_mega_53stem_" + name + "_mvsep/data/" + std::to_string(i), one, err)) return false;
-      bin[i >= kWindShared] += one;
+namespace {
+// a published weights file (a zip whose members lie in it as they are), read piece by piece: the big one is 1.4 GB
+class Weights {
+ public:
+  Weights(const fs::path& file, const std::string& inside) : fF(file, std::ios::binary), fInside(inside) {
+    std::error_code ec;
+    const uint64_t size = fs::file_size(file, ec), tail = std::min<uint64_t>(size, 65557);
+    if (ec || size > 0xffffffffull) return;
+    const std::string end = take(size - tail, tail);
+    const size_t e = end.rfind("PK\5\6");
+    if (e == std::string::npos || e + 22 > end.size()) return;
+    const std::string dir = take(num(end, e + 16, 4), num(end, e + 12, 4));
+    for (size_t p = 0; p + 46 <= dir.size() && dir.compare(p, 4, "PK\1\2") == 0;) {
+      const size_t name = num(dir, p + 28, 2);
+      if (num(dir, p + 10, 2) == 0) fAt[dir.substr(p + 46, name)] = {num(dir, p + 42, 4), num(dir, p + 24, 4)};
+      p += 46 + name + num(dir, p + 30, 2) + num(dir, p + 32, 2);
     }
   }
-  if (bin[0].size() != kWindSharedBytes || bin[1].size() != kWindHeadBytes) { err = "the model for " + name + " has an unexpected size"; return false; }
-  const std::string* all[4] = {&bin[0], &bin[1], &trunk, &head};
-  std::error_code ec;
-  const fs::path own = P(dir), shared = trunkOf(own);
-  fs::create_directories(shared, ec);
-  for (int i = 0; i < 4; ++i) {
-    const fs::path p = (i % 2 ? own : shared) / kWindFiles[i];
-    if (!(i % 2) && fs::is_regular_file(p, ec) && fs::file_size(p, ec) == all[i]->size()) continue;  // another instrument brought it
-    if (!writeAll(p, *all[i])) { err = "could not write the model to disk"; return false; }
+  bool add(int tensor, std::string& to) {
+    const auto it = fAt.find(fInside + "/data/" + std::to_string(tensor));
+    if (it == fAt.end()) return false;
+    const std::string head = take(it->second.first, 30);
+    if (head.size() < 30) return false;
+    const std::string d = take(it->second.first + 30 + num(head, 26, 2) + num(head, 28, 2), it->second.second);
+    to += d;
+    return d.size() == it->second.second;
   }
+
+ private:
+  static uint32_t num(const std::string& s, size_t at, int bytes) {
+    uint32_t v = 0;
+    for (int i = bytes; i-- > 0;) v = v << 8 | (unsigned char)s[at + (size_t)i];
+    return v;
+  }
+  std::string take(uint64_t at, uint64_t n) {
+    std::string s((size_t)n, '\0');
+    fF.clear();
+    fF.seekg((std::streamoff)at);
+    fF.read(s.data(), (std::streamsize)n);
+    s.resize((size_t)std::max<std::streamsize>(0, fF.gcount()));
+    return s;
+  }
+  std::ifstream fF;
+  std::string fInside;
+  std::map<std::string, std::pair<uint32_t, uint32_t>> fAt;  // where, how long
+};
+
+// what all instruments share, and each one's own (`own`: its first tensor in the file, its folder); both get their graph
+bool layWind(Weights& w, const fs::path& shared, const std::vector<std::pair<int, fs::path>>& own, const std::atomic<bool>* cancel, std::string& err) {
+  std::string trunk, head, bin;
+  if (!unzipped("ai/bsr53-trunk.onnx.gz", trunk) || !unzipped("ai/bsr53-head.onnx.gz", head)) { err = "the Sax & Brass graphs are damaged"; return false; }
+  auto lay = [&](const fs::path& dir, int first, int count, size_t bytes, const char* weights, const char* graph, const std::string& g) {
+    std::error_code ec;
+    if (fs::file_size(dir / weights, ec) != bytes || ec) {
+      bin.clear();
+      for (int i = 0; i < count; ++i) if (!w.add(first + i, bin)) { err = "the model's file is damaged"; return false; }
+      if (bin.size() != bytes) { err = "the model has an unexpected size"; return false; }
+      fs::create_directories(dir, ec);
+      if (!writeAll(dir / weights, bin)) { err = "could not write the model to disk"; return false; }
+    }
+    if (!writeAll(dir / graph, g)) { err = "could not write the model to disk"; return false; }
+    return true;
+  };
+  if (!lay(shared, 0, kWindShared, kWindSharedBytes, kWindFiles[0], kWindFiles[2], trunk)) return false;
+  for (auto& [first, dir] : own) {
+    if (cancel && *cancel) { err = "stopped"; return false; }
+    if (!lay(dir, first, kWindAll - kWindShared, kWindHeadBytes, kWindFiles[1], kWindFiles[3], head)) return false;
+  }
+  return true;
+}
+}  // namespace
+
+bool unpackWind(const std::string& ckpt, const std::string& name, const std::string& dir, std::string& err) {
+  {
+    Weights w(P(ckpt), "bs_mega_53stem_" + name + "_mvsep");
+    if (!layWind(w, trunkOf(P(dir)), {{kWindShared, P(dir)}}, nullptr, err)) return false;
+  }
+  std::error_code ec;
+  fs::remove(P(ckpt), ec);
+  return true;
+}
+
+bool unpackAll(const std::string& ckpt, const std::string& stems, const std::atomic<bool>& cancel, std::string& err) {
+  {
+    Weights w(P(ckpt), "raw_checkpoint_inf");
+    std::vector<std::pair<int, fs::path>> own;
+    for (size_t i = 0; i < instruments().size(); ++i) own.push_back({kWindShared + (int)i * (kWindAll - kWindShared), P(stems) / instruments()[i].key});
+    if (!layWind(w, trunkOf(own[0].second), own, &cancel, err)) return false;
+  }
+  std::error_code ec;
   fs::remove(P(ckpt), ec);
   return true;
 }
@@ -201,7 +274,7 @@ bool layFission(const std::string& dir, std::string& err) {
 }
 
 bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::vector<Audio>& out, const StepSay& say,
-              const std::atomic<bool>& cancel, std::string& err) {
+              const std::atomic<bool>& cancel, std::string& err, std::vector<Found>* found) {
   // one model over `a`: only one is in memory at a time
   auto run = [&](const StemModel& m, const Audio& a, const std::vector<bool>& keep, std::vector<Audio>& o, double step,
                  const std::function<void(double)>& p) {
@@ -212,7 +285,12 @@ bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::v
   };
   const StemModel* top = stemModel(w.key);
   if (!top) { err = "unknown model " + w.key; return false; }
-  if (w.key != "um") return run(*top, in, w.keep, out, .75, [&](double f) { say(0, 1, f); });
+  if (top->finds) {
+    const ModelRun r = open(*top, {}, err);
+    std::vector<Found> f;
+    return r && findInstruments(r, in, w.mark, out, found ? *found : f, [&](double p) { say(0, 1, p); }, cancel, err);
+  }
+  if (w.key != "um") return run(*top, in, w.keep, out, top->wind ? .5 : .75, [&](double f) { say(0, 1, f); });
 
   const auto plan = unmixPlan(w.keep, w.quality, w.order);
   out.assign(kUnmixParts, Audio{});
@@ -239,7 +317,8 @@ bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::v
 
 // ---- beside the app
 bool runSplitApart(const std::string& program, const std::string& folder, const SplitWant& w, const SplitFiles& f, const Audio& in,
-                   std::vector<Audio>& out, const StepSay& say, const std::atomic<bool>& cancel, std::string& err) {
+                   std::vector<Audio>& out, const StepSay& say, const std::atomic<bool>& cancel, std::string& err,
+                   std::vector<Found>* found) {
   const fs::path dir = P(folder);
   std::error_code ec;
   for (auto& e : fs::directory_iterator(dir.parent_path(), ec)) {  // what a run that never ended left behind, a day or more ago
@@ -261,6 +340,9 @@ bool runSplitApart(const std::string& program, const std::string& folder, const 
   for (int p : w.order) order.push(p);
   for (auto& [k, p] : f.models) models.set(k, p);
   j.set("key", w.key).set("keep", keep).set("quality", w.quality).set("order", order).set("runtime", f.runtime).set("models", models);
+  Json mark = Json::array();
+  for (double q : {w.mark.t0, w.mark.t1, w.mark.f0, w.mark.f1}) mark.push(q);
+  j.set("mark", mark);
   if (!writeAll(dir / "work.json", j.dump()) || !writeWav(U(dir / "in.wav"), in, err)) { if (err.empty()) err = "could not write to disk"; return false; }
 
   std::mutex m;
@@ -271,7 +353,12 @@ bool runSplitApart(const std::string& program, const std::string& folder, const 
     int k = 0, n = 1;
     double p = 0;
     if (std::sscanf(l.c_str(), "step %d %d %lf", &k, &n, &p) == 3) say(k, n, p);
-    else if (l == "ok") ok = true;
+    else if (l.rfind("found ", 0) == 0) {
+      const size_t at = l.rfind(' ');
+      const std::string key = l.substr(6, at - 6);
+      std::lock_guard<std::mutex> g(m);
+      for (auto& i : instruments()) if (found && key == i.key) found->push_back({key, i.name, std::atof(l.c_str() + at)});
+    } else if (l == "ok") ok = true;
     else if (l.rfind("error ", 0) == 0) { std::lock_guard<std::mutex> g(m); bad = l.substr(6); }
   }, [&](int) { ended = true; });
   if (!on) { err = "could not start the split"; return false; }
@@ -321,6 +408,7 @@ int splitWork(const std::string& folder) {
   w.quality = (int)j.getNum("quality");
   if (auto* o = j.find("order")) for (auto& p : o->a) w.order.push_back((int)p.num());
   if (auto* k = j.find("keep")) for (auto& b : k->a) w.keep.push_back(b.boolean());
+  if (auto* k = j.find("mark"); k && k->a.size() == 4) w.mark = {k->a[0].num(), k->a[1].num(), k->a[2].num(), k->a[3].num()};
   const Json* models = j.find("models");
   if (!stemModel(w.key) || !models) return fail("the split's order is damaged");
   std::string err;
@@ -338,9 +426,23 @@ int splitWork(const std::string& folder) {
     a.reset();
     b.reset();
     heads.clear();
-    a = OnnxRuntime::loaded()->open(m.wind ? models->get("trunk") + "/trunk.onnx" : m.fission ? path + "/encoder.onnx" : path, threads, e, true);
+    a = OnnxRuntime::loaded()->open(m.wind || m.finds ? models->get("trunk") + "/trunk.onnx" : m.fission ? path + "/encoder.onnx" : path, threads, e, true);
     if (!a) return {};
-    if (m.wind) {
+    if (m.finds)
+      return [&, path, mid = std::make_shared<std::vector<Tensor>>()](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string& e) {
+        if (mid->empty()) {  // once for all instruments; each has its small part in memory only for its turn
+          Tensor spec = *x[0].second;
+          spec.shape = {spec.shape[1], spec.shape[2]};
+          if (!a->run({{"spec", &spec}}, {"x"}, *mid, e)) return false;
+          a.reset();
+        }
+        const auto h = OnnxRuntime::loaded()->open(path + "/" + instruments()[(size_t)x[1].second->ints[0]].key + "/head.onnx", threads, e, true);
+        return h && h->run({{"x", &(*mid)[0]}}, {"mask"}, o, e);
+      };
+    if (m.ns == 1 && m.wind) {
+      heads.push_back(OnnxRuntime::loaded()->open(path + "/head.onnx", threads, e, true));
+      if (!heads.back()) return {};
+    } else if (m.wind) {
       static const char* const name[] = {"wind", "kick", "snare", "toms", "strings", "synth"};  // as the model's stems
       for (size_t i = 0; i < 6; ++i) {
         if (i >= keep.size() || !keep[i]) continue;
@@ -379,6 +481,7 @@ int splitWork(const std::string& folder) {
     };
   };
   std::vector<Audio> out;
+  std::vector<Found> found;
   const std::atomic<bool> never{false};
   std::set_new_handler([] {  // no memory left (the browser build has no exceptions)
     std::fputs("error not enough memory. Close other programs, or pick Fast\n", stdout);
@@ -389,7 +492,12 @@ int splitWork(const std::string& folder) {
         char t[64];
         std::snprintf(t, sizeof t, "step %d %d %.4f", k, n, p);
         line(t);
-      }, never, err)) return fail(err);
+      }, never, err, &found)) return fail(err);
+  for (auto& f : found) {
+    char t[32];
+    std::snprintf(t, sizeof t, " %.4f", f.share);
+    line("found " + f.key + t);
+  }
   for (size_t i = 0; i < out.size(); ++i)
     if (!out[i].ch.empty() && !writeWav(U(dir / ("stem-" + std::to_string(i) + ".wav")), out[i], err)) return fail(err);
   line("ok");

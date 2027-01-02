@@ -2,6 +2,7 @@
 #include "ai/stems.h"
 
 #include "ai/limits.h"
+#include "ai/find.h"
 #include "ai/unmix.h"
 
 #include "../../dsp/al_fft.h"
@@ -72,22 +73,41 @@ const std::vector<StemModel>& stemModels() {
 
 const StemModel* stemModel(const std::string& key) {
   for (auto& m : stemModels()) if (m.key == key) return &m;
-  // instruments of the 53: one file each, the same graphs for all of them. "wind" is Sax & Brass and, in Unmix, all of them at once
+  // instruments of the 53: one file each, the same graphs for all of them. "wind" is Sax & Brass and, in Unmix, all of them at once;
+  // "one:<key>" is any of them alone, "find" all of them over a marked area (find.h)
   static const std::vector<StemModel> inst = [] {
     std::vector<StemModel> v;
-    for (auto [key, sha] : {std::pair{"wind", "c2ae2f8b7aa777dba3596fa8a8c0aec42b1bf3c493ebdc9aaf2daeffcab9d025"},
-                            std::pair{"kick", "ad914b83f9ef13bedf9608771f4f1a86174e27a84f7f235dc2d1dd91bab85fbc"},
-                            std::pair{"snare", "c4cde14867f1311836d4aa07649e39df4df43c4ba98780783fe96cd4fe8293bf"},
-                            std::pair{"toms", "ceb45bbc16419363bb842484dadcc786a9ca290c4553c9eced0e98dc8f0f2458"},
-                            std::pair{"strings", "2e8b76ff287f6127e1f3dd927b56946784d368d5a40e7f4f74b1373a647675c5"},
-                            std::pair{"synth", "04749df7e2fab770a0d26bf9aa4850c1a6cd89547fc8bfe9c9d223602c0afb82"}}) {
-      StemModel w{key, "Sax & Brass and more", "BS-RoFormer, 53 instruments (ZFTurbo)", "", "", {"Sax & Brass", "Kick", "Snare", "Toms", "Strings", "Synth"}, {}, 2};
-      w.file = mf(key, "https://huggingface.co/noblebarkrr/BS-Roformer-MVSep-Mega-53-stems/resolve/0677941f9cdfd891a6bc3336229244e197035327/v1/bs_mega_53stem_" + std::string(key) + "_mvsep.ckpt",
-                  key + std::string(".ckpt"), 74, "published in ZFTurbo's MIT repository, no separate licence stated for the weights");
-      w.file.sha256 = sha;
-      w.L = 861 * 512; w.hop = 512; w.ns = 6; w.wind = true;
+    const std::string repo = "https://huggingface.co/noblebarkrr/", lic = "published in ZFTurbo's MIT repository, no separate licence stated for the weights";
+    StemModel all{"", "", "BS-RoFormer, 53 instruments (ZFTurbo)", "", "", {}, {}, 2};
+    all.L = 861 * 512; all.hop = 512; all.wind = true;
+    for (const Instrument& i : instruments()) {
+      StemModel w = all;
+      const std::string key = i.key;
+      w.key = "one:" + key;
+      w.label = i.name;
+      w.stems = {i.name};
+      w.colors = {instrumentColor(key)};
+      w.file = mf(key, repo + "BS-Roformer-MVSep-Mega-53-stems/resolve/0677941f9cdfd891a6bc3336229244e197035327/v1/bs_mega_53stem_" + key + "_mvsep.ckpt", key + ".ckpt", 74, lic);
+      w.file.sha256 = i.sha256;
+      v.push_back(w);
+      static const char* const unmix[] = {"wind", "kick", "snare", "toms", "strings", "synth"};
+      if (std::find(std::begin(unmix), std::end(unmix), key) == std::end(unmix)) continue;
+      w.key = key;
+      w.label = "Sax & Brass and more";
+      w.stems = {"Sax & Brass", "Kick", "Snare", "Toms", "Strings", "Synth"};
+      w.colors.clear();
+      w.ns = 6;
       v.push_back(std::move(w));
     }
+    all.key = "find";
+    all.label = "Find Instrument";
+    all.wind = false;
+    all.finds = true;
+    all.ns = kGuesses;
+    all.stems.assign((size_t)kGuesses, "");
+    all.file = mf("all53", repo + "mvsepless_resources/resolve/2e8af462e8023d2a458bc15f8daefa20111aeecd/bs_roformer/bs_mega_53stem_full_mvsep.ckpt", "all53.ckpt", 1306, lic);
+    all.file.sha256 = "c62820893bbf86d4e734f966bd142d9157cfc8bb8e79e9d8f9ea553f3ff3519f";
+    v.push_back(std::move(all));
     return v;
   }();
   for (auto& m : inst) if (m.key == key) return &m;
@@ -328,6 +348,31 @@ bool StemSplitter::fission(const StemModel& m, const ModelRun& run, const Audio&
 }
 
 // ---- RoFormer family: spectrogram chunks every 3/4 segment, triangular weights (unblend's apply_model, shifts=0)
+Tensor packSpectrum(const std::vector<float>& re, const std::vector<float>& im, int F, int T) {
+  const size_t n = (size_t)F * T;
+  Tensor inp;
+  inp.shape = {1, T, 4 * F};
+  inp.data.assign(4 * n, 0.f);
+  for (int c = 0; c < 2; ++c)
+    for (int f = 0; f < F; ++f)
+      for (int t = 0; t < T; ++t) {
+        const size_t s = c * n + (size_t)f * T + t, o = (size_t)t * 4 * F + ((size_t)2 * f + c) * 2;
+        inp.data[o] = re[s];
+        inp.data[o + 1] = im[s];
+      }
+  return inp;
+}
+
+void maskSpectrum(const float* mask, const std::vector<float>& re, const std::vector<float>& im, int F, int T, float* outRe, float* outIm) {
+  for (int c = 0; c < 2; ++c)
+    for (int f = 0; f < F; ++f)
+      for (int t = 0; t < T; ++t) {
+        const size_t s = c * (size_t)F * T + (size_t)f * T + t, q = ((size_t)t * 2 * F + (size_t)2 * f + c) * 2;
+        outRe[s] = re[s] * mask[q] - im[s] * mask[q + 1];
+        outIm[s] = re[s] * mask[q + 1] + im[s] * mask[q];
+      }
+}
+
 bool StemSplitter::roformer(const StemModel& m, const ModelRun& run, const Audio& a, const std::vector<bool>& keep,
                             std::vector<Audio>& out, const std::function<void(double)>& p, const std::atomic<bool>& cancel,
                             std::string& err, double step) {
@@ -364,16 +409,7 @@ bool StemSplitter::roformer(const StemModel& m, const ModelRun& run, const Audio
     }
     std::vector<float> OR, OI;
     if (m.kara || m.wind) {
-      Tensor inp;
-      inp.shape = {1, T, 4 * F};
-      inp.data.assign(4 * n, 0.f);
-      for (int c = 0; c < 2; ++c)
-        for (int f = 0; f < F; ++f)
-          for (int t = 0; t < T; ++t) {
-            const size_t s = c * n + (size_t)f * T + t, o = (size_t)t * 4 * F + ((size_t)2 * f + c) * 2;
-            inp.data[o] = xr.data[s];
-            inp.data[o + 1] = xi.data[s];
-          }
+      const Tensor inp = packSpectrum(xr.data, xi.data, F, T);
       std::vector<Tensor> r;
       if (!run({{"", &inp}}, r, err)) return false;
       OR.resize(2 * n * m.ns);
@@ -384,11 +420,12 @@ bool StemSplitter::roformer(const StemModel& m, const ModelRun& run, const Audio
        if (at >= r.size() || r[at].count() < 4 * n) { err = "the model gave an unexpected shape"; return false; }
        const float* mk = r[at++].data.data();
        float *RK = OR.data() + 2 * n * k, *IK = OI.data() + 2 * n * k;
+       if (m.wind) { maskSpectrum(mk, xr.data, xi.data, F, T, RK, IK); continue; }
        for (int c = 0; c < 2; ++c)
         for (int f = 0; f < F; ++f)
           for (int t = 0; t < T; ++t) {
             const size_t s = c * n + (size_t)f * T + t;
-            const size_t q = m.wind ? ((size_t)t * 2 * F + (size_t)2 * f + c) * 2 : (((size_t)2 * f + c) * T + t) * 2;
+            const size_t q = (((size_t)2 * f + c) * T + t) * 2;
             const float A = xr.data[s], B = xi.data[s], P = mk[q], V = mk[q + 1];
             RK[s] = A * P - B * V;
             IK[s] = A * V + B * P;
@@ -523,6 +560,7 @@ bool StemSplitter::split(const SplitWant& w, const Audio& in, SplitResult& out, 
       }
       const std::string path = fStore.pathOf(q->file), folder = path.substr(0, path.find_last_of("/\\"));
       if (q->wind && !haveModel(fStore, *q) && !unpackWind(path, q->key, folder, err)) return false;
+      if (q->finds && !haveModel(fStore, *q) && !unpackAll(path, fStore.root() + "/stems", cancel, err)) return false;
       if (q->fission && !layFission(folder, err)) return false;
     }
     files.models = modelPaths(fStore, models);
@@ -532,7 +570,13 @@ bool StemSplitter::split(const SplitWant& w, const Audio& in, SplitResult& out, 
     static std::atomic<int> count{0};
     const std::string folder = fStore.root() + "/split-work-" + std::to_string(++count) + "-" +
                                std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
-    if (!runSplitApart(program, folder, w, files, a, out.stems, [&](int k, int n, double f) { say("run", f, 0, k, n); }, cancel, err)) return false;
+    if (!runSplitApart(program, folder, w, files, a, out.stems, [&](int k, int n, double f) { say("run", f, 0, k, n); }, cancel, err, &out.found)) return false;
+    if (m->finds) {
+      out.stems.resize(out.found.size());
+      out.names.clear();
+      for (auto& f : out.found) out.names.push_back(f.name);
+    }
+    if (m->finds || m->key.rfind("one:", 0) == 0) for (auto& s : out.stems) if (!s.ch.empty() && s.sr != in.sr) s = resample(s, in.sr);
   }
   if (m->key == "um" && (w.keep.empty() || w.keep[kOther])) {
     // Other at the song's own rate: what is left once every wanted part is taken away, so together they are the song again
