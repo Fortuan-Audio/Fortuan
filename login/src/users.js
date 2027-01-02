@@ -1,4 +1,4 @@
-import { DAY, HOUR, MIN, address, allow, esc, json, page, random, sha, sql, str } from './util.js';
+import { DAY, HOUR, MIN, addresses, allow, esc, json, page, random, sha, sql, str } from './util.js';
 import { send, state, used } from './mail.js';
 import { SERVICES } from './services.js';
 import { used as verifyPasskey, SCRIPT as PASSKEY_SCRIPT } from './passkey.js';
@@ -24,7 +24,8 @@ const redirect = (to, cookies = []) => {
 
 // Enough to know which inbox to open, not enough to learn the address.
 const masked = email => email[0] + '…' + email.slice(email.indexOf('@'));
-const hasPasskey = async (env, email) => !!await sql(env, 'SELECT 1 FROM passkeys p JOIN accounts a ON a.id = p.account WHERE a.email = ?', email).first();
+const among = list => 'a.email IN (' + list.map(() => '?').join(',') + ')';
+const hasPasskey = async (env, owners) => !!await sql(env, `SELECT 1 FROM passkeys p JOIN accounts a ON a.id = p.account WHERE ${among(owners)}`, ...owners).first();
 
 // The passkey button shows only when the owner has one, so nobody is sent to a phone that holds nothing.
 const signIn = (message = '', { code = false, status = 200, headers, passkey = false } = {}) => {
@@ -42,8 +43,8 @@ async function active(env, req, email) {
   return token && sql(env, 'SELECT key FROM owner_sessions WHERE key = ? AND email = ? AND until > ?', await sha(token), email, Date.now()).first();
 }
 
-async function begin(env, req, email, mail) {
-  const known = await hasPasskey(env, email);
+async function begin(env, req, owners, mail) {
+  const email = owners[0], known = await hasPasskey(env, owners);
   // Rate-limit by purpose and owner, with no network address in owner proof storage.
   if (!await allow(env, `owner-${mail ? 'code' : 'passkey'}:${email}`, mail ? 4 : 30, HOUR))
     return mail ? signIn(known ? 'Too many codes sent. Use a passkey or wait an hour.' : 'Too many codes sent. Wait an hour.', { code: !!readCookie(req, PROOF), status: 429, passkey: known }) : api({ error: 'Too many passkey attempts. Try again later.' }, 429);
@@ -58,15 +59,17 @@ async function begin(env, req, email, mail) {
     return response;
   }
   const text = `Owner sign-in code: ${code}\n\nIt expires in 10 minutes.`;
-  const sent = await send(env, { to: email, subject: 'Fortuan owner sign-in', text, html: `<p>${esc(text)}</p>` });
+  // The same code to every owner address: whichever inbox is at hand works.
+  let sent = false;
+  for (const to of owners) if (await send(env, { to, subject: 'Fortuan owner sign-in', text, html: `<p>${esc(text)}</p>` })) sent = true;
   if (!sent) return signIn(known ? 'Code did not go out. Try again or use a passkey.' : 'Code did not go out. Try again.', { status: 503, passkey: known });
   // A page of its own: a reload or a way back shows the code field again and sends no second mail.
   return redirect('/users?code=sent', [headers['set-cookie']]);
 }
 
-async function finish(env, req, email, body, origin, mail) {
-  const token = readCookie(req, PROOF), now = Date.now(), key = token && await sha(token);
-  const known = await hasPasskey(env, email);
+async function finish(env, req, owners, body, origin, mail) {
+  const email = owners[0], token = readCookie(req, PROOF), now = Date.now(), key = token && await sha(token);
+  const known = await hasPasskey(env, owners);
   const fail = (message, status = 401) => mail ? signIn(message, { code: !!token, status, passkey: known }) : api({ error: message }, status);
   if (!key) return fail('Start owner sign-in again.');
   if (mail && !/^\d{6}$/.test(String(body.code || ''))) return fail('Enter all six digits.', 400);
@@ -77,7 +80,7 @@ async function finish(env, req, email, body, origin, mail) {
   if (mail) {
     if (await sha(token + ':' + body.code) !== proof.code) return fail('Wrong code. Check owner inbox.');
   } else {
-    const k = await sql(env, 'SELECT p.* FROM passkeys p JOIN accounts a ON a.id = p.account WHERE p.id = ? AND a.email = ?', str(body.id, 400), email).first();
+    const k = await sql(env, 'SELECT p.* FROM passkeys p JOIN accounts a ON a.id = p.account WHERE p.id = ? AND ' + among(owners), str(body.id, 400), ...owners).first();
     try {
       if (!k) return fail('Use a passkey from the owner account.');
       await verifyPasskey(body, k, proof.challenge, origin, { verifyUser: true });
@@ -175,7 +178,7 @@ async function exportData(env, a) {
   return response;
 }
 
-async function action(env, req, b, ops, owner) {
+async function action(env, req, b, ops, owners) {
   if (!Object.hasOwn(actions, b.action)) return view('Action Unavailable', '<p>Choose an action on the Users page.</p>', 400);
   const id = str(b.id, 64), a = await sql(env, 'SELECT * FROM accounts WHERE id = ?', id).first();
   const back = '/users?person=' + encodeURIComponent(id);
@@ -194,10 +197,10 @@ async function action(env, req, b, ops, owner) {
   if (b.action === 'export') return exportData(env, a);
   if (b.action === 'signout') {
     await ops.signOutAll(env, id, log(env, actions.signout, id, 'Signed out'));
-    return a.email === owner ? redirect('/users', [cookie(SESSION, '', 0)]) : answer('All server sessions signed out.');
+    return owners.includes(a.email) ? redirect('/users', [cookie(SESSION, '', 0)]) : answer('All server sessions signed out.');
   }
   if (b.action === 'delete') {
-    if (a.email === owner) return answer('Keep the owner account for access to Users.', 409);
+    if (owners.includes(a.email)) return answer('Keep the owner account for access to Users.', 409);
     if (b.confirm !== (a.email || 'DELETE')) return answer('Type the account email or confirmation word shown.', 400);
     await ops.remove(env, id, log(env, actions.delete, null, 'Deleted'));
     return showUsers(env, '', { message: 'Account deleted.' });
@@ -232,29 +235,29 @@ async function ownerEnrol(env, email) {
 }
 
 async function showUsers(env, id, options = {}) {
-  const owner = address(env.OWNER_EMAIL);
-  const enrol = await hasPasskey(env, owner) ? '' : await ownerEnrol(env, owner);
+  const owners = addresses(env.OWNER_EMAIL);
+  const enrol = await hasPasskey(env, owners) ? '' : await ownerEnrol(env, owners[0]);
   const data = await overview(env);
-  return dashboard(data, id, { ...options, owner, enrol, headers: PRIVATE });
+  return dashboard(data, id, { ...options, owners, enrol, headers: PRIVATE });
 }
 
 export async function users(env, req, url, ops) {
-  const owner = address(env.OWNER_EMAIL), path = url.pathname;
+  const owners = addresses(env.OWNER_EMAIL), owner = owners[0], path = url.pathname;
   if (!owner || url.origin !== ops.origin) return view('Page Unavailable', '', 404);
   if (req.method === 'POST' && req.headers.get('origin') !== ops.origin)
     return view('Request Refused', '<p>Open Users and try again.</p>', 403);
   if (req.method === 'POST') {
     if (env.LIMIT && !(await env.LIMIT.limit({ key: 'fortuan-users' })).success)
       return api({ error: 'Too many requests. Wait a minute.' }, 429);
-    if (path === '/users/mail' || path === '/users/challenge') return begin(env, req, owner, path.endsWith('/mail'));
+    if (path === '/users/mail' || path === '/users/challenge') return begin(env, req, owners, path.endsWith('/mail'));
     if (path === '/users/code' || path === '/users/passkey')
-      return finish(env, req, owner, await ops.input(req), ops.origin, path.endsWith('/code'));
+      return finish(env, req, owners, await ops.input(req), ops.origin, path.endsWith('/code'));
   }
   const session = await active(env, req, owner);
   if (!session) {
     const code = !!readCookie(req, PROOF);
     const sent = code && url.searchParams.get('code') === 'sent';
-    return signIn(sent ? `Code sent to ${masked(owner)}. It works for 10 minutes.` : '', { code, status: 401, passkey: await hasPasskey(env, owner) });
+    return signIn(sent ? `Code sent to ${owners.map(masked).join(', ')}. It works for 10 minutes.` : '', { code, status: 401, passkey: await hasPasskey(env, owners) });
   }
   if (req.method === 'GET' && path === '/users')
     return showUsers(env, str(url.searchParams.get('person'), 64), { message: url.searchParams.get('sent') === '1' ? 'News mail sent.' : '' });
@@ -262,6 +265,6 @@ export async function users(env, req, url, ops) {
     await sql(env, 'DELETE FROM owner_sessions WHERE key = ?', session.key).run();
     return redirect('/users', [cookie(SESSION, '', 0)]);
   }
-  if (req.method === 'POST' && path === '/users/action') return action(env, req, await ops.input(req, 25000), ops, owner);
+  if (req.method === 'POST' && path === '/users/action') return action(env, req, await ops.input(req, 25000), ops, owners);
   return view('Page Unavailable', '', 404);
 }

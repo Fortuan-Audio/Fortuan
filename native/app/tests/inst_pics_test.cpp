@@ -1046,7 +1046,7 @@ int main(int argc, char** argv) {
         Value song = fm::objWith(songWith(I, 48), fm::key("prKey"), parse("{\"root\":9,\"scale\":\"major\"}"));
         const Value p = fm::scene::Builder(song).build();
         const std::string t = fm::json::toText(p);
-        const size_t b = t.find("\"ks\":\""), a = t.rfind("\"kr\":", b);  // the one beside it: Key Magnet writes a "kr" for the song too
+        const size_t b = t.find("\"ks\":\""), a = t.rfind("\"kr\":", b);  // its own "kr": the song's harmony for effects has one too, further ahead
         return a == std::string::npos || b == std::string::npos ? std::string() : t.substr(a + 5, t.find_first_of(",}", a) - a - 5) + " " + t.substr(b + 6, t.find('"', b + 6) - b - 6);
       };
       check(sung("project", "minor") == "9 major" && sung("2", "harm") == "2 harm" && sung("free", "minor").rfind("-1", 0) == 0,

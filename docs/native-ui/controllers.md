@@ -278,4 +278,9 @@ stays with that pad; on the bottom row it becomes the clip. The clip keeps all o
 The variations are rule based (`perform/grow.*`, no model, no rendered audio). **Live** offers only what `grow::safe()` passes: no added
 notes, no pitch outside the key or the clip, nothing louder, the first note of every bar and a kit's lowest drum stay, and only tone, space
 and length knobs move, by at most 5 %. Wild is off, and when pads were kept only those are offered. It promises no surprises, not that
-every pad sounds good. Knobs with automation are never moved. Not yet: launcher loops, several tracks at once, audio clips.
+every pad sounds good. Knobs with automation are never moved.
+
+It hears the song around the clip (`ctl/song_model_grow.cpp`). A bass line (half its notes below E3) keeps its notes on the kick hits
+of the drum tracks, in every variation. Phrases are four bars counted from the section's start: changes gather toward each phrase's end,
+and the Answer and Wild columns add a kit fill there, four hits where a section ends (never in Live). A clip that stops inside a phrase,
+or a short one that repeats, gets no fill. Not yet: launcher loops, several tracks at once, audio clips.

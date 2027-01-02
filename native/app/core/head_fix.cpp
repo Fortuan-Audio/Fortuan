@@ -120,6 +120,7 @@ void HeadFix::load() {
       s.model = {q.get("maker"), q.get("model"), q.get("by"), q.get("bands"), q.getNum("pre")};
       s.output = q.get("output");
       s.amount = std::clamp(q.getNum("amount", 1), 0.0, 1.0);
+      s.feed = std::clamp(q.getNum("feed", 0.8), 0.0, 1.0);
       s.ears = readMatches(q.find("ears"));
       s.speakers = readMatches(q.find("speakers"));
       readEars(q.find("lavPhones"), s.lav.phones, s.lav.hasPhones);
@@ -135,7 +136,7 @@ void HeadFix::save() const {
   for (const HeadSet& s : fSets) {
     Json q = Json::object();
     q.set("maker", s.model.maker).set("model", s.model.model).set("by", s.model.by).set("bands", s.model.bands).set("pre", s.model.pre);
-    q.set("output", s.output).set("amount", s.amount).set("ears", matchesJson(s.ears)).set("speakers", matchesJson(s.speakers));
+    q.set("output", s.output).set("amount", s.amount).set("feed", s.feed).set("ears", matchesJson(s.ears)).set("speakers", matchesJson(s.speakers));
     q.set("lavPhones", earsJson(s.lav.phones, s.lav.hasPhones)).set("lavSpeakers", earsJson(s.lav.speakers, s.lav.hasSpeakers));
     L.push(std::move(q));
   }
@@ -185,6 +186,17 @@ void HeadFix::setAmount(double a, bool keep) {
   if (keep) save();
   changed();
 }
+void HeadFix::setFeed(double a, bool keep) {
+  if (fNow < 0) return;
+  fSets[(size_t)fNow].feed = std::clamp(a, 0.0, 1.0);
+  if (keep) save();
+  changed();
+}
+void HeadFix::setWithout(bool on) {
+  if (fWithout == on) return;
+  fWithout = on;
+  changed();
+}
 void HeadFix::useHere() {
   if (fNow < 0) return;
   fSets[(size_t)fNow].output = out();
@@ -204,8 +216,12 @@ void HeadFix::clearMatches() {
 bool HeadFix::on() const { return fA.frame().prefs.flag("head.on"); }
 void HeadFix::setOn(bool on) { fA.frame().prefs.set("head.on", Json(on)); }  // its observer calls send()
 
+bool HeadFix::cross() const { return fA.frame().prefs.flag("head.cross"); }
+void HeadFix::setCross(bool on) { fA.frame().prefs.set("head.cross", Json(on)); }
+bool HeadFix::canCompare() const { return (on() || cross()) && set() && why().empty() && !matching(); }
+
 std::string HeadFix::why() const {
-  if (!on() || !set()) return {};
+  if (!(on() || cross()) || !set()) return {};
   if (fA.frame().prefs.flag("audio.bitPerfect")) return "Off while Bit-perfect is on";
   if (!set()->output.empty() && out() != set()->output) return "Only for " + set()->output;
   return {};
@@ -223,11 +239,16 @@ std::vector<Bell> HeadFix::fullCurve() const {
 }
 
 // what the engine is told; "" = nothing to do
-std::string HeadFix::line(const std::vector<Bell>& v) const {
+std::string HeadFix::line(const std::vector<Bell>& v, double cross) const {
   std::string b;
   for (const Bell& x : v) b += (b.empty() ? "[" : ",[") + std::to_string(x.type) + "," + num(x.hz, 1) + "," + num(x.db, 2) + "," + num(x.q, 3) + "]";
-  if (b.empty()) return {};
-  return ",\"bands\":" + Json("[" + b + "]").dump() + ",\"pre\":" + num(-std::min(24.0, al::head::peakDb(v)), 2);
+  if (b.empty() && cross <= 0) return {};
+  const double most = al::head::peakDb(v);
+  if (fWithout && !matching()) {  // flat, as loud as with the curve
+    const double pre = std::clamp(al::head::loudnessDb(v) - most, -24.0, 0.0);
+    return pre > -0.05 ? std::string() : ",\"pre\":" + num(pre, 2);
+  }
+  return ",\"bands\":" + Json("[" + b + "]").dump() + ",\"pre\":" + num(-std::min(24.0, most), 2) + (cross > 0 ? ",\"cross\":" + num(cross, 3) : "");
 }
 
 void HeadFix::send(bool again) {
@@ -236,7 +257,7 @@ void HeadFix::send(bool again) {
   const bool mayBe = s && !fA.frame().prefs.flag("audio.bitPerfect");
   if (matching()) {  // on them: the model's curve only, what the ears add is being found. On speakers: nothing
     if (mayBe && !fOnSpeakers) l = line(modelCurve());
-  } else if (mayBe && on() && (s->output.empty() || s->output == out())) l = line(fullCurve());
+  } else if (mayBe && (on() || cross()) && (s->output.empty() || s->output == out())) l = line(on() ? fullCurve() : std::vector<Bell>(), cross() ? 0.4 * s->feed : 0);
   if (l.empty()) l = kNone;
   if (l == fSent && !again) return;
   if (l == kNone && fSent.empty()) return;  // it never had one

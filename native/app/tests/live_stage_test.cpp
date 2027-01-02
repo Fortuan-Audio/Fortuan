@@ -578,6 +578,30 @@ void screen(const std::string& out, const std::string& theme) {
   a.run("live.stage");
   check(!ui::stageOf(A), "the command closes it, too");
 }
+// Grow (ctl/song_model_grow.cpp): what it hears around a clip in a real song
+void growHears(const std::string& out, const std::string& theme) {
+  App a(out, theme);
+  {
+    song::Song F;
+    std::string err;
+    const char* text =
+        "{\"bpm\":120,\"tracks\":["
+        "{\"id\":\"t1\",\"name\":\"Bass\",\"kind\":\"inst\",\"inst\":{\"preset\":\"acid\"},\"clips\":[{\"id\":\"a1\",\"name\":\"a1\",\"start\":0,\"len\":8,\"off\":0,\"notes\":[{\"p\":45,\"s\":0,\"l\":0.4,\"v\":0.9},{\"p\":45,\"s\":2,\"l\":0.4,\"v\":0.9}]}]},"
+        "{\"id\":\"t2\",\"name\":\"Drums\",\"kind\":\"inst\",\"inst\":{\"preset\":\"drums\"},\"clips\":[{\"id\":\"d1\",\"name\":\"d1\",\"start\":0,\"len\":8,\"off\":1,\"notes\":["
+        "{\"p\":36,\"s\":1,\"l\":0.2,\"v\":1},{\"p\":36,\"s\":3,\"l\":0.2,\"v\":1},{\"p\":42,\"s\":3.5,\"l\":0.1,\"v\":0.6},{\"p\":36,\"s\":5.5,\"l\":0.2,\"v\":1}]}]}],"
+        "\"sections\":[{\"id\":\"A\",\"name\":\"A\",\"start\":0,\"len\":8}]}";
+    F.openValue(parse(text), "Grow");
+    check(F.save(out + "/grow.421", err), "the Grow song is written " + err);
+  }
+  check(a.app->openSong(out + "/grow.421"), "and opens");
+  a.settle(0.5);
+  ctl::SongModel M(*a.arr());
+  const ctl::CGrow g = M.growRead(0, "a1");
+  std::string ties;
+  for (double t : g.now.ties) ties += n3(t) + " ";
+  check(g.now.ties.size() == 3 && eq(g.now.ties[0], 0) && eq(g.now.ties[1], 2) && eq(g.now.ties[2], 4.5), "the bass hears the kick of a trimmed drum clip where it sounds, not the hat: " + ties);
+  check(g.now.ends.size() == 1 && eq(g.now.ends[0].at, 8) && g.now.ends[0].section, "and that its section ends with it");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -589,7 +613,7 @@ int main(int argc, char** argv) {
   }
   fs::create_directories(out);
   if (engine == "1") sound(out);
-  else { model(); modulator(); screen(out, theme); }
+  else { model(); modulator(); screen(out, theme); growHears(out, theme); }
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;
 }

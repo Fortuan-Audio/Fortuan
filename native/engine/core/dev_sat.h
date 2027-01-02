@@ -86,10 +86,13 @@ struct Core : Processor {
     void set(const JValue& np) override { Processor::set(np); dirty = true; }
     // one text it was made with, written in its place: no memory (Ways)
     void word(const char* k, const JValue& v) { for (auto& kv : p.v.o) if (kv.first == k && (kv.second.t != v.t || kv.second.s != v.s)) { kv.second.t = v.t; kv.second.s = v.s; dirty = true; } }
+    static bool ticked(const JValue& v) { return (v.t == JValue::Bool && v.b) || (v.t == JValue::Number && v.n != 0); }
     void targets() {
         const JValue& q = p.at("_sq");   // the song's quality for this device: 'clean' 4x, 'classic' or 'eco' 1x, nothing said 2x
         const int os0 = os;
         os = q.t != JValue::String ? 2 : q.s == "clean" ? 4 : (q.s == "classic" || q.s == "eco") ? 1 : 2;
+        const JValue& lt = p.at("light");   // Saturate's box Light (2 Jan 2027): the curve at the sample rate, whatever the song asks for
+        if (!one && ticked(lt)) os = 1;
         if (os != os0 && !first) for (auto& c : ch) c.resetOs();   // the filters a quality switch brings in start empty, not on old sound
         double d[3], l[3]; int mm[3];
         if (one) {

@@ -126,7 +126,7 @@ const std::map<std::string, Icon>& icons() {
       {"energy.mode", [](const P& p) { battery(p, 0, 0.35f); }},
       {"energy.now", [](const P& p) { gaugeAt(p, 45); }},
       // ---- screen, pointer, layout
-      {"screen.fringe", [](const P& p) { p.box(-9, -8, 18, 1.8f, 0xff3ecf8e, 0.5f); p.box(-9, -6, 18, 12, p.hi, 1); p.box(-9, 6.2f, 18, 1.8f, 0xffc060e0, 0.5f); }},
+      {"screen.fringe", [](const P& p) { p.box(-9, -8, 18, 1.8f, p.ok, 0.5f); p.box(-9, -6, 18, 12, p.hi, 1); p.box(-9, 6.2f, 18, 1.8f, p.rec, 0.5f); }},
       {"arrange.boxFill", [](const P& p) { p.rows(-13, -7, 26, 4, 3, 1, false); p.box(-5, -9, 11, 18, p.dim(p.acc, 0.35f), 1.5f); p.poly({{-5, -9}, {6, -9}, {6, 9}, {-5, 9}, {-5, -9}}, p.acc, 1.2f); }},
       {"screen.kind", [](const P& p) { screen(p); for (int i = 0; i < 3; ++i) p.box(-9 + i * 6.5f, -7, 4.5f, 9, i == 0 ? p.rec : i == 1 ? p.ok : p.trk, 1); }},
       {"pointer.tool", [](const P& p) { p.pointer(-12, -7, p.hi); p.line(4, 8, 14, -6, p.acc, 3); p.dot(4, 8, 1.2f, p.hi); }},
@@ -150,6 +150,7 @@ const std::map<std::string, Icon>& icons() {
       {"audio.cards", [](const P& p) { for (int i = 0; i < 2; ++i) { p.frame(-16, -11 + i * 12, 32, 10, p.hi, 2); p.dot(-10, -6 + i * 12, 2.2f, p.acc); p.dot(-3, -6 + i * 12, 2.2f, p.acc); p.line(5, -6 + i * 12, 12, -6 + i * 12, p.lo, 1.8f); } }},
       {"audio.ceiling", [](const P& p) { ceilingAt(p, -8, p.rec); }},
       {"audio.headroom", [](const P& p) { ceilingAt(p, 1, p.lo); p.arrow(0, -2, 0, -11, p.acc); }},
+      {"general.dailyRunCount", [](const P& p) { p.frame(-16, -10, 20, 20, p.hi, 2); p.text("1", -6, 5, 13, p.acc, true); p.arrow(7, 0, 16, 0, p.lo, 2.4f); }},
       {"head.correct", [](const P& p) { p.arc(0, 0, 13, 180, 180, p.hi); p.frame(-16, -1, 8, 14, p.acc, 1); p.frame(8, -1, 8, 14, p.acc, 1); }},
       {"room.correct", [](const P& p) { p.frame(-17, -11, 34, 22, p.lo, 1); p.speaker(-14, 0, 9, p.hi); for (float r : {4.f, 8.f}) p.arc(-7, 0, r, -45, 90, p.acc); p.mic(11, 0, 7, p.hi); }},
       {"capture.sound", [](const P& p) { p.bars(-17, 0, 6, 4, 2.4f, p.hi, 14); p.ring(13, 0, 4.5f, p.rec); p.dot(13, 0, 2.2f, p.rec); }},

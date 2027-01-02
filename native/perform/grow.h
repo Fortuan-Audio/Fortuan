@@ -28,6 +28,8 @@ Role roleOf(const std::string& name);
 
 struct Knob { std::string id; Role role = Role::None; float v = 0; };  // v: 0..1
 
+struct End { double at = 0; bool section = false; };  // where a phrase or a section of the song ends
+
 struct Clip {
   std::vector<Note> notes;
   std::vector<Knob> knobs;
@@ -36,6 +38,10 @@ struct Clip {
   int root = 0;                // the key: 0 = C
   unsigned mask = 0xfff;       // pitch classes of the key, bit 0 = C
   bool drums = false;
+  // the song around it. A bass line's `ties` are the kick hits it plays with: notes on them stay on them
+  std::vector<double> ties;
+  std::vector<End> ends;       // inside the clip, rising; empty: its own end is one
+  bool mid = false;            // with no ends: the clip stops inside a phrase (or repeats), nothing turns around there
 };
 
 enum class Grower : uint8_t { Near, Less, Answer, Rhythm, Melody, Sound, Yours, Wild };

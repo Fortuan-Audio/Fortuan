@@ -34,7 +34,7 @@ static void paceBeforePlay() {
     std::unique_lock<std::mutex> g(E.devLock, std::try_to_lock);
     if (!g.owns_lock() || !E.isOpen.load() || !E.dev || E.devGone.load() || E.source.load() != 4 || E.playing.load() || E.bouncing.load()) return;
     const double card = deviceRate(E.dev);
-    if (paceUntold(card, E.rate.load()) && !E.recRun.load()) { E.rate = card; NPQ.prepare(card); onWatch(nullptr, "format", E.dev); }
+    if (paceUntold(card, E.rate.load()) && !E.recRun.load()) { E.rate = card; eqPrepare(card); onWatch(nullptr, "format", E.dev); }
     if (paceSongOff(E.rate.load())) paceSong(E.rate.load());
 }
 static void paceTick(int64_t now) {
@@ -63,7 +63,7 @@ static void paceTick(int64_t now) {
     std::string did = "started the output again";
     if (P.fast >= 5 && f < 2) {
         const double r = paceSnap(got);
-        P.believed = r; E.rate = r; NPQ.prepare(r); P.rate = r; P.fast = 0;
+        P.believed = r; E.rate = r; eqPrepare(r); P.rate = r; P.fast = 0;
         if (E.graph && E.doc.head && !E.recRun.load()) loadAgain(true);
         did = "made the song for the measured rate";
     } else if (P.fast == 2) {

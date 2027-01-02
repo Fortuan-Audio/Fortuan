@@ -1,0 +1,3 @@
+#!/bin/sh
+# the VST3 kit marks its bundle folder icon with Windows attrib; there is nothing to mark on Linux
+exit 0

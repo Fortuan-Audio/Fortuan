@@ -108,6 +108,14 @@ bool GrowPads::load(const std::string& text, const CGrow& g) {
   return true;
 }
 
+std::string GrowPads::heard() const {
+  std::string t;
+  if (!fOrigin.ties.empty()) t = "Bass stays with the kick";
+  for (auto& e : fOrigin.ends)
+    if (e.section) { t += t.empty() ? "Section ends in this clip" : ", section ends here"; break; }
+  return t;
+}
+
 void GrowPads::close() {
   if (!fOn) return;
   collect();

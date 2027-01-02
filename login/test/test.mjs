@@ -521,6 +521,21 @@ test('Users collects sign-up and sign-in once, keeps presence daily, and shows w
   assert(updated.last_seen > 0);
 });
 
+test('several owner addresses: each gets the same code, and none of their accounts can be deleted', async () => {
+  const env = { ...usersEnv, OWNER_EMAIL: OWNER + ', second@example.test' }, before = mails.length;
+  let res = await browser('POST', '/users/mail', {}, null, undefined, env);
+  assert.equal(res.status, 303);
+  const got = mails.slice(before).map(m => /code: (\d{6})/.exec(JSON.parse(m.body).Content.Simple.Body.Text.Data)[1]);
+  assert.equal(got.length, 2); assert.equal(got[0], got[1]);
+  const proof = cookieOf(res, '__Host-fortuan-owner-proof');
+  res = await browser('POST', '/users/code', { code: got[0] }, proof, undefined, env);
+  assert.equal(res.status, 303);
+  const id = 's'.repeat(32);
+  await q('INSERT INTO accounts (id, email, at, joined_by) VALUES (?,?,?,?)', id, 'second@example.test', Date.now(), 'mail').run();
+  res = await browser('POST', '/users/action', { action: 'delete', id, confirm: 'second@example.test' }, cookieOf(res, '__Host-fortuan-owner'), undefined, env);
+  assert.equal(res.status, 409);
+});
+
 test('owner resend is tied to a live attempt, and export, sign-out and delete are logged', async () => {
   const owner = await ownerBrowser();
   const member = await signIn(MEMBER);
