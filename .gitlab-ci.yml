@@ -212,6 +212,7 @@ bugs:
 
 # The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.
 installed:
+  stage: deploy   # it needs publish-linux, and a job may only need one of its own stage or an earlier one
   allow_failure: true
   needs: [{ job: publish-linux, optional: true }]
   rules:
