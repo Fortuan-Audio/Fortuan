@@ -809,6 +809,32 @@ static void deck() {
   const auto wantL = sum(*m.a, false), wantR = sum(*m.a, true);
   const double fpb = m.a->rate * 60 / m.s.bpm;
   const int turn = (int)m.a->frames;
+  for (const double rate : {m.a->rate, 48000.}) {
+    Deck clocked, plain;
+    for (auto* deck : {&clocked, &plain}) {
+      deck->load(loop);
+      deck->follow(0);
+      deck->play(true);
+    }
+    constexpr int frames = 127;
+    constexpr int64_t start = 1000000000;
+    bool same = true, timed = true;
+    for (int block = 0; block < 18; ++block) {
+      const auto ns = start + (int64_t)(block * frames / rate * 1e9);
+      const auto clock = clocked.beginBlock(rate, ns);
+      const double beat = block * frames / rate * m.s.bpm / 60;
+      timed &= clock.rolling && clock.ns == ns && std::fabs(clock.bpm - m.s.bpm) < 1e-8 &&
+               std::fabs(clock.beat - beat) < 1e-8;
+      std::array<float, frames> l{}, r{}, x{}, y{};
+      clocked.mix(l.data(), r.data(), frames, rate, ns);
+      plain.mix(x.data(), y.data(), frames, rate, ns);
+      same &= l == x && r == y;
+    }
+    clocked.play(false);
+    timed &= !clocked.beginBlock(rate, start + 50000000).rolling;
+    ok(timed, "deck clock starts on beat zero, stays on the output samples and stops at " + num(rate, 0) + " Hz");
+    ok(same, "reading the deck clock keeps the pad samples exact at " + num(rate, 0) + " Hz");
+  }
   auto run = [&](Deck& d, int frames, double rate, const std::vector<std::pair<double, int>>& at, double early, std::vector<float>& l, std::vector<float>& r) {
     l.assign((size_t)frames, 0); r = l;
     size_t k = 0;

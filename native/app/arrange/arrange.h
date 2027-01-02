@@ -45,6 +45,7 @@
 #include "core/ui/widgets.h"
 #include "core/ui/win_tab.h"
 #include "include/core/SkPicture.h"
+#include "arrange/slide_pic.h"
 #include "arrange/snap.h"
 #include "song/live_log.h"
 #include "song/live_play.h"
@@ -60,6 +61,7 @@
 #include "song/song.h"
 
 namespace fn::video { class FilmRow; class FilmHead; }
+namespace fn::song { struct PartType; struct SongShape; }
 namespace fn::ui {
 
 struct HearOne;
@@ -1407,8 +1409,8 @@ class ArrangeScreen : public View, public ClipsHost {
   bool rangeCopy(bool cut);
   bool rangePaste();
   bool pasteOrigin();                            // the copied range or clips where they were copied: the same time, the same tracks
-  void keepTimeMarks(double a, double b);        // after rangeCopy: what Paste time brings along besides clips and automation
-  bool pasteTimeMarks(double at);
+  void copyTime(double a, double b);
+  bool pasteTime(double at);
   double rangeClipLen() const;                   // how long the copied range is, in beats (0 = no range was copied last)
   bool rangeDelete();
   bool rangeDuplicate();
@@ -1428,6 +1430,13 @@ class ArrangeScreen : public View, public ClipsHost {
   float rowsAbove() const;                       // the height of the rows between the ruler and the tracks
   void addSectionAt(double beat, bool open = true);  // asks its name (open: a closed row opens); whole bars; inside a section it cuts that one in two
   void renameSection(int i, bool isNew = false);
+  // song structure (song/structure.h): the next part behind section i (behind the last one when there is no room), another part's
+  // name and colour for section i, a whole shape behind the sections there are
+  void addPartAfter(int i, const song::PartType& t);
+  void setPart(int i, const song::PartType& t);
+  void addShape(const song::SongShape& shape);
+  std::vector<MenuItem> partItems(int i, bool next);  // "Add Next" (next) or "Change To" for section i
+  std::vector<MenuItem> shapeItems();
   void sectionMenu(int i, double beat, SkPoint at);  // i < 0 = an empty place
   void addMarkerAt(double beat);
   void renameMarker(const std::string& id);
@@ -2179,11 +2188,13 @@ class ArrTimeline : public View {
   void paintOver(SkCanvas* c, const Ctx& x) override;
   // ---- timeline_slide.cpp: while the song scrolls its picture is kept and slides; only what comes into view is drawn
   static bool slides;            // false = every frame of a scroll draws the whole song (tests compare the two)
-  void slid();                   // ArrangeScreen::viewChanged: nothing but the place in the song changed
+  void slid(bool zoomed = false);  // ArrangeScreen::viewChanged: nothing but the place in the song changed, or the zoom
   void changed(const SkRect& win) override;
   void wake(double now) override;
-  struct SlideStats { int kept = 0, whole = 0; double share = 0; size_t bytes = 0; };  // frames from the kept picture, those that drew all of it, the part drawn last, what it holds
-  const SlideStats& slideStats() const { return fKept.n; }
+  const SlidePic::Stats& slideStats() const { return fKept.n; }
+  int moves() const { return fMoves; }  // frames in a row in which the view moved
+  bool ownDrawing(SkCanvas* c) const;   // the window draws its own changed parts now, not all of it, a test's or a glass's picture
+  void keptEnd();
   void rowGround(SkCanvas* c, const Theme& th, int track, float y, float h, const SkRect& clip);         // a row under its clips
   void groupBars(SkCanvas* c, const Theme& th, int track, float y, float h, double b0, double b1);        // a group's row: the clips of its tracks as thin bars
   bool pinches() const override { return true; }
@@ -2380,7 +2391,7 @@ class ArrTimeline : public View {
   std::unordered_map<std::string, sk_sp<SkPicture>> fPics;
   struct NotePic { std::string key; float h = 0; double px = 0; sk_sp<SkVertices> mesh; };
   std::unordered_map<std::string, NotePic> fNotePics;  // by clip id and place
-  struct WavePic { std::string key; sk_sp<SkPicture> pic; };
+  struct WavePic { std::string key; sk_sp<SkPicture> pic; std::string same; sk_sp<SkVertices> peaks; bool coloured = false; sk_sp<SkShader> shade; };  // peaks, shade: as long as `same` is, whatever the zoom
   std::unordered_map<std::string, WavePic> fWavePics;  // by clip id: one picture each, for the zoom and the stretch on screen
   LinePos fPlay;
   mutable std::vector<PhRow> fPhRows;
@@ -2394,24 +2405,14 @@ class ArrTimeline : public View {
   enum class G { None, Playhead, Pan, Move, ResizeR, ResizeL, Repeat, RepeatL, ChainR, ChainL, Seam, FadeIn, FadeOut, Marquee, Range, RightPress, Warp, Hook, Take, Hand, Cut, FadeCurve, Gain, Slide, Line, WarpPiece, StretchR, StretchL, Slip,
                  Turn, Held, Blend, Hear, Scrub, ZoomBox, Chop, PaintCopies, DrawClip, Lasso, Lanes, PitchDot } fG = G::None;
   // ---- timeline_slide.cpp
-  struct Kept {
-    sk_sp<SkSurface> s;          // as big as the view; the pixel at (x, y) of the song lies at (x mod width, y mod height)
-    SkISize size{0, 0};
-    SkIPoint at{0, 0};           // the song's pixel in the view's top left corner, as last drawn
-    double ppb = 0;
-    float k = 0, scale = 0;
-    std::vector<SkIRect> stale;  // pixels of the song
-    bool all = true, shown = false, guard = false, moved = false;  // moved: since the frame before
-    int run = 0;                 // frames moved one after the other
-    double last = -1;
-    SlideStats n;
-  } fKept;
+  SlidePic fKept;
+  double fKeptPpb = 0, fMovedAt = -1;
+  int fMoves = 0;
   void paintSong(SkCanvas* c, const Ctx& x);
   bool paintKept(SkCanvas* c, const Ctx& x);
   bool canSlide() const;
   bool slidePlace(SkIPoint& at) const;  // false: the view does not stand on whole pixels
   void slideNames(int dx, std::vector<SkIRect>& out) const;
-  void keptEnd();
   // ---- quick.cpp
   bool quickDown(const PointerEvent& e, SkPoint p);
   bool quickDrag(const PointerEvent& e, SkPoint p, bool free);
@@ -2616,6 +2617,12 @@ class ArrHeaders : public View {
   bool hides(const SkRect& win) const;     // nothing of the arrangement shows there
   std::string helpAt(SkPoint p, SkRect* area) const override;  // tutorial.cpp
   void paint(SkCanvas* c, const Ctx& x) override;
+  // timeline_slide.cpp: while the view goes up or down the rows slide as the song does
+  void slid();
+  void still();  // the song moves behind them and they do not: what they show is not drawn again
+  void keptEnd();
+  void changed(const SkRect& win) override;
+  const SlidePic::Stats& slideStats() const { return fKept.n; }
   Cursor cursorAt(SkPoint p, uint32_t mods) const override;  // ease/cursors.cpp
   std::string hintAt(SkPoint p) const override;              // ease/hints.cpp
   int buttonAt(int track, SkPoint p) const;  // the small button here (as in buttonRect), -1 = none; each reaches out a few points
@@ -2730,6 +2737,9 @@ class ArrHeaders : public View {
   std::string dragNumber(int track, bool volumeShown) const;  // what the hand moves now, for a row that shows no number for it
 
  private:
+  SlidePic fKept;
+  bool canSlide(SkIPoint& at) const;
+  void paintRows(SkCanvas* c, const Ctx& x);
   void paintSelection(SkCanvas* c, const SkRect& clip);
   void paintPeakNumber(SkCanvas* c, const Ctx& x, int track);
   void numberChanged(int track);

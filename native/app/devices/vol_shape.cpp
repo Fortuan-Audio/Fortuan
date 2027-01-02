@@ -139,6 +139,14 @@ bool idle(const std::string& type, const DeviceState& s, const std::string& key)
   if (type == "util") return (key == "bmf" || key == "width") && ticked(s, "mono");          // nothing is left at the sides
   if (type == "pcorr" && (key == "key" || key == "scaleN"))  // the notes picked by hand take their place; every note is in every key
     return (ticked(s, "cus") && s.nest.count("mask")) || (key == "key" && text(s, "scaleN", "chrom") == "chrom");
+  if (type == "voice") {  // the choir and the tuning by the keys held on another track
+    const bool sung = text(s, "harm", "uni") == "played", tuned = text(s, "scaleN", "chrom") == "played";
+    if (key == "ksrcT") return !sung && !tuned;
+    if (key == "plev") return !sung;
+    if (key == "nv") return sung;  // as many voices as keys
+    if (key == "key") return tuned;
+    return false;
+  }
   if (type == "ntide") {
     if (key == "speed" || key == "calm") return value(s, "stones", 0) <= 0;
     if (key == "srcT") return text(s, "src", "key") != "track";

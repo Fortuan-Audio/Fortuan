@@ -45,6 +45,7 @@ std::vector<int> openTracks(const Song& s) {
   return r;
 }
 int shifted(const Song& s, int track, int d) {  // -1 = there is no such track
+  if (track < 0 || (size_t)track >= s.tracks.size()) return -1;
   if (d == 0) return track;
   const std::vector<int> o = openTracks(s);
   auto it = std::find(o.begin(), o.end(), track);
@@ -272,12 +273,13 @@ bool Song::carryRange(const RangeSel& r, double until, bool rise, std::string& s
 
 bool Song::rangeFits(const RangeData& d, int dt) const {
   for (const RangeData::Row& row : d.rows) {
+    if (row.track < 0 || (size_t)row.track >= tracks.size()) return false;
     const int t = shifted(*this, row.track, dt);
     if (row.clips.empty()) { if (dt && t < 0 && !tracks[row.track].bus) return false; continue; }
     if (t < 0 || !tracks[t].sound()) return false;
   }
   if (dt)
-    for (const RangeData::Lane& l : d.lanes) if (d.rows.empty() && (l.track < 0 || !strip(l.pid, tracks[l.track].id) || shifted(*this, l.track, dt) < 0)) return false;
+    for (const RangeData::Lane& l : d.lanes) if (d.rows.empty() && (shifted(*this, l.track, dt) < 0 || !strip(l.pid, tracks[l.track].id))) return false;
   return true;
 }
 

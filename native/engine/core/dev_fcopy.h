@@ -212,8 +212,9 @@ private:
 
     // the track as it was recorded: at this place of the song, between the takes that lie around the dials
     void takes(const float* L, const float* R, float* oL, float* oR, int n, float wet, double k) {
-        const double frame = winStart + winOff, bpm = std::max(1.0, (double)ctx_.bpm), sec = ((double)ctx_.beat0 + frame * bpm / 60 / sr_) * 60 / bpm;
-        const bool here = !ctx_.tempoMapped() && std::fabs(bpm - bpm_) < 1e-3;
+        const auto project = ctx_.projectTempo();
+        const double frame = winStart + winOff, bpm = std::max(1.0, project.bpm), sec = (project.beat0 + frame * bpm / 60 / sr_) * 60 / bpm;
+        const bool here = !project.mapped && std::fabs(bpm - bpm_) < 1e-3;
         if (!here) { if (oL != L) std::copy(L, L + n, oL); if (oR != R) std::copy(R, R + n, oR); return; }
         const bool rolls = RenderContext::rolling(); const long from = std::lround(sec * sr_);
         std::array<float, 512> a, b;

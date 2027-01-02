@@ -23,6 +23,12 @@ stop: Stop keeps the steps
 play: One pick does all of it
 show: picker.edit
 
+== Your hands sing too
+add: Add Voice Effects to a sung track
+click: Preset: Play keys, your voice sings them
+play: Hold keys on your instrument track
+drag: Turn Played voices for more of them
+
 == Find chords in your song
 click: Open Chord track window
 click: Press Find chords in song

@@ -567,7 +567,7 @@ bool Window::beat(double t) {
 void Window::invalidateAll() {
   for (View* h : fHearers) h->changed(SkRect::MakeWH(1e6f, 1e6f));
   fAllDirty = true;
-  fKept.all = true;
+  fKept.all = fOver.all = true;
   fDirty.clear();
   fHost.requestFrame();
 }
@@ -603,6 +603,7 @@ void Window::forget(View* v) {
   if (fMat) fMat->forget(v);
   if (sheet.v == v) sheet = {};
   if (fKept.v == v) fKept = {};
+  if (fOver.v == v) fOver = {};
   std::erase_if(fKeptParts, [v](const Kept& q) { return q.v == v; });
 }
 
@@ -944,6 +945,13 @@ void Window::paintTree(View* v, SkCanvas* c, const Ctx& x, const SkRect& clip) {
   if (!SkRect::Intersects(v->widened(r, v->fScale).makeOutset(v->outset, v->outset), clip)) return;
   // task NPF: meters under an opaque view are drawn now, so the view covers them instead of the pass drawing them on top
   if (fMat && v->coversMeters && fMat->meters.pending()) fMat->meters.flush(c, fTheme);
+  if (fOver.use && v == fOver.v) {
+    c->save();
+    c->resetMatrix();
+    c->drawImage(fOver.pic, (float)fOver.at.left(), (float)fOver.at.top());
+    c->restore();
+    return;
+  }
   c->save();
   c->translate(r.x(), r.y());
   if (v->fScale != 1) c->scale(v->fScale, v->fScale);
@@ -1143,6 +1151,14 @@ void Window::paintOverlays(SkCanvas* c, const Ctx& x) {
 
 bool Window::glassApart = true;
 
+void Window::keepFloating(bool on) {
+  fOverOn = on;
+  if (on) return;
+  const View* v = fOver.v;
+  fOver = {};
+  if (std::exchange(fOverShown, false) && v && View::alive(v)) const_cast<View*>(v)->invalidate();
+}
+
 void Window::renewGlass() {
   if (fAllDirty) return;
   fGlassDue = true;
@@ -1174,6 +1190,7 @@ bool Window::glassAlone() const {
 // what `v` changes in the finished picture of floating.kept: nothing if it is of the arrangement behind it
 void Window::keptStale(const View* v, const SkRect& r) {
   keptStale(fKept, v, r);
+  keptStale(fOver, v, r);
   for (Kept& q : fKeptParts) keptStale(q, v, r);
 }
 
@@ -1562,7 +1579,7 @@ void Window::draw(SkCanvas* target, int widthPx, int heightPx, float scale, doub
     const SkIRect px = SkRect::MakeLTRB(p.left() * k, p.top() * k, p.right() * k, p.bottom() * k).roundIn();
     own = SkRect::MakeLTRB(px.left() / k, px.top() / k, px.right() / k, px.bottom() / k);
   }
-  if (fAllDirty) { fKept.all = true; for (Kept& q : fKeptParts) q.all = true; }
+  if (fAllDirty) { fKept.all = fOver.all = true; for (Kept& q : fKeptParts) q.all = true; }
   fStats.viewsPainted = 0;
   const SkRect win = SkRect::MakeWH(fSize.width(), fSize.height());
   std::vector<SkRect> rects;
@@ -1599,6 +1616,8 @@ void Window::draw(SkCanvas* target, int widthPx, int heightPx, float scale, doub
     if (alone) paintBehind(c, x);
     if (!wasAll) keepParts(c, x);
     fKept.use = glassApart && !wasAll && (alone || whole) && keepUp(c, x);
+    fOver.use = fOverOn && c->recordingContext() && !wasAll && !alone && floating.main && floating.glass && floating.panes && floating.panes().empty() && !split() && keepUp(fOver, floating.glass, c, x);
+    fOverShown |= fOver.use;
     // an area that reaches over the sheet's edge goes in pieces: the one inside needs nothing of what is under the sheet
     if (!own.isEmpty() && !wasAll && !whole) {
       std::vector<SkRect> cut;
@@ -1638,7 +1657,7 @@ void Window::draw(SkCanvas* target, int widthPx, int heightPx, float scale, doub
       paintPanes(c, x);
       for (const SkRect& p : floating.panes()) area += p.width() * p.height();
     }
-    fKept.use = false;
+    fKept.use = fOver.use = false;
     for (Kept& q : fKeptParts) q.use = false;
     fStats.paintMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p0).count();
     ++fStats.framesDrawn;

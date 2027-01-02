@@ -3232,6 +3232,56 @@ int main(int argc, char** argv) {
         bool more = false;
         if (pull) for (float y : {-40.f, 40.f}) { DeviceState t = g; pull->set(t, {pull->x, pull->y + y}, {0, y}); more = more || t.v["corr"] == 100; }
         check(more, "Voice: pulling the line to the note tunes it");
+        {  // the notes you play: the track is found by itself, once, and the picture follows
+          auto track = [](const char* id, const char* preset) {
+            fm::ObjBuilder b, i;
+            b.set(fm::key("id"), fm::Value::str(id));
+            if (*preset) { i.set(fm::key("preset"), fm::Value::str(preset)); b.set(fm::key("inst"), i.build()); }
+            return b.build();
+          };
+          const fm::Value song = fm::makeArr({track("far", "acid"), track("keys", "acid"), track("kit", "drums"), track("me", "")});
+          check(keysFor(song, "me") == "keys" && keysFor(fm::makeArr({track("kit", "drums"), track("me", "")}), "me").empty(), "Voice: the nearest instrument that is no drum kit plays the voices");
+          Rig r(700, 240);
+          DeviceHost host;
+          int asked = 0;
+          host.keysTrack = [&] { ++asked; return std::string("keys"); };
+          auto* p = r.root->add<DevicePanel>(vo, DeviceState::fresh(vo, "sung"), &host);
+          r.settle();
+          check(vshape::idle("voice", p->state(), "ksrcT") && vshape::idle("voice", p->state(), "plev"), "Voice: Notes from waits until somebody asks for the notes you play");
+          for (const char* k : {"harm", "scaleN"}) {
+            DeviceState t = DeviceState::fresh(vo, "sung");
+            t.s[k] = "played";
+            p->putBack(t);
+            check(p->state().s.at("ksrcT") == "keys" && !vshape::idle("voice", p->state(), "ksrcT"), std::string("Voice: told to follow the notes you play, it finds the track (") + k + ")");
+          }
+          DeviceState t = p->state();
+          t.s["ksrcT"] = "mine"; asked = 0;
+          p->putBack(t);
+          check(!asked && p->state().s.at("ksrcT") == "mine", "Voice: a track picked by hand stays");
+          {  // Sing it once: from its own take at once; with none, another track's melody is offered, and a right-click always offers
+            std::vector<std::pair<std::string, std::string>> from = {{"", "Take on this track"}, {"lead", "Lead"}};
+            std::string learned = "none";
+            host.partSources = [&] { return from; };
+            host.learnPart = [&](const std::string& id) { learned = id.empty() ? "take" : id; return std::string("0,1,60"); };
+            ui::Button* b = nullptr;
+            std::function<void(ui::View*)> walk = [&](ui::View* q) {
+              if (!b && q->describe().rfind("Sing it once", 0) == 0) b = static_cast<ui::Button*>(q);
+              for (auto& k : q->children()) walk(k.get());
+            };
+            walk(p);
+            check(b != nullptr, "Voice: Sing it once is there");
+            if (b) {
+              b->onClick();
+              check(learned == "take" && p->state().s.at("part") == "0,1,60", "Voice: Sing it once learns from the take at once");
+              from.erase(from.begin()); learned = "none";
+              b->onClick();
+              check(learned == "none" && !r.win.layers().empty(), "Voice: without a take it asks for a track");
+            }
+          }
+          t.s["harm"] = "played";
+          const std::optional<PicHandle> lv = has(vo, t, "plev");
+          check(lv && !has(vo, t, "nv"), "Voice: as many voices as keys, the number sets how loud they are");
+        }
         // ---- Ducker
         const DeviceDef& du = *Catalog::get().fx("duck");
         const InstPic* ducks = fxPic("duck");

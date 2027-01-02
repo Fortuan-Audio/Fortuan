@@ -353,7 +353,7 @@ void AppCore::unwirePlugs() {
 void AppCore::settlePlugs() {
   if (!fPlug || fSettling) return;
   fSettling = true;  // (an answer that arrives meanwhile may want to save, too)
-  fPlug->settle();
+  if (!fPlug->settle()) fUi.notify("Plug-in settings timed out. Using last known settings.", 2);
   fSettling = false;
 }
 

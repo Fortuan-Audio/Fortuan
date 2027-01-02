@@ -35,6 +35,7 @@ struct ClipDockHooks {
   std::function<void(const std::string& id)> pitchTool;
   std::function<void(const std::string& id)> spectral;
   std::function<void(const std::string& id)> slicer;    // the Slice window
+  std::function<void()> chords;                         // the chord track's window
   std::function<void(const Buf& b)> hear;
   std::function<double(double beat, bool free)> snap;   // a song beat on the grid
   std::function<void(int& root, std::string& scale)> key;  // the note editor's

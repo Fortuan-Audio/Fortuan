@@ -13,6 +13,7 @@
 
 #include "arrange/arrange.h"
 #include "arrange/section_name.h"
+#include "song/structure.h"
 #include "arrange/draw_util.h"
 #include "arrange/live_signs.h"
 #include "arrange/live_row.h"
@@ -38,6 +39,7 @@ float labelW(const std::string& s) {  // a flag's width without a font at hand: 
 // ---------------------------------------------------------------------------------------------------- the row
 
 namespace {
+SkColor seamColour(int fit) { return fit >= 3 ? 0xff34d399 : fit == 2 ? 0xff9ca3af : fit == 1 ? 0xfff59e0b : 0xffef4444; }  // colour: a verdict, the same in every theme
 constexpr float kLineH = 2, kTickH = 7, kTabL = 5, kTabR = 6, kTabFont = 9.5f, kPlayW = 10;  // the closed strip
 constexpr SkColor kTabInk = 0xff141415;  // colour: a name on the section's own colour, which no theme changes
 SkColor tabInk(SkColor face) { return contrastOf(kTabInk, face) >= 3 ? kTabInk : SK_ColorWHITE; }
@@ -314,6 +316,12 @@ void ArrSectionRow::paint(SkCanvas* c, const Ctx& x) {
         }
       c->restore();
     }
+    if (!fMoved)  // how each part leads into the next one: a coloured border
+      for (const song::Seam& m : song::seamsOf(S->sections)) {
+        const float at = std::round(xOf(m.beat));
+        if (at < b.left() - 2 || at > b.right() + 2) continue;
+        c->drawRect(SkRect::MakeLTRB(at - 2, mh + 2, at + 1, mh + kSecH - 3), fillP(seamColour(m.fit)));
+      }
     if (fG == G::Draw && fLen != 0) {
       const SkRect r = SkRect::MakeXYWH(xOf(std::min(fA, fA + fLen)), mh + 1, float(std::fabs(fLen) * fS->view().ppb) - 1, kSecH - 3);
       const SkColor col = song::sectionColors()[S->sections.size() % song::sectionColors().size()];
@@ -359,6 +367,13 @@ int ArrSectionRow::sectionHit(SkPoint p, G* zone) const {
     return i;
   }
   return -1;
+}
+std::string ArrSectionRow::seamAt(SkPoint p) const {
+  if (slim() || p.y() < markH()) return "";
+  const auto& L = fS->song()->sections;
+  for (const song::Seam& m : song::seamsOf(L))
+    if (std::fabs(p.x() - xOf(m.beat)) <= 6) return L[(size_t)m.a].name + " into " + L[(size_t)m.b].name + ": " + song::partFitWord(m.fit);
+  return "";
 }
 int ArrSectionRow::markerHit(SkPoint p) const {
   if (p.y() >= markH()) return -1;
@@ -410,6 +425,7 @@ bool ArrSectionRow::pointer(const PointerEvent& e, SkPoint p) {
     setHot(i);
     setHotMark(slim() ? markerHit(p) : -1);
     if (playMark(i).contains(p.x(), p.y())) tip = "Live from this part: it goes round until you choose another";
+    else if (const std::string why = seamAt(p); !why.empty()) tip = why;
     else tip = i >= 0 && mixMark(i).contains(p.x(), p.y()) ? "Plays with mix \"" + S->mixName(S->sectionMix(i)) + "\". Click for more" : shownName(i) != (i >= 0 ? S->sections[(size_t)i].name : "") ? S->sections[(size_t)i].name : "";  // a name that is cut short stands here in full
   }
   if (e.kind == PointerEvent::Down) {
@@ -693,6 +709,102 @@ void ArrangeScreen::loopRange(double a, double b) {
 }
 
 // the web app's two menus of the strip, entry by entry; markers are the native app's own and come last
+void ArrangeScreen::addPartAfter(int i, const song::PartType& t) {
+  if (!fSong || i < 0 || i >= (int)fSong->sections.size()) return;
+  const auto& L = fSong->sections;
+  double a = L[(size_t)i].start + L[(size_t)i].len, next = 1e18, end = 0;
+  for (const song::Section& s : L) {
+    if (s.side) continue;
+    end = std::max(end, s.start + s.len);
+    if (s.start > a - 1e-6) next = std::min(next, s.start);
+  }
+  const bool behindAll = next - a < 1;  // no room here: behind the last one
+  if (behindAll) a = end;
+  const song::SigMap::Pos p = fSong->sigs.pos(a + 1e-6);
+  double z = a - p.start + fSong->sigs.barStart(p.bar + t.bars);
+  if (!behindAll) z = std::min(z, next);
+  if (z > fSong->sideFrom - 1e-6 && !L[(size_t)i].side) { if (window()) window()->notify("Live's parts stand there. Move them first", 0); return; }
+  const int n = fSong->addSection(song::partName(t, L), a, z - a, song::partColour(t.kind));
+  if (n < 0) return;
+  edited(false);
+  selectSection(n);
+  if (behindAll && window()) window()->notify("Added behind the last section, bar " + std::to_string(fSong->sigs.pos(a + 1e-6).bar + 1), 1);
+}
+
+void ArrangeScreen::setPart(int i, const song::PartType& t) {
+  if (!fSong || i < 0 || i >= (int)fSong->sections.size()) return;
+  std::vector<song::Section> others = fSong->sections;
+  others.erase(others.begin() + i);
+  if (fSong->setSections({{i, -1, 0, song::partName(t, others), song::partColour(t.kind)}}, "Change part")) edited(false);
+}
+
+void ArrangeScreen::addShape(const song::SongShape& shape) {
+  if (!fSong) return;
+  const double from = fSong->addShape(shape);
+  if (from < 0) { if (window()) window()->notify("Live's parts stand there. Move them first", 0); return; }
+  needSectionRow();
+  edited(false);
+  if (window()) window()->notify(std::string(shape.name) + " laid out from bar " + std::to_string(fSong->sigs.pos(from + 1e-6).bar + 1) + ". Music stays", 1);
+}
+
+namespace {
+MenuItem partRow(const song::PartType& t, int fit, std::function<void()> run) {  // the kind's colour, how it fits, its length
+  MenuItem m;
+  m.label = t.name;
+  m.run = std::move(run);
+  m.value = std::to_string(t.bars) + (t.bars == 1 ? " bar" : " bars");
+  const SkColor c = song::partColour(t.kind);
+  m.icon = [c](SkCanvas* k, SkPoint at, SkColor) { k->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(at.x() - 4, at.y() - 4, 8, 8), 1, 1), fillP(c)); };
+  if (fit >= 0) {
+    m.tip = std::string(song::partKindName(t.kind)) + ", " + song::partFitWord(fit);
+    m.sideW = 10;
+    m.side = [fit](SkCanvas* k, const Ctx&, const SkRect& r, bool) { k->drawCircle(r.centerX(), r.centerY(), 3, fillP(seamColour(fit))); };
+  }
+  return m;
+}
+}  // namespace
+
+std::vector<MenuItem> ArrangeScreen::partItems(int i, bool next) {
+  std::vector<MenuItem> items;
+  if (!fSong || i < 0 || i >= (int)fSong->sections.size()) return items;
+  const auto& L = fSong->sections;
+  const double at = L[(size_t)i].start;
+  const song::PartType *here = song::partNamed(L[(size_t)i].name), *before = nullptr;
+  for (const song::Section& s : L)
+    if (!s.side && std::fabs(s.start + s.len - at) < 1e-6) before = song::partNamed(s.name);
+  const song::PartType* from = next ? here : before;  // what the new name has to follow
+  auto run = [this, i, next](const song::PartType& t) {
+    const song::PartType* p = &t;
+    return std::function<void()>([this, i, next, p] { if (next) addPartAfter(i, *p); else setPart(i, *p); });
+  };
+  if (from) {  // the best ones first
+    std::vector<const song::PartType*> fit = song::partsAfter(from, next ? before : nullptr);
+    for (size_t k = 0; k < fit.size() && k < 6; ++k) items.push_back(partRow(*fit[k], song::partFit(*from, *fit[k], next ? before : nullptr), run(*fit[k])));
+    if (!items.empty()) items.push_back({"-"});
+  }
+  for (int k = 0; k <= (int)song::PartKind::Ending; ++k) {
+    MenuItem group;
+    group.label = song::partKindName((song::PartKind)k);
+    for (const song::PartType& t : song::partTypes())
+      if ((int)t.kind == k) group.kids.push_back(partRow(t, from ? song::partFit(*from, t, next ? before : nullptr) : -1, run(t)));
+    items.push_back(std::move(group));
+  }
+  return items;
+}
+
+std::vector<MenuItem> ArrangeScreen::shapeItems() {
+  std::vector<MenuItem> items;
+  for (const song::SongShape& s : song::songShapes()) {
+    MenuItem m;
+    m.label = s.name;
+    m.sub = s.line;
+    const song::SongShape* p = &s;
+    m.run = [this, p] { addShape(*p); };
+    items.push_back(std::move(m));
+  }
+  return items;
+}
+
 void ArrangeScreen::sectionMenu(int i, double beat, SkPoint at) {
   if (!fSong) return;
   std::vector<MenuItem> items;
@@ -714,6 +826,8 @@ void ArrangeScreen::sectionMenu(int i, double beat, SkPoint at) {
     add(sectionLooped(i) ? "Stop looping this section" : "Loop this section", [this, i] { loopSection(i); }).shortcut = "=arr.secLoopSel";
     add("Play from here", [this, a] { play(a); });
     add("Rename…", [this, i] { renameSection(i); }).shortcut = "=arr.secRenameSel";
+    add("Add next", {}).kids = partItems(i, true);
+    add("Change to", {}).kids = partItems(i, false);
     MenuItem& col = add("Colour", {});
     col.swatches = song::sectionColors();
     col.swatch = s.color;
@@ -741,6 +855,7 @@ void ArrangeScreen::sectionMenu(int i, double beat, SkPoint at) {
     add("Remove marker only", [this, i] { if (fSong->removeSection(i)) edited(false); }, "Music stays where it is");
   } else {
     add("Add 8-bar section here", [this, beat] { addSectionAt(beat); });
+    add("Song shape", {}, "Named sections behind last one").kids = shapeItems();
     add("Loop whole song", [this] {
       fSong->setLoop(false, 0, 0);
       fEngine->setLoop(false, 0, 0);

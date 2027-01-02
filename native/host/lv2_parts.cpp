@@ -138,7 +138,9 @@ void Worker::answers() {
 void setBody(Value& v, const void* d, size_t n) { v.size = (uint32_t)n; v.data.assign(n / 8 + 1, 0); if (n) memcpy(v.data.data(), d, n); }
 
 // 'before' are the numbers the atom's own types have: those of the program that wrote it
-void walkIds(LV2_URID type, void* body, uint32_t size, const std::function<LV2_URID(LV2_URID)>& f, const Ids& k) {
+static bool walkIds(LV2_URID type, void* body, uint32_t size, const std::function<LV2_URID(LV2_URID)>& f, const Ids& k, unsigned depth = 0) {
+    if (depth > 200) return false;
+    bool ok = true;
     uint8_t* b = (uint8_t*)body;
     const auto change = [&](size_t at) { LV2_URID v; memcpy(&v, b + at, 4); if (v) { v = f(v); memcpy(b + at, &v, 4); } };
     const auto id = [&](size_t at) { LV2_URID v; memcpy(&v, b + at, 4); return v; };
@@ -147,29 +149,30 @@ void walkIds(LV2_URID type, void* body, uint32_t size, const std::function<LV2_U
         if (at + 8 > size) return size;
         const uint32_t n = id(at), t = id(at + 4);
         if (n > size - at - 8) return size;
-        walkIds(t, b + at + 8, n, f, k);
+        if (!walkIds(t, b + at + 8, n, f, k, depth + 1)) { ok = false; return size; }
         change(at + 4);
         return at + 8 + (((size_t)n + 7) & ~(size_t)7);
     };
     if (type == k.Urid) { if (size >= 4) change(0); }
     else if (type == k.Literal) { if (size >= 8) { change(0); change(4); } }
     else if (type == k.Vector) {
-        if (size < 8) return;
+        if (size < 8) return true;
         const uint32_t each = id(0), t = id(4);
         if (t == k.Urid && each == 4) for (size_t at = 8; at + 4 <= size; at += 4) change(at);
         change(4);
     }
     else if (type == k.Tuple) for (size_t at = 0; at < size;) at = inside(at);
     else if (type == k.Object || type == k.Blank || type == k.Resource) {
-        if (size < 8) return;
+        if (size < 8) return true;
         change(0); change(4);
         for (size_t at = 8; at + 16 <= size;) { change(at); change(at + 4); at = inside(at + 8); }
     }
     else if (type == k.Sequence) {
-        if (size < 8) return;
+        if (size < 8) return true;
         change(0);
         for (size_t at = 8; at + 16 <= size;) at = inside(at + 8);
     }
+    return ok;
 }
 
 namespace {
@@ -195,7 +198,11 @@ const std::pair<LV2_URID Ids::*, const char*> kShapes[] = {{&Ids::Urid, LV2_ATOM
 std::vector<uint8_t> Settings::pack() const {
     std::set<LV2_URID> used;
     const auto see = [&](LV2_URID id) { used.insert(id); return id; };
-    for (const Value& v : values) { used.insert(v.key); used.insert(v.type); std::vector<uint64_t> copy = v.data; walkIds(v.type, copy.data(), v.size, see, Ids::get()); }
+    for (const Value& v : values) {
+        used.insert(v.key); used.insert(v.type);
+        std::vector<uint64_t> copy = v.data;
+        if (!walkIds(v.type, copy.data(), v.size, see, Ids::get())) return {};
+    }
     used.erase(0);
     Out o; o.raw("ALV2", 4); o.u32(1);
     std::vector<std::pair<LV2_URID, std::string>> names;
@@ -218,7 +225,9 @@ bool Settings::unpack(const uint8_t* d, size_t n) {
     for (uint32_t k = i.u32(); k && i.ok; k--) {
         Value v; const LV2_URID key = i.u32(), type = i.u32(); v.flags = i.u32(); const uint32_t size = i.u32();
         const uint8_t* b = i.raw(size); if (!i.ok) break;
-        setBody(v, b, size); walkIds(type, v.data.data(), size, to, shapes); v.key = to(key); v.type = to(type);
+        setBody(v, b, size);
+        if (!walkIds(type, v.data.data(), size, to, shapes)) return false;
+        v.key = to(key); v.type = to(type);
         if (v.key && v.type) values.push_back(std::move(v));
     }
     for (uint32_t k = i.u32(); k && i.ok; k--) { std::string a = i.str(), b = i.str(); if (i.ok) files.emplace_back(std::move(a), std::move(b)); }

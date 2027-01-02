@@ -2654,8 +2654,8 @@ int main(int argc, char** argv) {
     // the job line for a clip with real audio: a fake recording entry
     song::Clip wc = *clipOf(vid);
     std::string key;
-    std::string wj = S->warpJob(wc, "/tmp", "/tmp/x.raw", key);
-    if (S->audio.count(wc.buf)) check(wj.find("\"kind\":\"warp\",\"mode\":\"pitch\"") != std::string::npos && wj.find("\"pts\":\"0,") != std::string::npos, "the clip's warp job asks 421Thalamus for a Re-Pitch render");
+    std::string wj = S->warpJob(wc, "/tmp/x.raw", key);
+    if (S->audio.count(wc.buf)) check(wj.find("\"kind\":\"stretch\",\"mode\":\"pitch\"") != std::string::npos && wj.find("\"pts\":\"0,") != std::string::npos, "the clip's warp job asks 421Thalamus for a Re-Pitch render");
     else check(wj.empty(), "a clip without decoded audio plays unwarped (no job)");
     for (int i = 0; i < 30 && A->warpPending() > 0; ++i) settle(0.1);
     check(A->warpPending() == 0, "no render is left waiting (the test clock renders nothing: the clip plays unwarped)");

@@ -35,6 +35,9 @@ std::string likelyTrigger(const fm::Value& tracks, const std::string& self, bool
 // the track a curve starts from when the start is set to notes or to hits: `now` if it can be that, else the likely one;
 // by notes a track may start on its own, and does when there is no likely one
 std::string triggerFor(const fm::Value& tracks, const std::string& self, const std::string& now, bool notes);
+// the track whose held keys a voice sings when it is told to follow them: the nearest other one with an instrument that is no
+// drum kit; "" = none
+std::string keysFor(const fm::Value& tracks, const std::string& self);
 // the pitches a track's clips hold, lowest first, each with its name (a Drum kit's pad, else the note)
 std::vector<std::pair<int, std::string>> notesOf(const fm::Value& tracks, const std::string& id);
 // the tracks a track's switched-on effects listen to, each once

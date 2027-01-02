@@ -193,6 +193,10 @@ private:
             return n;
         }
         if (x == '_' && c(1) == ':') { at_ += 2; n.kind = Node::Blank; n.v = "_:" + base_ + "#" + name(); return n; }
+        return prefixed();
+    }
+    Node prefixed() {
+        Node n;
         std::string p;   // prefix:name, true or false
         while (!end() && c() != ':' && letter(c())) p += (*s_)[at_++];
         if (c() != ':') {
@@ -246,7 +250,16 @@ private:
             n.v += y; at_++;
         }
         if (c() == '@') { at_++; while (!end() && (letter(c()) && c() != '.')) n.lang += (*s_)[at_++]; }
-        else if (c() == '^' && c(1) == '^') { at_ += 2; const Node t = object(); n.type = t.v; }
+        else if (c() == '^' && c(1) == '^') {
+            at_ += 2;
+            space();
+            if (c() == '<') n.type = address();
+            else {
+                const Node type = prefixed();
+                if (!type.uri()) fail();
+                else n.type = type.v;
+            }
+        }
         return n;
     }
     std::string address() {   // <...>, made whole

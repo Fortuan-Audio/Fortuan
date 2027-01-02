@@ -205,7 +205,7 @@ struct Keystone : Processor {
         if (lastPv != pv) { apply(); lastPv = pv; }
         const float* Rr = (monoIn || !R0) ? L : R0;
         const double bpm = double(ctx.bpm) > 1 ? double(ctx.bpm) : 120, bps = bpm / (60.0 * sr), beat = double(ctx.beat0) + double(ctx.currentFrame) * bps;
-        block(L, Rr, oL, oR, n, beat, bps, RenderContext::rolling());
+        block(L, Rr, oL, oR, n, beat, bps, RenderContext::performedRolling());
         monoOut = false;
     }
     int drRead(float* o, uint32_t& seq) const override { seq = rs; for (int i = 0; i < 64; i++) o[i] = (float)rep[i]; return 64; }
