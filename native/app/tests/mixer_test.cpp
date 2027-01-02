@@ -2884,6 +2884,8 @@ int main(int argc, char** argv) {
       check(M->mixButton(0) && M->mixButton(1) && !M->mixButton(0)->winRect().isEmpty(), "A and B are on the Mixer's pill");
       const SkRect a0 = M->mixButton(0)->winRect(), b0 = M->mixButton(1)->winRect();
       const double v0 = S->tracks[1].vol;
+      for (const char* s : {"One thing", "Another thing", "A third thing"}) A->window()->notify(s, 0);  // notices never lie over them
+      settle(0.3);
       press(1);
       S->setTrackNum(1, "vol", v0 / 2);
       M->commit(false);

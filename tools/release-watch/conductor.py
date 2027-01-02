@@ -9,7 +9,7 @@ No AI and no state file: when each check ran and how it ended is read from GitLa
 when what it looks at changed (a new commit, a new release) and its pause is over. The pause doubles, twice at most,
 while it keeps passing, and is back to the shortest after a finding. One that failed is not run again on the same commit:
 its line is work to repair, and the repair's commit starts it again. A new check is one line in CHECKS."""
-import json, sys, urllib.error, urllib.parse, urllib.request
+import json, sys, urllib.error, urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -42,7 +42,7 @@ def judge(jobs, head, released, now, tight=False):
     """jobs: GitLab's jobs, newest first. Returns ([(check, why)] to start, lines that are work for somebody)."""
     start, work = [], []
     for name, (what, hours, on, vital) in CHECKS.items():
-        mine = [j for j in jobs if j['name'] == name and j['ref'] in ('main', 'check/' + name)]
+        mine = [j for j in jobs if j['name'] == name and j['ref'] in ('main', 'check-' + name)]
         runs = [j for j in mine if j['status'] in DONE]
         busy = any(j['status'] in ('running', 'pending') for j in mine)
         last = runs[0] if runs else None
@@ -102,13 +102,13 @@ def read(tight=False):
 
 def run_check(name):
     """GitLab lets this key set no variables, so the branch's name says which job runs (.gitlab-ci.yml, workflow)."""
-    branch = 'check/' + name
+    branch = 'check-' + name   # no slash: the way to GitLab turns %2F back into one, and the branch is not found
     try:
-        call(f'{GITLAB}/repository/branches/{urllib.parse.quote(branch, safe="")}', method='DELETE')
+        call(f'{GITLAB}/repository/branches/{branch}', method='DELETE')
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
-    call(f'{GITLAB}/repository/branches?branch={urllib.parse.quote(branch, safe="")}&ref=main', method='POST')
+    call(f'{GITLAB}/repository/branches?branch={branch}&ref=main', method='POST')
     return call(f'{GITLAB}/pipeline', {'ref': branch})
 
 

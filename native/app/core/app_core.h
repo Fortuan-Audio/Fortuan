@@ -297,6 +297,7 @@ class AppCore {
   float lastScale() const { return fScale; }
   // stage 15: analysis and AI (assistant, Generate, stems, sample listening, Cortex models, mix checks)
   ai::AiServices* ai() const { return fAi.get(); }
+  std::function<void(SkPoint)> watchPress;  // every left or right press, for the tutorial report (lessons/report.h)
   smp::SamplesFeature* samples() const { return fSamples; }
   sim::SimilarFeature* similar() const { return fSimilar; }  // similar sounds (native/app/similar)
   // stage 16: export, Save As, import audio, recording, the hand-over from the Electron app

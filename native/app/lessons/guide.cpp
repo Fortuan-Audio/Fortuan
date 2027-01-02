@@ -13,6 +13,7 @@
 #include "include/core/SkPathBuilder.h"
 #include "lessons/help_ways.h"
 #include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/pics.h"
 #include "tips/stage.h"
 #include "yoga/Yoga.h"
@@ -444,6 +445,9 @@ Guide::Guide(Runner& r) : R(r) {
   fWay = fWays->add<Label>("", 1, Label::Mut, 600);
   fWay->snug();
   small(true, WayOn);
+  fLike = fWays->add<Button>("Like", [this] { act(Prefer); });  // teach mode: "explain it like this"
+  fLike->glows = false;
+  fLike->menuMark = false;
   t->add<Shut>([this] { act(Close); });
   fCards = m->add<View>();
   fCards->row().wrap().gap(9);
@@ -461,6 +465,8 @@ Guide::Guide(Runner& r) : R(r) {
   fAsk->gap(5);
   fSays = fAsk->add<Label>("", 2, Label::Ink);
   fSays->lines(4);
+  fSay = m->add<TextField>("", "Say it in your own words", 320);  // teach mode, at the end
+  fSay->onChange = [this](const std::string& s) { sayBack(R, s); };
   fBar = m->add<Bar>();
   fLive = m->add<Label>("", 2, Label::Custom);
   fLive->colorFn = [this](const Theme& th) { return R.ok ? th.ok : th.accent; };
@@ -691,6 +697,10 @@ void Guide::more() {
   const bool dim = !end && !asks && R.faded();
   fHelp->setHidden(!(quiet && !R.ok) && !dim);
   const int round = roundOf(R.les->id);
+  const bool teach = teaching(R);
+  fLike->setHidden(!teach);
+  fLike->setOn(teach && preferred(R));
+  fSay->setHidden(!(teach && end && R.finished && !ask));
   fAlone->setHidden(!(end && R.finished && !ask && round >= 1 && std::string(R.les->goal) != "Mixing" && std::string(R.les->goal) != "Arranging" && std::string(R.les->id) != "lm.saveExport"));
   const char* bridge = end || quiet || asks ? "" : bridgeFor(R.step().check, R.app.frame().prefs.text("you.knows"));
   fBridge->setText(bridge);
@@ -973,6 +983,7 @@ void Guide::wake(double now) {
     case AskFix: lessons::lostFix(); break;
     case Alone: lessons::tryAlone(); return;
     case Help: lessons::wantHelp(); break;
+    case Prefer: preferWay(r); break;
     case None: break;
   }
   if (!r.les || r.guide != this) return;

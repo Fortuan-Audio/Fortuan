@@ -5,12 +5,12 @@ include:
 # that branch has the 6-hourly schedule, so merging main in there starts new builds without anyone pressing a button.
 workflow:
   rules:
-    # one check alone: tools/release-watch/conductor.py makes the branch check/<job> from main and starts it
-    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check/installed"'
+    # one check alone: tools/release-watch/conductor.py makes the branch check-<job> from main and starts it
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-installed"'
       variables: { SYSTEM: installed }
-    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check/tests"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-tests"'
       variables: { SYSTEM: tests }
-    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check/bugs"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-bugs"'
       variables: { SYSTEM: bugs }
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"'
@@ -212,6 +212,7 @@ bugs:
 
 # The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.
 installed:
+  stage: deploy   # it needs publish-linux, and a job may only need one of its own stage or an earlier one
   allow_failure: true
   needs: [{ job: publish-linux, optional: true }]
   rules:

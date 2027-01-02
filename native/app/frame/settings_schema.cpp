@@ -631,6 +631,7 @@ std::vector<SettingTab> build() {
     A("song.rebuildSwap", "Swap Drum Kit", "In a rebuilt song: hear drums from the kit or as split", "Swap"),
     H("Help and repair"),
     T("developer.useLog", "Record what I do", false, "Every press, key and edit, to find bugs. Stays on this computer, 40 MB at most. No typed text, no names", "log recorder history trace privacy"),
+    T("developer.teach", "Teach mode", false, "For a friend trying tutorials: mark what you like, say a step in your words. Nothing is sent", "tutorial friend test report lessons"),
     A("help.safeMode", "Restart in safe mode"),
     A("help.showFolder", "Show settings folder"),
   }});
