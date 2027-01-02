@@ -20,6 +20,7 @@
 #include "json.h"
 #include "platform/fontmgr.h"
 #include "plugins/plugins.h"
+#include "rest/rest_util.h"
 #include "rest/standby.h"
 #include "song/engine.h"
 #include "song/song.h"
@@ -82,6 +83,17 @@ struct Rig {
     for (auto& k : v->children()) if (says(k.get(), t)) return true;
     return false;
   }
+  ui::View* find(ui::View* v, const std::string& t) {
+    if (v->hidden()) return nullptr;
+    if (v->describe() == t) return v;
+    for (auto& k : v->children()) if (ui::View* f = find(k.get(), t)) return f;
+    return nullptr;
+  }
+  bool press(const std::string& t) {  // a button of any window
+    for (ui::View* l : app->ui().layers())
+      if (auto* b = static_cast<ui::Button*>(find(l, t)); b && b->onClick) { const auto f = b->onClick; f(); return true; }
+    return false;
+  }
   bool said(const std::string& t) { for (ui::View* l : app->ui().layers()) if (says(l, t)) return true; return says(app->ui().root(), t); }
 };
 }  // namespace
@@ -139,6 +151,53 @@ int main(int argc, char** argv) {
     r.app->standby()->look();
     r.until(3, [&] { return r.app->standby()->made() > 1; });
     check(r.app->standby()->made() == 1, "the fader needs no new one");
+
+    // ---- the helper computer (docs/native-ui/helper.md), both ends in this app: its track goes there, the helper disappears
+    // while the song plays, and the song plays on
+    auto& P = r.app->frame().prefs;
+    std::vector<plug::Loaded> now;
+    auto loaded = [&] { bool in = false; r.app->plugins().loaded([&](std::vector<plug::Loaded> l, std::string) { now = std::move(l); in = true; }); r.until(5, [&] { return in; }); return now.size() == 1; };
+    const std::string code = r.app->arrangement()->engine().newHelperKey();
+    r.app->frame().cmds.run("helper.panel");
+    r.until(.3, nullptr);
+    check(r.press("Here") && !S->toHelper("t1") && r.said("address and code first"), "without an address and a code nothing goes, and it says so");
+    P.set("helper.key", frame::Json(code));
+    P.set("helper.on", frame::Json(std::string("on")));
+    P.set("helper.at", frame::Json(std::string("127.0.0.1")));
+    P.set("helper.peer", frame::Json(code));
+    r.app->frame().cmds.run("helper.panel");
+    check(r.until(8, [&] { return r.said(" cores, Fortuan "); }), "the helper says what it can do");
+    check(!r.said("Not on helper"), "and lacks nothing");
+    check(loaded() && !now[0].helper, "paired, and still nothing runs there by itself");
+    check(r.press("Here") && S->toHelper("t1"), "its track is sent there");
+    check(r.until(15, [&] { return loaded() && now[0].helper; }), "and its plug-in runs there");
+    r.until(1, nullptr);
+    check(r.app->standby()->made() == 1, "its recording is still the right one");
+    r.app->arrangement()->play(0);
+    r.until(1.5, nullptr);
+    check(r.top > 0.01f, "it sounds from there (" + std::to_string(r.top) + ")");
+    r.app->arrangement()->engine().serveHelp(false, "", {}, err);
+    float least = 1;
+    for (int i = 0; i < 12; ++i) { r.until(.25, nullptr); least = std::min(least, r.top); }
+    check(least > 0.01f, "the helper disappears: the song sounds all the time (least " + std::to_string(least) + ")");
+    check(r.app->arrangement()->playing(), "and never stopped");
+    check(r.said("Helper computer is gone"), "it says so");
+    check(loaded() && !now[0].helper && now[0].home, "its plug-in runs here now");
+    r.app->frame().cmds.run("helper.panel");  // (it helps again)
+    r.until(1, nullptr);
+    check(loaded() && !now[0].helper, "the helper is back, and nothing moves by itself");
+    check(r.press("Back to Helper") || r.press("Back to helper"), "one button sends it back");
+    check(r.until(15, [&] { return loaded() && now[0].helper; }), "and it runs there again");
+    r.until(1, nullptr);
+    check(r.top > 0.01f, "and sounds");
+    r.app->arrangement()->togglePlay();
+    if (rest::Sheet* sh = rest::findSheet("helper")) sh->close();
+    S->setToHelper("t1", false);
+    P.set("helper.on", frame::Json(std::string()));
+    P.set("helper.at", frame::Json(std::string()));
+    r.app->arrangement()->sendAgain();
+    check(r.until(15, [&] { return loaded() && !now[0].helper && !now[0].home; }), "and back here by hand");
+    r.app->arrangement()->engine().serveHelp(false, "", {}, err);
   }
   else {  // another computer: without this plug-in
     plugs = out + "/plugs";

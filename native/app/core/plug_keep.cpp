@@ -170,7 +170,9 @@ void AppCore::wirePlugs(bool atStart) {
   song::Song::plugPlace = [this](const std::string& path, const std::string& uid, const std::string& name) { return fPlug->place(path, uid, name); };
   fPlug->onHere = [this](const std::string& file, const std::string& why) {
     const bool together = rest::helperFellBack(*this, file);
-    fUi.notify("plug-helper", std::string(together ? "Native Instruments all run here: one computer at a time (" : "Helper computer: its plug-ins run here (") + why + ")", 2, {}, 10);
+    const bool gone = why.find("lost") != std::string::npos || why.find("does not answer") != std::string::npos;
+    fUi.notify("plug-helper", together ? "Native Instruments all run here: one computer at a time (" + why + ")" : gone ? std::string("Helper computer is gone. Its plug-ins run here") : "Helper computer: its plug-ins run here (" + why + ")",
+               2, {{"Back to Helper", [this] { fUi.dropNote("plug-helper"); rest::helperAgain(*this); }}}, 30);
   };
   fPlug->onTrouble = [this](const std::string& key, const std::string& k, const std::string& why) {
     if (k == "crash") fPlugDown.insert(key); else fPlugDown.erase(key);
@@ -342,6 +344,7 @@ void AppCore::unwirePlugs() {
   song::Song::beforeWrite = nullptr;
   song::Song::plugCopied = nullptr;
   song::Song::plugPlace = nullptr;
+  song::Song::plugAway = nullptr;
   dev::plugLeaves = nullptr;
   dev::setPlugPicText(nullptr);
   if (fPics) fUi.root()->removeChild(fPics);  // before the plug-ins' host it asks

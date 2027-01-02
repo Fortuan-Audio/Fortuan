@@ -20,6 +20,9 @@ std::string helperTongue() {
     return "fortuan-helper 1 " + std::to_string(sizeof(ProcessContext)) + " " + std::to_string(sizeof(NoteEvent)) + " " +
            std::to_string(sizeof(BusLayout)) + " " + std::to_string(sizeof(EditStats)) + " " + std::to_string(sizeof(AutoVal));
 }
+// another first line: who asks only wants to know what the helper can do. Also answered to another version of Fortuan
+const char* const kAskAbout = "fortuan-about 1";
+std::atomic<bool> gHold{false};   // helperHold
 struct NetLine {
     net::Sock s = net::kNone; std::mutex m;
     bool send(uint32_t op, uint32_t id, const std::vector<uint8_t>& body) {
@@ -27,6 +30,7 @@ struct NetLine {
         std::vector<uint8_t> all(sizeof h + body.size());
         std::memcpy(all.data(), &h, sizeof h);
         if (!body.empty()) std::memcpy(all.data() + sizeof h, body.data(), body.size());
+        if (gHold.load(std::memory_order_relaxed)) return true;
         std::lock_guard<std::mutex> g(m);
         return net::sendAll(s, all.data(), all.size());
     }
@@ -40,6 +44,20 @@ void putRaw(Out& o, const void* d, size_t n) { const uint8_t* p = (const uint8_t
 bool getRaw(In& in, void* d, size_t n) { if (in.at + n > in.b.size()) { in.bad = true; return false; } if (n) std::memcpy(d, in.b.data() + in.at, n); in.at += n; return true; }
 
 // ---------------------------------------------------------------- on the main computer
+std::string greeting(const std::string& first) { return first + std::string(96 - std::min<size_t>(first.size(), 96), ' '); }
+// connects, and both sides prove that they know the code. From then on a read waits 5 s at most
+bool greet(NetLine& wire, const std::string& host, int port, const std::string& key, const std::string& first, std::string& why) {
+    wire.s = net::connectTo(host, port, 2000);
+    if (wire.s == net::kNone) { why = "the helper computer does not answer"; return false; }
+    net::limit(wire.s, 5000);
+    const std::string mine = net::nonce(), hello = greeting(first);
+    char theirs[16]; char back[33];
+    if (!net::sendAll(wire.s, hello.data(), 96) || !net::readAll(wire.s, theirs, 16)) { why = "the helper computer does not answer"; return false; }
+    const std::string say = mine + net::proof(key, "app" + std::string(theirs, 16) + mine);
+    if (!net::sendAll(wire.s, say.data(), say.size()) || !net::readAll(wire.s, back, 33) || back[0] != 1) { why = "the helper computer refused: wrong code, or another Fortuan version"; return false; }
+    if (std::string(back + 1, 32) != net::proof(key, "helper" + mine)) { why = "that helper computer does not know the code"; return false; }
+    return true;
+}
 struct Bridge {
     NetLine wire; std::string why;   // why: it never got there
     sys::Line* app = nullptr; std::mutex* appM = nullptr; Door* door = nullptr; sys::Mem* doorMem = nullptr;
@@ -48,16 +66,7 @@ struct Bridge {
 
     void say(uint32_t op, uint32_t id, const std::vector<uint8_t>& body) { std::lock_guard<std::mutex> g(*appM); if (!sendMsg(*app, {(uint32_t)body.size(), op, id}, body, nullptr)) sys::leave(0); }
     bool open(const std::string& host, int port, const std::string& key) {
-        wire.s = net::connectTo(host, port, 2000);
-        if (wire.s == net::kNone) { why = "the helper computer does not answer"; return false; }
-        net::limit(wire.s, 5000);
-        const std::string mine = net::nonce(), tongue = helperTongue();
-        char theirs[16]; char back[33];
-        const std::string hello = tongue + std::string(96 - std::min<size_t>(tongue.size(), 96), ' ');
-        if (!net::sendAll(wire.s, hello.data(), 96) || !net::readAll(wire.s, theirs, 16)) { why = "the helper computer does not answer"; return false; }
-        const std::string say = mine + net::proof(key, "app" + std::string(theirs, 16) + mine);
-        if (!net::sendAll(wire.s, say.data(), say.size()) || !net::readAll(wire.s, back, 33) || back[0] != 1) { why = "the helper computer refused: wrong code, or another Fortuan version"; return false; }
-        if (std::string(back + 1, 32) != net::proof(key, "helper" + mine)) { why = "that helper computer does not know the code"; return false; }
+        if (!greet(wire, host, port, key, helperTongue(), why)) return false;
         net::limit(wire.s, 0);
         std::thread([this] { hear(); }).detach();
         std::thread([this] { blocks(); }).detach();
@@ -131,6 +140,7 @@ struct Bridge {
 struct Server {
     std::mutex m; std::condition_variable cv;
     net::Sock tcp = net::kNone, udp = net::kNone; std::string key; std::map<std::string, std::string> here;   // uid\npath -> path
+    std::string about;   // what it says about itself
     std::set<net::Sock> open; int live = 0; bool on = false;
     std::thread accepts, answers;
 };
@@ -151,13 +161,14 @@ void serveOne(net::Sock s) {
     std::string key; { std::lock_guard<std::mutex> g(S.m); key = S.key; }
     char hello[96], said[48];
     const std::string tongue = helperTongue(), theirs = net::nonce();
-    const std::string want = tongue + std::string(96 - std::min<size_t>(tongue.size(), 96), ' ');
+    const std::string want = greeting(tongue), look = greeting(kAskAbout);
     if (!net::readAll(s, hello, 96) || !net::sendAll(s, theirs.data(), 16) || !net::readAll(s, said, 48)) return;
     const std::string mine(said, 16);
-    const bool known = std::string(said + 16, 32) == net::proof(key, "app" + theirs + mine) && std::string(hello, 96) == want;
+    const bool known = std::string(said + 16, 32) == net::proof(key, "app" + theirs + mine) && (std::string(hello, 96) == want || std::string(hello, 96) == look);
     const std::string back = std::string(1, known ? 1 : 0) + (known ? net::proof(key, "helper" + mine) : std::string(32, 0));
     if (!known) std::this_thread::sleep_for(std::chrono::milliseconds(500));   // guessing the code is slow
     if (!net::sendAll(s, back.data(), back.size()) || !known) return;
+    if (std::string(hello, 96) == look) { Out o; { std::lock_guard<std::mutex> g(S.m); o.s(tongue).s(S.about); } wire.send(opReply, 0, o.b); return; }
     net::limit(s, 0);
 
     // the plug-in's process here, spoken to as the app speaks to its own

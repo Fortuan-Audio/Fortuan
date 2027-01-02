@@ -298,9 +298,37 @@ Value Song::withPlugStates(const Value& v) const {
   return fixDevice(v, "", f);
 }
 
+std::function<bool(const Song&, const std::string&, const std::string&, bool)> Song::plugAway;
+
+bool Song::toHelper(const std::string& track) const { const Value v = fFile.view.get("helper").get(track); return v.isBool() && v.boolean(); }
+
+void Song::setToHelper(const std::string& track, bool on) {
+  if (toHelper(track) == on) return;
+  const Value V = fFile.view.get("helper"), was = V.isObj() ? V : fm::emptyObj();
+  setViewValue("helper", on ? with(was, track.c_str(), Value::boolean(true)) : fm::objWithout(was, fm::key(track)));
+  ++plugEdits;
+}
+
+std::vector<Song::PlugAt> Song::plugList() const {
+  std::vector<PlugAt> out;
+  auto add = [&](const std::string& track, const std::string& id, const Value& d) {
+    const Value p = dev::songPlug(d);
+    if (p.isObj()) out.push_back({track, id, text(p.get("key")), text(p.get("path")), text(p.get("uid")), text(p.get("name"))});
+  };
+  const Value T = value().get("tracks"), M = value().get("mfx");
+  for (size_t i = 0; i < T.size(); ++i) {
+    const Value t = T.at(i), F = t.get("fx");
+    if (i < tracks.size() && tracks[i].frozen) continue;  // it plays its recording
+    add(text(t.get("id")), "inst", t.get("inst"));
+    for (size_t k = 0; k < F.size(); ++k) add(text(t.get("id")), text(F.at(k).get("id")), F.at(k));
+  }
+  for (size_t k = 0; k < M.size(); ++k) add("@master", text(M.at(k).get("id")), M.at(k));
+  return out;
+}
+
 // the engine's scene: each plug-in with its settings and the number of this opened song
 Value Song::plugsInScene(const Value& sc) const {
-  const Fix f = [&](const Value& p, const std::string&) {
+  const Fix f = [&](const Value& p, const std::string& where) {
     const std::string k = text(p.get("key"));
     Value q = with(p, "open", Value::num((double)fOpenNo));
     if (plugPlace) {  // a song from another computer: the same plug-in lies elsewhere here
@@ -310,6 +338,7 @@ Value Song::plugsInScene(const Value& sc) const {
     }
     if (const Value st = fFile.view.get("plugs").get(k).get("st"); st.isStr()) q = with(q, "state", st);
     if (auto it = fPlugFrom.find(k); it != fPlugFrom.end()) q = with(q, "from", Value::str(it->second));
+    if (plugAway && plugAway(*this, text(q.get("path")), text(p.get("uid")), toHelper(where.substr(0, where.find('/'))))) q = with(q, "away", Value::boolean(true));
     return q;
   };
   Value out = sc;
@@ -321,7 +350,7 @@ Value Song::plugsInScene(const Value& sc) const {
     any |= !nodes.back().sameNode(N.at(i));
   }
   if (any) out = with(out, "nodes", fm::makeArr(std::move(nodes)));
-  if (const Value M = sc.get("masterFx"), m = fixList(M, "", f); !m.sameNode(M)) out = with(out, "masterFx", m);
+  if (const Value M = sc.get("masterFx"), m = fixList(M, "@master", f); !m.sameNode(M)) out = with(out, "masterFx", m);
   return out;
 }
 

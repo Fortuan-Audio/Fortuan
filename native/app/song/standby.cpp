@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: the recordings of tracks with plug-ins that lie in the song (docs/native-ui/plugins.md, "Recordings that stand
-// in"). A song opened where a plug-in is missing plays them; on Fortuan OS they also stand by for a plug-in that crashes.
+// in"). A song opened where a plug-in is missing plays them; on Fortuan OS they also stand by for a plug-in that crashes, and
+// everywhere for one that runs on the helper computer.
 //  - the sound: part "standby/<track>.flac" of the file. What it is of: view value "standby" = {track: {sig, g, n, last, sr}}.
 //    It is no part of the undo history, and making one is no edit of the song.
 //  - the app makes them while nothing plays (rest/standby.h), the engine plays them (engine/mix/stand_in.h, "rec" of a node).
@@ -38,7 +39,9 @@ std::string partOf(const std::string& id) {
 std::string plain(const std::string& s) {
   std::string o;
   o.reserve(s.size());
+  const std::string away = ",\"away\":true";  // on the helper computer it sounds the same
   for (size_t i = 0; i < s.size();) {
+    if (s.compare(i, away.size(), away) == 0) { i += away.size(); continue; }
     bool cut = false;
     for (const char* k : {"\"open\":", "\"path\":", "\"maker\":", "\"from\":", "\"key\":"}) {
       const size_t n = std::char_traits<char>::length(k);
@@ -70,6 +73,14 @@ std::vector<Value> Song::standbyPlugs(int ti) const {
 
 bool Song::plugsMissing(int ti) const {
   for (auto& p : standbyPlugs(ti)) if (gone(p)) return true;
+  return false;
+}
+
+bool Song::standsBy(int ti) const {
+  if (standbyAll) return true;
+  if (!plugAway || ti < 0 || ti >= (int)tracks.size()) return false;
+  const bool asked = toHelper(tracks[(size_t)ti].id);
+  for (auto& p : standbyPlugs(ti)) if (plugAway(*this, text(p.get("path")), text(p.get("uid")), asked)) return true;
   return false;
 }
 
@@ -160,7 +171,7 @@ void Song::readStandby() {
   for (uint32_t i = 0; i < V.obj()->size(); ++i) {
     const std::string id = fm::keyText(V.obj()->keyAt(i));
     const int ti = trackIndex(id);
-    if (ti < 0 || fStandWav.count(id) || !(standbyAll || plugsMissing(ti))) continue;
+    if (ti < 0 || fStandWav.count(id) || !(standsBy(ti) || plugsMissing(ti))) continue;
     const std::string bytes = standbyBytes(id);
     if (bytes.empty()) continue;
     Audio a;
@@ -188,7 +199,7 @@ Value Song::standbyInScene(const Value& sc, bool recording) const {
     const Value s = V.get(id);
     const int ti = w == fStandWav.end() ? -1 : trackIndex(id);
     const bool clips = n.get("clips").size() > 0 || n.get("aclips").size() > 0;
-    if (ti >= 0 && s.isObj() && clips && !standbyPlugs(ti).empty() && ((standbyAll && !recording) || plugsMissing(ti))) {
+    if (ti >= 0 && s.isObj() && clips && !standbyPlugs(ti).empty() && ((!recording && standsBy(ti)) || plugsMissing(ti))) {
       const Value F = n.get("fx");
       size_t holds = std::min((size_t)std::max(0.0, s.get("n").num()), F.size());
       const std::string last = text(s.get("last"));

@@ -78,6 +78,7 @@ void installOsc(AppCore& app, Reg& C);    // osc_window.cpp: phones, tablets, li
 void installWorkshop(AppCore& app, Reg& C);  // device_workshop.cpp: build your own instrument, effect or note effect
 void installHelper(AppCore& app, Reg& C);  // helper_window.cpp: a second computer runs heavy plug-ins
 bool helperFellBack(AppCore& app, const std::string& file);  // "path|uid" runs here after all; true: its maker's all come back
+void helperAgain(AppCore& app);  // those that came back here because the helper was gone go there once more
 void installPhone(AppCore& app, Reg& C);  // phone_window.cpp: a phone as a controller, and the mouse that walks over to it
 void installLimiter(AppCore& app, Reg& C);  // limiter_scan.cpp: the whole song in the Limiter's picture, Learn and Fix
 void installMatchTone(AppCore& app);     // match_tone.cpp: the Pro EQ takes over the tone of a song

@@ -32,6 +32,7 @@ namespace {
 thread_local int64_t tlDue = 0; std::atomic<int64_t> gDueAhead{0};
 constexpr int kFrames = 4096, kCh = 2, kNotes = 1024, kAutos = 256;
 constexpr int64_t kHungNs = 3000000000ll;   // a block that is not back by then: the plug-in hangs
+constexpr int64_t kLostNs = 1000000000ll;   // ... or the helper computer is gone: a pulled cable says nothing
 
 struct AutoVal { uint32_t id; double v; };
 // one plug-in's place in shared memory. req: the app has put a block there; ack: the plug-in is done with it
@@ -106,7 +107,7 @@ class Remote;
 void winSaid(uint32_t op, In in);
 // one process, for one maker's plug-ins. The last stand-in that lets go of it ends it
 struct Proc {
-    std::string maker; bool away = false;   // away: its plug-ins run on the helper computer
+    std::string maker; bool away = false, lost = false;   // away: its plug-ins run on the helper computer; lost: that one is gone (written before dead)
     sys::Line line; sys::Kid kid; sys::Mem doorMem; Door* door = nullptr;
     std::atomic<bool> dead{false};
     std::string why;                     // written before dead
@@ -147,9 +148,9 @@ std::string fileOf(const PluginInfo& i) { return i.path + "|" + i.uid; }
 // the helper computer (gRoomM): where it is, its code, and the plug-ins that run there
 HelperUse& gHelp = *new HelperUse;
 bool helped(const std::string& file) { std::lock_guard<std::mutex> g(gRoomM); return !gHelp.host.empty() && gHelp.files.count(file); }
-std::string roomFor(const PluginInfo& i, const std::string& maker) {
+std::string roomFor(const PluginInfo& i, const std::string& maker, int where) {
     const std::string me = fileOf(i), own = "new " + me;
-    if (helped(me)) return "helper " + me;
+    if (where < 0 ? helped(me) : where > 0) return "helper " + me;
     {
         std::lock_guard<std::mutex> g(gRoomM);
         if (gAlone.count(me) || gSplit.count(me)) return "alone " + me;
@@ -180,8 +181,9 @@ struct FarAra {   // the ARA side of a stand-in (FarLink)
 std::mutex& gFarM = *new std::mutex;   // every FarAra, and what a process was told of the song. Held while one comes back after a crash
 class Remote : public PluginInstance {
 public:
+    int where = -1; std::atomic<bool> came{false};   // where: as apartCreate says; came: from the helper, which was lost
     FarAra* ara = nullptr; bool araRoom = false;   // ara: gFarM and cbM
-    std::string room() const { return araRoom ? "ara " + pinfo.path : roomFor(pinfo, maker); }   // one document per plug-in: all its tracks together
+    std::string room() const { return araRoom ? "ara " + pinfo.path : roomFor(pinfo, maker, where); }   // one document per plug-in: all its tracks together
     std::shared_ptr<Line> line; mutable std::mutex lineM;   // the audio thread reads `line` under blockM, where revive changes it, too
     std::shared_ptr<Line> ln() const { std::lock_guard<std::mutex> g(lineM); return line; }
     std::string maker; double sr = 0; int block = 0; bool off = false;
@@ -274,9 +276,18 @@ public:
         return false;
     }
 
-    // Its process ended. The replacement takes over after it accepts the saved settings.
+    bool home() const override { return came.load(); }
+    // Its process ended. The replacement takes over after it accepts the saved settings. One whose helper computer is gone goes on
+    // here at once: asking that one again could take seconds while the song plays
     bool revive(const std::vector<uint8_t>& state, std::string& err) override {
         if (!dead()) return true;
+        const bool there = away();
+        if (!there || !ln()->proc->lost) { if (again(state, err)) return true; if (!there) return false; }
+        const int was = where; where = 0;
+        if (again(state, err)) { came = true; return true; }
+        where = was; return false;
+    }
+    bool again(const std::vector<uint8_t>& state, std::string& err) {
         std::unique_lock<std::mutex> away(gFarM, std::defer_lock); if (araRoom) away.lock();
         PluginInfo same = pinfo;   // (the reader of the old one may still be saying whose doing it was)
         std::shared_ptr<Line> l = lineOf(same, room(), err, nullptr, nullptr); if (!l) return false;
@@ -306,7 +317,7 @@ public:
         const uint32_t was = sh->req.load(std::memory_order_relaxed);
         if (pending && c.offline) for (int i = 0; i < 3000 && sh->ack.load(std::memory_order_acquire) != was && !dead(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));   // an export leaves nothing out
         if (pending) {   // the last block took too long
-            if (sh->ack.load(std::memory_order_acquire) != was) { if ((int64_t)nowNs() - sentAt > kHungNs) proc->end("does not answer");
+            if (sh->ack.load(std::memory_order_acquire) != was) { if ((int64_t)nowNs() - sentAt > (proc->away ? kLostNs : kHungNs)) proc->end("does not answer");
                 for (int k = 0; k < noteCount && nKept < kNotes; k++) if (!notes[k].on || nKept < kNotes / 2) { kept[nKept] = notes[k]; kept[nKept++].offset = 0; }   // or a key would hang: the ends of notes always
                 took = true;
                 return false;
@@ -434,6 +445,8 @@ void Proc::read() {
     kid.ended();
     { bool no = false; stopping.compare_exchange_strong(no, true); }
     why = kid.why(); if (const char* w = stopWhy.load()) why = w;
+    lost = away && (why == "ended by itself" || why == "does not answer");   // the network, not a plug-in: none is counted as one that crashes
+    if (lost) why = "lost the helper computer";
     dead = true;
     { std::lock_guard<std::mutex> g(replyM); } replyCv.notify_all();
     std::lock_guard<std::mutex> g(listM);
@@ -444,8 +457,6 @@ void Proc::read() {
     bool some = false; for (auto& w : waits) some |= in(w.first);
     std::set<std::string> files; for (auto& kv : list) if (kv.second) files.insert(fileOf(kv.second->pinfo));
     const bool sure = some || files.size() < 2;
-    const bool lost = away && why == "ended by itself";   // the network, not a plug-in: none is counted as one that crashes
-    if (lost) why = "lost the helper computer";
     auto mine = [&](uint32_t id) { return !lost && sure && (!some || in(id)); };
     { std::lock_guard<std::mutex> r(gRoomM); for (auto& kv : list) if (!lost && kv.second && (!sure || mine(kv.first))) gSplit.insert(fileOf(kv.second->pinfo)); }
     for (auto& kv : list) if (kv.second) { kv.second->blamed = mine(kv.first); kv.second->event(evCrashed, mine(kv.first)); }
@@ -726,7 +737,25 @@ bool apartOn() {
 void apartSet(bool on) { gOn = on ? 1 : 0; }
 void apartRooms(std::set<std::string> alone, std::set<std::string> proven) { std::lock_guard<std::mutex> g(gRoomM); gAlone = std::move(alone); gProven = std::move(proven); gMixed = true; }
 bool apartHelped(const PluginInfo& info) { return helped(fileOf(info)); }
-void helperUse(const HelperUse& u) { std::lock_guard<std::mutex> g(gRoomM); gHelp = u; gHelp.key = net::tidyKey(u.key); }
+std::atomic<int64_t> gNoHelper{0};   // when the helper did not answer: the song's other plug-ins do not each wait for it again (the main thread waits)
+constexpr int64_t kNoHelperNs = 60000000000ll;
+void helperUse(const HelperUse& u) {
+    std::lock_guard<std::mutex> g(gRoomM);
+    const std::string key = net::tidyKey(u.key);
+    if (u.host != gHelp.host || key != gHelp.key || u.port != gHelp.port || u.again != gHelp.again) gNoHelper = 0;
+    gHelp = u; gHelp.key = key;
+}
+int apartAgain() { std::lock_guard<std::mutex> g(gRoomM); return gHelp.again; }
+std::string helperAbout(const std::string& host, const std::string& key, int port, bool& same, std::string& err) {
+    NetLine wire; same = false;
+    if (!greet(wire, host, port, net::tidyKey(key), kAskAbout, err)) { net::close(wire.s); return ""; }
+    Head h{}; In in; const bool got = wire.read(h, in);
+    net::close(wire.s);
+    const std::string tongue = in.s(), about = in.s();
+    if (!got || in.bad || about.empty()) { err = "the helper computer says nothing about itself"; return ""; }
+    same = tongue == helperTongue(); return about;
+}
+void helperHold(bool on) { gHold = on; }
 std::vector<std::string> helperFind(int port) { return net::findHelpers(port, 400); }
 std::string helperNewKey() { return net::newKey(); }
 void helperStop() {
@@ -745,9 +774,9 @@ void helperStop() {
 #endif
     std::unique_lock<std::mutex> g(S.m); S.cv.wait(g, [&] { return S.live == 0; });
 }
-bool helperServe(int port, const std::string& key, std::map<std::string, std::string> here, std::string& err) {
+bool helperServe(int port, const std::string& key, std::map<std::string, std::string> here, std::string& err, std::string about) {
     Server& S = server();
-    { std::lock_guard<std::mutex> g(S.m); S.here = std::move(here); if (S.on && S.key == net::tidyKey(key)) return true; }
+    { std::lock_guard<std::mutex> g(S.m); S.here = std::move(here); S.about = std::move(about); if (S.on && S.key == net::tidyKey(key)) return true; }
     helperStop();
     const net::Sock tcp = net::openAt(port, false), udp = net::openAt(port, true);
     if (tcp == net::kNone || udp == net::kNone) { net::close(tcp); net::close(udp); err = "port " + std::to_string(port) + " is in use"; return false; }
@@ -816,10 +845,11 @@ std::string apartRan() {
     return s.empty() ? s : s + "]";
 }
 
-std::unique_ptr<PluginInstance> apartCreate(const PluginInfo& info, const std::string& maker, std::string& err, bool ara) {
-    auto r = std::make_unique<Remote>(); r->maker = maker; r->pinfo = info; r->araRoom = ara;
+std::unique_ptr<PluginInstance> apartCreate(const PluginInfo& info, const std::string& maker, std::string& err, bool ara, int where) {
+    auto r = std::make_unique<Remote>(); r->maker = maker; r->where = where; r->pinfo = info; r->araRoom = ara;
+    if (const int64_t no = gNoHelper; where == 1 && no && (int64_t)nowNs() - no < kNoHelperNs) { err = "the helper computer does not answer"; return nullptr; }
     r->line = Remote::lineOf(r->pinfo, r->room(), err, r.get(), &r->bl);
-    if (!r->line) return nullptr;
+    if (!r->line) { if (where == 1 && err.find("helper computer does not answer") != std::string::npos) gNoHelper = (int64_t)nowNs(); return nullptr; }
     r->lat = r->line->sh->latency.load();
     return r;
 }

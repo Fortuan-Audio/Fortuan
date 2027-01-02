@@ -824,10 +824,11 @@ class ThalEngine : public Engine {
   }
   void setPluginsOff(bool off) override { thal::pluginsOff(off); }
   void setPluginsApart(bool on) override { thal::pluginsApart(on); }
-  void setHelper(const std::string& h, const std::string& k, const std::vector<std::string>& f) override { thal::pluginsHelper(h, k, f); }
+  void setHelper(const std::string& h, const std::string& k, const std::vector<std::string>& f, int again) override { thal::pluginsHelper(h, k, f, again); }
+  AskHelper askHelper() const override { return thal::pluginsHelperAbout; }
   std::vector<std::string> findHelpers() override { return thal::pluginsHelpers(); }
   std::string newHelperKey() override { return thal::pluginsHelperKey(); }
-  bool serveHelp(bool on, const std::string& k, const std::map<std::string, std::string>& here, std::string& err) override { return thal::pluginsServe(on, k, here, err); }
+  bool serveHelp(bool on, const std::string& k, const std::map<std::string, std::string>& here, std::string& err, const std::string& about) override { return thal::pluginsServe(on, k, here, err, about); }
   void spareLead(const std::string& host, const std::string& key) override { thal::spareLead(host, key); }
   bool spare(bool on, const std::string& key, const std::vector<std::string>& leaveOut) override { return thal::spareFollow(on, key, leaveOut); }
   std::string spareState() const override {

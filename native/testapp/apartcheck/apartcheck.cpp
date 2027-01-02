@@ -462,17 +462,78 @@ void helper(const PluginInfo& info) {
     helperStop();
     for (int i = 0; i < 400 && !p->dead(); i++) { s.block(*p, kN); rest(2); }
     need(p->dead() && blamed == 0, "the helper switched off: noticed, nobody blamed (" + p->runState().why + ")");
-    plugUiSync([&] { need(!p->revive(quiet, err), "and it says why it does not come back: " + err); p.reset(); });
+    plugUiSync([&] { need(p->revive(quiet, err) && p->home(), "and it goes on here " + err); p.reset(); });
     plugUiSync([&] { p = apartCreate(info, "Trouble", err); });
     need(!p && err.find("does not answer") != std::string::npos, "no helper: " + err);
     need(helperServe(port, key, {}, err), "it helps again " + err);
-    plugUiSync([&] { p = apartCreate(info, "Trouble", err); });
-    need(!p && err.find("not installed") != std::string::npos, "only its own plug-ins are loaded: " + err);
+    std::string errNot; plugUiSync([&] { p = apartCreate(info, "Trouble", errNot); });
+    bool same = false;
+    need(helperAbout("127.0.0.1", low, port, same, err).empty() && err.find("says nothing") != std::string::npos, "asked what it can do, with nothing to say: " + err);
+    need(helperServe(port, key, {}, err, "{\"cores\":8}") && helperAbout("127.0.0.1", low, port, same, err) == "{\"cores\":8}" && same, "it says what it can do " + err);
+    need(helperAbout("127.0.0.1", "WRONGWRONGWR", port, same, err).empty() && err.find("refused") != std::string::npos, "but not without the code");
+    need(!p && errNot.find("not installed") != std::string::npos, "only its own plug-ins are loaded: " + errNot);
     helperUse({"127.0.0.1", "WRONGWRONGWR", port, {file}});
     plugUiSync([&] { p = apartCreate(info, "Trouble", err); });
     need(!p && err.find("refused") != std::string::npos, "a wrong code is refused: " + err);
     helperStop();
     helperUse({});
+    need(apartJson() == "[]", "no process is left");
+}
+// the same through the engine's list of plug-ins: a song goes on when the helper is not there, goes away, or its cable is pulled
+void helperEngine(const PluginInfo& info) {
+    vst3Install(); apartByMaker(); apartSet(true);
+    const std::string key = helperNewKey(), file = info.path + "|" + info.uid; const int port = 4299;
+    std::string err; RenderContext ctx; std::mutex m; std::vector<std::string> said;
+    vst3SetEventOut([&](const std::string& line) { std::lock_guard<std::mutex> g(m); said.push_back(line); });
+    auto heard = [&](const char* k) { std::lock_guard<std::mutex> g(m); for (auto& l : said) if (l.find(std::string("\"k\":\"") + k + "\"") != std::string::npos) return true; return false; };
+    auto forget = [&] { std::lock_guard<std::mutex> g(m); said.clear(); };
+    auto load = [&](const std::string& k, bool away) {
+        JValue spec; parseJson("{\"key\":" + jstr(k) + ",\"path\":" + jstr(info.path) + ",\"uid\":" + jstr(info.uid) + (away ? ",\"away\":true" : "") + ",\"open\":1}", spec, err);
+        return plugHooks().makeFx(spec, ctx, err);
+    };
+    auto plug = [](const std::unique_ptr<Processor>& p) { return p ? (PluginInstance*)p->shared() : nullptr; };
+    auto there = [&](const char* k) { const std::string l = vst3ListJson(); const size_t at = l.find("\"key\":" + jstr(k)); return at != std::string::npos && l.compare(l.find("\"helper\":", at) + 9, 4, "true") == 0; };
+    Sound s(kN);
+    auto sounds = [&](PluginInstance* p) { for (int i = 0; i < 50; i++) { if (s.block(*p, kN)) return true; rest(2); } return false; };
+
+    helperUse({"127.0.0.1", key, port, {file}});
+    auto one = load("one", false);
+    need(one && sounds(plug(one)) && heard("here") && !there("one"), "no helper when the song opens: it runs here " + err);
+    one.reset(); vst3BeginLoad(); vst3Sweep(); forget();
+
+    helperUse({"127.0.0.1", key, port, {}});
+    one = load("one", true);
+    need(one && sounds(plug(one)) && !there("one"), "nobody answers: it runs here " + err);
+    one.reset(); vst3BeginLoad(); vst3Sweep(); forget();
+    need(helperServe(port, key, {{info.uid + "\n" + info.path, info.path}}, err), "it helps " + err);
+    one = load("one", true);
+    need(one && !there("one"), "the song's next plug-in does not wait for it again");
+    one.reset(); vst3BeginLoad(); vst3Sweep(); forget();
+    HelperUse ask{"127.0.0.1", key, port, {}}; ask.again = 7; helperUse(ask);
+    one = load("one", true); auto two = load("two", false);
+    need(one && two && there("one") && !there("two") && sounds(plug(one)) && sounds(plug(two)), "one instance runs there, another of the same plug-in here " + err);
+    vst3SetJson("one", true, 2, .5, ""); rest(50); vst3StateJson("one", true);
+    PluginInstance* p = plug(one);
+    helperStop();
+    for (int i = 0; i < 400 && !p->dead(); i++) { s.block(*p, kN); rest(2); }
+    s.block(*p, kN);
+    need(p->dead() && p->stuck(), "the helper is gone: it is silent and says so, which lets the recording in");
+    int64_t t0 = (int64_t)nowNs(); vst3Revive(); double took = ms(t0);
+    need(!p->dead() && sounds(p) && !there("one") && heard("here") && !heard("gone") && std::fabs(p->getParam(2) - .5) < 1e-4, "it goes on here with its settings, after " + std::to_string((int)took) + " ms");
+    auto same = load("one", true);
+    need(plug(same) == p, "an edit of the song does not send it away again");
+    same.reset(); need(helperServe(port, key, {{info.uid + "\n" + info.path, info.path}}, err), "the helper is back " + err);
+    HelperUse again{"127.0.0.1", key, port, {}}; again.again = 1; helperUse(again);
+    auto back = load("one", true);
+    need(back && there("one") && sounds(plug(back)) && std::fabs(plug(back)->getParam(2) - .5) < 1e-4, "and when asked it runs there again");
+    helperHold(true);   // a pulled cable: nothing comes any more, nobody says goodbye
+    p = plug(back); t0 = (int64_t)nowNs(); bool quiet = false; double first = 0;
+    for (int i = 0; i < 3000 && !p->dead(); i++) { s.block(*p, kN); if (!quiet && p->stuck()) { quiet = true; first = ms(t0); } rest(2); }
+    need(quiet && first < 100 && p->dead() && ms(t0) < 2500, "a pulled cable: noticed after " + std::to_string((int)first) + " ms, given up after " + std::to_string((int)ms(t0)) + " ms");
+    forget(); vst3Revive();
+    need(!p->dead() && sounds(p) && !there("one") && heard("here"), "and it goes on here");
+    helperHold(false); helperStop(); helperUse({});
+    one.reset(); two.reset(); back.reset(); vst3BeginLoad(); vst3Sweep(); vst3SetEventOut({}); apartSet(false);
     need(apartJson() == "[]", "no process is left");
 }
 
@@ -490,7 +551,7 @@ int main(int argc, char** argv) {
         const ScanResult r = formatOf(path)->scanInProcess(path);
         if (!need(r.ok && !r.plugins.empty(), "found " + path + " " + r.error)) return 1;
         const PluginInfo info = r.plugins[0];
-        if (net) helper(info); else if (withAra) ara(info); else if (all) real(self, 100); else if (!time) { lv2StateDepth(); trouble(info, !quick); engineRecovery(info, !bare); early(info, self);   // (last: a file that ended once gets one room for all of its own)
+        if (net) { helper(info); helperEngine(info); } else if (withAra) ara(info); else if (all) real(self, 100); else if (!time) { lv2StateDepth(); trouble(info, !quick); engineRecovery(info, !bare); early(info, self);   // (last: a file that ended once gets one room for all of its own)
             if (!bare) windows(info); } else { timing(info, quick, false); if (sys::kOwnWindows) for (int i = 0; i < 6; i++) timing(info, quick, i % 2, !(i % 2)); }
         std::printf("%s\n", bad ? "NOT OK" : "all good");
         std::fflush(stdout);

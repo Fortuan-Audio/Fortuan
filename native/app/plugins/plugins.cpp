@@ -493,6 +493,8 @@ void PluginHost::loaded(std::function<void(std::vector<Loaded>, std::string)> do
         x.uid = e.get("uid");
         auto* h = e.find("helper");
         x.helper = h && h->boolean();
+        auto* m = e.find("home");
+        x.home = m && m->boolean();
         if (!x.key.empty()) out.push_back(x);
       }
     done(out, "");

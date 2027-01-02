@@ -24,6 +24,7 @@
 #include <string>
 #include <thread>
 
+#include "rest/helper_plan.h"
 #include "rest/one_place.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
@@ -289,6 +290,25 @@ int main(int argc, char** argv) {
     check(rest::onHelper({"q|u"}, {}, list) == std::vector<std::string>{"q|u"}, "another maker moves one plug-in at a time");
     check(rest::onHelper({"massive|u", "q|u"}, {"native instruments"}, list) == std::vector<std::string>{"q|u"}, "one cannot run there: all of theirs run here");
     check(rest::choose({"massive|u", "kontakt|u", "q|u"}, "kontakt|u", false, list) == std::vector<std::string>{"q|u"}, "Here brings all of theirs back");
+  }
+
+  // what a helper says it can do, and which tracks it should take (helper_plan.h)
+  {
+    auto found = [](const char* name, const char* path, const char* version) { plug::Found f; f.name = name; f.path = path; f.uid = name; f.vendor = "FabFilter"; f.version = version; return f; };
+    const plug::Found serum = found("Serum", "/here/Serum.vst3", "1.35"), q = found("Pro-Q", "/here/q.clap", "4.0"), l = found("Pro-L", "/here/l.vst3", "2.0");
+    const std::string text = rest::abilitiesText("1.883", "win-x64", 16, {found("Serum", "C:\\secret\\Serum.vst3", "1.36"), found("Pro-Q", "C:\\q.vst3", "4.0"), l});
+    check(text.find("secret") == std::string::npos, "a helper never tells where its files lie");
+    const rest::Abilities h = rest::readAbilities(text, true);
+    check(h.ok && h.same && h.cores == 16 && h.version == "1.883" && rest::systemName(h.platform) == "Windows" && h.plugins.size() == 3, "what it says is read back");
+    const auto miss = rest::lacks({serum, q, l, q}, h);
+    check(miss.size() == 2 && miss[0].name == "Serum" && miss[0].there == "1.36" && miss[1].name == "Pro-Q" && miss[1].there.empty(), "another version and another format are named, each once");
+    for (const char* bad : {"", "[]", "{", "{\"v\":0}", "{\"v\":\"x\",\"plugins\":5}"}) check(!rest::readAbilities(bad, true).ok, std::string("nonsense is no answer: ") + bad);
+    auto track = [](const char* id, std::vector<plug::Found> p, double pct) { rest::HelperTrack t; t.id = id; t.plugs = std::move(p); t.pct = pct; return t; };
+    std::vector<rest::HelperTrack> T = {track("light", {l}, 3), track("heavy", {l}, 20), track("heaviest", {serum, l}, 60), track("lacks", {l, q}, 70), track("hand", {l}, 90), track("unknown", {l}, -1)};
+    T[4].byHand = true;
+    check(rest::worthSending(T, h) == std::vector<std::string>{"heaviest", "heavy"}, "the heavy ones go, the heaviest first; played by hand, lacking and unmeasured ones stay");
+    check(rest::worthSending(T, rest::readAbilities(text, false)).empty(), "to another version of Fortuan nothing goes");
+    check(rest::fullCode("ABCD-2345-EFGH") && !rest::fullCode("ABCD-2345"), "a code has twelve signs");
   }
 
   // the helper computer's window stands on the same kind of sheet
