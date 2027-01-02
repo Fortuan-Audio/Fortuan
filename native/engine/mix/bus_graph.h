@@ -1098,6 +1098,11 @@ struct BusGraph {
     std::vector<double> tmW, tmB, tmT;
     // the rendering thread's tempo for the block at pos: the song's bpm there and the beat0 that puts pos on the song's beat
     void songAt(long pos) { ctx.currentFrame = (double)std::max(0L, pos); tempoHere((size_t)std::max(0L, pos)); }   // Live with parts: a quantum may start a little before the song does
+    RenderContext::ClockScope renderAt(long pos, const PerformedClock* pads = nullptr, int64_t renderNs = 0) {
+        RenderContext::rolling() = !liveOnly;
+        songAt(pos);
+        return RenderContext::ClockScope(ctx, liveOnly && pads && pads->rolling ? pads : nullptr, renderNs);
+    }
     void tempoHere(size_t pos) {
         RenderContext::bars() = &bars;
         if (tmW.empty()) { ctx.tempoOff(); return; }
@@ -1568,14 +1573,14 @@ public:
         poolW.assign((size_t)(NodePool::MAXT - 1) * 8 * (size_t)quantum, 0.f);
     }
     std::vector<float> poolW;                // the pool threads' own scratch, eight blocks each
-    struct PoolJob { BusGraph* g; size_t pos; bool meter; const float* in; };
+    struct PoolJob { BusGraph* g; size_t pos; bool meter; const float* in; int64_t ns; };
     static void poolRun(void* c, int ni, int worker) {
         const PoolJob& j = *(const PoolJob*)c; BusGraph& g = *j.g; const size_t Q = (size_t)g.quantum;
         AL_RT_SCOPE_IF(!j.meter);   // an export (meter) is in no hurry
         float* w[8];
         if (worker == 0) { float* own[8] = {g.pL.data(), g.pR.data(), g.ptL.data(), g.ptR.data(), g.pvL.data(), g.pvR.data(), g.psL.data(), g.psR.data()}; std::copy(own, own + 8, w); }
         else for (size_t k = 0; k < 8; k++) w[k] = g.poolW.data() + ((size_t)(worker - 1) * 8 + k) * Q;
-        RenderContext::rolling() = !g.liveOnly; g.songAt((long)j.pos);   // this thread's clock
+        const auto clock = g.renderAt((long)j.pos, nullptr, j.ns);
         g.timedNode(ni, j.pos, w, j.in, j.meter);
     }
     void liveNode(int ni, size_t pos, float* const* w, const float* const* srcL, const float* const* srcR, const float* monIn) {
@@ -2756,16 +2761,17 @@ public:
     // one quantum (quantum frames) at the absolute frame pos, into outL/outR (task NB: the live engine calls this
     // at any position; render() below calls it from 0, giving exactly the same bits as before)
     // pool (an export): the nodes on up to `threads` threads, the same bits
-    void renderQuantum(size_t pos, float* outL, float* outR, NodePool* pool = nullptr, int threads = 1) {
+    void renderQuantum(size_t pos, float* outL, float* outR, NodePool* pool = nullptr, int threads = 1,
+                       const PerformedClock* pads = nullptr) {
         const int Q = quantum;
         magnet::EffectHarmony effects(this, pos, effectHarmonyAt);
         if (poolFits(pool, threads)) {
-            PoolJob j{this, pos, true, monIn}; pool->run(jobs, unheard.empty() ? nullptr : unheard.data(), poolRun, &j, threads);
-            RenderContext::rolling() = !liveOnly; songAt((long)pos);
+            PoolJob j{this, pos, true, monIn, PerformedClock::nowNs()}; pool->run(jobs, unheard.empty() ? nullptr : unheard.data(), poolRun, &j, threads);
+            const auto clock = renderAt((long)pos, nullptr, j.ns);
             mixMaster(Q, ownL.data(), ownR.data(), outL, outR); return;
         }
         float* w[8] = {wL.data(), wR.data(), wtL.data(), wtR.data(), wvL.data(), wvR.data(), wsL.data(), wsR.data()};
-        RenderContext::rolling() = !liveOnly; songAt((long)pos);   // task NB tempo
+        const auto clock = renderAt((long)pos, pads);
         if (!unheard.empty()) { for (int ni : topo) if (!unheard[(size_t)ni]) timedNode(ni, pos, w, monIn, true); }
         else if (pool) for (int ni : topo) timedNode(ni, pos, w, monIn, true); else   // still measured: it may get dearer
         for (int ni : topo) liveNode(ni, pos, w, ownL.data(), ownR.data(), monIn);
@@ -2897,18 +2903,19 @@ public:
     // the playback path's quantum: its nodes only (live[i] == 0), each into its own oL/oR (no meters: the live path sums
     // them when it plays them, so the meters stay in time with the sound)
     void renderPlayback(size_t pos, const uint8_t* live, NodePool* pool = nullptr, int threads = 1) {
-        if (poolFits(pool, threads)) { PoolJob j{this, pos, false, nullptr}; pool->run(jobs, live, poolRun, &j, threads); return; }
+        if (poolFits(pool, threads)) { PoolJob j{this, pos, false, nullptr, PerformedClock::nowNs()}; pool->run(jobs, live, poolRun, &j, threads); return; }
         magnet::EffectHarmony effects(this, pos, effectHarmonyAt);
         float* w[8] = {pL.data(), pR.data(), ptL.data(), ptR.data(), pvL.data(), pvR.data(), psL.data(), psR.data()};
-        RenderContext::rolling() = !liveOnly; songAt((long)pos);   // task NB tempo
+        const auto clock = renderAt((long)pos);
         for (int ni : topo) if (!live[ni]) timedNode(ni, pos, w, nullptr, false);
     }
     // the live path's quantum: srcL/srcR already point at the queue for playback nodes and at oL/oR for live ones
-    void renderLive(size_t pos, const uint8_t* live, const float* const* srcL, const float* const* srcR, float* outL, float* outR) {
+    void renderLive(size_t pos, const uint8_t* live, const float* const* srcL, const float* const* srcR,
+                    float* outL, float* outR, const PerformedClock* pads = nullptr) {
         const int Q = quantum;
         magnet::EffectHarmony effects(this, pos, effectHarmonyAt);
         float* w[8] = {wL.data(), wR.data(), wtL.data(), wtR.data(), wvL.data(), wvR.data(), wsL.data(), wsR.data()};
-        RenderContext::rolling() = !liveOnly; songAt((long)pos);   // task NB tempo
+        const auto clock = renderAt((long)pos, pads);
         for (int ni : topo) {
             if (live[ni]) liveNode(ni, pos, w, srcL, srcR, monIn);
             else meterAdd(nodes[ni], srcL[ni], srcR[ni], Q);

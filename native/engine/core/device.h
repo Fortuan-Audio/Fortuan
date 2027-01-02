@@ -31,6 +31,7 @@
 #include "params.h"
 #include "apprandom.h"
 #include "effect_harmony.h"
+#include "../../common/performed_clock.h"
 #if defined(__x86_64__) || defined(_M_X64)
 #include <xmmintrin.h>
 #endif
@@ -109,6 +110,54 @@ struct RenderContext {
     void tempoOff() { bpm.off(); beat0.off(); }
     // this thread renders a song with a tempo map now (bpm and beat0 are the song's own at this block)
     bool tempoMapped() const { return bpm.on(); }
+    // Transport state stays available to devices that play project material (such as ARA).
+    // Tempo-synced effects can use the clock of the current render even while the transport stands.
+    struct ClockScope;
+    static const ClockScope*& clockScope() {
+        static thread_local const ClockScope* c = nullptr;
+        return c;
+    }
+    static bool performedRolling() {
+        const auto* scope = clockScope();
+        return scope ? scope->clock.rolling : rolling();
+    }
+    static const PerformedClock* padClock() {
+        const auto* scope = clockScope();
+        return scope && scope->pads ? &scope->clock : nullptr;
+    }
+    static const Bars* performedBars() { return padClock() ? nullptr : bars(); }
+    double beatAtCurrentFrame() const { return beat0 + currentFrame * ((double)bpm / 60 / sampleRate); }
+    struct ProjectTempo { double bpm, beat0; bool mapped; };
+    ProjectTempo projectTempo() const {
+        const auto* scope = clockScope();
+        if (scope && scope->pads && scope->ctx.bpm.me() == bpm.me()) return scope->project;
+        return {bpm, beat0, tempoMapped()};
+    }
+    struct ClockScope {
+        const PerformedClock clock;
+        RenderContext& ctx;
+        const ClockScope* previous = clockScope();
+        const bool pads;
+        const ProjectTempo project;
+
+        ClockScope(RenderContext& ctx, const PerformedClock* padClock, int64_t renderNs = 0)
+            : clock(padClock ? *padClock : PerformedClock{
+                  ctx.beatAtCurrentFrame(),
+                  ctx.bpm, renderNs ? renderNs : PerformedClock::nowNs(), rolling()}),
+              ctx(ctx), pads(padClock != nullptr), project{ctx.bpm, ctx.beat0, ctx.tempoMapped()} {
+            clockScope() = this;
+            if (pads) ctx.tempoHere(clock.bpm, clock.beat - ctx.currentFrame * (clock.bpm / 60 / ctx.sampleRate));
+        }
+        ~ClockScope() {
+            if (pads) {
+                if (project.mapped) ctx.tempoHere(project.bpm, project.beat0);
+                else ctx.tempoOff();
+            }
+            clockScope() = previous;
+        }
+        ClockScope(const ClockScope&) = delete;
+        ClockScope& operator=(const ClockScope&) = delete;
+    };
     // The app's RND() (apprandom.h): seeded as the app seeds it for an export or a test, so the devices that draw
     // random numbers when they are made (the Space reverb's impulse, task NB-N3i) draw the same ones in the same
     // order. Null: each such device uses a generator of its own (Math.random's role: any numbers).

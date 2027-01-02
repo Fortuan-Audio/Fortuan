@@ -235,6 +235,7 @@ class ThalEngine : public Engine {
       std::shared_ptr<perform::Deck> d;
       bool active() const override { return d->active(); }
       bool wanted() const override { return d->shown(); }
+      al::PerformedClock beginBlock(double rate, int64_t ns) override { return d->beginBlock(rate, ns); }
       void mix(float* l, float* r, int frames, double rate, int64_t ns) override { d->mix(l, r, frames, rate, ns); }
       Played played() const override { Played p; p.hits = d->played(p.vel, p.high); return p; }
     };

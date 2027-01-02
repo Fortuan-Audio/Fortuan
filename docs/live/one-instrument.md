@@ -26,6 +26,8 @@ The engine gets a "performed clock" (beat, bpm, steady-clock time, rolling), wri
 when it rolls, else Shapeshift). `RenderContext` reads it, so tempo-synced effects and "Sing it once" follow the player. With
 Shapeshift off, renders are sample for sample as before.
 
+Built on 2 Jan 2027, see `docs/live/one-clock.md`. "Sing it once" stays with the song on purpose.
+
 **J3. One way to the speakers** (ChatGPT Sol medium).
 The pads' sound goes into the mix before the meters, as a source that can take the song's master effects, is metered, and is in
 what is kept and bounced live. Keep it a setting ("Pads through the mix", on) and add no delay: look-ahead on the master is

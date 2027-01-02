@@ -8,6 +8,7 @@
 // delay compensation already reads (inst->latency(), maxAddedLatency()).
 // The instances live in a cache keyed by the page's key, so loading the project again keeps them (see plug_hooks.h).
 #include "plug_helpers.h"
+#include "process_clock.h"
 #include "vst3_nodes.h"
 #include "plug_hooks.h"
 #include "fingers.h"
@@ -278,14 +279,6 @@ long long plugParamId(const std::string& k) {
     return id <= 0xFFFFFFFFll ? id : -1;
 }
 
-// the time signature and the bar around the block, and the loop the song goes round
-static void barsOf(ProcessContext& c) {
-    const Bars* b = RenderContext::bars(); if (!b) return;
-    const Bars::At at = b->at(c.playing ? c.beat : 0); c.sigN = at.n; c.sigD = at.d;
-    if (!c.playing) return;
-    c.barBeat = at.start; c.barNo = at.bar; c.loopA = b->loopA.load(std::memory_order_relaxed); c.loopB = b->loopB.load(std::memory_order_relaxed);
-}
-
 // a plug-in that was left out of a block, or is back: no click where the sound changes over
 struct Seam {
     float l = 0, r = 0; bool ok = true;
@@ -373,7 +366,7 @@ protected:
         c.playing = RenderContext::rolling() && song_;   // where the song is: a plug-in's own arpeggiator or synced LFO sits on its bars
         c.samplePos = c.playing ? at_ : pos_;
         if (c.playing) c.beat = beat0_ + (double)at_ * bpm_ / 60 / sr_;
-        barsOf(c);
+        plugBars(c);
         NodeFloatState fs;
         const bool heard = p_->process(nullptr, 0, out, 2, n, notes_.data(), (int)notes_.size(), c), ok = heard && plugSane(out, 2, n);
         if (!ok) { std::memset(L, 0, sizeof(float) * n); std::memset(R, 0, sizeof(float) * n); }
@@ -450,13 +443,9 @@ public:
         const float* in[2] = {L, monoIn ? L : R};
         float* out[2] = {oL, oR};
         ProcessContext c; c.sampleRate = sr; c.samplePos = pos_; c.offline = npsg::quiet();
-        if (const double b = double(ctx_.bpm); b > 1) c.tempo = b;   // the song's own tempo at this block
-        c.playing = RenderContext::rolling();
-        if (c.playing) { const double f = ctx_.currentFrame; c.samplePos = (int64_t)std::llround(f); c.beat = double(ctx_.beat0) + f * c.tempo / 60 / sr; }
-        barsOf(c);
+        plugEffectClock(c, ctx_, link_ != nullptr);
         if (link_) {   // task ARA stage 2: the plug-in plays the song's clips: it needs the song's frame and whether it plays
             if (!link_->enter()) { std::memset(oL, 0, sizeof(float) * n); std::memset(oR, 0, sizeof(float) * n); pos_ += n; return; }
-            c.samplePos = (int64_t)std::llround((double)RenderContext::ThreadFrame());
         }
         NodeFloatState fs;
         const bool ok = p_->process(in, 2, out, 2, n, nullptr, 0, c) && plugSane(out, 2, n);

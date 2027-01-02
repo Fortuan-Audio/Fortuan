@@ -255,7 +255,7 @@ struct Ceiba : Processor {
         const double dryTo = 1 - std::cos(mix * .5 * dsp::kPi), wetTo = std::sin(mix * .5 * dsp::kPi), soft = 1 - std::exp(-1 / (.012 * sr));
         if (dryAt < 0) { dryAt = dryTo; mixAt = wetTo; outAt = out; }
         const double bps = (double(ctx.bpm) > 1 ? double(ctx.bpm) : 120) / (60 * sr), beat = double(ctx.beat0) + (winStart + winOff) * bps;
-        const bool rolling = RenderContext::rolling(); const float* r_ = R ? R : L;
+        const bool rolling = RenderContext::performedRolling(); const float* r_ = R ? R : L;
         for (int i = 0; i < n;) {
             if (pos == 0) step(beat + i * bps, rolling);
             const int m = std::min(n - i, kStep - pos); const double bg = (busTo - busG) / (kStep - pos);
