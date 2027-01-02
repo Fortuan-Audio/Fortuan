@@ -20,8 +20,9 @@ struct Eng {
     // task NB-R2, the hand-shake that replaces the 30 ms sleep (review C1): the device's thread marks itself inside render
     std::atomic<int> inRender{0};
     int gapAt = -1;                                                  // the block being rendered is silent from this frame on: the queue ran dry (parts/shield.inc)
-    // task SM: while a reload swaps the graph (a few hundred microseconds), a callback that finds the project off waits for it
-    // (inSpin: it touches no graph meanwhile, so quiesce() need not wait for it) instead of playing a gap of silence
+    // task SM: a reload swaps the graph between two blocks (swapMoment, parts/twobuf.inc). stGaps: blocks that came during a swap, which
+    // the shield filled. On the pretend card of the checks such a block waits (stWaits; inSpin: it touches no graph, so quiesce() goes on)
+    double swapNs = 0;   // how long the last swaps took; the command thread
     std::atomic<bool> stSwap{false}; std::atomic<int> inSpin{0}; std::atomic<uint64_t> stWaits{0}, stGaps{0};
     Wav file; std::atomic<size_t> filePos{0};
     Ring ring;
@@ -115,7 +116,7 @@ struct Eng {
     std::atomic<bool> latRun{false}; std::thread latThread;
     std::atomic<uint64_t> devLatSeq{0}, devLatDone{0}, devLatRuns{0};   // task NB 0.91: a source's device latency changed (the audio threads count it)
     // task NB, export (the 'bounce' command): one at a time, on its own thread
-    std::atomic<bool> bouncing{false}, bounceCancel{false}, bounceBg{false}, bounceShares{false}; std::atomic<int64_t> liveLastNs{-4000000000LL};   // task W1-E: a render that steps aside; the last live key; bounceShares = it may use a plug-in the song uses
+    std::atomic<bool> bouncing{false}, bounceCancel{false}, bounceBg{false}, bounceShares{false}, bounceAlone{false}; std::atomic<int64_t> liveLastNs{-4000000000LL};   // task W1-E: a render that steps aside; the last live key; bounceShares = it may use a plug-in the song uses
     std::thread bounceThread; std::atomic<uint64_t> bounces{0};
     // task NB, recording (alengine 0.12): the input's thread writes into inRing (frames of inCh samples, single producer)
     // and says where a take starts or ends through recEv (both read by the writer thread, which writes the WAV files).
@@ -271,8 +272,10 @@ struct Eng {
     std::atomic<uint64_t> tbReturns{0}, tbRetStops{0}, tbRetRenders{0};
     // task HVO (14 Dec 2026, bench B1 Heavy: overloads from 'Add a track and delete it' until Stop): a reload while playing left the
     // device's thread rendering every node alone (state 1) until the next Play or jump. The command thread now asks for the playback
-    // path again (tbRearm); the device's thread arms it at the frame it stands on (no seek, so nothing is cut) and waits for the first
-    // slots in that one callback (tbPrimeSpin, at most 3 ms) instead of playing a gap.
+    // path again (tbRearm); the sound thread arms it at the end of a block, for the frame the next one begins with (hvoAgain: no seek,
+    // nothing cut, and since 2 Jan 2027 no wait). tbGoing: the song sounded when it was armed. tbArmMissed: its first slots came too late.
+    // tbPrimeSpin: a start inside another DAW waits for them (at most 3 ms or 0.7 of the block), tbArmWaits counts.
+    bool tbGoing = false, tbArmMissed = false; std::atomic<uint64_t> tbArmWaits{0};
     std::atomic<bool> tbRearm{false}; bool tbPrimeSpin = false; std::atomic<uint64_t> tbRearms{0}, tbRearmGaps{0};
     // task OVS (14 Dec 2026, bench B1 on Ilja's Intel MacBook: +308 overloads after Stop, then 'gave-up'): while the transport stands,
     // the device's thread renders only the nodes that can sound (ovsWant -> liveClosure -> ovsMask); the rest read silence (ovsZero).

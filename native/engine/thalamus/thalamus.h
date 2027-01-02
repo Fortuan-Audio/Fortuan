@@ -110,6 +110,13 @@ int recordedPitch(uint64_t attack); // before note effects; -1 pending, -2 sound
 // Local preference for attacks from this input. 0 removes the preference.
 void magnetStrength(const std::string& trackId, uint32_t player, int strength);
 bool hasTrack(const std::string& trackId);   // the scene that plays has it
+// A spare computer that takes over (parts/twin.inc, docs/native-ui/spare.md). Lead: send the song, Play, Stop, dials and played notes to
+// the one at host ("" = off). Follow: play them a hair behind, silent until the leader's sound stops; leaveOut: plug-in files not to load
+// (a licence for one computer at a time). port 0 = 4214. false: the port is taken. Both: the same 12-letter code as the helper computer's.
+void spareLead(const std::string& host, const std::string& key, int port = 0);
+bool spareFollow(bool on, const std::string& key, const std::vector<std::string>& leaveOut = {}, int port = 0);
+struct SpareNow { int role = 0; bool joined = false, armed = false, took = false, badRate = false; uint64_t late = 0, slips = 0; };   // role: 0 off, 1 leads, 2 follows
+SpareNow spareNow();
 bool pingLine(const std::string& line);  // any thread, never waits on a command: answers a {"cmd":"ping"} line; false if not one
 void shutdown();            // every engine thread ends, the device closes, every line said so far reaches the sink
 int selftest();             // the checks that need no sound card; says its line; 0 = all passed
@@ -158,6 +165,30 @@ int setValues(const std::vector<al::JValue>& list, uint64_t stamp, uint32_t song
 void setBase(const al::JValue& e, uint64_t stamp, uint32_t song, bool places = true);   // the 'autobase' command: the hand on a knob that modulators move
 std::string setAuto(const std::string& list, uint64_t upto);   // the 'auto' command's list; upto: the newest value from the hand that is in it
 
+// What sounds while the song plays, as plain calls (Ilja, 31 Dec 2026: no text between the app and its own engine for anything that makes
+// sound). The lines "clips", "click", "cin", "difference", "twobuf" (live) and "played" run the same code; the lines are for the checks.
+// A track's new clips while it plays (parts/clips_live.inc): node has "clips" and "aclips" as in a scene; atBeat: from there on, < 0 = at
+// once. The body of the answer: "reload":true = it cannot be swapped, send the whole scene.
+std::string launch(const std::string& track, const al::JValue& node, double atBeat);
+// The metronome (mix/pw_click.h). sound: mono at the output's rate, for the levels 2 (accent), 1, 3 and 4; at: the beats, rising, and the
+// level of each. None in at = no click. countIn: at is seconds before the song begins, in any order; for the next play() with inMs.
+struct Clicks { std::vector<float> sound[4]; std::vector<double> at; std::vector<uint8_t> level; double gain = 0.5; };
+bool click(Clicks c);
+bool countIn(Clicks c);
+// Hear only what an effect changes (parts/difference.inc): track or "@master", the effect by its place and its id. false: no such effect
+bool difference(const std::string& track, int at, const std::string& fx, bool on);
+// Tracks that may be played and those about to be (armed): rendered as late as possible (parts/twobuf.inc). lowWay: reduced latency;
+// slowMs: their effects with a longer delay are skipped, 0 = none
+void liveTracks(const std::vector<std::string>& ids, const std::vector<std::string>& armed, bool lowWay, double slowMs = 0);
+// These wait for nothing, from any thread, also while a song is loading: the metronome's level; the listening stage (np_listen.h; mode
+// stereo, mono, side, sub or small; trim in dB, 0 = none; ceil in dB when hasCeil); the output's own level, 0..1, gliding there in sec from
+// `from` (< 0: from where it is); the test tone (sine, sweep, pink, white, lr). false: a value out of range, nothing changed.
+bool clickGain(double gain);
+struct Listening { std::string mode = "stereo"; bool mono = false, swap = false, dim = false, dc = false; int balance = 0; double ceil = 0, trim = 0; bool hasCeil = false; };
+bool listen(const Listening& l);
+bool outLevel(double level, double sec, double from = -1);
+bool testTone(bool on, const std::string& type, double hz, double db);
+
 // task NGP2: a one-shot sound outside the song (the Sample browser's preview, the spectral editor's Hear): mono when R is
 // empty, at its own rate (the engine resamples), mixed past every meter whether the song plays or not; up to 8 at once.
 // Returns the sound's id (0 = refused). Any thread; never waits on the command lock (the hand-over is lock-free).
@@ -187,6 +218,11 @@ struct LiveSource {
 };
 void liveSource(std::shared_ptr<LiveSource> s);
 bool previewPlaying();       // also lets go of the samples of finished previews
+// The output guard (mix/out_guard.h): 0 = all is well, 1 a blast, 2 a runaway howl, 3 the output stuck to one side.
+// While not 0 the sound card gets silence, until guardRelease() or the next play().
+int guardState();
+void guardSet(bool on);
+void guardRelease();
 // The Stage's test sound (mix/sp_test.h, docs/stage-space.md): one of the room's own sounds (dsp/al_stage_test.h: testSounds)
 // stands in the room at x, y, z (metres from the listener's ears: right, front, up) or goes round the listener, with a room
 // of its own, so it sounds whether the song's Space is on or the song plays, past every meter and never in an export.

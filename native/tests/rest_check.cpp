@@ -17,7 +17,13 @@ static void check(bool ok, const std::string& what, const std::string& more = ""
 }
 static const int SR = 48000;
 static std::string scenePath;
+// A played note sounds a fixed moment after it was played (steady timing, clips_live.inc), and the blocks here come faster than real
+// time: so the engine gets this clock, and a key the time it has there.
+static double CLOCK = 0;
+static void playedNow() { for (uint64_t r = E.lvR.load(), w = E.lvW.load(); r < w; r++) E.liveQ[r % Eng::LIVEN].ns = (int64_t)(CLOCK + .5e9 / SR); }   // (half a sample: never on the line between two)
 static void block(int n, std::vector<float>* out = nullptr) {
+    if (!CLOCK) CLOCK = (double)steadyNs();
+    playedNow(); CLOCK += n * 1e9 / SR; tlBlockNs = (int64_t)CLOCK;
     static std::vector<float> L(8192), R(8192); float* o[2] = {L.data(), R.data()};
     render(nullptr, o, 2, n);
     if (out) for (int i = 0; i < n; i++) { out->push_back(L[i]); out->push_back(R[i]); }

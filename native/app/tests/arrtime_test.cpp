@@ -135,6 +135,7 @@ void magnetTrackChecks(AppCore& app, const std::string& out) {
     return nullptr;
   };
   if (auto* dial = strengthDial(dock)) {
+    check(dial->parent() && dial->parent()->card > 0, "Key Magnet's row is a card: the tracks do not show through its controls");
     const auto steps = s.history().undoSteps().size();
     const auto value = [&] { return s.trackValue(keys).get("kmag").get("strength").str(); };
     dial->pointer({PointerEvent::Down, 0, 0, 0, 1}, {0, -5});

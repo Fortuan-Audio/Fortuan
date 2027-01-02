@@ -16,6 +16,7 @@
 #include "devices/song_link.h"
 #include "frame/frame.h"
 #include "rest/analysis.h"
+#include "rest/foresight.h"
 #include "rest/mixstore.h"
 #include "rest/mixwin.h"
 #include "rest/rest.h"
@@ -159,7 +160,20 @@ class MixSheet : public Sheet {
 
 std::vector<Finding> mixFindings(AppCore& app) {
   auto s = MixStore::of(app).latest();
-  return s && songOf(app) ? findAll(*s, trackInfos(app), clipped(app)) : std::vector<Finding>();
+  if (!s || !songOf(app)) return {};
+  auto all = findAll(*s, trackInfos(app), clipped(app));
+  if (app.foresight())
+    for (auto& h : app.foresight()->heavy()) {
+      Finding f;
+      f.kind = "load";
+      f.title = "Bar " + songOf(app)->sigs.bar(h.beat) + " is heavy for this computer";
+      f.detail = "About " + std::to_string((int)std::lround(h.v)) + "% of processor when played. A frozen track or a larger buffer helps.";
+      f.beat = h.beat;
+      f.tracks = {""};
+      f.weight = h.v;
+      all.insert(all.begin(), f);
+    }
+  return all;
 }
 
 void showFinding(AppCore& app, const Finding& f) {

@@ -24,16 +24,19 @@ static std::string playAt(double beat, double inMs) {
     // a measurement of the song may share a plug-in and is waited for; a picture of a clip has none, is only told to stop, and play starts at once
     if (E.bounceShares.load()) bounceYield();
     if (exportInWay()) return "\"ok\":false,\"exporting\":true,\"error\":\"exporting\"";   // task NB, export
+    NPG.release();   // the output guard lets go with a new Play (it mutes again if the fault is still there)
     paceBeforePlay();   // never at another speed than the tempo (parts/pace.inc)
     E.outPub = -1; E.stopReq = false; E.modQ = 0;   // task SLF: Free modulators start again
     { const long long wf = (long long)std::llround(inMs * E.rate.load() / 1000.0); NPC.play(wf, E.rate.load()); E.waitFrames = wf; }   // task NP 29: the count-in set first, then the head start
     E.seekReq = (long long)std::llround(beat * framesPerBeat());   // last: the device's thread, which may take it at once, sets the wait itself when it follows Ableton Link
     E.playing = true;
+    twinSayPlay(beat, inMs);
     if (E.source.load() != 4) { stopSocket(); quiesce(); E.source = 4; }
     if (E.devGone.load()) standIn();
     return "\"ok\":true,\"beat\":" + jnum(beat);
 }
 static void stopNow(bool hush) {   // task VKS: hush ends every sound now
+    twinSayStop(hush);
     if (E.devGone.load() && E.playing.load() && !E.standing.load()) {   // the device is unplugged: its thread never runs the fade, so the transport stops here
         const int was = E.source.load(); quiesce(); E.playing = false; E.stopReq = false; E.fade = 0; E.source = was; E.outPub = -1;
         return;
@@ -42,6 +45,7 @@ static void stopNow(bool hush) {   // task VKS: hush ends every sound now
 }
 // beats; a < b when on (the command checks its numbers first)
 static void loopSet(bool on, double a, double b) {
+    twinSayLoop(on, a, b);
     const double fpb = framesPerBeat();
     if (on) { E.loopB = -1; E.loopA = std::llround(a * fpb); E.loopB = std::llround(b * fpb); } else { E.loopA = -1; E.loopB = -1; }
 }
@@ -108,7 +112,7 @@ static void startEngine() {
                 const uint64_t sq = devLatNow();
                 if (sq != E.devLatDone.load() && sq == devSeen && !exporting() && E.source.load() == 4) {
                     const int was = E.source.load();
-                    stDrain(); E.stSwap = true; quiesce(); stDrained();   // as a reload (task SM): the frames rendered ahead play out, a callback in here waits: no gap
+                    stDrain(); swapMoment(); E.stSwap = true; quiesce(); stDrained();   // as a reload (task SM): the frames rendered ahead play out, then between two blocks
                     const int ch = E.graph->relatency();
                     E.graphLead = (double)E.graph->sourceDelay();
                     if (E.tbOn.load()) { tbAlloc(); memStays(); tbResolveDecl(); E.tbRearm = E.playing.load() && E.tbK > 0; }   // the playback path runs ahead again from the next callback (task HVO)
@@ -132,6 +136,17 @@ static void startEngine() {
 #endif
         }
     });
+}
+static int lowSlowOf(double ms) { return (int)std::lround(std::max(0.0, std::min(1000.0, ms)) * 10); }   // ms; 0: effects are never skipped
+// the tracks that may be played, as JSON lists of ids: from a line or from thal::liveTracks
+static int liveDeclare(const std::string& ids) {
+    { std::lock_guard<std::mutex> l(E.tbDeclM); E.tbDeclIds = ids.empty() ? "[]" : ids; }
+    const int n = tbResolveDecl(); frzDeclared(); return n;
+}
+static int playedDeclare(const std::string* ids, const std::string* now) {   // null: as they are
+    { std::lock_guard<std::mutex> l(E.plM); if (ids) E.plIds = ids->empty() ? "[]" : *ids; if (now) E.plNow = now->empty() ? "[]" : *now; }
+    const int n = plResolve(); frzDeclared(); if (now && now->size() > 2) lowTick(true);
+    return n;
 }
 // task NUI1: one command line (protocol 1, docs/native-state-protocol.md), answered through say(). False after "quit".
 static bool commandLine(const std::string& line) {
@@ -166,6 +181,8 @@ static bool commandLine(const std::string& line) {
         say(re + "\"ok\":" + tf(ok) + (ok ? "" : ",\"error\":" + jstr(e)) + "}");
     }
     else if (c == "close") { { std::lock_guard<std::mutex> g(E.pendLock); E.pending = false; E.pendGen++; } closeDevice(true); say(re + "\"ok\":true}"); }   // task NB 1.03: ends a wait
+    // Live: the card in use is gone and the sound must not move by itself. The song goes on into nothing until an output is opened
+    else if (c == "hold") { E.devGone = true; standIn(); say(re + "\"ok\":true}"); }
     else if (c == "volume") {
         // task NB-R4 (review C6): a ramp, never a jump; louder than the device has been only with "confirm":true
         double want = 0, cur = -1; std::string e; uint32_t dev = E.dev.load();
@@ -257,6 +274,7 @@ static bool commandLine(const std::string& line) {
     else if (c == "input") say(re + inputCmd(m) + "}");   // task NB, recording
     else if (c == "record") say(re + recordCmd(m) + "}");
     else if (c == "hear") say(re + hearCmd(m) + "}");   // task NTE, Sing to notes
+    else if (c == "howlguard") say(re + howlCommand(m) + "}");
     else if (c == "monitor") say(re + monitorCmd(m) + "}");   // alengine 0.17, input monitoring
     else if (c == "vxin") say(re + monitorCmd(m, true) + "}");   // task NP 25 (alengine 0.89): monitoring with mode "add"
     else if (c == "early") say(re + earlyCmd(m) + "}");   // sound from before Record (parts/early.inc)
@@ -309,6 +327,9 @@ static bool commandLine(const std::string& line) {
         else say(re + "\"ok\":true,\"playing\":true,\"heard\":" + jnum(((double)pub + age * rate - (double)lat) / rate) + ",\"frame\":" + std::to_string(pub) +
                  ",\"ageUs\":" + std::to_string((long long)std::llround(age * 1e6)) + ",\"latencyFrames\":" + std::to_string(lat) + ",\"rate\":" + jnum(rate) + "}");
     }
+    else if (c == "guard") {   // the output guard (mix/out_guard.h): {"cmd":"guard","on":bool,"release":true}
+        if (m.has("on")) NPG.on.store(m.flag("on")); if (m.flag("release")) NPG.release();
+        say(re + "\"ok\":true,\"on\":" + tf(NPG.on.load()) + ",\"muted\":\"" + al::np::OutGuard::name(NPG.why.load()) + "\"}"); }
     else if (c == "listen") {   // task NP 15b (alengine 0.62): the listening stage on what the project plays
         const int md = al::np::listenMode(m.has("mode") ? m.str("mode") : std::string("stereo")); const double bal = m.num("bal", 0); double npCe = NAN, npTr = 0;
         if (md < 0) say(re + "\"ok\":false,\"error\":\"mode is stereo, mono, side, sub or small\"}");
@@ -332,7 +353,7 @@ static bool commandLine(const std::string& line) {
     else if (c == "outpair") {   // which two of the device's outputs play (0 = 1 and 2)
         const double p = m.num("pair", 0);
         if (!(p >= 0 && p <= 31)) say(re + "\"ok\":false,\"error\":\"pair is 0 to 31\"}");
-        else { al::outPair() = (int)p; const int n = E.dev ? deviceInfo(E.dev).outChannels : 0; say(re + "\"ok\":true,\"pair\":" + std::to_string((int)p) + ",\"there\":" + tf(((int)p + 1) * 2 <= n || p == 0) + ",\"channels\":" + std::to_string(n) + "}"); } }
+        else { if (al::outPair().load() != (int)p) HG.disconnect(); al::outPair() = (int)p; const int n = E.dev ? deviceInfo(E.dev).outChannels : 0; say(re + "\"ok\":true,\"pair\":" + std::to_string((int)p) + ",\"there\":" + tf(((int)p + 1) * 2 <= n || p == 0) + ",\"channels\":" + std::to_string(n) + "}"); } }
     else if (c == "listenstate") say(re + "\"ok\":true,\"word\":" + std::to_string(NPL.want.load()) + ",\"ceil\":" + std::to_string(NPL.ceilWant.load()) + ",\"trim\":" + std::to_string(NPL.trimWant.load()) + "}");   // what the listening stage was told last (checks)
     else if (c == "running") {   // Settings > Audio, "Running now": the device part of 'status' only, cheap enough for twice a second
         std::lock_guard<std::mutex> g(E.devLock); const DeviceInfo d = outInfo(); const int f = al::outFirst(d.outChannels);
@@ -412,14 +433,13 @@ static bool commandLine(const std::string& line) {
             if (E.playing.load() && E.graph) E.seekReq = E.playFrame.load();   // the playback nodes were ahead: every node to where the sound is
         }
         int nd = -1;
-        if (m.has("live")) { { std::lock_guard<std::mutex> l(E.tbDeclM); E.tbDeclIds = m.str("live").empty() ? "[]" : m.str("live"); } nd = tbResolveDecl(); frzDeclared(); }
+        if (m.has("live")) nd = liveDeclare(m.str("live"));
         say(re + "\"ok\":true" + (nd >= 0 ? ",\"liveTracks\":" + std::to_string(nd) : std::string()) + tbJson() + "}");
     }
     else if (c == "played") {   // reduced latency: {"ids":"[...]"} the tracks that may be played, {"now":"[...]"} those about to be (armed), {"on":bool}
-        { std::lock_guard<std::mutex> l(E.plM); if (m.has("ids")) E.plIds = m.str("ids").empty() ? "[]" : m.str("ids"); if (m.has("now")) E.plNow = m.str("now").empty() ? "[]" : m.str("now"); }
         if (m.has("on")) E.lowWay = m.flag("on") ? 1 : 0;
-        if (m.has("slow")) E.lowSlow = (int)std::lround(std::max(0.0, std::min(1000.0, m.num("slow", 0))) * 10);   // ms; 0: effects are never skipped
-        const int n = plResolve(); frzDeclared(); if (m.str("now").size() > 2) lowTick(true);
+        if (m.has("slow")) E.lowSlow = lowSlowOf(m.num("slow", 0));
+        const std::string ids = m.str("ids"), now = m.str("now"); const int n = playedDeclare(m.has("ids") ? &ids : nullptr, m.has("now") ? &now : nullptr);
         say(re + "\"ok\":true,\"played\":" + std::to_string(n) + "}");
     }
     else if (c == "loop") {

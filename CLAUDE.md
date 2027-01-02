@@ -38,6 +38,10 @@
 ## CPU rules for every new feature (Ilja, 11 Dec 2026, task CPR)
 - Read docs/perf/cpu-rules.md before adding anything that draws, moves, lights up or measures. A new feature joins the shared engine for its kind of work (in the native app: the one frame and dirty rectangles of the view tree, `animate()` only while something moves, no own timers or threads for drawing). The app must stay fluid for live use in front of an audience. "CPU friendly" always also means GPU friendly.
 
+## Fewer things (Ilja, 31 Dec 2026)
+- A new command or setting replaces or joins an old one; say which in the pull request. Take nothing away without Ilja's pick. What is used often shows first (docs/design/fewer-things.md).
+- `native/README.md` is the one page about the inside. Change it with the code; `tools/native-app/check_guide.py` checks it at every build.
+
 ## Bugs not to write again (Ilja, 31 Dec 2026; what each came from: docs/bugs/PREVENT.md)
 Read before changing notes, recording, saving, export, devices, threads or the engine. A repair carries a test that fails without it.
 1. What is started is ended where it was started (notes, pedal, pads): release goes to the owner, not to today's track or mode; it is never dropped; mode change, unplug, rebuild, lost input (queue or driver overflow) and panic all release.

@@ -45,6 +45,11 @@ newest() {   # NEW, SIZE, SUM, URL of the newest release
   read -r SIZE SUM URL < <(jq -r --arg n $NAME '.assets[]? | select(.name == $n) | "\(.size) \(.digest // "none") \(.browser_download_url)"' $R)
   [ -n "$NEW" ] || no "The newest version could not be read."
   [ -n "${URL:-}" ] || no "Fortuan $NEW is out, but not yet for Fortuan OS. Look again later."
+  # a release carries the image of the one before it until its own is made: the small file beside it says which one it is
+  local mark what; mark=$(jq -r '.assets[]? | select(.name == "Fortuan-OS-MacBook.version") | .browser_download_url' $R)
+  if [ -n "$mark" ] && what=$(curl -fsSL --connect-timeout 10 --max-time 30 --max-filesize 1000 --proto '=https,file' "$mark"); then
+    older "${have:-0}" "$NEW" && [ "${what%% *}" != "$NEW" ] && no "Fortuan $NEW is out, but not yet for Fortuan OS. Look again later."
+  fi
   [[ "$SUM" =~ ^sha256:[0-9a-f]{64}$ ]] || no "The download has no checksum, so it is not used."
   SUM=${SUM#sha256:}
   [ "$SIZE" -gt 100000000 ] 2>/dev/null || no "The newest version could not be read."

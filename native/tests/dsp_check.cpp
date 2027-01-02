@@ -10,6 +10,8 @@
 #include "../dsp/al_peaks.h"
 #include "../dsp/al_loudness.h"
 #include "../dsp/al_resample.h"
+#include "../dsp/al_sincread.h"
+#include "../engine/mix/np_listen.h"
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -42,6 +44,49 @@ template <class F> static double usPerSecond(F&& f) {
 }
 
 int main() {
+    // ---- the safety limiter holds what leaves the listening stage, whatever the modes do to it ----
+    {
+        const double c = std::pow(10.0, -6 / 20.0);
+        struct Case { const char* name; int mode; bool dc; double hz; bool square; };
+        const Case cases[] = {{"plain", al::np::LM_STEREO, false, 220, false}, {"DC blocker", al::np::LM_STEREO, true, 40, true},
+                              {"Sub only", al::np::LM_SUB, false, 40, true}, {"Small speaker", al::np::LM_SMALL, false, 1800, false}};
+        for (const Case& k : cases) {
+            al::np::Listen m; m.ceilWant = -600; m.want = al::np::listenPack(k.mode, false, false, false, k.dc, 0);
+            std::vector<float> l(48000), r(48000);
+            for (size_t i = 0; i < l.size(); i++) { const double v = std::sin(6.283185307179586 * k.hz * (double)i / 48000); l[i] = r[i] = (float)(.9 * (k.square ? (v < 0 ? -1.0 : 1.0) : v)); }
+            for (size_t i = 0; i < l.size(); i += 128) m.process(l.data() + i, r.data() + i, (int)std::min((size_t)128, l.size() - i), 48000);
+            double top = 0; for (size_t i = 12000; i < l.size(); i++) top = std::max(top, (double)std::max(std::fabs(l[i]), std::fabs(r[i])));
+            check((std::string("ceiling holds: ") + k.name).c_str(), top <= c + 1e-6 && top > .2, top / c);
+        }
+    }
+    // ---- variable-speed reads, including the last pair of phases in the bank ----
+    {
+        const auto& bank = sincBank();
+        constexpr int band = SincBank::BANDS - 1;
+        const float* first = bank.t.data() + band * (SincBank::PH + 1) * SincBank::TAPS;
+        const float* last = first + SincBank::PH * SincBank::TAPS;
+        const bool nearest = bank.taps(band, 0) == first && bank.taps(band, 1) == last
+                          && bank.taps(band, .25 / SincBank::PH) == first
+                          && bank.taps(band, .75 / SincBank::PH) == first + SincBank::TAPS;
+        check("sinc: two-argument lookup rounds to the nearest phase", nearest, nearest);
+
+        constexpr long centre = 32;
+        constexpr int tap = SincBank::ZC - 1;
+        float row[64]{};
+        row[centre] = 1.f;
+        auto at = [&](long k) { return k == centre ? 1.f : 0.f; };
+        double error = 0;
+        for (double phase : {256.25, SincBank::PH - .25}) {
+            const int p = (int)phase;
+            const double w = phase - p;
+            const double expected = (1 - w) * first[p * SincBank::TAPS + tap]
+                                  + w * first[(p + 1) * SincBank::TAPS + tap];
+            const double x = centre + phase / SincBank::PH;
+            error += std::fabs(sincRead(bank, at, x, -4) - expected);
+            error += std::fabs(sincRead(bank, at, x, 4, row, 64) - expected);
+        }
+        check("sinc: callback and contiguous reads blend adjacent phases", error < 1e-7, error);
+    }
     // ---- state-variable filter ----
     {
         Svf f; f.set(1000, 0.707, SR, Svf::LP);

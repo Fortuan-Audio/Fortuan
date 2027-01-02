@@ -425,6 +425,7 @@ Made from the list in native/app/core/menu_bar.cpp, do not edit by hand: `fortua
 - Difference: Only What Last Effect Changes `fx.difference`
 - Fair Compare
   - Track's Last Effect Off and On `fx.fair`
+  - Blind Test Last Effect `fx.blind`
   - End Fair Compare `fx.fairOff`
 
 - Master Loudness `view.loudness`
@@ -568,6 +569,7 @@ Made from the list in native/app/core/menu_bar.cpp, do not edit by hand: `fortua
 - Key Sheet (Shift+/) `help.keySheet`
 - Keyboard Shortcuts… (Ctrl+/) `help.shortcuts`
 - What Is New `help.whatsNew`
+- Why No Sound? `help.noSound`
 - Send Feedback… `help.feedback`
 
 - Run Performance Test… `help.benchmark`

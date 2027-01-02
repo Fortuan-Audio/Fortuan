@@ -855,13 +855,13 @@ void PillButton::paint(SkCanvas* c, const Ctx& x) {
     const SkRect r = SkRect::MakeLTRB(.5f, .5f, b.right() - .5f, b.bottom() + 4);
     SkAutoCanvasRestore keep(c, true);
     c->clipRect(b);
-    c->drawRRect(SkRRect::MakeRectXY(r, 4, 4), solid(hovered() ? th.strip : th.panel));
-    SkPaint edge = line(th.line, 1);
+    c->drawRRect(SkRRect::MakeRectXY(r, 4, 4), solid(hovered() ? th.strip : apartBody(th)));
+    SkPaint edge = line(apartEdge(th), 1);
     c->drawRRect(SkRRect::MakeRectXY(r, 4, 4), edge);
     const float d = fOpen ? 1.6f : -1.6f;
     SkPathBuilder p;
     p.moveTo(b.centerX() - 3.4f, b.centerY() - d).lineTo(b.centerX(), b.centerY() + d).lineTo(b.centerX() + 3.4f, b.centerY() - d);
-    SkPaint st = line(hovered() ? bright : th.lab, 1.5f);
+    SkPaint st = line(hovered() ? bright : th.ink, 1.5f);
     st.setStrokeJoin(SkPaint::kRound_Join);
     c->drawPath(p.detach(), st);
     return;

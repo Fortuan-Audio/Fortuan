@@ -20,3 +20,7 @@ a picture is dropped, unknown keys of the front are dropped, unknown modules sta
 
 **Whose it is** (`claim`, `isTheirs` in grid_share.cpp): an opened device stays its maker's until a module, a cable or a dial
 that is not on its front changes. Then it is a remix: the new maker's name on it, the earlier ones in `from`.
+
+**An instrument with note steps**: a `g` of kind `instrument` may hold note modules (`nin` ... `nout`) beside its sound. They work
+only when cables lead from `nin` to `nout`. An app from before the Device Workshop opens such a file and plays its sound without them.
+See device-workshop.md.

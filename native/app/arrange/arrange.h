@@ -50,6 +50,7 @@
 #include "song/live_play.h"
 #include "song/arrange_range.h"
 #include "song/engine.h"
+#include "song/hands.h"
 #include "song/knobs.h"
 #include "arrange/hdr_layout.h"
 #include "arrange/master_map.h"
@@ -149,6 +150,7 @@ class ShelfButton;
 class HistoryButton;
 class BellButton;
 class LeafButton;
+class WebButton;
 class MagnetButton;
 class KeysButton;
 class KeysPart;
@@ -531,6 +533,9 @@ class ArrangeScreen : public View, public ClipsHost {
   void energyShows(bool there, bool paused, const std::string& tip);
   LeafButton* leafButton() const { return fLeaf; }
   std::function<void()> onLeaf;  // it was clicked: pause, or go on
+  // signing in (account/): the person in the top bar
+  std::function<void()> onAccount;
+  void accountShows(bool there, const std::string& tip, const std::string& initial = {});
   MagnetButton* magnetButton() const { return fMagnet; }
   KeysButton* pianoButton() const { return fKeysLit; }
   BoltButton* boltButton() const { return fBolt; }
@@ -884,6 +889,7 @@ class ArrangeScreen : public View, public ClipsHost {
   std::string throwing() const { return fThrow.ret; }  // the return thrown into, "" = none
   double throwLevel = 0.8;
   bool throwWrite = true;
+  bool throwTold = false;  // the message after a throw came once
   std::function<void()> onThrowOpts;  // kept by AppCore
   std::vector<MenuItem> throwMenu();
   // a knob turned from outside the window (a controller): the engine hears every step, the song and the views follow once a
@@ -1428,6 +1434,7 @@ class ArrangeScreen : public View, public ClipsHost {
   ArrHeaders* headers() const { return fHeaders; }
   TrackCableRail* trackCables() const { return fTrackCables; }
   void showTrackCables(bool on);
+  void placeHeads();
   HintLine* hintLine() const { return fStatus; }
   ArrRuler* ruler() const { return fRuler; }
   ArrOverview* overview() const { return fOverview; }
@@ -1715,6 +1722,7 @@ class ArrangeScreen : public View, public ClipsHost {
   ShelfButton* fShelfB = nullptr;
   HistoryButton* fHistB = nullptr;
   LeafButton* fLeaf = nullptr;
+  WebButton* fAccountBtn = nullptr;
   void leafMenu();
   BellButton* fBell = nullptr;
   WebButton* fWebBtn = nullptr;
@@ -1839,6 +1847,10 @@ class ArrangeScreen : public View, public ClipsHost {
   void recFinish(double beat);
   struct Turn { double n = 0, at = 0; bool dirty = false; };
   std::map<std::string, Turn> fTurns;      // knob_turn.cpp
+  void handsMove(const std::string& pid, double base, double v, int phase);  // a hand on a knob that "Your playing" moves (song/hands.h)
+  bool handsStep();
+  std::map<std::string, double> fHandsFrom;  // where the knob stood when it was taken
+  std::vector<song::HandsLesson> fLessons;
   std::set<std::string> fHands;            // knobs held by a hand on the controller
   bool fMasterLive = false;
   struct Learn { std::string tid, item, pid; bool made = false; std::map<std::string, double> base; } fLearn;
@@ -2014,7 +2026,6 @@ class ArrangeScreen : public View, public ClipsHost {
   double fKickBeat = -1;
   void buildTopSlot();
   void buildFloats();
-  void modesScroll();                    // Arrange / Clips / Live go up with the tracks; in Clips and Live they stay
   View *fHeadTools = nullptr, *fTools = nullptr, *fModeTools = nullptr, *fLiveSpacer = nullptr;  // buildFloats()
   bool fHdrRight = false;
   View *fTopSlot = nullptr, *fTransportRow = nullptr;
@@ -2748,14 +2759,15 @@ class ArrHeaders : public View {
 // task WLP2: the corner over the headers (the web's .cap): auto track zoom and collapse-all buttons
 class ArrCorner : public View {
  public:
-  explicit ArrCorner(ArrangeScreen* s) : fS(s) { width(114); height(24); }
+  explicit ArrCorner(ArrangeScreen* s);
   bool hitSelf(SkPoint p) const override;  // beside the buttons: what is behind them
   void covers(std::vector<SkRRect>& out) const override;
   void paint(SkCanvas* c, const Ctx& x) override;
   Cursor cursorAt(SkPoint p, uint32_t mods) const override;  // ease/cursors.cpp
   std::string hintAt(SkPoint p) const override;              // ease/hints.cpp
   bool pointer(const PointerEvent& e, SkPoint p) override;
-  SkRect button(int which) const { return SkRect::MakeXYWH(which * 28.f, 2, 26, 20); }  // 0 auto zoom, 1 collapse, 2 sections, 3 list of places
+  // 0 tall selected track, 1 all small, 2 sections row, 3 list of places; 2 and 3 are the halves of one button
+  SkRect button(int which) const { return which == 3 ? SkRect::MakeXYWH(82, 2, 24, 20) : SkRect::MakeXYWH(which * 28.f, 2, 26, 20); }
 
  private:
   ArrangeScreen* fS;

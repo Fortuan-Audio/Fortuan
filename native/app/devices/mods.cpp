@@ -14,6 +14,7 @@
 #include "devices/note_lengths.h"
 #include "devices/panel.h"
 #include "devices/pic_switch.h"
+#include "song/hands.h"
 #include "song/knobs.h"
 #include "song/mod_dials.h"
 #include "core/safe_text.h"
@@ -32,7 +33,7 @@ constexpr double kPi = 3.14159265358979323846;
 
 struct ModType { const char* id; const char* name; SkColor color; };
 const ModType kTypes[] = {{"lfo", "LFO", 0xff4cc9f0},   {"rnd", "Random", 0xff6ee7b7}, {"steps", "Steps", 0xffb583ff},
-                          {"env", "Envelope", 0xfff5c84c}, {"side", "Sidechain", 0xffff7a7a}, {"prs", "Pressure", 0xffa3e05a},  // colour: as below
+                          {"env", "Envelope", 0xfff5c84c}, {"side", "Sidechain", 0xffff7a7a}, {"prs", "Pressure", 0xffa3e05a}, {"hands", "Your playing", 0xffff8fb1},  // colour: as below
                           {"vmap", "Vector Map", 0xff3ee0c0}, {"sigil", "Sigil", 0xfff2b35e},  // colour: as below
                           {"tide", "Tide", 0xff5fd0e6}, {"weather", "Weather", 0xff7cc4e8}, {"web", "Web", 0xffe6ebf2},  // colour: as below
                           {"morph", "Morph pad", 0xffff9ecb}, {"pass", "Pass count", 0xffff9f68}};  // colour: each kind of modulator keeps its own in every theme
@@ -116,6 +117,7 @@ double shapeAt(const Value& m, double t) {
     return s * std::max(0.0, 1 - (ms - a - d - 400) / std::max(1.0, r));
   }
   if (ty == "prs") return pressCurve((int)num(p, "cv", 2), f);  // a finger pressing harder and harder
+  if (ty == "hands") return f;  // calm on the left, many hard notes on the right
   // side: a kick pumping (fast attack, release)
   double rl = num(p, "rl", 120) / 500.0;
   double v = std::exp(-std::fmod(f * 4, 1.0) / std::max(0.02, rl));
@@ -137,6 +139,7 @@ Value newMod(const std::string& type, const std::string& device) {  // the page'
   else if (type == "env") { set("a", Value::num(10)); set("d", Value::num(200)); set("s", Value::num(.6)); set("r", Value::num(300)); }
   else if (type == "side") { set("src", Value::str("")); set("at", Value::num(5)); set("rl", Value::num(120)); set("inv", Value::boolean(true)); set("th", Value::num(-40)); }
   else if (type == "prs") { set("cv", Value::num(2)); set("sm", Value::num(30)); set("amt", Value::num(1)); }
+  else if (type == "hands") { set("sm", Value::num(90)); set("amt", Value::num(1)); set("learn", Value::boolean(true)); }
   else {
     set("n", Value::num(16)); set("sync", Value::num(1)); set("gl", Value::num(.2)); set("v2", Value::num(1));
     std::vector<Value> st;
@@ -261,7 +264,7 @@ void ModPicture::paint(SkCanvas* c, const Ctx& x) {
   }
   SkPath path;
   const int N = mod.get("type").str() == "pass" ? 400 : 120;
-  double cycles = mod.get("type").str() == "env" || mod.get("type").str() == "prs" || mod.get("type").str() == "pass" ? 1 : 2;
+  double cycles = mod.get("type").str() == "env" || mod.get("type").str() == "prs" || mod.get("type").str() == "hands" || mod.get("type").str() == "pass" ? 1 : 2;
   double ph = num(mod.get("p"), "ph", 0);
   const bool real = shopped(mod) && mod.get("type").str() != "env" && mod.get("type").str() != "side" && mod.get("type").str() != "prs";
   if (real) waves(c, r, T.color);
@@ -283,6 +286,12 @@ void ModPicture::paint(SkCanvas* c, const Ctx& x) {
     path.close();
     p.setColor(withAlpha(T.color, 0.12f));
     c->drawPath(path, p);
+  }
+  if (mod.get("type").str() == "hands") {  // what it learned: how lively the playing was, and where the knob stood
+    const Value R = mod.get("routes");
+    p.setColor(T.color);
+    for (size_t i = 0; i < R.size(); ++i)
+      for (const auto& q : song::handsMoments(R.at(i))) c->drawCircle(r.left() + r.width() * (float)al::hands::lively(q.f), r.bottom() - r.height() * (float)q.v, 3, p);
   }
   if (orbit && mod.get("type").str() == "lfo") {
     const SkRect o = orbitAt(b);
@@ -642,7 +651,7 @@ void ModulatorsView::rebuild() {
   }
   if (!fIn) {
   auto* addB = fTabs->add<Button>("\xEF\xBC\x8B Add modulator");
-  addB->tip = "LFO, Random, Steps, Envelope, Sidechain, Vector Map, Sigil, Tide, Weather, Web, Morph pad or Pass count";
+  addB->tip = "LFO, Random, Steps, Envelope, Sidechain, Vector Map, Sigil, Tide, Weather, Web, Morph pad, Pass count or Your playing";
   addB->onClick = [this, addB] {
     std::vector<ui::MenuItem> items;
     for (auto& T : kTypes) items.push_back({T.name, [this, id = std::string(T.id)] { addMod(id); }});
@@ -922,6 +931,18 @@ void ModulatorsView::rebuild() {
     dial("r", "Release", 1, 8000, 300, true, ms);
     dial("amt", "Amount", 0, 1, 1, false, pct);
     pick("loop", kLoops, 3, 0, "Loop: attack, decay and release repeat while the note is held. Loop, no sustain: only attack and decay repeat, down to nothing");
+  } else if (ty == "hands") {
+    dial("sm", "Smooth", 1, 2000, 90, true, ms);
+    dial("amt", "Amount", 0, 1, 1, false, pct);
+    toggle("learn", "Learns", "Learned", true);
+    top->children().back()->tip = "On: play, and turn a knob it moves. It learns that place for that way of playing";
+    const size_t n = song::handsLearned(m);
+    auto* f = top->add<Button>(n ? "Forget " + std::to_string(n) + (n == 1 ? " moment" : " moments") : "Nothing learned yet", [this] {
+      put(song::handsForget(fMods.at((size_t)fSel)));
+      later();
+    });
+    f->setEnabled(n > 0);
+    f->tip = n ? "Starts over. Undo brings it back" : "Until then: more and harder notes move the knob further";
   } else if (ty == "prs") {
     dial("sm", "Smooth", 1, 500, 30, true, ms);
     dial("amt", "Amount", 0, 1, 1, false, pct);

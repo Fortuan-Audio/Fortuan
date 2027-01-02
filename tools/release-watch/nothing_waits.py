@@ -14,7 +14,7 @@ import build_times
 from datetime import datetime, timedelta, timezone
 
 REPO = 'Fortuan421/Fortuan'
-GITLAB = 'https://gitlab.com/api/v4/projects/fortuan%2Ffortuan-app'
+GITLAB = 'https://gitlab.com/api/v4/projects/90964595'   # the number: the name with %2F answers 404
 SYSTEMS = {'mac': 'mac', 'windows': 'win', 'windows-fast': 'win', 'linux': 'linux'}
 BUILT_FOR = timedelta(minutes=30)
 READY_FOR, DRAFT_FOR = timedelta(hours=3), timedelta(hours=12)
@@ -61,10 +61,13 @@ def asset(a):
 
 def published_builds():
     """The highest build each system can really get, and the Latest build. A system missing from the Latest release's
-    list is not out there: it still has what an older release, or its own list, offers."""
+    list is not out there: it still has what an older release, or its own list, offers.
+    Returns those builds, the Latest build, the version of each system's build and the Latest version."""
     rel = gh('releases/latest')
     latest = int(rel['tag_name'].rsplit('build', 1)[1])
     out = {'mac': 0, 'win': 0, 'linux': latest if any(a['name'] == 'Fortuan-Linux.AppImage' for a in rel['assets']) else 0}
+    newest = rel['tag_name'].split('-')[1]
+    versions = {'linux': newest} if out['linux'] else {}
     for r in [rel] + gh('releases?per_page=10'):
         if out['mac'] and out['win']:
             break
@@ -73,35 +76,45 @@ def published_builds():
                 m = asset(a)
                 for system, key in (('mac', 'url'), ('win', 'win')):
                     if key in m and not out[system]:
-                        out[system] = m['build']
+                        out[system], versions[system] = m['build'], m['version']
     try:
         assets = gh('releases/tags/update-lists')['assets']
     except subprocess.CalledProcessError as e:
         if 'Not Found' not in e.stderr:
             raise
-        return out, latest
+        return out, latest, versions, newest
     for a in assets:
         system = a['name'].rsplit('-', 1)[-1].removesuffix('.json')
         if system in out:
-            out[system] = max(out[system], asset(a)['build'])
-    return out, latest
+            m = asset(a)
+            if m['build'] > out[system]:
+                out[system], versions[system] = m['build'], m['version']
+    return out, latest, versions, newest
 
 
-def behind(published, latest):
-    """A system left out of the newest release is waiting too, whether its build failed or has not run."""
+def behind(published, latest, versions, newest):
+    """A system left out of the newest release is waiting too, whether its build failed or has not run. A newer build
+    of the version people already have is not: publish_system leaves it, as it would only download the same app."""
     return [f'{s}: people get build {b}, the newest release is build {latest}: build it and publish it'
-            for s, b in sorted(published.items()) if b < latest]
+            for s, b in sorted(published.items()) if b < latest and versions.get(s) != newest]
 
 
 def builds(now):
-    published, latest = published_builds()
-    return unpublished(list(gitlab_jobs()), published, now) + behind(published, latest)
+    published, latest, versions, newest = published_builds()
+    return unpublished(list(gitlab_jobs()), published, now) + behind(published, latest, versions, newest)
 
 
 def gitlab_jobs():
     for p in get(f'{GITLAB}/pipelines?per_page=10'):
-        for j in get(f'{GITLAB}/pipelines/{p["id"]}/jobs?per_page=100'):
-            if j['name'] in SYSTEMS and j['status'] == 'success':
+        jobs = get(f'{GITLAB}/pipelines/{p["id"]}/jobs?per_page=100')
+        publishes = [(j['name'], j.get('status')) for j in jobs if j['name'].startswith('publish-')]
+        for j in jobs:
+            # a run that cannot publish a system (a test app) leaves nothing of it waiting
+            # and one whose publish job passed is dealt with, also when it left a same-version build alone
+            if j['name'] not in SYSTEMS or j['status'] != 'success':
+                continue
+            states = [state for name, state in publishes if name.startswith('publish-' + j['name'].split('-')[0])]
+            if states and 'success' not in states:
                 yield SYSTEMS[j['name']], 2000 + p['iid'], j['finished_at'], p['ref']
 
 

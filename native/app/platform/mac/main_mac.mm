@@ -789,6 +789,14 @@ class MacWindow : public fn::Host {
         CGDisplayModeRef m = (CGDisplayModeRef)CFArrayGetValueAtIndex(list, i);
         if (CGDisplayModeGetIOFlags(m) & 0x02000000 /* kDisplayModeNativeFlag */) own = std::max(own, CGDisplayModeGetPixelWidth(m));
       }
+      size_t high = 0;  // of the sizes shown pixel by pixel, the one with points as large as now
+      for (CFIndex i = 0; own && i < CFArrayGetCount(list); ++i) {
+        CGDisplayModeRef m = (CGDisplayModeRef)CFArrayGetValueAtIndex(list, i);
+        const size_t w = CGDisplayModeGetWidth(m), h = CGDisplayModeGetHeight(m);
+        if (CGDisplayModeGetPixelWidth(m) != own || w * (size_t)std::lround(s.backingScaleFactor) != own || h <= high) continue;
+        high = h;
+        r.sharp = std::to_string(w) + " x " + std::to_string(h);
+      }
       CFRelease(list);
     }
     if (const fn::Readout e = fn::readEdid(r.edid); !own && e.ok) own = (size_t)e.px;

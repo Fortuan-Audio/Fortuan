@@ -13,6 +13,7 @@
 #include "plugins/pic_keeper.h"
 #include "plugins/preset_keeper.h"
 #include "rest/autofreeze.h"
+#include "rest/foresight.h"
 #include "rest/seal.h"
 #include "samples/install.h"
 #include "singer/keeper.h"
@@ -110,6 +111,7 @@ void AppCore::energyTurned() {
   if (!wait) {  // what waited goes on by itself; what has nothing to do does nothing
     if (fFreeze) fFreeze->resume();
     if (fSealer) fSealer->look();
+    if (fForesight) fForesight->look();
     if (fSinger) fSinger->look();
     if (fPics) fPics->resume();
     scanResume();

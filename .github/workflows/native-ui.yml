@@ -74,6 +74,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
       - name: Update notes - every line has its sign and a short name (docs/design/change-notes.md)
         run: python3 tools/native-app/check_notes.py
+      - name: The engine guide is short and true (native/README.md)
+        run: python3 tools/native-app/check_guide.py
+      - name: More commands or settings than before? (docs/design/fewer-things.md; says it, never stops a build)
+        run: python3 tools/native-app/check_fewer.py
       - name: Tools
         run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libfontconfig1-dev libcurl4-openssl-dev fonts-dejavu-core > /dev/null
       - uses: actions/cache@v4
@@ -87,7 +91,7 @@ jobs:
           for i in 1 2 3; do git clone --quiet --depth 1 --branch v3.8.1_build_84 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk" && break; rm -rf "$RUNNER_TEMP/vst3sdk"; sleep $((i * 20)); done
           cmake -S native/app -B build -G Ninja -DSKIA_DIR="$SK" -DVST3_SDK_ROOT="$RUNNER_TEMP/vst3sdk" -DAL_SDK_EXAMPLES=ON
           cmake --build build
-          cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck > /dev/null
+          cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck allatecheck alshieldcheck alrestcheck > /dev/null
       - name: Measure DAC render residual
         run: |
           report=$(build/engine-lab/aldacrendercheck)
@@ -95,6 +99,11 @@ jobs:
           grep -Exq 'Drop threshold met: (yes|no)' <<< "$report"
       - name: A million live notes reach and leave the instruments
         run: build/engine-lab/almillionnotescheck
+      - name: Dropouts (late blocks, work too long for a block, resting and waking)
+        run: |
+          AL_TEST_SLOW=1 build/engine-lab/alshieldcheck
+          AL_TEST_SLOW=1 build/engine-lab/allatecheck
+          build/engine-lab/alrestcheck nui-out/rest
       - name: A CLAP plug-in computes on our own threads
         run: python3 tools/native-lab/clap_pool_check.py build/engine-lab/alengine "build/CLAP/Fortuan Test.clap"
       - name: App icon files
@@ -237,7 +246,11 @@ jobs:
           # two runs, as the app is closed and started again: edit and save, then open and find the plug-in as it was left
           build/fortuan_native_play_test --ara "$PWD/ara-vst" 2> ara-1.err | tee ara-e2e.txt || { tail -20 ara-1.err; echo "::error title=ARA::the app's ARA path failed"; exit 1; }
           build/fortuan_native_play_test --ara-again "$PWD/ara-vst" 2> ara-2.err | tee -a ara-e2e.txt || { tail -20 ara-2.err; echo "::error title=ARA::the saved ARA edits did not come back"; exit 1; }
-          if grep -q ARA_ASSERT ara-1.err ara-2.err; then grep -h -A2 ARA_ASSERT ara-1.err ara-2.err | head -20; echo "::error title=ARA::the test plug-in found a call against ARA's rules"; exit 1; fi
+          # and in a process of its own, which ends once while the song plays
+          AL_PLUG_APART=1 build/fortuan_native_play_test --ara "$PWD/ara-vst" 2> ara-3.err | tee -a ara-e2e.txt || { tail -20 ara-3.err; echo "::error title=ARA::kept apart it failed"; exit 1; }
+          AL_PLUG_APART=1 build/fortuan_native_play_test --ara-again "$PWD/ara-vst" 2> ara-4.err | tee -a ara-e2e.txt || { tail -20 ara-4.err; echo "::error title=ARA::kept apart, the saved edits did not come back"; exit 1; }
+          grep -q 'a process of its own' ara-e2e.txt || { echo "::error title=ARA::it did not run apart"; exit 1; }
+          if grep -q ARA_ASSERT ara-?.err; then grep -h -A2 ARA_ASSERT ara-?.err | head -20; echo "::error title=ARA::the test plug-in found a call against ARA's rules"; exit 1; fi
           { echo "### Linux ARA"; echo; echo '```'; cut -c1-200 ara-e2e.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Files, export, recording (stage 16) - codecs, loudness, Export window, stems, Save As, 421Thalamus render
         run: |
@@ -463,6 +476,11 @@ jobs:
           set -o pipefail
           build/fortuan_native_mix_test --out nui-out/mix --engine | tee mix.txt
           { echo "### Linux mix check"; echo; echo '```'; grep -v '^ok' mix.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Look ahead (the whole song measured without playing it)
+        run: |
+          set -o pipefail
+          build/fortuan_native_foresight_test --out nui-out/foresight | tee foresight.txt
+          { echo "### Linux look ahead"; echo; echo '```'; grep -v '^ok' foresight.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: The assistant's listening skills (mix check, balance, EQ room, mastering, mono, vocals, fix-it list)
         run: |
           set -o pipefail

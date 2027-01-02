@@ -195,6 +195,7 @@ class DevicesDock : public ui::View {
   // how late a device is, as words: fx = its place in the track, -1 = the instrument, -2 = the whole track; "" = not known
   std::function<std::string(const std::string& track, int fx)> delay;
   std::function<void(int track, const std::string& fx)> fair;  // Alt + click on an effect's on/off
+  std::function<void(int track, const std::string& fx)> blind;  // blind test of an effect (rest/blind_fx.cpp)
   // how much louder an effect makes the sound (rest/fair.cpp): ok = false: nothing sounded
   std::function<void(int track, const std::string& fx, std::function<void(bool ok, double db)> done)> added;
   std::string levelsOf() const;  // the track whose devices are in sight: the engine measures the level at each of them ("" = none)

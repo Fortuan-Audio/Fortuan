@@ -78,6 +78,15 @@ void MixerButton::setColours(Colours k) {
 
 SkRect MixerButton::cell() const { return bounds().makeOutset(1, 1); }
 
+void MixerButton::marks(std::vector<Mark> m, float master) {
+  bool same = m.size() == fMarks.size() && std::fabs(master - fMasterMark) < 0.01f;
+  for (size_t i = 0; same && i < m.size(); ++i) same = m[i].col == fMarks[i].col && std::fabs(m[i].pos - fMarks[i].pos) < 0.01f;
+  if (same) return;
+  fMarks = std::move(m);
+  fMasterMark = master;
+  if (shown() == Look::Skyline) invalidate();
+}
+
 // With more tracks than columns each column shows the loudest of its tracks.
 void MixerButton::sky(const std::vector<song::Meter>& t, float l, float r) {
   const bool blind = fS->mixer() && fS->mixer()->blind();  // a Blind test: the tracks' levels would tell which mix is on
@@ -344,6 +353,21 @@ void MixerButton::skyline(SkCanvas* c, const Ctx& x) {
       c->drawPath(p.detach(), q);
     }
     const float m = b.right() - kPad - kMasterW, bw = (kMasterW - 0.8f) / 2;
+    // the faders, quiet: a mixer at rest is not an empty box. Not in a Blind test, they would tell which mix is on
+    if (!(fS->mixer() && fS->mixer()->blind())) {
+      auto fader = [&](float left, float right, float pos, SkColor k) {
+        const float mid = (left + right) / 2, half = std::clamp((right - left) / 2 - 0.6f, 1.f, 4.f), y = std::round(yAt(pos) * 2) / 2;
+        c->drawRect(SkRect::MakeLTRB(mid - 0.5f, y, mid + 0.5f, foot), fillP(col(k, 0.28f)));
+        c->drawRect(SkRect::MakeLTRB(mid - half, y - 1, mid + half, y + 1), fillP(col(k, 0.62f)));
+      };
+      const int all = (int)fMarks.size(), shows = all ? Field::fits(b, all) : 0;
+      const Field own(b, shows);
+      for (int i = 0; i < shows; ++i) {
+        const Mark& k = fMarks[(size_t)((i * all + shows - 1) / shows)];
+        fader(own.left(i), own.left(i + 1), k.pos, th.trackCol(k.col));
+      }
+      if (fMasterMark >= 0) fader(m, m + kMasterW, fMasterMark, grey);
+    }
     for (int k = 0; k < 2; ++k) {
       const float h = high(fLrBar[k]);
       if (h > 0) c->drawRect(SkRect::MakeLTRB(m + k * (bw + 0.8f), yAt(h), m + k * (bw + 0.8f) + bw, b.bottom()), fillP(col(mix(red, base(h), redOf(fLrBar[k])))));

@@ -195,8 +195,8 @@ int main(int argc, char** argv) {
 
   if (part("looks")) {  // the usual look: every picture is there, in Ilja's order, with its look in colour
     check(M->order() == "OFWSL", "the song first, then the spectrum, the wave, the stereo picture and the levels");
-    check(M->wave()->style == ui::MapWave::Double && M->spectrum()->style == ui::MapSpectrum::Range && O->clipsOn && O->soundOn && O->autoOn && !M->refLine,
-          "the usual looks: double heat, the range in many colours, clips and sound with the automation, no reference line");
+    check(M->wave()->style == ui::MapWave::Line && M->wave()->whole == ui::MapWave::Strip && M->spectrum()->style == ui::MapSpectrum::Range && O->clipsOn && O->soundOn && O->autoOn && !M->refLine,
+          "the usual looks: heat line, the range in many colours, clips and sound with the automation, no reference line");
     float x = -1;
     bool sorted = true;
     for (char k : M->order()) { const SkRect r = M->pane(k)->winRect(); sorted = sorted && r.left() >= x && r.width() >= 60; x = r.right() - 1; }
@@ -222,6 +222,51 @@ int main(int argc, char** argv) {
     settle(0.4);
     shot("usual-pointer");
     for (char k : std::string("WFSL")) check(colour(k) > 0.005, std::string(M->pane(k)->name()) + " is in colour (" + std::to_string(colour(k)) + ")");
+  }
+
+  if (part("looks")) {  // the whole song's wave stays while it plays (Ilja, 2 Jan 2027)
+    ui::MapWave* w = M->wave();
+    away();
+    play(true);
+    settle(1.5);
+    const float top = w->wholeTop(), h = w->bounds().height();
+    check(w->whole == ui::MapWave::Strip && top > 0 && top < h - 8 && w->wholeDrawn > 0, "playing, the whole song stands in a strip at the foot");
+    auto lit = [&] {  // points of the strip that are not the ground
+      SkPixmap pm;
+      surf->peekPixels(&pm);
+      const SkRect r = w->winRect();
+      const SkColor ground = pm.getColor(int((r.right() - 2) * K), int((r.bottom() - 1) * K));
+      int n = 0;
+      for (int y = int((r.top() + w->wholeTop() + 2) * K); y < int(r.bottom() * K) - 1; ++y)
+        for (int x = int(r.left() * K) + 1; x < int(r.right() * K) - 1; ++x) n += pm.getColor(x, y) != ground;
+      return n;
+    };
+    const int at = lit();
+    check(at > 200, "and it has a wave in it (" + std::to_string(at) + ")");
+    const int drawn = w->wholeDrawn;
+    settle(2);
+    check(w->wholeDrawn == drawn, "playing does not draw it anew");
+    play(false);
+    settle(0.5);
+    const SkRect r = w->winRect();
+    click({r.left() + r.width() * 0.5f, r.bottom() - 5});
+    const double beats = A->master.cells() / (double)ui::MasterMap::kPerBeat;
+    check(std::fabs(A->beatNow() - beats / 2) < beats / 40, "a press in the middle of the strip goes to the middle of the song");
+    for (int whole = 0; whole < ui::MapWave::kWholes; ++whole)
+      for (int played = 0; played < ui::MapWave::kPlayed; ++played) {
+        w->whole = (ui::MapWave::Whole)whole;
+        w->played = (ui::MapWave::Played)played;
+        M->sync(false);
+        play(true);
+        settle(1.2);
+        shot("whole-" + std::to_string(whole) + "-" + std::to_string(played));
+        play(false);
+        settle(0.3);
+      }
+    M->applyState(usual);
+    A->locate(320);
+    play(true);  // the looks below are drawn while it plays
+    settle(4);
   }
 
   if (part("looks")) {  // every look draws, in colour and in black and white
@@ -588,7 +633,7 @@ int main(int argc, char** argv) {
       check(A->playing(), "a double-click on the playhead plays from it");
       play(false);
     }
-    {  // the rest of the song is darker, what is in the box lighter
+    {  // Ilja, 2 Jan 2027: what is in the box is darker, the rest of the song stays as it is
       put(0);
       away();
       see(full * 0.3, full * 0.7, 0);
@@ -602,14 +647,32 @@ int main(int argc, char** argv) {
       const std::vector<SkColor> light = grab();
       see(full * 0.75, full * 0.95, 0);
       const std::vector<SkColor> dark = grab();
-      const SkColor ground = ui::mapGround(app.ui().theme()), ink = app.ui().theme().ink;
       size_t ok = 0, lively = 0;
       for (size_t i = 0; i < dark.size(); ++i) {
-        const float d = (float)SkColorGetG(dark[i]), was = (d - 0.2f * (float)SkColorGetG(ground)) / 0.8f, want = was * 0.89f + 0.11f * (float)SkColorGetG(ink);
-        ok += std::fabs(want - (float)SkColorGetG(light[i])) <= 4;
+        const float was = (float)SkColorGetG(dark[i]);  // outside the box
+        ok += std::fabs(was * 0.62f - (float)SkColorGetG(light[i])) <= 4;
         lively += was > 60;
       }
-      check(lively > 50 && ok > dark.size() * 9 / 10, "outside the box the song is 20 % darker, inside 11 % lighter (" + std::to_string(ok) + " of " + std::to_string(dark.size()) + " points, " + std::to_string(lively) + " bright)");
+      check(lively > 50 && ok > dark.size() * 9 / 10, "inside the box the song is 38 % darker, outside as it is (" + std::to_string(ok) + " of " + std::to_string(dark.size()) + " points, " + std::to_string(lively) + " bright)");
+    }
+    {  // every fill of Settings > Arrange > Map box fill draws (the pictures box-fill-*.png), and each looks different
+      put(0);
+      see(full * 0.3, full * 0.55, 0);
+      std::vector<std::vector<SkColor>> seen;
+      for (const char* f : {"dark", "clear", "grey", "white", "shade", "loupe", "colour"}) {
+        app.frame().prefs.set("arrange.boxFill", frame::Json(f));
+        if (std::string(f) == "loupe") to({box().centerX(), box().centerY()}); else away();
+        settle(0.6);
+        shot(std::string("box-fill-") + f);
+        const SkRect o = O->winRect();
+        std::vector<SkColor> v;
+        for (float y = o.top() + 20; y < o.bottom(); y += 2) for (float x = o.left(); x < o.right(); x += 3) v.push_back(pixel(x, y));
+        for (const auto& other : seen) check(other != v, std::string("the box fill ") + f + " looks like none before it");
+        seen.push_back(std::move(v));
+      }
+      app.frame().prefs.reset("arrange.boxFill");
+      away();
+      settle(0.3);
     }
     {  // its corners
       auto accent = [&](float x, float y) {
@@ -898,7 +961,11 @@ int main(int argc, char** argv) {
 
   if (part("song")) {  // the choices of an earlier version, and a broken text
     M->applyState("1 111 1110 11111 1 2 2.0000");
-    check(M->wave()->zoom == 2 && M->wave()->place == ui::MapWave::Middle && M->wave()->style == ui::MapWave::Double, "an earlier version's text keeps the zoom and the place; the look is the new one");
+    check(M->wave()->zoom == 2 && M->wave()->place == ui::MapWave::Middle && M->wave()->style == ui::MapWave::Line, "an earlier version's text keeps the zoom and the place; the look is the new one");
+    M->applyState("2 wave:0,0,0111");
+    check(M->wave()->style == ui::MapWave::Line, "a double heat that was only the old standard becomes the heat line");
+    M->applyState("2 wave:0,0,0111 whole:1,2");
+    check(M->wave()->style == ui::MapWave::Double && M->wave()->whole == ui::MapWave::Full && M->wave()->played == ui::MapWave::Heat, "a double heat chosen since stays, with the whole song's choices");
     M->applyState(usual);
     M->applyState("nonsense");
     M->applyState("2 order:OOOOO wave:99,99,1 stereo:-4,1 size:nan,0,1,1,1");

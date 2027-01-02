@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://fortuan421.com/sitemap.xml

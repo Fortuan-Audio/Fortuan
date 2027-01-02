@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <map>
 
+#include "song/song_key.h"
+
 namespace fn::smp {
 
 namespace {
@@ -45,7 +47,9 @@ SongInfo ArrangeSampleHost::song() {
     for (auto& c : t.clips)
       if (c.midi && !c.mute)
         for (auto& n : c.notes) notes.push_back({n.p, n.l});
-  return songKeyFromNotes(notes, S->bpm);
+  SongInfo out = songKeyFromNotes(notes, S->bpm);
+  if (const song::ChosenKey k = song::chosenKey(S->value()); k.root >= 0) out.keyRoot = k.root, out.keyMode = k.minor ? 1 : 0;
+  return out;
 }
 
 std::vector<Sample> ArrangeSampleHost::songSounds() {
@@ -261,11 +265,18 @@ void SamplesFeature::meters(double beat, bool pl, const std::vector<std::pair<st
 }
 
 // the clip log's places as red ticks on the arrangement's clips, the master's ("@master") in the Map; only looked at again when the log changed
+void SamplesFeature::foresee(std::vector<double> beats) {
+  if (beats == fForeseen) return;
+  fForeseen = std::move(beats);
+  fMarksAt = clipLog.version() - 1;
+  marks();
+}
 void SamplesFeature::marks() {
   if (!fArr || clipLog.version() == fMarksAt) return;
   fMarksAt = clipLog.version();
   std::map<std::string, std::vector<double>> o;
   for (const ClipPlace& p : clipLog.places()) o[p.track].push_back(p.firstBeat);
+  if (!fForeseen.empty()) { auto& m = o["@master"]; m.insert(m.end(), fForeseen.begin(), fForeseen.end()); }
   for (auto& [id, b] : o) std::sort(b.begin(), b.end());
   fArr->setOvers(std::move(o));
 }

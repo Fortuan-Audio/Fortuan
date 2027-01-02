@@ -199,7 +199,7 @@ std::shared_ptr<PluginInstance> obtain(const JValue& spec, double sr, bool instr
                 made = apartCreate(info, spec["maker"].str(), err);
                 if (!made) {   // the helper is not there: it runs here
                     fellBack = err; err.clear(); gLog.push_back(plugLabel(spec) + ": runs here, " + fellBack);
-                    sayOut("{\"ev\":\"plug\",\"key\":" + jstr(key) + ",\"k\":\"here\",\"why\":" + jstr(fellBack) + "}");
+                    sayOut("{\"ev\":\"plug\",\"key\":" + jstr(key) + ",\"k\":\"here\",\"why\":" + jstr(fellBack) + ",\"path\":" + jstr(path) + ",\"uid\":" + jstr(uid) + "}");
                 }
             }
             if (!made) made = apartOn() ? apartCreate(info, spec["maker"].str(), err, wantAra) : F->create(info, err);

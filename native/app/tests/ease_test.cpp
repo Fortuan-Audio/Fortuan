@@ -39,6 +39,9 @@
 #include "mixer/mixer.h"
 #include "pianoroll/piano_roll.h"
 #include "platform/fontmgr.h"
+#include "rest/rest_util.h"
+#include "rest/song_listen.h"
+#include "rest/why_silent.h"
 
 namespace fs = std::filesystem;
 using namespace fn;
@@ -1064,18 +1067,25 @@ void testLogoDots() {
   int dark = 0;
   for (int x = 60; x < 300; ++x) dark += !bright(x, 150);
   check(bright(30, 150) && dark > 20, "Logo: the wave is cut out of the pill");
-  // one line width (Ilja, 30 Dec 2026): the end line, and the wave measured across its tallest top, are equally thick
+  // one line width when large (Ilja, 30 Dec 2026): the end line, and the wave measured across its tallest top
   k.unit = 0.4f;
   bm.eraseColor(0xff17191c);
   ui::drawFortuanLogo(&c, SkRect::MakeWH(400, 300), k);
   auto part = [&](int x, int y) { return (SkColorGetR(bm.getColor(x, y)) - 0x17) / (double)(0xf4 - 0x17); };
-  const auto at = [&](float x) { return (int)std::lround(200 + (x - k.mid) * k.unit); };
+  const auto at = [&](float x) { return (int)std::lround(200 + (x - 474) * k.unit); };
   double line = 0, top = 0;
-  for (int x = at(800); x < at(890); ++x) line += std::min(1.0, part(x, 150));
-  for (int y = 150 - 70; y < 150; ++y) top += 1 - std::clamp(part(at(268), y), 0.0, 1.0);
-  check(std::fabs(line - 13) < 0.6 && std::fabs(top - line) < 0.8, "Logo: the wave and the end line are equally thick");
-  const SkColor gold = bm.getColor(at(845), 150);
+  for (int x = at(776); x < at(840); ++x) line += std::min(1.0, part(x, 150));
+  for (int y = 150 - 70; y < 150; ++y) top += 1 - std::clamp(part(at(280), y), 0.0, 1.0);
+  check(std::fabs(line - 14.9) < 0.6 && std::fabs(top - line) < 0.8, "Logo: the wave and the end line are equally thick");
+  const SkColor gold = bm.getColor(at(801), 150);
   check(SkColorGetR(gold) > 200 && SkColorGetB(gold) < 140 && ui::logoGold(0xffffffff) != ui::logoGold(0xff000000), "Logo: the end line is gold, deeper on a light surface");
+  // it adapts to its size (Ilja, 2 Jan 2027): a small one has a wider gap and a fatter end line, in the same pill
+  auto measures = [](float pill, float gap, float bar) {
+    const ui::LogoSize z = ui::logoSize(pill);
+    return std::fabs((z.bar - z.right) * pill / 390 - gap) < 0.02f && std::fabs(z.barWide * pill / 390 - bar) < 0.02f;
+  };
+  check(measures(128, 3.67f, 12.22f) && measures(64, 5.91f, 7.74f) && measures(32, 4.99f, 4.69f) && measures(16, 3.51f, 2.75f) && measures(12, 2.64f, 2.06f),
+        "Logo: small, its gap is wider and its end line fatter");
 }
 
 void testSettingsMark(Rig& r) {
@@ -1630,6 +1640,70 @@ void testKeyWindow(Rig& r) {
 
 }  // namespace
 
+// "Why no sound?" (rest/why_silent.h): each thing in the way is named, and its button clears it
+void testSilence(Rig& r) {
+  auto found = [&](const char* word) {
+    for (const Silence& f : whySilent(*r.app)) if (f.says.find(word) != std::string::npos) return f;
+    return Silence{};
+  };
+  auto* A = r.app->arrangement();
+  auto& e = A->engine();
+  A->selTrack = 0;
+  check(found("is muted").says.empty(), "No sound: nothing is said to be muted as the song comes");
+  A->song()->setTrackFlag(0, "mute", true);
+  Silence f = found("is muted");
+  check(!f.says.empty() && f.fix, "No sound: a muted track is named, with a button");
+  if (f.fix) f.fix();
+  check(!A->song()->tracks[0].mute, "No sound: the button unmutes it");
+  A->song()->setTrackFlag(1, "solo", true);
+  f = found("soloed");
+  check(!f.says.empty() && f.fix, "No sound: a solo elsewhere is named");
+  if (f.fix) f.fix();
+  check(!A->song()->anySolo(), "No sound: the button takes the solo off");
+  A->song()->setTrackNum(0, "vol", 0);
+  f = found("fader is all the way down");
+  if (f.fix) f.fix();
+  check(!f.says.empty() && A->song()->tracks[0].vol > 0.5, "No sound: a fader at the bottom is named and lifted");
+  e.guardSim = 2;
+  f = found("feedback howl");
+  check(!f.says.empty() && f.fix, "No sound: the output guard is named");
+  if (f.fix) f.fix();
+  check(e.guardState() == 0, "No sound: the button lets the sound back");
+  openWhySilent(*r.app);
+  r.app->frame().cmds.run("help.noSound");
+}
+
+// Blind test (rest/blind_fx.cpp): one side plays the effect off, the song keeps saying on, closing puts everything back
+void testBlind(Rig& r) {
+  auto* S = r.app->arrangement()->song();
+  const std::string saved = S->sceneJson(48000, ""), live = S->sceneJsonLive(48000, "");
+  rest::openBlind(*r.app, 0, "f1", "Compressor", 4);
+  rest::Sheet* sh = rest::findSheet("blindfx");
+  check(sh != nullptr, "Blind test: it opens");
+  if (!sh) return;
+  auto press = [&](const char* word) { if (View* v = r.find(sh, word)) static_cast<ui::Button*>(v)->onClick(); };
+  press("Play 1");
+  const std::string one = S->sceneJsonLive(48000, "");
+  press("Play 2");
+  const std::string two = S->sceneJsonLive(48000, "");
+  check(one != two && (one == live || two == live), "Blind test: one side is the song as it is, the other is not");
+  check(S->sceneJson(48000, "") == saved && S->tracks[0].fx[0].on, "Blind test: the song itself is not changed");
+  press("1 is better");
+  sh->close();
+  r.settle();  // the window goes with the next frame
+  check(S->fair.empty() && S->sceneJsonLive(48000, "") == live, "Blind test: closing puts the effect back");
+}
+
+// Hear a song without opening it (rest/song_listen.h): what is kept, and where
+void testListen() {
+  using rest::listenFrames;
+  check(listenFrames(48000 * 20, 48000 * 2, 48000) == 48000 * 10, "Listen: ten seconds at most are kept");
+  check(listenFrames(48000 * 7, 48000 * 2, 48000) == 48000 * 5, "Listen: only what sounded since Play");
+  check(!listenFrames(48000 * 4, 48000 * 2, 48000) && !listenFrames(100, 200, 48000), "Listen: too little, or a new buffer, keeps nothing");
+  const std::string a = rest::listenFile("/songs/a.421");
+  check(!a.empty() && a == rest::listenFile("/songs/a.421") && a != rest::listenFile("/songs/b.421"), "Listen: each song has its own file");
+}
+
 int main(int argc, char** argv) {
   std::string out = "ease-out", md, menusMd;
   for (int i = 1; i < argc; ++i) {
@@ -1677,6 +1751,9 @@ int main(int argc, char** argv) {
     testSettingsMark(r);
     testAxolotlCard(r);
     testComfort(r);
+    testSilence(r);
+    testBlind(r);
+    testListen();
     testPalette(r);
   }
   testAxolotlPictures(out);
@@ -1686,6 +1763,43 @@ int main(int argc, char** argv) {
     Rig r(out + "/state", out);
     r.open();
     check(!r.app->frame().cmds.recent().empty(), "Palette: the last used commands are there after a restart");
+    // what is used often comes first, and what is not used any more steps back (frame/often.h)
+    frame::Registry& R = r.app->frame().cmds;
+    auto first = [&] { auto m = R.search("", 1); return m.empty() ? std::string() : m[0].cmd->id; };
+    R.often.from(nullptr);
+    for (int i = 0; i < 5; ++i) R.often.used("view.mixer");
+    R.used("edit.undo");
+    check(first() == "view.mixer", "Often: a command that was used five times stands over the one that ran last (" + first() + ")");
+    for (int i = 0; i < 3; ++i) R.runKey("view.themeNext");
+    check(R.often.score("view.themeNext") == 0, "Often: what runs by its key does not count");
+    for (int i = 0; i < 2; ++i) R.tap("view.themeNext");
+    check(R.often.score("view.themeNext") > 1.4, "Often: from a button or a menu it does");
+    const size_t all = R.search("", 9999).size();
+    for (int i = 0; i < 400; ++i) R.often.used(i % 2 ? "clip.duplicate" : "clip.split");
+    check(R.often.score("view.mixer") == 0 && R.search("", 9999).size() == all, "Often: an old habit steps back, and every command is still in the list");
+    frame::Often again;
+    const frame::Json kept = R.often.toJson();
+    again.from(&kept);
+    check(again.top(8) == R.often.top(8), "Often: kept as it is in the session file");
+    // Settings: a page of its own over the tabs once three were changed more than once
+    frame::Often& O = frame::oftenSettings();
+    O.from(nullptr);
+    auto& P = r.app->frame().prefs;
+    auto shut = [&] { for (View* l : std::vector<View*>(r.app->ui().layers())) if (l->winId == "settings") r.app->ui().closeLayer(l); };
+    auto open = [&](const std::string& tab) { P.run.clear(); shut(); frame::openSettings(r.app->ui(), P, {}, tab); r.settle(); };
+    open("");
+    check(!r.inLayers("Often used"), "Settings: no page of often used ones as long as there are none");
+    for (int k = 0; k < 2; ++k)
+      for (const char* id : {"look.zoom", "midi.countIn", "project.autosave"}) O.used(id);
+    open("");
+    check(r.inLayers("Often used") != nullptr, "Settings: opens on what you change most");
+    r.shot("settings-often");
+    open("project");
+    const double before = O.score("project.autosave");
+    P.set("project.autosave", frame::Json(false));
+    P.set("project.autosave", frame::Json(true));
+    check(O.score("project.autosave") > before + 0.5 && O.score("project.autosave") < before + 1.5, "Settings: a change by hand counts once each time the window is open");
+    shut();
   }
   std::printf("%s\n", gFails ? "FAILED" : "PASS");
   return gFails ? 1 : 0;

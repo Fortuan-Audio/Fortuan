@@ -186,10 +186,42 @@ class Test(unittest.TestCase):
         self.assertEqual(page[hp.SETUP], self.notes.read_bytes())
         check_sums()
 
+    def test_older_version_started_later(self):
+        """2 Jan 2027: 1.873 for Windows was built in a later run than 1.874 for the Mac."""
+        newer = 'fortuan-1.873-build1999'
+        self.gh.latest = newer
+        self.gh.pages[newer] = {hp.MANIFEST: b'{"version":"1.873","build":1999}', DEB: b'deb'}
+        self.gh.pages[hp.ps.LISTS] = {hp.ps.manifest_name('mac'): b'{"version":"1.873","build":1999}'}
+        self.assertIn('Latest stays', self.go('--win-zip', self.win))
+        self.assertEqual(self.gh.latest, newer)
+        self.assertEqual(json.loads(self.gh.pages[hp.ps.LISTS][hp.ps.manifest_name('win')])['version'], '1.872')
+        with self.assertRaisesRegex(ValueError, 'Mac already has 1.873'):
+            self.go('--mac-zip', self.mac)
+
+    def test_no_page_no_list(self):
+        """2 Jan 2027: the Mac's list said 1.874 while its page could not be made, so no later run finished it."""
+        run = self.gh.run
+
+        def refuse(command, action, *args):
+            if action == 'create':
+                raise hp.subprocess.CalledProcessError(1, 'gh')
+            return run(command, action, *args)
+        with patch.object(self.gh, 'run', refuse), self.assertRaises(hp.subprocess.CalledProcessError):
+            self.go('--mac-zip', self.mac)
+        self.assertNotIn(hp.ps.LISTS, self.gh.pages)
+        self.go('--mac-zip', self.mac)
+        self.assertEqual(self.gh.latest, TAG)
+
+    def test_newer_version_with_a_lower_build(self):
+        self.gh.latest = 'fortuan-1.871-build2005'
+        self.gh.pages[self.gh.latest] = self.gh.pages[OLD]
+        self.go('--mac-zip', self.mac)
+        self.assertEqual(self.gh.latest, TAG)
+
     def test_build(self):
         with self.assertRaisesRegex(ValueError, 'above 1899'):
             self.go(*self.both, build=1899)
-        self.gh.latest = 'fortuan-1.871-build1950'
+        self.gh.latest = 'fortuan-1.872-build1950'
         self.gh.pages[self.gh.latest] = self.gh.pages[OLD]
         with self.assertRaisesRegex(ValueError, 'Latest'):
             self.go(*self.both, build=1901)

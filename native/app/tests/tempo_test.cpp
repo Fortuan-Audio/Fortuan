@@ -84,11 +84,17 @@ void maps() {
   const auto p = g.pos(12);
   check(p.bar == 3 && about(p.start, 11.5) && about(p.in, 0.5), "beat 12 is in bar 4, which starts at 11.5");
   check(about(g.barStart(5), 18) && about(g.nearestBar(11), 11.5), "bar starts and the nearest bar line");
-  check(about(cmds::clickLine(4, 1).find("0:2,1:1,2:1,3:1") != std::string::npos, 1), "4/4 clicks as before");
+  auto clicks = [](const song::Engine::Clicks& c) {
+    std::string r;
+    char b[40];
+    for (size_t i = 0; i < c.at.size(); ++i) { std::snprintf(b, sizeof b, "%s%.6g:%d", i ? "," : "", c.at[i], (int)c.level[i]); r += b; }
+    return r;
+  };
+  check(clicks(cmds::clicksOf(4, 1)) == "0:2,1:1,2:1,3:1", "4/4 clicks as before");
   song::SigMap s78;
   s78.set(7, 8, {});
-  const std::string cl = cmds::clickLine(4, 1, nullptr, &s78);
-  check(cl.find("0.000000:2,0.500000:1,1.000000:1,1.500000:1,2.000000:1,2.500000:1,3.000000:1,3.500000:2") != std::string::npos, "7/8 clicks every eighth, the accent every 3.5 beats");
+  const std::string cl = clicks(cmds::clicksOf(4, 1, nullptr, &s78));
+  check(cl.find("0:2,0.5:1,1:1,1.5:1,2:1,2.5:1,3:1,3.5:2") != std::string::npos, "7/8 clicks every eighth, the accent every 3.5 beats");
 
   const std::string sc = song::lineScene("{\"bpm\":120,\"nodes\":[{\"id\":\"a\",\"clips\":[{\"s\":4,\"l\":8,\"off\":2,\"notes\":[{\"p\":60,\"s\":2,\"l\":4},{\"p\":62,\"s\":1,\"l\":1},{\"p\":64,\"s\":6,\"l\":1}]}],"
                                         "\"aclips\":[{\"at\":4,\"dur\":4}]}]}", m);

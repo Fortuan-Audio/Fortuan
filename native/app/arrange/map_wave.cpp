@@ -4,6 +4,7 @@
 // Fortuan Native (task MWV): the Map's wave and spectrum, see map_wave.h. Numbers and colours are the web app's
 // (8264f85b: lfSgDraw, lfSgRec, INS.spec, NI_hrDraw).
 #include "arrange/map_wave.h"
+#include "mixer/blind.h"
 #include "core/note_name.h"
 #include "core/ui/flat.h"
 
@@ -35,6 +36,14 @@ const char* MapWave::styleSub(int s) {
                                    "the same in one colour", "bass red, middle yellow, treble turquoise: kicks and hats stand apart",
                                    "the left side above, the right side below", "one line up and down, as before", "a thin line around the wave"};
   return n[std::clamp(s, 0, kStyles - 1)];
+}
+const char* MapWave::wholeName(int w) {
+  static const char* n[kWholes] = {"Strip Below", "Stays Full", "Only in Scrolling Wave"};
+  return n[std::clamp(w, 0, kWholes - 1)];
+}
+const char* MapWave::playedName(int p) {
+  static const char* n[kPlayed] = {"Stays Same", "Turns Dim", "Turns Heat Colours"};
+  return n[std::clamp(p, 0, kPlayed - 1)];
 }
 const char* MapWave::placeName(int p) { return p == Middle ? "Middle" : p == Beginning ? "Beginning" : p == Off ? "Off" : "End"; }
 
@@ -72,6 +81,7 @@ void MapWave::clear() {
   fOff = fStill = 0;
   fA = 0;
   fHead = -1;
+  fWhole[0] = fWhole[1] = nullptr;
   changed();
 }
 
@@ -253,7 +263,18 @@ MapWave::Col MapWave::column(int64_t k, double cpp) const {
 void MapWave::drawColumn(SkCanvas* c, int64_t k, double cpp, float x0, float h) const {
   const float w = fSurf->height() > 0 ? float(fSurf->width() / (double)fSlot.size()) : 1;
   const Col q = column(k, cpp);
-  if (!q.has) return;
+  if (!q.has) {  // not played yet: the song as its clips give it, grey
+    if (fLive || whole == Full) return;
+    const float v = ahead(k * cpp / kBeat, (k + 1) * cpp / kBeat);
+    if (v <= 0) return;
+    SkPaint g;
+    g.setAntiAlias(false);
+    g.setColor(SkColorSetARGB(95, 150, 160, 176));  // colour: the Map is dark in every theme, a faint grey reads on it
+    const float foot = h - std::max(2.f, 2 * w), mid = std::floor(h / 2);
+    if (style == Half) c->drawRect(SkRect::MakeLTRB(x0, foot - v * foot * 0.94f, x0 + w, foot), g);
+    else c->drawRect(SkRect::MakeLTRB(x0, mid - v * mid * 0.94f, x0 + w, mid + std::max(1.f, v * mid * 0.94f)), g);
+    return;
+  }
   const Col p = column(k - 1, cpp), nx = column(k + 1, cpp);
   SkPaint paint;
   paint.setAntiAlias(false);
@@ -317,13 +338,126 @@ void MapWave::drawColumn(SkCanvas* c, int64_t k, double cpp, float x0, float h) 
   mark();
 }
 
+float MapWave::ahead(double b0, double b1) const {
+  const MasterMap& M = fS->master;
+  if (!M.cells() || b0 < 0 || b0 * MasterMap::kPerBeat >= M.cells()) return 0;
+  float v = 0;
+  if ((b1 - b0) * MasterMap::kPerBeat < 1) {  // zoomed in: between the cells' middles
+    const double at = (b0 + b1) / 2 * MasterMap::kPerBeat - 0.5;
+    const int i = (int)std::floor(at);
+    const float fr = float(at - i), a = M.planned(std::max(0, i)), b = M.planned(std::min(M.cells() - 1, i + 1));
+    v = a + (b - a) * fr;
+  } else {
+    for (int i = (int)(b0 * MasterMap::kPerBeat); i < std::min(M.cells(), (int)std::ceil(b1 * MasterMap::kPerBeat)); ++i) v = std::max(v, M.planned(i));
+  }
+  return std::min(1.f, v * (float)(fGain < 0 ? 1 : fGain));
+}
+
+float MapWave::wholeTop() const {
+  const float h = bounds().height();
+  if (whole == Ahead) return h;
+  if (whole == Full) return std::max(0.f, switches ? std::min(h * 0.5f, switches->frame().bottom() - frame().top()) : 0.f);
+  return h - std::round(std::clamp(h * 0.32f, 10.f, 40.f));
+}
+
+double MapWave::wholeBeat(float x) const {
+  const double w = std::max(1.f, bounds().width());
+  return std::clamp((double)x, 0.0, w) / w * fS->master.cells() / MasterMap::kPerBeat;
+}
+
+// the whole song fitted to the picture's width: the same from the start and while it plays
+void MapWave::paintWhole(SkCanvas* c, const Ctx& x, const SkFont& f, float top) {
+  const SkRect b = bounds();
+  const float H = b.height() - top;
+  if (H < 4 || !fS->song()) return;
+  const double s = std::max(0.25f, c->getLocalToDeviceAs3x3().getScaleX());
+  const int W = std::max(1, (int)std::ceil(b.width() * s)), Hp = std::max(1, (int)std::lround(H * s));
+  const MasterMap& M = fS->master;
+  if (!fWhole[0] || fWhole[0]->width() != W || fWhole[0]->height() != Hp) {
+    const SkImageInfo ii = SkImageInfo::MakeN32Premul(W, Hp);
+    for (auto& surf : fWhole) {
+      surf = c->makeSurface(ii);
+      if (!surf) surf = SkSurfaces::Raster(ii);
+      if (!surf) return;
+    }
+    fMade = 0;
+  }
+  if (fMade != M.made() || fWholeMono != mono) {
+    fMade = M.made();
+    fWholeMono = mono;
+    ++wholeDrawn;
+    fAny = false;
+    for (int pass = 0; pass < 2; ++pass) {
+      SkCanvas* wc = fWhole[pass]->getCanvas();
+      wc->clear(SK_ColorTRANSPARENT);
+      const int step = std::max(1, (int)std::lround(2 * s)), bar = std::max(1, (int)std::lround(1.5 * s));
+      const float mid = Hp / 2.f, half = std::max(2.f, mid - 1.5f * (float)s);
+      const double per = M.cells() / (double)W;
+      for (int px0 = 0; px0 < W; px0 += step) {
+        const int from = (int)(px0 * per), to = std::max(from + 1, (int)((px0 + step) * per));
+        float hi = 0;
+        for (int i = from; i < std::min(to, M.cells()); ++i) hi = std::max(hi, M.planned(i));
+        const float v = std::min(1.f, hi * (float)fGain), h = v * half;
+        if (h < 0.5f) continue;
+        SkColor col = SkColorSetARGB(150, 150, 160, 176);  // colour: the Map is dark in every theme, a faint grey reads on it
+        if (pass && !mono) col = HistoryView::heatColor((std::min(15, (int)(std::pow(v, 0.7f) * 16)) + 0.5f) / 16);
+        else if (pass) col = 0xffb9bcc4;  // colour: black and white on the dark Map
+        wc->drawRect(SkRect::MakeLTRB((float)px0, mid - h, float(px0 + bar), mid + h), fillP(col));
+        fAny = true;
+      }
+    }
+  }
+  if (!fAny) {
+    if (whole == Strip) return;
+    const char* e = b.width() > 170 ? "Play song to draw its wave" : "Play to draw it";
+    SkFont g = f;
+    g.setSize(11);
+    const float ew = utf8::width(g, e), y = std::max(b.centerY() - 4, top + 11);
+    if (y <= b.height() - 5 && ew < b.width() - 8) utf8::draw(c, e, b.centerX() - ew / 2, y, g, fillP(SkColorSetARGB(90, 255, 255, 255)));
+    return;
+  }
+  const double beats = M.cells() / (double)MasterMap::kPerBeat;
+  const float hx = beats > 0 ? float(std::clamp(fS->beatNow() / beats, 0.0, 1.0) * b.width()) : 0.f;
+  const SkRect all = SkRect::MakeLTRB(0, top, b.width(), b.height());
+  auto part = [&](int pass, float l, float r, float alpha) {
+    if (r <= l) return;
+    c->save();
+    c->clipRect(SkRect::MakeLTRB(l, top, r, b.height()));
+    SkPaint p;
+    p.setAlphaf(alpha);
+    c->drawImageRect(fWhole[pass]->makeImageSnapshot(), SkRect::MakeWH((float)W, (float)Hp), SkRect::MakeXYWH(0, top, float(W / s), float(Hp / s)),
+                     SkSamplingOptions(SkFilterMode::kNearest), &p, SkCanvas::kStrict_SrcRectConstraint);
+    c->restore();
+  };
+  if (whole == Strip) c->drawRect(SkRect::MakeLTRB(0, top, b.width(), top + 1), fillP(SkColorSetARGB(38, 255, 255, 255)));
+  if (played == Same) part(0, all.left(), all.right(), 1);
+  else {
+    part(played == Heat ? 1 : 0, 0, hx, played == Dim ? 0.35f : 1.f);
+    part(0, hx, all.right(), 1);
+  }
+  if (place != Off) c->drawRect(SkRect::MakeXYWH(std::min(hx, b.width() - 1), top, 1, H), fillP(withAlpha(0xffffffff, 0.9f)));
+}
+
 void MapWave::paint(SkCanvas* c, const Ctx& x) {
   ++frames;
   const SkRect b = bounds();
   if (b.width() < 6 || b.height() < 6) return;
+  if (song::Song* song = fS->song()) {
+    fS->master.update(*song);
+    const double gain = mixHidden() && fGain >= 0 ? fGain : masterGainOf(*song);  // a Blind test: the height would tell too
+    if (fS->master.made() != fRingMade || gain != fGain) { fAll = true; fRingMade = fS->master.made(); fMade = 0; fGain = gain; }
+  }
+  SkFont f = x.text.mono();
+  f.setSize(8.5f);
+  if (whole == Full) {  // the whole song stays as it was at start; the playhead walks over it
+    c->clipRect(b);
+    paintWhole(c, x, f, wholeTop());
+    return;
+  }
+  const float waveH = wholeTop();  // the scrolling wave stands above the strip
   const SkM44 m = c->getLocalToDevice();
   const double s = std::max(0.25f, c->getLocalToDeviceAs3x3().getScaleX());
-  const int cw = std::max(1, (int)std::lround(s)), H = std::max(1, (int)std::lround(b.height() * s)), W = (int)std::ceil(b.width() * s);
+  const int cw = std::max(1, (int)std::lround(s)), H = std::max(1, (int)std::lround(waveH * s)), W = (int)std::ceil(b.width() * s);
   const size_t N = size_t(W / cw + 8);
   const double bpp = beatsPerPt(zoom) / s, cpp = bpp * cw * perUnit();  // beats a pixel, tape columns a wave column
   if (!fSurf || fSurf->width() != int(N) * cw || fSurf->height() != H) {
@@ -367,8 +501,6 @@ void MapWave::paint(SkCanvas* c, const Ctx& x) {
   c->clipRect(b);
   // beat and bar lines, bar numbers
   const bool tiny = b.height() < 60;
-  SkFont f = x.text.mono();
-  f.setSize(8.5f);
   if (!fLive && !tiny && (beatLines || barLines)) {
     const double w = b.width(), b0 = std::max(0.0, (left)*bpp), b1 = (left + W) * bpp, nb = b1 - b0;
     const int per = nb < w / 5 ? 1 : nb < w / 1.2 ? 4 : nb < w / 0.3 ? 16 : 0;
@@ -380,7 +512,7 @@ void MapWave::paint(SkCanvas* c, const Ctx& x) {
         if (a > b1) break;
         const float lx = float((std::llround(a / bpp) - left) * px);
         if (barLines) {
-          c->drawRect(SkRect::MakeXYWH(lx, 0, 1, b.height()), fillP(SkColorSetARGB(38, 255, 255, 255)));
+          c->drawRect(SkRect::MakeXYWH(lx, 0, 1, waveH), fillP(SkColorSetARGB(38, 255, 255, 255)));
           if (lx - last > 26) {
             const std::string t = std::to_string(k + 1);
             if (lx + 4 + utf8::width(f, t) < b.width()) utf8::draw(c, t, lx + 3, numbersY, f, fillP(x.th.lab));  // never half a number at the edge
@@ -390,21 +522,21 @@ void MapWave::paint(SkCanvas* c, const Ctx& x) {
         if (per > 1 || !beatLines) continue;
         const song::SigPt& g = G.at(a);
         for (int i = barLines ? 1 : 0; i < g.n; ++i)
-          c->drawRect(SkRect::MakeXYWH(float((std::llround((a + i * 4.0 / g.d) / bpp) - left) * px), 0, 1, b.height()), fillP(SkColorSetARGB(18, 255, 255, 255)));
+          c->drawRect(SkRect::MakeXYWH(float((std::llround((a + i * 4.0 / g.d) / bpp) - left) * px), 0, 1, waveH), fillP(SkColorSetARGB(18, 255, 255, 255)));
       }
     } else if (per)
       for (int64_t q = (int64_t)std::ceil(b0 / per) * per; q <= b1; q += per) {
         const float lx = float((std::llround(q / bpp) - left) * px);
         const bool bar = q % 4 == 0;
         if (bar && barLines) {
-          c->drawRect(SkRect::MakeXYWH(lx, 0, 1, b.height()), fillP(SkColorSetARGB(38, 255, 255, 255)));
+          c->drawRect(SkRect::MakeXYWH(lx, 0, 1, waveH), fillP(SkColorSetARGB(38, 255, 255, 255)));
           if (lx - last > 26) {
             const std::string t = std::to_string(q / 4 + 1);
             if (lx + 4 + utf8::width(f, t) < b.width()) utf8::draw(c, t, lx + 3, numbersY, f, fillP(x.th.lab));  // never half a number at the edge
             last = lx;
           }
         } else if (beatLines) {
-          c->drawRect(SkRect::MakeXYWH(lx, 0, 1, b.height()), fillP(SkColorSetARGB(18, 255, 255, 255)));
+          c->drawRect(SkRect::MakeXYWH(lx, 0, 1, waveH), fillP(SkColorSetARGB(18, 255, 255, 255)));
         }
       }
   }
@@ -421,45 +553,25 @@ void MapWave::paint(SkCanvas* c, const Ctx& x) {
   // the playhead
   if (place != Off && !fLive) {
     const float hx = float((std::llround(fS->beatNow() / bpp) - left) * px);
-    if (hx >= -2 && hx <= b.width() + 2) c->drawRect(SkRect::MakeXYWH(hx, 0, std::max(1.f, px), b.height()), fillP(withAlpha(0xffffffff, 0.9f)));
+    if (hx >= -2 && hx <= b.width() + 2) c->drawRect(SkRect::MakeXYWH(hx, 0, std::max(1.f, px), waveH), fillP(withAlpha(0xffffffff, 0.9f)));
   }
-  if (b.height() >= 34) {
-    song::Song* song = fS->song();
-    if (!fLive && fSongT.chunks.empty() && song) {
-      // nothing played yet: the song's shape as its clips and notes give it, drawn at once (roast r4-map)
-      fS->master.update(*song);
-      const double gain = masterGainOf(*song);
-      const float mid = std::round((b.centerY() + (switches ? (switches->frame().bottom() - frame().top()) / 2 : 0)) * 1.f), half = std::max(6.f, b.bottom() - mid - 3);
-      bool any = false;
-      SkPaint bar = fillP(SkColorSetARGB(150, 150, 160, 176));  // colour: the Map is dark in every theme, a faint grey reads on it
-      for (float px0 = 0; px0 < b.width(); px0 += 2) {
-        // the whole song fitted to the picture (the live view has nothing before its playhead yet)
-        const double per = fS->master.cells() / (double)b.width();
-        const int from = (int)(px0 * per), to = std::max(from + 1, (int)((px0 + 2) * per));
-        float hi = 0;
-        for (int i = std::max(0, from); i < std::min(to, fS->master.cells()); ++i) hi = std::max({hi, fS->master.cell(i).mx, -fS->master.cell(i).mn});
-        const float h = std::min(1.f, hi * (float)gain) * half;
-        if (h < 0.5f) continue;
-        c->drawRect(SkRect::MakeLTRB(px0, mid - h, px0 + 1.5f, mid + h), bar);
-        any = true;
-      }
-      if (!any) {
-        const char* e = b.width() > 170 ? "Play song to draw its wave" : "Play to draw it";
-        SkFont g = f;
-        g.setSize(11);
-        const float ew = utf8::width(g, e);
-        // under the row of switches; no room there: no hint
-        const float y = std::max(b.centerY() - 4, switches ? switches->frame().bottom() - frame().top() + 11 : 0);
-        if (y <= b.height() - 5 && ew < b.width() - 8) utf8::draw(c, e, b.centerX() - ew / 2, y, g, fillP(SkColorSetARGB(90, 255, 255, 255)));
-      }
-    }
-  }
+  paintWhole(c, x, f, waveH);
 }
 
 bool MapWave::pointer(const PointerEvent& e, SkPoint p) {
   if (e.kind == PointerEvent::Down) {
     if (e.button == 1) { if (onMenu) onMenu({winRect().left() + p.x(), winRect().top() + p.y()}); return true; }
     if (e.button != 0) return false;
+    if (whole != Ahead && (whole == Full || p.y() >= wholeTop())) {  // on the whole song: a press goes there
+      if (!fS->master.cells()) return true;
+      fDrag = Drag::Whole;
+      setLive(false);
+      fS->locate(wholeBeat(p.x()));
+      if (e.clicks == 2 && !fS->playing()) fS->togglePlay();
+      wakeUp();
+      invalidate();
+      return true;
+    }
     if (e.clicks == 2 && !fLive) {  // play from there
       fS->locate(std::max(0.0, beatAt(p.x())));
       if (!fS->playing()) fS->togglePlay();
@@ -477,6 +589,7 @@ bool MapWave::pointer(const PointerEvent& e, SkPoint p) {
   }
   if (e.kind == PointerEvent::Move && fDrag == Drag::Pan) { pan(p.x() - fX); fX = p.x(); return true; }
   if (e.kind == PointerEvent::Move && fDrag == Drag::Head) { fS->locate(std::max(0.0, beatAt(p.x()))); invalidate(); return true; }
+  if (e.kind == PointerEvent::Move && fDrag == Drag::Whole) { fS->locate(wholeBeat(p.x())); invalidate(); return true; }
   if (e.kind == PointerEvent::Up && fDrag != Drag::None) {
     const bool head = fDrag == Drag::Head;
     fDrag = Drag::None;
@@ -488,6 +601,7 @@ bool MapWave::pointer(const PointerEvent& e, SkPoint p) {
 }
 
 bool MapWave::scroll(const ScrollEvent& e, SkPoint p) {
+  if (whole == Full) return false;  // the full picture does not zoom or slide
   const bool side = std::fabs(e.dx) > std::fabs(e.dy);
   if (!e.pinch && (side || (e.mods & kShift)) && !(fS->playing() && follow)) { pan(side ? e.dx : e.dy); return true; }
   const double d = std::clamp((double)(e.dy != 0 ? e.dy : e.dx), -80.0, 80.0);

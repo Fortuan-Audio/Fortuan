@@ -8,7 +8,7 @@ Code: `native/app/lessons/`, `native/app/arrange/tutorial.cpp` (pointing). Test:
   tutorials and films by what they teach; Enter takes the first), two doors (Point at things, Tutorials), and Keys / What is new.
 - **Point at things** (`help.tutorial`, F1): the app keeps working. A card at the pointer names what is under it, with its key and its
   value now. Esc or the chip at the top ends it. The words are the tips themselves (`tip`, `View::helpAt`), so a new button needs only its tip.
-- **Tutorials** (`help.lessons`): one window with all 17 tutorials by goal, and the short films (tips.md) under them. `help.tour` starts
+- **Tutorials** (`help.lessons`): one window with all 18 tutorials (the first, "Your first sound", starts by itself for a newcomer, setup.md) by goal, and the short films (tips.md) under them. `help.tour` starts
   Look around.
 - **A tutorial**: a few steps, each with 1 to 4 actions. A step is what you learn and one stop in the list; an action is one thing
   to do, with its own check (start and stop are two actions of one step).

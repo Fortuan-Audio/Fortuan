@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 #include "arrange/master_map.h"
 #include "core/ui/flat.h"
+#include "mixer/blind.h"
 
 #include "../../dsp/al_loudness.h"
 
@@ -44,6 +45,7 @@ int MasterMap::count(State s) const { return (int)std::count(fSt.begin(), fSt.en
 void MasterMap::reset() {
   fEst.clear(); fGot.clear(); fShow.clear(); fAmp.clear(); fAmpGot.clear(); fLu.clear(); fSt.clear();
   fSig = 0;
+  fBuilt = false;
   fBpm = 0;
   fLast = -1;
 }
@@ -134,11 +136,13 @@ void MasterMap::estimate(const song::Song& S, std::vector<Cell>& E, std::vector<
 }
 
 bool MasterMap::update(const song::Song& S) {
+  if (fBuilt && ui::mixHidden()) return false;  // a Blind test: the picture would tell which mix is on
   uint64_t sig = mix(S.version, bits(S.bpm));
   for (const song::Track& t : S.tracks) sig = mix(mix(sig, bits(t.vol)), (t.mute ? 1 : 0) + (t.solo ? 2 : 0) + t.clips.size() * 4);  // a fader in the hand moves only these
   sig = mix(sig, S.peaks.size());
-  if (sig == fSig && !fShow.empty()) return false;
+  if (sig == fSig && fBuilt) return false;  // a song without clips has no cells: once is still enough
   fSig = sig;
+  fBuilt = true;
   double end = 0;
   for (auto& t : S.tracks) for (auto& c : t.clips) end = std::max(end, c.start + c.len);
   const size_t N = (size_t)std::min(400000.0, std::ceil(std::ceil(end) * kPerBeat));
@@ -151,6 +155,7 @@ bool MasterMap::update(const song::Song& S) {
   fShow.resize(N);
   fLu.resize(N, -120);
   estimate(S, fEst, fAmp);
+  ++fMade;
   refresh(0, (int)N - 1);
   return true;
 }

@@ -500,6 +500,9 @@ static int cmdSelftest() {
     st.closeStep();
     { Tx tx = st.amend(); tx.set({Seg::key("bpm")}, Value::num(90)); tx.commit(); }
     check(st.undoSteps().size() == 2, "after closeStep amend starts a new step");
+    st.closeStep(); st.reopenStep();
+    { Tx tx = st.amend(); tx.set({Seg::key("bpm")}, Value::num(91)); tx.commit(); }
+    check(st.undoSteps().size() == 2, "after reopenStep amend joins the newest step");
     st.undo(); st.undo();
     check(st.root().sameNode(song), "undo returns the loaded root");
     st.redo();

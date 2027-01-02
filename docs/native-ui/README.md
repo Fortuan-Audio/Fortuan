@@ -52,6 +52,7 @@ Stage briefs: `/mnt/project-files/cpp-ui/stage-briefs.md` in the project (COMMON
 
 ## Files here
 
+- [Howl Guard](howl-guard.md): live speaker monitoring, temporary cuts, Freeze and Undo.
 - [own-system-settings.md](own-system-settings.md): Settings > System on Fortuan OS (trackpad, mouse, keys, fans, clock). Read before adding a setting of the computer.
 - [own-system-outputs.md](own-system-outputs.md): the Outputs window and DIM on Fortuan OS. Read before touching the way sound takes out of the computer.
 - [design-language.md](design-language.md): how the app looks (flat, uniform): the rules, Ilja's picks of 24 Dec 2026, which dial

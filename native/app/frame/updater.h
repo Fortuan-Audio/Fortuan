@@ -87,6 +87,9 @@ class Updater {
   std::function<void()> onRefused; // what it fetched by itself did not pass the checks: not again by itself
   std::function<bool()> automatic; // the setting
   std::function<void(bool)> setAutomatic;
+  // how tall the user dragged the update window (0 = never: it takes what its news need, up to its own limit)
+  std::function<float()> windowHeight;
+  std::function<void(float)> keepWindowHeight;
   bool installsOnClose() const { return fState == Ready && !fBack && automatic && automatic(); }
   void takeOver(const Manifest& m, const std::string& payload);  // Ready with what the last run had fetched and checked
   bool going() const { return fGoing; }  // the user asked for the restart already

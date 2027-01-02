@@ -294,6 +294,14 @@ static std::string withExt(const std::string& path, Format f) {
   return p.string();
 }
 
+// at most `most` bytes, never through the middle of a letter
+static void cutName(std::string& name, size_t most) {
+  if (name.size() <= most) return;
+  size_t k = most;
+  while (k > 0 && (static_cast<unsigned char>(name[k]) & 0xC0) == 0x80) --k;
+  name.resize(k);
+}
+
 bool Exporter::start(const ExportSettings& es, const std::string& outPath, double cursor, std::string& err) {
   if (busy()) { err = "an export is already running"; return false; }
   if (fSong.tracks.empty()) { err = "the song is empty"; return false; }
@@ -357,14 +365,22 @@ bool Exporter::start(const ExportSettings& es, const std::string& outPath, doubl
         stems.push_back({id, {id}});
         fJobs.push_back({fSong.tracks[i].name, "", {}, true});
       }
-    // file names (unique) and the kept tracks
+    // file names (unique) and the kept tracks: song, number and track, so a stem sent alone still says its song
+    std::string song;
+    if (es.songInStemName) {
+      song = fSong.name.empty() ? base.stem().string() : exportFileName("{song}", fSong.name);
+      cutName(song, 80);  // song, number and track must fit one file name
+      song += " ";
+    }
     std::set<std::string> used;
     for (size_t i = 0; i < stems.size(); ++i) {
       Job& j = fJobs[first + i];
-      std::string n = exportFileName(j.name, ""), u = n;
+      std::string n = exportFileName(j.name, "");
+      cutName(n, 150);
+      std::string u = n;
       for (int k = 2; used.count(u); ++k) u = n + " " + std::to_string(k);
       used.insert(u);
-      j.out = withExt((fs::path(dir) / (std::to_string(i + 1) + " " + u)).string(), es.format);
+      j.out = withExt((fs::path(dir) / fs::u8path(song + std::to_string(i + 1) + " " + u)).string(), es.format);
       j.only = stems[i].second;
     }
   }
@@ -1327,6 +1343,7 @@ void FileServices::renderTracks(const TrackRender& how, std::function<void(const
   es.returns = how.returns;
   es.level = how.level;
   es.stemDir = how.dir;
+  es.songInStemName = false;
   if (how.flac) es.format = Format::Flac;
   else if (how.level) es.bits = 32;  // a loud track is not cut
   const std::string dir = (fs::temp_directory_path() / ("fortuan-tracks-" + fm::edits::newId())).string();

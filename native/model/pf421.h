@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <memory>
 #include <random>
 #include <sstream>
 #include <unordered_map>
@@ -47,13 +48,30 @@ constexpr size_t kMaxTracks = 20000;   // more than any song: pack() and the rea
 inline const std::vector<std::string>& known() { static const std::vector<std::string> k = {"flac", "links"}; return k; }
 constexpr size_t kMaxJson = 64u << 20, kMaxManifest = 16u << 20;
 
+// the bytes of a file or a part: written once, then shared, so a song that is being kept beside the sound (app/core/keep_beside.h) costs no
+// second copy of its recordings
+class Bytes {
+public:
+    Bytes() = default;
+    Bytes(std::string s) : p_(s.empty() ? nullptr : std::make_shared<const std::string>(std::move(s))) {}
+    Bytes(const char* s) : Bytes(std::string(s)) {}
+    operator const std::string&() const { return str(); }
+    operator std::string_view() const { return str(); }
+    const std::string& str() const { static const std::string none; return p_ ? *p_ : none; }
+    bool empty() const { return !p_; }
+    size_t size() const { return str().size(); }
+    const char* data() const { return str().data(); }
+private:
+    std::shared_ptr<const std::string> p_;
+};
+
 struct Song {
     Value song;                       // S
     Value view;                       // the view piece, null when the file has none
     Value manifest;                   // as read (unknown keys included)
     std::vector<std::string> lost;    // tracks whose piece could not be read (their names)
     std::string newer;                // non-empty: the refusal sentence for a file from a newer Fortuan
-    std::string bytes;                // the file (raw copies on save come from here)
+    Bytes bytes;                      // the file (raw copies on save come from here)
     bool isAudiolab = false;
 };
 
@@ -151,12 +169,14 @@ inline bool openAudiolab(const std::string& gz, Song& s, std::string& err) {
     if (flg & 16) { while (p < gz.size() && gz[p]) p++; p++; }
     if (flg & 2) p += 2;
     if (p >= gz.size()) { err = "is damaged"; return false; }
-    if (!zip::inflateRawAny(std::string_view(gz).substr(p), (size_t)16 << 30, s.bytes)) { err = "is damaged (gzip)"; return false; }
-    if (s.bytes.size() < 16 || s.bytes.compare(0, 8, "AUDIOLAB") != 0 || zip::rd32(s.bytes.data() + 8) != 1) { err = "is not an AudioLab project"; return false; }
-    uint32_t len = zip::rd32(s.bytes.data() + 12);
-    if (16 + (size_t)len > s.bytes.size()) { err = "is cut off"; return false; }
+    std::string raw;
+    if (!zip::inflateRawAny(std::string_view(gz).substr(p), (size_t)16 << 30, raw)) { err = "is damaged (gzip)"; return false; }
+    if (raw.size() < 16 || raw.compare(0, 8, "AUDIOLAB") != 0 || zip::rd32(raw.data() + 8) != 1) { err = "is not an AudioLab project"; return false; }
+    uint32_t len = zip::rd32(raw.data() + 12);
+    if (16 + (size_t)len > raw.size()) { err = "is cut off"; return false; }
     Value top;
-    if (!json::read(std::string_view(s.bytes).substr(16, len), top, err, fileJson()) || !top.isObj()) { if (err.empty()) err = "is damaged"; return false; }
+    if (!json::read(std::string_view(raw).substr(16, len), top, err, fileJson()) || !top.isObj()) { if (err.empty()) err = "is damaged"; return false; }
+    s.bytes = std::move(raw);
     s.song = top.get("project");
     if (!s.song.isObj()) { err = "has no song"; return false; }
     s.view = top.get("view");
@@ -329,7 +349,7 @@ struct SaveInfo {
     std::string name, platform, version = "native"; int64_t nowMs = 0;
     // new parts (task NUI16: recorded / imported audio as audio/<id>.flac, previews): written stored; an `audio` object
     // (id, part, enc, sr, ch, len) is added to the manifest's audio list when its id is not there yet
-    struct Part { std::string name, bytes; Value audio; };
+    struct Part { std::string name; Bytes bytes; Value audio; };
     std::vector<Part> parts;
     std::vector<std::string> drop;   // parts of the old file that are not wanted any more
     // the undo history: null = the old file's history stays as it is; with noHistory the file gets none

@@ -339,16 +339,16 @@ int main(int argc, char** argv) {
     swipe({r.centerX(), r.centerY()}, {r.centerX(), r.centerY()});
   };
   auto lit = [&](const char* fx) { auto* b = button(fx); return b && (rail(b) ? static_cast<dev::IconButton*>(b)->on : static_cast<ui::Button*>(b)->on()); };
-  auto isOff = [&] { return !D->differs() && sent.find("\"on\":false") != std::string::npos; };
+  auto isOff = [&] { return !D->differs() && sent.rfind("difference ", 0) == 0 && sent.find(" off") != std::string::npos; };
   check(button("d1") && button("d2") && !lit("d1") && !lit("d2"), "every effect has the button, none is lit");
   const std::string scene = S->sceneJson(48000, ""), live = S->sceneJsonLive(48000, "");
   const size_t u3 = steps();
   press("d1");
-  check(lit("d1") && !lit("d2") && D->differs(kept, "d1") && sent.find("\"cmd\":\"difference\"") != std::string::npos && sent.find("\"i\":0,\"fx\":\"d1\",\"on\":true") != std::string::npos, "a click lights it and tells the engine: " + sent);
+  check(lit("d1") && !lit("d2") && D->differs(kept, "d1") && sent.rfind("difference ", 0) == 0 && sent.find(" 0 d1 on") != std::string::npos, "a click lights it and tells the engine: " + sent);
   shot("difference-on");
   D->listenDifference("d2");  // its button lies outside the window
   settle(0.1);
-  check(!lit("d1") && lit("d2") && sent.find("\"i\":1,\"fx\":\"d2\",\"on\":true") != std::string::npos, "another effect: only that one, one at a time");
+  check(!lit("d1") && lit("d2") && sent.find(" 1 d2 on") != std::string::npos, "another effect: only that one, one at a time");
   check(steps() == u3 && S->sceneJson(48000, "") == scene && S->sceneJsonLive(48000, "") == live, "it is no edit: the song and an export know nothing of it");
   D->listenDifference("d2");
   settle(0.1);

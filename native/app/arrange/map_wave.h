@@ -5,7 +5,9 @@
 //   MapWave: the song's wave kept by song position as it plays (480 columns a beat), so the view follows the playhead,
 //     can be dragged back and zoomed, and a part played again is drawn again. Heat colours, beat and bar lines with bar
 //     numbers, clip marks, Follow, where the playhead sits (end, middle, beginning, off), seven looks. The standard one
-//     is the double wave: the peaks faint, the loudness solid over them in heat colours (Ilja's pick WA2, 25 Dec 2026).
+//     is the heat line (Ilja, 2 Jan 2027; before: the double wave).
+//     The whole song's wave never goes away (Ilja, 2 Jan 2027): it stays as a strip at the foot while the wave scrolls
+//     (or full, as at start), and what is not played yet stands grey in the scrolling wave.
 //   MapSpectrum: the master's spectrum (20 Hz - 20 kHz, 72 dB, tilted 4.5 dB/octave) in six looks, coloured from low to
 //     high; the standard one is a line in the range it moved in during the last seconds (FR3). The dotted
 //     average-and-hold line, the selected tracks and the reference in their own colours, a piano strip that names the
@@ -33,8 +35,14 @@ class MapWave : public View {
   explicit MapWave(ArrangeScreen* s);
   enum Style { Double, Half, Plain, Bands, Sides, Line, Outline, kStyles };
   enum Place { End, Middle, Beginning, Off };  // where the playhead sits; Off = no line, scrolls as End
+  enum Whole { Strip, Full, Ahead, kWholes };  // the whole song: a strip at the foot, the full picture, or only ahead
+  enum Played { Same, Dim, Heat, kPlayed };    // what the whole song's picture does behind the playhead
+  Whole whole = Strip;
+  Played played = Same;
+  static const char* wholeName(int w);
+  static const char* playedName(int p);
   bool mono = false, beatLines = false, barLines = true, clipMarks = true, follow = true;
-  Style style = Double;
+  Style style = Line;
   Place place = End;
   float numbersY = 11;  // the bar numbers stand here
   const View* switches = nullptr;  // that row, beside this view in the same pane
@@ -45,7 +53,7 @@ class MapWave : public View {
   // the master's newest samples (interleaved L R), which end where the playhead is now
   void record(const std::vector<int16_t>& lr, double rate, bool playing, double now);
   void clear();        // another song
-  void songEdited() { if (!fLive && fSongT.chunks.empty()) invalidate(); }  // the shape drawn before Play follows the song
+  void songEdited() { invalidate(); }  // the whole song's picture follows the song
   void setFollow(bool on);
   void changed();      // a switch, the style, the place or the zoom changed: draw everything again
   void playheadMoved();
@@ -65,7 +73,8 @@ class MapWave : public View {
   // tests
   bool hasSound(double beat) const;
   bool live() const { return fLive; }
-  int columnsDrawn = 0, frames = 0;
+  int columnsDrawn = 0, frames = 0, wholeDrawn = 0;
+  float wholeTop() const;  // where the whole song's picture begins; the foot when there is none
 
  private:
   // f: 1 = there is sound data, 2 = it clips; rms = the average level of the last moment; lo, md, hi = the three parts of
@@ -92,6 +101,9 @@ class MapWave : public View {
   void drawColumn(SkCanvas* c, int64_t k, double cpp, float x0, float h) const;
   void setLive(bool on);
   void wakeUp();
+  float ahead(double b0, double b1) const;  // how loud the clips are between two beats (0..1)
+  void paintWhole(SkCanvas* c, const Ctx& x, const SkFont& f, float top);
+  double wholeBeat(float x) const;
   ArrangeScreen* fS;
   Tape fSongT, fLiveT;
   bool fLive = false;
@@ -106,7 +118,11 @@ class MapWave : public View {
   double fCpp = 0;
   int64_t fDirtyA = INT64_MAX, fDirtyB = INT64_MIN;  // recorded since the last paint (tape columns)
   bool fAll = true;
-  enum class Drag { None, Pan, Head } fDrag = Drag::None;
+  enum class Drag { None, Pan, Head, Whole } fDrag = Drag::None;
+  sk_sp<SkSurface> fWhole[2];  // the whole song's picture: grey, and in heat colours
+  unsigned fMade = 0, fRingMade = 0;  // MasterMap::made the pictures and the ring were drawn from
+  double fGain = -1;
+  bool fWholeMono = false, fAny = false;
   float fX = 0;
   bool fResume = false;
 };

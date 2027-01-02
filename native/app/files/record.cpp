@@ -27,6 +27,7 @@
 #include "midiwin/midiwin.h"
 #include "pianoroll/piano_roll.h"
 #include "song/engine.h"
+#include "song/hands.h"
 #include "song/input_peak.h"
 #include "song/song.h"
 
@@ -696,6 +697,9 @@ void FileServices::placeTakes(const Json& takes, int& n, int& first, std::string
     if (on >= 0 && !clip.empty()) {
       fNotes.joinUndo(*s);
       fTakes = std::max(fTakes, takes::recorded(*s, on, clip, fLoopOn, fLoopA, fLoopB, "Record takes"));
+      fNotes.wrote(*s);
+      fNotes.joinUndo(*s);
+      song::keepSungNotes(*s, on);
       fNotes.wrote(*s);
     }
     if (first < 0) first = track >= 0 ? track : at;

@@ -1270,7 +1270,9 @@ void Together::join(const std::string& picked, bool sameName) {
             if (auto i = have.find(id); i != have.end()) { if (i->second == h) continue; names[id] = as = newSound(); }
             song::Audio au = soundFrom(as, o.extra.get("snd").get(id));
             fm::pf::SaveInfo::Part P;
-            if (a = sh->get(h, P.bytes); !a) break;
+            std::string got;
+            if (a = sh->get(h, got); !a) break;
+            P.bytes = std::move(got);
             P.name = au.part;
             P.audio = fm::objWith(fm::objWith(soundValue(au), fm::key("id"), Value::str(as)), fm::key("part"), Value::str(au.part));
             info.parts.push_back(std::move(P));

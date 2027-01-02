@@ -6,6 +6,8 @@
 // multi-delete, track groups (fold, drag in and out), archive, automation lanes (pencil, dots, trim, live value line,
 // lane ✕ = remove or archive), clip envelopes and their menu, warp markers, loop drawing on the ruler.
 // Every change goes through the song's edit history (song/edit.cpp); a drag is one undo step from press to release.
+#include <yoga/Yoga.h>
+
 #include <algorithm>
 #include <optional>
 #include <cctype>
@@ -4214,6 +4216,7 @@ ArrangeScreen::Touched ArrangeScreen::touchKnob(const std::string& id, double v,
   if (!k) return Touched::Free;
   v = std::clamp(v, 0.0, 1.0);
   macroTouched(k, v, phase);
+  handsMove(id, k.base(), v, phase);
   noteKnob(id);
   if (fPartPlay.on() && playing()) liveLog.turned(id, v, phase);
   const std::string lane = "p:" + id;
@@ -4452,40 +4455,81 @@ void ArrangeScreen::prepareWarps() {
 // ============================================================================================ corner (task WLP2)
 namespace fn::ui {
 
+namespace {
+// what says a button's name under the pointer: one view over each of the corner's painted buttons
+struct CornerKey : View {
+  ArrCorner* in;
+  CornerKey(ArrCorner* c, const SkRect& r, const char* says) : in(c) {
+    YGNodeStyleSetPositionType(node(), YGPositionTypeAbsolute);
+    YGNodeStyleSetPosition(node(), YGEdgeLeft, r.left());
+    YGNodeStyleSetPosition(node(), YGEdgeTop, r.top());
+    width(r.width());
+    height(r.height());
+    tip = says;
+  }
+  bool pointer(const PointerEvent& e, SkPoint p) override { return in->pointer(e, {p.x() + frame().left(), p.y() + frame().top()}); }
+};
+}  // namespace
+
+ArrCorner::ArrCorner(ArrangeScreen* s) : fS(s) {
+  width(106);
+  height(24);
+  const char* says[4] = {"Tall selected track: the track you pick grows", "All tracks small. Click again: back",
+                         "Sections and markers: own row, or a slim strip", "List of sections, markers and kept loops"};
+  for (int b = 0; b < 4; ++b) add<CornerKey>(this, button(b), says[b]);
+}
+
 void ArrCorner::paint(SkCanvas* c, const Ctx& x) {
   Lit lit(this, c, x);
   if (fS->autoZoom) lit.lamp(button(0), 0xff3b6fd8);
   if (fS->collapsed) lit.lamp(button(1), 0xff3b6fd8);
   if (fS->sectionRowOn) lit.lamp(button(2), 0xff3b6fd8);
   lit.ready();
+  const SkRect pair = SkRect::MakeLTRB(button(2).left(), button(2).top(), button(3).right(), button(3).bottom());
   for (int b = 0; b < 4; ++b) {
-    SkRect r = button(b);
-    bool on = b == 0 ? fS->autoZoom : b == 1 ? fS->collapsed : b == 2 && fS->sectionRowOn;
-    hdrButton(lit, c, x, r, "", on, 0xff3b6fd8, 0xffffffff);
+    const SkRect r = button(b);
+    const bool on = b == 0 ? fS->autoZoom : b == 1 ? fS->collapsed : b == 2 && fS->sectionRowOn;
+    if (b == 2) {  // sections and their list are one button in two halves
+      hdrButton(lit, c, x, pair, "", false, 0xff3b6fd8, 0xffffffff);  // colour: the corner's lamp blue, in every theme
+      if (on) {
+        SkAutoCanvasRestore keep(c, true);
+        c->clipRect(SkRect::MakeLTRB(r.left(), r.top(), button(3).left(), r.bottom()));
+        hdrButton(lit, c, x, pair, "", true, 0xff3b6fd8, 0xffffffff);  // colour: the corner's lamp blue, in every theme
+      }
+      c->drawRect(SkRect::MakeXYWH(button(3).left() - 1, r.top() + 3, 1, r.height() - 6), fillP(withAlpha(x.th.ink, 0.28f)));
+    } else if (b != 3) hdrButton(lit, c, x, r, "", on, 0xff3b6fd8, 0xffffffff);
     const SkColor ink = signInk(x.th, on, 0xffe6e8ec);
     SkPaint ip = lineP(ink, 1.3f);
     ip.setAntiAlias(true);
-    const float l = r.left() + 7, rr2 = r.right() - 7;
-    if (b == 0) {  // one tall row among thin ones
-      c->drawRoundRect(SkRect::MakeLTRB(l, r.top() + 4, rr2, r.top() + 11), 1.5f, 1.5f, ip);
-      c->drawLine(l, r.top() + 14, rr2, r.top() + 14, ip);
-    } else if (b == 2) {  // a flag over a bar (task W1-C: the sections row, as in the web app)
-      c->drawLine(l, r.top() + 14, rr2, r.top() + 14, ip);
-      c->drawLine(l + 2, r.top() + 3.5f, l + 2, r.top() + 11.5f, ip);
+    const float l = r.left() + 6, rr2 = r.right() - 6, t = r.top(), mid = r.centerX();
+    if (b == 0) {  // a track with a plus: this one gets taller (Ilja, 2 Jan 2027), the others stay thin lines
+      c->drawRoundRect(SkRect::MakeLTRB(l, t + 3, rr2, t + 13), 1.5f, 1.5f, ip);
+      c->drawLine(mid - 3, t + 8, mid + 3, t + 8, ip);
+      c->drawLine(mid, t + 5, mid, t + 11, ip);
+      c->drawLine(l, t + 16.5f, rr2, t + 16.5f, ip);
+    } else if (b == 1) {  // pressed together: arrows to a line from above and below
+      c->drawLine(l, t + 10, rr2, t + 10, ip);
+      for (float dir : {1.f, -1.f}) {
+        const float tip = t + 10 - dir * 2.5f;
+        c->drawLine(mid, tip - dir * 4.5f, mid, tip, ip);
+        c->drawLine(mid - 2.5f, tip - dir * 2.5f, mid, tip, ip);
+        c->drawLine(mid + 2.5f, tip - dir * 2.5f, mid, tip, ip);
+      }
+    } else if (b == 2) {  // a flag over a bar: the sections row
+      c->drawLine(l, t + 14, rr2, t + 14, ip);
+      c->drawLine(l + 2, t + 3.5f, l + 2, t + 11.5f, ip);
       SkPath f;
-      f.moveTo(l + 2, r.top() + 3.5f);
-      f.lineTo(rr2 - 1, r.top() + 6);
-      f.lineTo(l + 2, r.top() + 8.5f);
+      f.moveTo(l + 2, t + 3.5f);
+      f.lineTo(rr2 - 1, t + 6);
+      f.lineTo(l + 2, t + 8.5f);
       f.close();
       c->drawPath(f, fillP(ink));
-    } else if (b == 3) {  // a list: every named place
+    } else {  // a list: every named place
       for (int q = 0; q < 3; ++q) {
-        const float y = r.top() + 6 + q * 4;
-        c->drawLine(l, y, l + 2, y, ip);
+        const float y = t + 6 + q * 4;
+        c->drawLine(l, y, l + 1, y, ip);
         c->drawLine(l + 4, y, rr2, y, ip);
       }
-    } else {  // thin strips
-      for (int q = 0; q < 3; ++q) c->drawLine(l, r.top() + 5.5f + q * 4, rr2, r.top() + 5.5f + q * 4, ip);
     }
   }
 }

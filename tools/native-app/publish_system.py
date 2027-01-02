@@ -51,6 +51,12 @@ class Gh:
         subprocess.run(['curl', '-fsSL', '--retry', '5', '--retry-all-errors', '-o', path, url], check=True)
 
 
+def rank(version, build):
+    """What is newer: first the version, then the build, as the app itself sees it (frame/updater.cpp). The build alone
+    is not enough: it counts GitLab's runs, and a run for an older version may start later."""
+    return tuple(int(x) for x in version.split('.')), int(build)
+
+
 def publish(gh, a, folder):
     gh.ensure(OLDER, a.sha)
     gh.ensure(LISTS, a.sha)
@@ -59,8 +65,9 @@ def publish(gh, a, folder):
     shutil.copyfile(a.zip, zipped)
     gh.upload(OLDER, zipped)  # also for a build that is not offered: the release of both systems names it
     there = gh.read(LISTS, name)
-    if there and json.loads(there)['build'] > a.build:
-        print(f'::warning title=Update list::build {json.loads(there)["build"]} is already out for {a.system}; build {a.build} is not offered')
+    there = json.loads(there) if there else None
+    if there and rank(there['version'], there['build']) > rank(a.version, a.build):
+        print(f'::warning title=Update list::{there["version"]} build {there["build"]} is already out for {a.system}; build {a.build} is not offered')
         return False
     out = os.path.join(folder, name)
     subprocess.run([sys.executable, os.path.join(HERE, 'make_manifest.py'), '--version', a.version, '--build', str(a.build),

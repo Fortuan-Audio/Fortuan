@@ -14,16 +14,19 @@
 namespace fn::ui {
 namespace {
 
-// one 40 x 40 box each: strokes, the big drawing's extra strokes, eyes {x, y, r}, filled marks, and which strokes move
-// {stroke, pivot x, pivot y, degrees}
+// one 40 x 40 box each: strokes, the big drawing's extra strokes, eyes {x, y, r}, filled marks, which strokes move
+// {stroke, pivot x, pivot y, degrees}, and the soft flat shapes under the strokes {path, strength 0..1} (the second set of
+// drawings, 2 Jan 2027; a drawing without them has its closed strokes tinted instead)
 struct Eye { float x, y, r; };
 struct Move { int stroke; float x, y, deg; };
+struct Soft { const char* d; float strength; };
 struct Drawing {
   SkColor ink;
   std::vector<const char*> strokes, more;
   std::vector<Eye> eyes;
   std::vector<const char*> filled;
   std::vector<Move> moves;
+  std::vector<Soft> soft;
 };
 
 const Drawing& drawing(Animal a) {
@@ -65,12 +68,18 @@ void drawAnimal(SkCanvas* c, Animal which, const SkRect& r, const AnimalLook& lo
   fill.setColor(look.ink);
   SkPaint body = fill;
   body.setAlphaf(body.getAlphaf() * 0.16f);
+  if (look.tint)
+    for (const Soft& b : a.soft) {
+      SkPaint soft = fill;
+      soft.setAlphaf(soft.getAlphaf() * b.strength);
+      c->drawPath(path(b.d), soft);
+    }
   for (size_t i = 0; i < a.strokes.size(); ++i) {
     const SkPath p = path(a.strokes[i]);
     SkAutoCanvasRestore one(c, true);
     for (const Move& m : a.moves)
       if (m.stroke == (int)i && sway != 0) c->rotate(m.deg * sway, m.x, m.y);
-    if (look.tint && p.isLastContourClosed()) c->drawPath(p, body);
+    if (look.tint && a.soft.empty() && p.isLastContourClosed()) c->drawPath(p, body);
     c->drawPath(p, line);
   }
   if (look.big) {
@@ -80,7 +89,7 @@ void drawAnimal(SkCanvas* c, Animal which, const SkRect& r, const AnimalLook& lo
     for (const char* d : a.more) c->drawPath(path(d), thin);
   }
   for (const Eye& e : a.eyes) {
-    const float rr = look.big ? e.r : e.r * 1.2f;
+    const float rr = look.big ? e.r : e.r * 1.15f;
     c->drawOval(SkRect::MakeLTRB(e.x - rr, e.y - rr * open, e.x + rr, e.y + rr * open), fill);
   }
   for (const char* d : a.filled) c->drawPath(path(d), fill);

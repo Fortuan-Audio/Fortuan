@@ -487,6 +487,7 @@ struct BusNode : Ears {
         pedalDown = old.pedalDown;
         pedal = old.pedal;
         liveLast = old.liveLast;
+        liveVel = old.liveVel;
         livePlayers = old.livePlayers;
         magnetBypass = old.magnetBypass;
         bypassGesture = old.bypassGesture;
@@ -509,6 +510,8 @@ struct BusNode : Ears {
     }
     void clearClips() { ++clipEpoch; clipOwners = {}; clipPhrase = {}; }
     float livePress = 0;                     // how hard the pads or keys are pressed now, 0..1 (a Pressure modulator)
+    float liveVel = 0;                       // how hard that one was pressed
+    bool heeds = false; double inPow = 0, inCross = 0;   // a "Your playing" modulator listens: the power and the zero crossings (a second) of what goes into its devices
     uint8_t liveLast = 60;                   // the live key pressed last (a modulator that goes in key)
     uint32_t liveOns = 0;                    // task SLF: live keys pressed so far (a Note modulator restarts on a new one)
     int userDelay = -1;                      // the delay the scene asked for; prepare() adds the instruments' alignment
@@ -1929,6 +1932,7 @@ public:
     bool liveOnly = false;
     // task NB, input monitoring: this quantum's input frames (stride monStride floats a frame), null when none is open
     const float* monIn = nullptr; int monCh = 0, monStride = 8;
+    const float* monGuarded = nullptr;  // device only: the direct monitor contribution, after howl protection
 
     // task NB, meters: the sums the page's track meters read (after the fader and the pan)
     // task NB scopes: keep the node's last BusNode::SCN frames (no allocation, the device's or the playback path's thread)
@@ -2233,26 +2237,31 @@ public:
                 }
                 for (int i = 0; i < Q; i++) { L[i] += xl[i] * g; R[i] += xr[i] * g; }
             }
-        if (monIn && nd.monAdd && (nd.monOn || nd.monG > 0.f)) {   // task NP 25: mode "add": the input (mono) added to the track's sound
+        const float* directMonitor = monIn && monGuarded ? monGuarded : monIn;
+        if (directMonitor && nd.monAdd && (nd.monOn || nd.monG > 0.f)) {   // task NP 25: mode "add": the input (mono) added to the track's sound
             if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; }
             const float tg = nd.monOn ? 1.f : 0.f; float gm = nd.monG; const bool k0 = nd.monC0 < monCh, k1 = nd.monC1 < monCh && nd.monC1 != nd.monC0;
             for (int i = 0; i < Q; i++) {
                 gm = tg > gm ? std::min(tg, gm + 1.f / 64) : std::max(tg, gm - 1.f / 64);
-                const float* f = monIn + (size_t)i * monStride;
+                const float* f = directMonitor + (size_t)i * monStride;
                 const float x = (k0 && k1 ? .5f * (f[nd.monC0] + f[nd.monC1]) : k0 ? f[nd.monC0] : k1 ? f[nd.monC1] : 0.f) * nd.monGain * gm;
                 L[i] += x; R[i] += x;
             }
             nd.monG = gm;
         } else
-        if (monIn && (nd.monOn || nd.monG > 0.f) && !nd.inst) {   // task NB, input monitoring: the input in place of the source
+        if (directMonitor && (nd.monOn || nd.monG > 0.f) && !nd.inst) {   // task NB, input monitoring: the input in place of the source
             if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; }
             const float tg = nd.monOn ? 1.f : 0.f; float gm = nd.monG; const bool k0 = nd.monC0 < monCh, k1 = nd.monC1 < monCh;
             for (int i = 0; i < Q; i++) {
                 gm = tg > gm ? std::min(tg, gm + 1.f / 64) : std::max(tg, gm - 1.f / 64);
-                const float* f = monIn + (size_t)i * monStride; const float a = k0 ? f[nd.monC0] : 0.f, b = k1 ? f[nd.monC1] : 0.f;
+                const float* f = directMonitor + (size_t)i * monStride; const float a = k0 ? f[nd.monC0] : 0.f, b = k1 ? f[nd.monC1] : 0.f;
                 L[i] = L[i] * (1.f - gm) + a * gm; R[i] = R[i] * (1.f - gm) + b * gm;
             }
             nd.monG = gm;
+        }
+        if (nd.heeds) {
+            double e = 0; int z = 0; for (int i = 0; i < Q; i++) { e += (double)L[i] * L[i] + (mono ? (double)L[i] * L[i] : (double)R[i] * R[i]); if (i && (L[i] < 0) != (L[i - 1] < 0)) z++; }
+            nd.inPow = e / (2 * Q); nd.inCross = z * sr / std::max(1, Q - 1);
         }
         listen(nd, nd.chain.get(), Q, srcL, srcR);
         markSlow(ni);
@@ -2275,6 +2284,7 @@ public:
             bool on = nd.chain->fading(); for (size_t k = 0; k < nd.chain->size(); k++) on |= nd.chain->slot(k).on;
             if (on) { nd.chain->stand = &s; nd.chain->standAt = s.at; } else s.mix(L, R, Q, mono);
         }
+        RenderContext::sung() = monIn && nd.monOn;
         const bool later = laterClips(nd, 0, sL, sR, Q, pos, rest, isLow(ni) ? nd.joined[0].late - nd.head : nd.joined[0].late);   // the clips that hold the effects already
         auto addLater = [&] { if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; } addInto(sL, L, Q); addInto(sR, R, Q); };
         if (nd.chain && !nd.playNames.empty()) eachDevice(*nd.chain, [&](DevAt, ChainSlot& s) {   // a player with no instrument to play sounds itself

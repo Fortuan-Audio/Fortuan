@@ -320,6 +320,8 @@ void drawMixerLook(SkCanvas* c, const Ctx& x, const std::string& n, const SkRect
     box(c, cx - 7, y + 1, 14, h - 2, t.display, 2);
     for (int i = 0; i < 2; ++i) box(c, cx - 5 + i * 5.5f, y + h * 0.5f, 4.5f, h * 0.5f - 2, k.ok, 1);
     box(c, cx - 10, y + h * 0.22f, 20, 2, k.unit, 0.5f);
+  } else if (n == "calm") {  // grey bars, one that needs a look
+    for (int i = 0; i < 5; ++i) { const float v = (h - 4) * (i == 3 ? 1.f : 0.4f + 0.12f * ((i * 2) % 3)), q = cx - 17 + i * 7; box(c, q, y + 2, 5.5f, h - 4, t.display, 1); box(c, q, r.bottom() - 2 - v, 5.5f, v, i == 3 ? kOrange : SkColorSetRGB(0x82, 0x88, 0x94), 1); }
   } else if (n == "faders") {
     for (int i = 0; i < 3; ++i) { const float q = cx - 14 + i * 14; box(c, q - 0.8f, y + 2, 1.6f, h - 4, k.lo, 0.8f); box(c, q - 5, y + h * (0.28f + 0.16f * ((i * 2) % 3)), 10, 5, k.hi, 1.5f); }
   } else if (n == "levels") {
@@ -957,6 +959,7 @@ void addLevelTiles(View* to, const MixBind& b, float w) {
   for (auto& s : kSpeeds) addChoice(r, b, "mixer.meterBallistics", s.value, std::string("speed.") + s.value, s.name, s.tip, w)->fallsBy = s.fall;
   r->add<View>()->width(4);
   addSwitch(r, b, "mixer.peakHold", "hold", "Hold peaks", "A line stays at the highest level for a moment", w);
+  addSwitch(r, b, "mixer.calmMeters", "calm", "Calm meters", "Levels stay grey until they are close to full", w);
   addSwitch(r, b, "mixer.levelWells", "levels", "Big meters", "Level meters view: big meters instead of the faders", w);
 }
 

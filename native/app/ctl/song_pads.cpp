@@ -323,7 +323,7 @@ bool SongPads::tick() {
   if (fRead.valid() && fRead.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     auto [l, err] = fRead.get();
     fErr = err;
-    if (l) { fFolder = fOpening; fKept.clear(); fDeck->load(std::move(l)); fDeck->follow(fFollow); fDeck->reach(fReach); fDeck->band(fBand); fDeck->rescue(fRescue); fDeck->adapt(fAdapt); fSaid = {};
+    if (l) { fFolder = fOpening; fKept.clear(); fDeck->load(std::move(l)); fDeck->follow(fFollow); fDeck->reach(fReach); fDeck->band(fBand); fDeck->rescue(fRescue); fDeck->atBar(fAtBar); fDeck->adapt(fAdapt); fSaid = {};
       if (auto m = kept(*fDeck->loop()); !m.links.empty()) fDeck->restore(std::move(m)), save();
       if (changed) changed();
     }
@@ -384,7 +384,19 @@ std::string SongPads::dialText(int i) const {
     default: return flag(i) ? "On" : "Off";
   }
 }
-void SongPads::follow(float f) { fFollow = std::clamp(f, 0.f, 2.f); fDeck->follow(fFollow); }
+void SongPads::follow(float f) {
+  const bool was = leads();
+  fFollow = std::clamp(f, 0.f, 2.f);
+  fDeck->follow(fFollow);
+  if (leads() == was) return;
+  if (keepLead) keepLead(leads());
+  if (changed) changed();
+}
+void SongPads::lead(bool on) {
+  if (on == leads()) return;
+  if (on) fBefore = fFollow;
+  follow(on ? 0 : fBefore);
+}
 void SongPads::turn(int i, int c) {
   if (i == 0) follow(fFollow + .02f * (float)c);
   if (i == 1) {  // five steps
@@ -412,6 +424,13 @@ void SongPads::adapt(perform::Adapting a) {
   fDeck->adapt(a);
   fOffered = offerText();
   if (keep) keep(a);
+  if (changed) changed();
+}
+void SongPads::atBar(bool on) {
+  if (on == fAtBar) return;
+  fAtBar = on;
+  fDeck->atBar(on);
+  if (keepBar) keepBar(on);
   if (changed) changed();
 }
 void SongPads::answer(bool map) {

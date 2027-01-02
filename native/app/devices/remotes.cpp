@@ -237,7 +237,10 @@ Dial* DevicePanel::standIn(DialRow* r, const std::string& key, const ParamDef* q
   };
   d->onChange = [this, key](float t) {
     if (fSyncing) return;
-    if (Dial* o = dial(key)) { o->setValue(t); o->refresh(); if (o->onChange) o->onChange(o->value()); }
+    if (Dial* o = dial(key)) {
+      o->setValue(t); o->refresh(); if (o->onChange) o->onChange(o->value());
+      if (Slider* s = slider(key)) s->setValue(t);  // the same setting as a slider in a group of another mode
+    }
     else if (Slider* s = slider(key)) { s->setValue(t); if (s->onChange) s->onChange(s->value()); }
   };
   return d;

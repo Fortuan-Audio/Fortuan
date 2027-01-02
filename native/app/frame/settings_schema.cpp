@@ -122,6 +122,7 @@ std::vector<SettingTab> build() {
     A("theme.fromPicture", "Theme from a picture…", "Its lightness, its greys and its strongest colour become a theme. A picture dropped on the Theme page does the same", "Choose…", "image photo cover art colours"),
     H("Screen"),
     C("screen.kind", "Kind of screen", "auto", {"auto|Found by itself", "lcd|LCD", "qdoled|QD-OLED", "lgoled|LG OLED", "other|Something else"}, "How its red, green and blue dots stand. Every screen keeps its own", "monitor display oled lcd pixel subpixel sharp"),
+    C("screen.fringe", "QD-OLED colour fringe filter", "off", {"off|Off", "soft|Soft", "medium|Medium", "strong|Strong"}, "Advanced. Less green above and purple below edges. Works on QD-OLED only", "advanced samsung odyssey green purple magenta fringing subpixel text edges filter"),
     H("Glass windows"),  // one switch a window: put in below, from glassGroups()
     H("Clips"),
     C("look.clipFill", "Clip colour", "pure", {"pure|Pure light", "head|Strong header", "full|Full colour"}, "How much of its track's colour a clip has", "clips pure light strong header solid fill track"),
@@ -220,6 +221,7 @@ std::vector<SettingTab> build() {
     C("audio.upsample", "Upsample to sound card", "off", {"off|Off", "2|2 × the rate", "4|4 × the rate", "8|8 × the rate", "max|Sound card's highest"}, "Higher sample rate to your DAC. 1.5 to 4 dB quieter, so peaks fit", "upsampling oversampling dac converter hi-res 192 384 khz delay"),
     C("audio.upsampleFilter", "Upsampling filter", "reference", {"reference|Reference: flat, safe choice", "apodizing|Apodizing: softens converter ringing", "intermediate|Intermediate phase: little pre-ringing", "minimum|Minimum phase: no pre-ringing, punchy", "gentle|Gentle: short and soft"}, "Live playing: Gentle or Minimum phase add least delay", "upsampling dac ringing linear phase apodising"),
     T("audio.lowMonitor", "Reduced latency when monitoring", true, "The track you play or sing on answers at once, without waiting for slower tracks. With the buffer on Automatic, the sound card takes 128 samples meanwhile", "low delay live play record dual path compensation"),
+    T("audio.guard", "Output guard", true, "Mutes output on a very loud blast, a feedback howl or a stuck signal", "safety protect ears speakers feedback blast limiter"),
     C("audio.skipSlow", "Skip slow effects while you play", "off", {"off|Off", "3|Over 3 ms", "6|Over 6 ms", "12|Over 12 ms"}, "The track you play or sing on leaves them out, so you hear yourself sooner. Exports and other tracks keep them", "low latency monitoring record plugin delay compensation constrain bypass"),
     A("audio.refresh", "Look for devices again", "New sound cards show up by themselves. This looks again", "", "refresh find"),
     T("audio.checkDevice", "Check output device", true, "Tells you once when sound goes through Bluetooth, a program like eqMac or BlackHole, or a headset in call mode, and offers a better output"),
@@ -261,6 +263,15 @@ std::vector<SettingTab> build() {
     I("audio.nowDrops", "Dropouts", "clicks gaps overload"),
     A("audio.restartEngine", "Restart audio engine", "When the sound stopped or crackles: the song stays open", "", "reset fix"),
     A("audio.panic", "Stop all sound", "Ends every note, tail and test tone at once", "", "panic hanging note silence"),
+    H("Howl Guard"),
+    A("audio.howlguard", "Howl guard", "For live inputs heard through speakers", "", "feedback microphone speakers"),
+    T("audio.howlCut", "Let howl guard cut", false, "Off: it only watches and counts. Turn on when counts look good", "feedback watch only"),
+    I("audio.howlCounts", "False alarms and misses", "howl guard counts per hour"),
+    A("audio.howlWrong", "Last warning was wrong", "Counts a false alarm"),
+    A("audio.howlMissed", "A howl was missed", "Counts a howl that got no warning"),
+    A("audio.howlFreeze", "Freeze howl guard", "Hold current notch and pause changes"),
+    A("audio.howlUndo", "Undo howl notch", "Remove current notch and freeze"),
+    A("audio.howlLog", "Change log", "Frequency, input, time and reason"),
     H("Listening"),
     T("audio.swapLR", "Swap left and right channels", false),
     T("audio.monoCheck", "Mono check: hear mix in mono", false),
@@ -309,6 +320,8 @@ std::vector<SettingTab> build() {
     H("Controllers"),
     T("midi.push1", "Use a Push 1 when it is connected", true, "", "ableton controller"),
     T("midi.pushWindow", "Push window opens when a Push is switched on", true, "", "ableton controller show"),
+    T("push.lead", "Shapeshift: Fortuan leads", false, "Off: Fortuan follows your speed", "live stage push follow lead tempo"),
+    T("push.speedAtBar", "Shapeshift: new speed at next bar", false, "Off: song slows or speeds up at once", "live stage push tempo slow follow bar"),
     C("midi.padBrightness", "Push pads brightness", "high", {"low|Low", "medium|Medium", "high|High"},
       "Played pads and Chord Match shades keep their own brightness"),
     C("midi.pushHold", "Push hold time (Repeat, Scales, Quantize)", "180", {"100|100 ms", "140|140 ms", "180|180 ms", "250|250 ms", "350|350 ms"},
@@ -321,6 +334,7 @@ std::vector<SettingTab> build() {
     T("mixer.levelWells", "Level meters view", false),
     C("mixer.meterBallistics", "Level speed", "fast", {"fast|At once", "normal|Normal", "slow|Slow"}, "How fast the levels fall when the sound does", "speed of the levels meter speed fall-back ballistics slow fast"),
     T("mixer.peakHold", "Hold peaks", true),
+    T("mixer.calmMeters", "Calm meters", false, "Levels stay grey until they are close to full: colour only where a channel needs a look", "dark cockpit quiet grey colour only problem"),
     C("mixer.buttonColours", "Mixer button colours", "red", {"red|Red when hot", "yellow|Yellow and red", "green|Green, yellow and red", "heat|Heat"}, "What the Mixer button in the transport bar shows by colour. Red: over 0 dB, and it fades in 2 seconds. Yellow: from -6 dB", "transport bar level clip clipping hot warning skyline"),
     C("mixer.sendMode", "New sends are", "post", {"pre|Pre-fader", "post|Post-fader"}),
   }});
@@ -414,7 +428,7 @@ std::vector<SettingTab> build() {
     A("project.collectSamples", "Collect all samples", "Everything inside the song file, so it can be sent", "Collect"),
     A("project.missingSamples", "Find missing samples…", "Samples that were moved or are on another computer", "Find"),
     H("Autosave and backups"),
-    T("project.autosave", "Save a copy by itself", true, "Each edit is kept at once, also while playing. A full copy follows after Stop. Closing songs keeps unsaved work in any case", "autosave recover"),
+    T("project.autosave", "Save a copy by itself", true, "Each edit is kept at once, also while you play or record. A full copy follows beside the sound, or after a recording. Closing songs keeps unsaved work in any case", "autosave recover"),
     T("project.askSave", "Ask to save when closing", true, "Off: songs close at once and come back at the next start", "close quit question save popup"),
     A("project.openAutosave", "Unsaved songs…", "Songs closed without saving stay 30 days", "Show", "bring back recover lost restore"),
     N("project.autosaveMin", "Every", 2, 1, 30, 1, " min"),
@@ -520,6 +534,7 @@ std::vector<SettingTab> build() {
     T("performance.backgroundRest", "Rest when another app is in front", false, "Meters and pictures 8 a second; the sound is not touched. Energy saver always does this"),
     H("Sound engine"),
     C("audio.threads", "Processing threads", "0", {"0|Automatic (recommended)", "1|1", "2|2", "3|3", "4|4", "6|6", "8|8", "10|10", "12|12"}, "How many processor cores may work on the song at once. The sound is the same with any number", "cpu cores multicore performance worker"),
+    T("performance.foresight", "Look ahead", true, "While nothing plays, finds where song clips, how loud it is and which bars are too heavy. Not with plug-ins in song", "foresight predict clipping loudness overload cpu before play background"),
     T("performance.freeze", "Freeze heavy tracks in background", false, "Tracks nobody edits play from a recording made while nothing plays", "cpu processor load automatic freeze track render cache"),
     H("Measure"),
     A("view.performance", "Performance report…", "CPU of both engines, heaviest tracks, dropouts, Copy report"),
@@ -529,6 +544,8 @@ std::vector<SettingTab> build() {
   if (const char* on = std::getenv("FORTUAN_SYSTEM"); on && *on)
     t.back().rows.push_back(A("help.heatTest", "Heat test, 4 minutes…", "Silent. Which chip gets hot, and how loud the fans have to be", "", "fans hot watts benchmark temperature"));
   // task VMN: Ilja's Chord sets page (14 Dec 2026). The sets themselves are drawn under these rows by midiwin (settingsExtra)
+  // drawn by account/page.cpp: who is signed in, or the way in
+  t.push_back({"account", "Account", {}});
   t.push_back({"chords", "Chord sets", {
     C("cmb.padPage", "Hold Note on Push shows", "groups", {"groups|Groups", "grid|Everything at once"},
       "Groups: one pad row of groups, with the open group's sets below", "push pads presets chord match"),
@@ -643,7 +660,7 @@ std::vector<SettingTab> build() {
   t.push_back(std::move(live));
   // The tabs in the order of the list (Ilja, 24 Dec 2026: rearranged so that things are found): how the app looks, the
   // song's two views, sound in and out, files, the machine. The blocks above stay where they are in this file.
-  static const char* const order[] = {"general", "system", "look", "layout", "keys", "arrange", "mixer", "audio", "midi", "chords", "plugins", "live", "project", "export", "performance", "developer"};
+  static const char* const order[] = {"general", "account", "system", "look", "layout", "keys", "arrange", "mixer", "audio", "midi", "chords", "plugins", "live", "project", "export", "performance", "developer"};
   auto place = [](const std::string& id) {
     int n = 0;
     for (const char* o : order) { if (id == o) return n; ++n; }

@@ -6,6 +6,7 @@
 // The song never jumps: only its speed changes. One fader, 0..2:
 //   0 the song keeps its own time, the player is pulled to it    1 as played, the song goes with the player
 //   between: shared    above 1: what is human in the playing grows; who plays perfectly gets a little sway
+// When the speed changes: at once (as above), or at each bar line, one speed for the bar (atBar).
 // It splits in two: song (0..2) and you (0..1, given to Table::hit). No memory is taken, nothing waits: safe on the sound thread.
 #pragma once
 #include <algorithm>
@@ -25,10 +26,15 @@ class FollowYou {
     fAt = fPlayer = beat;
     fPp = 1e-3; fPr = sq(.04 * fNominal); fPpr = 0;
     fLean = 0; fSince = 0; fRun = 0; fLast = false; fA = fB = 0; fSpare = fMoves = 0;
+    fBar = (long long)std::floor(beat / kBar); fHeld = fNominal;
   }
   // the song at another speed, by a knob: from here on this is its own speed
-  void speed(double bpm) { fNominal = std::clamp(bpm, 20., 400.) / 60; fHome = fRate = fSlow = fNominal; fPlayer = fAt; }
+  void speed(double bpm) { fNominal = std::clamp(bpm, 20., 400.) / 60; fHome = fRate = fSlow = fHeld = fNominal; fPlayer = fAt; }
   void fader(float song) { fFollow = std::clamp(song, 0.f, 2.f); }
+  void atBar(bool on) {
+    if (on && !fAtBar) fHeld = fSong, fBar = (long long)std::floor(fAt / kBar);
+    fAtBar = on;
+  }
 
   // the song goes on by dt seconds
   void go(double dt) {
@@ -53,6 +59,14 @@ class FollowYou {
     if (more > 0) {  // two slow waves that never line up, a random walk in each, and the player's own leaning made larger
       fA += -fA * dt / 1.7 + noise() * std::sqrt(dt / 1.7); fB += -fB * dt / .45 + noise() * std::sqrt(dt / .45);
       r += more * fNominal * std::clamp(1.5 * (fRate / fSlow - 1) + .016 * fA + .013 * fB, -.08, .08);
+    }
+    if (fAtBar) {  // one speed per bar: the player's, plus what closes the gap over that bar
+      if (const auto bar = (long long)std::floor(fAt / kBar); bar != fBar) {
+        fBar = bar;
+        const double steady = fNominal + g * (fRate - fNominal);
+        fHeld = r - g * std::clamp(gap * kPull, -.12 * fNominal, .12 * fNominal) + g * std::clamp(gap * steady / kBar, -.12 * fNominal, .12 * fNominal);
+      }
+      r = g > 0 || more > 0 ? fHeld : fNominal;
     }
     r = std::clamp(r, .4 * fNominal, 2.2 * fNominal);
     fSong += (r - fSong) * std::min(1., dt / .03);  // no step in the speed
@@ -101,6 +115,7 @@ class FollowYou {
   static constexpr double kTurn = .02;
   static constexpr double kMeant = .03, kLeak = 10;
   static constexpr double kFill = .8;  // s
+  static constexpr double kBar = 4;    // beats
   static double sq(double x) { return x * x; }
   double noise() {  // about normal, the same each time
     double s = 0;
@@ -111,7 +126,9 @@ class FollowYou {
   double fPp = 1e-3, fPr = 1e-3, fPpr = 0;  // how unsure place and speed are
   double fSpare = 0, fLean = 0, fSince = 0, fA = 0, fB = 0;
   int fRun = 0;
-  bool fLast = false;
+  bool fLast = false, fAtBar = false;
+  long long fBar = 0;
+  double fHeld = 2;
   float fFollow = 1;
   uint64_t fSeed = 0x9E3779B97F4A7C15ull;
 };
