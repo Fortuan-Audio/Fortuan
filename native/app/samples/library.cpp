@@ -496,6 +496,26 @@ std::vector<Twin> twins(const std::vector<const Sample*>& list) {
   return out;
 }
 
+int stepsToSong(const Info& a, const SongInfo& song) {
+  if (a.v != 1 || a.keyRoot < 0) return 0;
+  auto near = [&](uint32_t notes) {  // the smaller way; down on a tie
+    for (int d = 0; d <= 6; ++d)
+      for (int s : {-d, d}) if (notes >> (((a.keyRoot + s) % 12 + 12) % 12) & 1) return s == -6 ? 6 : s;
+    return 0;
+  };
+  auto major = [](int root, int mode) { return mode == 1 ? (root + 3) % 12 : root; };  // the same notes as a major key
+  if (a.keyMode == 2) {
+    if (song.chord) return near(song.chord);
+    if (song.keyRoot < 0) return 0;
+    uint32_t scale = 0;
+    for (int i : {0, 2, 4, 5, 7, 9, 11}) scale |= 1u << ((major(song.keyRoot, song.keyMode) + i) % 12);
+    return near(scale);
+  }
+  if (song.keyRoot < 0) return 0;
+  const int d = ((major(song.keyRoot, song.keyMode) - major(a.keyRoot, a.keyMode)) % 12 + 12) % 12;
+  return d > 6 ? d - 12 : d;
+}
+
 Fit fits(const Info& a, const SongInfo& song) {
   Fit f;
   if (a.v != 1) { f.why = "not listened to yet"; return f; }

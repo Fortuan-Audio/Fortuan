@@ -206,9 +206,10 @@
       "native/app/files/note_rec.cpp",
       "native/app/mixer/cables.cpp",
       "native/app/song/magnet_take.cpp",
-      "native/app/song/cable_gate.h"
+      "native/app/song/cable_gate.h",
+      "native/app/samples/library.cpp"
      ],
-     "now": "Follow song chords, played pitches or recognised leader chords. Held notes can ring, move or stop. Written harmony follows the track’s clock. Auto learns by project, track and input. Record keeps played and corrected pitches, and a take flips between them. A sign on each track switches it; cables also read as a list and carry a key or touch range."
+     "now": "Follow song chords, played pitches or recognised leader chords. Held notes can ring, move or stop. Written harmony follows the track’s clock. Auto learns by project, track and input. Record keeps played and corrected pitches, and a take flips between them. A sign on each track switches it; cables also read as a list and carry a key or touch range. Samples can be heard and added in key, single notes on the chord at the playhead."
     },
     {
      "id": "plugins",

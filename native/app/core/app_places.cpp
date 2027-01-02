@@ -148,6 +148,7 @@ bool AppCore::placeSound(const std::string& path, int track, double beat) {
                                                         : S->addAudioTrack(track, name, buf, beat, name, "Add audio", &t);
   if (id.empty()) { fUi.notify("Clip could not be added", 3); return false; }
   timing::settleNewClip(*S, id, fArr->autoWarp, p.loop.get(), p.L.data(), p.R.empty() ? nullptr : p.R.data(), p.frames(), p.sr, name, steps);
+  if (smp::Sample known; fSamples && fSamples->sampleHost.inKey && fSamples->lib.get(path, &known)) fSamples->sampleHost.tuneClip(id, known.a, beat, steps);
   fArr->selTrack = t;
   fArr->edited(true);
   fArr->tellMixed({id});

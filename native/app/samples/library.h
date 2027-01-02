@@ -93,6 +93,7 @@ class SoundListener {
 struct SongInfo {
   double bpm = 120;
   int keyRoot = -1, keyMode = 0;    // -1 = the song has no key (yet)
+  uint16_t chord = 0;               // the notes of the chord at the playhead, a bit each (1 = C); 0 = no chord there
 };
 // the song's key from its MIDI notes (pitch, length in beats): Krumhansl profiles; root -1 when unclear
 SongInfo songKeyFromNotes(const std::vector<std::pair<int, double>>& notes, double bpm);
@@ -104,6 +105,9 @@ struct Fit {
   std::string why;
 };
 Fit fits(const Info& a, const SongInfo& song);
+// In key: how many half steps (-5..6) bring a sample to the song. One with a key goes to the song's key or its relative; a sound of
+// one note goes to the nearest note of the chord at the playhead, or of the key. 0 = it fits, or there is no key to go by.
+int stepsToSong(const Info& a, const SongInfo& song);
 
 struct Query {
   std::string text;                 // words: all must match (name, folder, tags, kind, key, sound words, "fav")

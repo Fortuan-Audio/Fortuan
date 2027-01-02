@@ -652,6 +652,36 @@ void whole(const std::string& out) {
     std::string ln;
     for (auto& tr : a.song()->tracks) for (auto& c : tr.clips) if (c.id == loop) ln = c.name;
     check(starts(ln, "loop-") && ln != "loop-120bpm-1", "a loop is swapped for another loop: " + ln);
+    {  // In key: a sample added goes to the chord at the playhead, in one step
+      auto& host = sf->sampleHost;
+      a.song()->setChords({{0, 16, 5, "maj"}});
+      smp::Sample note = one;
+      note.a.v = 1, note.a.keyRoot = 7, note.a.keyMode = 2;  // one G, over F major
+      a.app->arrangement()->selectTrack(4);
+      a.app->arrangement()->locate(0);
+      const std::string before = a.song()->value().get("tracks").at(4).get("clips").size() ? std::string(a.song()->value().get("tracks").at(4).get("clips").at(0).get("id").str()) : "";
+      auto newest = [&]() -> fm::Value {
+        const auto cs = a.song()->value().get("tracks").at(4).get("clips");
+        for (size_t i = 0; i < cs.size(); ++i) if (std::string(cs.at(i).get("name").str()) == note.name && std::string(cs.at(i).get("id").str()) != before) return cs.at(i);
+        return {};
+      };
+      host.setInKey(true);
+      const size_t steps = a.song()->history().undoSteps().size();
+      check(host.insert(note, &why) && newest().get("cd").get("st").num() == -2, "In key: the clip is moved onto the chord: " + why);
+      check(a.song()->history().undoSteps().size() == steps + 1, "... as one undo step");
+      a.song()->undo();
+      check(newest().isNull(), "... and Undo takes the clip away");
+      check(a.app->frame().prefs.flag("samples.inKey"), "the switch is kept");
+      note.a.kind = "loop";
+      auto clockNow = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+      const double t = clockNow();
+      check(host.preview(note, 1.02, &why), "a loop is heard in key: " + why);
+      std::printf("     preview of a loop in key: %.0f ms\n", (clockNow() - t) * 1000);
+      host.stopPreview();
+      host.setInKey(false);
+      check(host.insert(note, &why) && newest().get("cd").get("st").isNull(), "switched off: the sample stays as it is");
+      a.song()->undo();
+    }
     // a Sampler made from a sound of the song (To Sampler): its one zone is swapped
     check(a.app->arrangement()->sampleToSampler && a.app->arrangement()->sampleToSampler("kick-2", cbuf0), "To Sampler makes a Sampler of kick-2");
     a.settle(0.4);

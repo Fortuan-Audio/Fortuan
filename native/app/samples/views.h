@@ -35,6 +35,8 @@ class SampleHost {
   // Preview: rate = playback rate for the song's tempo (1 = as recorded). false = no preview voice (why says so).
   virtual bool preview(const Sample& s, double rate, std::string* why) = 0;
   virtual void stopPreview() {}
+  bool inKey = false;                // samples are heard and added in the song's key (stepsToSong)
+  virtual void setInKey(bool on) { inKey = on; }
   virtual int sounding() { return -1; }  // the number of the sound heard now, -1 = none
   // To a track: the sample as an audio clip on the selected track at the playhead. false + why when it cannot.
   virtual bool insert(const Sample& s, std::string* why) = 0;
@@ -127,7 +129,7 @@ class SampleBrowser : public ui::View {
   std::string fWords;                  // what the sounds shown now were found by
   std::vector<SoundMatch> fSounds;     // they stay while the next words are read
   ui::TextField *fSearch, *fTag = nullptr;
-  ui::Button *fBFav, *fBFits, *fBTempo;
+  ui::Button *fBFav, *fBFits, *fBTempo, *fBKey;
   std::vector<std::pair<std::string, ui::Button*>> fKinds;
   ui::ScrollView* fScroll;
   ui::ScrollView* fTreeScroll = nullptr;
