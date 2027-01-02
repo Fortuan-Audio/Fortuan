@@ -469,7 +469,7 @@ elseif(NOT EMSCRIPTEN)
 endif()
 target_sources(fn_core PRIVATE ${FN_VIDEO} video/fit.cpp video/score.cpp video/mix_in.cpp video/scorer.cpp video/film_row.cpp video/picture.cpp video/steps.cpp video/icons.cpp)
 target_link_libraries(fn_core PUBLIC ${FN_VIDEO_LIBS})
-target_sources(fn_core PRIVATE rest/why_silent.cpp rest/blind_fx.cpp rest/rec_computer.cpp rest/song_listen.cpp rest/mixfind.cpp rest/mixcalc.cpp rest/mixwin.cpp rest/fair.cpp rest/hardware_notes.cpp rest/match_tone.cpp rest/limiter_scan.cpp rest/mixstore.cpp rest/autofreeze.cpp rest/detail_run.cpp rest/standby.cpp rest/seal.cpp rest/mixcheck.cpp rest/startmix.cpp rest/startmix_sums.cpp rest/references.cpp)
+target_sources(fn_core PRIVATE rest/why_silent.cpp rest/blind_fx.cpp rest/rec_computer.cpp rest/song_listen.cpp rest/foresight.cpp rest/mixfind.cpp rest/mixcalc.cpp rest/mixwin.cpp rest/fair.cpp rest/hardware_notes.cpp rest/match_tone.cpp rest/limiter_scan.cpp rest/mixstore.cpp rest/autofreeze.cpp rest/detail_run.cpp rest/standby.cpp rest/seal.cpp rest/mixcheck.cpp rest/startmix.cpp rest/startmix_sums.cpp rest/references.cpp)
 target_sources(fn_core PRIVATE rest/pitch_bar.cpp rest/inst_windows.cpp rest/casts.cpp rest/cast_windows.cpp)
 if(WIN32)
   target_link_libraries(fn_core PRIVATE ws2_32)  # OSC over UDP (ctl/osc.cpp)
@@ -972,6 +972,9 @@ if(NOT EMSCRIPTEN)
     # the Sound seal: made after a save, compared after opening somewhere else
     add_executable(fortuan_native_seal_test tests/seal_test.cpp)
     target_link_libraries(fortuan_native_seal_test PRIVATE fn_engine_check)
+    # Foresight: what it says without playing, against the whole song measured the long way
+    add_executable(fortuan_native_foresight_test tests/foresight_test.cpp)
+    target_link_libraries(fortuan_native_foresight_test PRIVATE fn_engine_check)
     if(UNIX AND NOT APPLE)
       add_executable(fortuan_native_standby_test tests/standby_test.cpp)  # recordings of plug-in tracks in the whole app
       target_link_libraries(fortuan_native_standby_test PRIVATE fn_engine_check)

@@ -421,6 +421,20 @@
      "sub": "levels, clashes, Start my mix"
     },
     {
+     "id": "foresight",
+     "kind": "work",
+     "icon": "check",
+     "name": "Look ahead",
+     "sub": "the whole song, before Play",
+     "about": false,
+     "code": [
+      "native/app/rest/foresight.cpp",
+      "native/engine/thalamus/parts/bounce.inc"
+     ],
+     "now": "While nothing plays, the song is rendered quietly. It finds where the Master clips, how loud the song is and which bars are too heavy. An edit renders only the parts it is heard in.",
+     "next": "Use the same quiet render to have an export ready at once."
+    },
+    {
      "id": "seal",
      "kind": "work",
      "icon": "check",

@@ -727,6 +727,7 @@ const std::map<std::string, Entry>& table() {
       {"performance.halfRes", {"Half resolution", [](const P& p) { p.pads(-18, -8, 4, 4, 3.4f, 0.8f, [&](int i, int j) { return (i + j) % 2 ? p.hi : p.lo; }); p.pads(3, -8, 2, 2, 7.6f, 0.8f, [&](int i, int j) { return (i + j) % 2 ? p.hi : p.lo; }); }}},
       {"performance.lightest", {"Lightest look", [](const P& p) { p.poly({{-14, 10}, {12, -10}}, p.hi, 1.5f); p.poly({{-8, 5.5f}, {-10, -4}, {0, -10}, {12, -10}, {11, 0}, {2, 7}}, p.dim(p.hi, 0.45f), 1, true); }}},
       {"performance.backgroundRest", {"Rest behind", [](const P& p) { p.box(-18, -11, 26, 17, p.dim(p.lo, 0.5f), 3); p.text("z", -9, 0, 9, p.lo, true); p.box(-4, -4, 23, 15, p.face, 3); p.box(-4, -4, 23, 4, p.acc, 2); }}},
+      {"performance.foresight", {"Look ahead", [](const P& p) { p.ring(-3, 0, 8, p.hi, 1.8f); p.dot(-3, 0, 3, p.acc); p.line(8, 0, 16, 0, p.acc, 1.8f); }}},
       {"performance.freeze", {"Freeze tracks", [](const P& p) { for (int i = 0; i < 3; ++i) { const float a = i * 1.0472f; p.line(-std::cos(a) * 11, -std::sin(a) * 11, std::cos(a) * 11, std::sin(a) * 11, p.acc, 1.6f); } p.ring(0, 0, 4.5f, p.acc, 1.4f); }}},
       // ------------------------------------------------------------------------------------------------ Chord sets
       {"cmb.padPage=groups", {"Groups", [](const P& p) { p.pads(-17, -10, 6, 3, 4.6f, 1.4f, [&](int i, int j) { return j == 0 ? (i == 1 ? p.acc : kViolet & (p.lit ? 0xffffffff : 0x80ffffff)) : i < 4 ? p.dim(p.hi, 0.6f) : p.dim(p.lo, 0.4f); }); }}},

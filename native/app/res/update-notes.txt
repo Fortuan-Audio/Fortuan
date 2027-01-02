@@ -1,3 +1,4 @@
+v1.876 [new Sound] Look ahead. Loudness window and Map show clipped bars before you play. Waits while you play. Settings, Performance.
 v1.876 [new Sound] Howl guard. It watches live mics on speakers and warns of ringing. It cuts only once you let it. Settings, Audio.
 v1.876 [new! Sound] Spare computer. A second computer plays along silently and is heard if this one stops. Helper Computer.
 v1.876 [better Files] Ableton songs sound closer. Nine more of its effects come along, matched against recordings from Live.

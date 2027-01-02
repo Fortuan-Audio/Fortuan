@@ -534,6 +534,7 @@ std::vector<SettingTab> build() {
     T("performance.backgroundRest", "Rest when another app is in front", false, "Meters and pictures 8 a second; the sound is not touched. Energy saver always does this"),
     H("Sound engine"),
     C("audio.threads", "Processing threads", "0", {"0|Automatic (recommended)", "1|1", "2|2", "3|3", "4|4", "6|6", "8|8", "10|10", "12|12"}, "How many processor cores may work on the song at once. The sound is the same with any number", "cpu cores multicore performance worker"),
+    T("performance.foresight", "Look ahead", true, "While nothing plays, finds where song clips, how loud it is and which bars are too heavy. Not with plug-ins in song", "foresight predict clipping loudness overload cpu before play background"),
     T("performance.freeze", "Freeze heavy tracks in background", false, "Tracks nobody edits play from a recording made while nothing plays", "cpu processor load automatic freeze track render cache"),
     H("Measure"),
     A("view.performance", "Performance report…", "CPU of both engines, heaviest tracks, dropouts, Copy report"),

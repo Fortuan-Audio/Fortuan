@@ -188,11 +188,11 @@ static void renderProject(float* L, float* R, int frames) {
                     // (before, a set sent while stopped was taken at the first played quantum: the playback path rendered its first slots ahead with the old one)
     monApply(g);   // task NB, input monitoring
     liveClock(frames);
-    // task W1-E: a key while a background measurement runs: the measurement stops first (they may share a plug-in), the key waits
+    // task W1-E: a key while a background measurement runs: the measurement stops first; when they share a plug-in the key waits
     // in the queue for that one block
     const bool liveWaits = E.bouncing.load(std::memory_order_acquire) && E.bounceBg.load(std::memory_order_relaxed) && E.lvR.load(std::memory_order_relaxed) != E.lvW.load(std::memory_order_acquire);
     if (liveWaits) E.bounceCancel.store(true, std::memory_order_relaxed);
-    else applyLive(g, frames);   // task NB, live notes
+    if (!liveWaits || E.bounceAlone.load(std::memory_order_relaxed)) applyLive(g, frames);   // one that holds no plug-in is only told to stop: the key sounds in this block   // task NB, live notes
     if (g) {   // task NB, meters: a new period asked for: hand over the sums (no lock, no allocation)
         const uint32_t tk = E.mtTick.load(std::memory_order_acquire);
         if (tk != E.mtSeen) {
