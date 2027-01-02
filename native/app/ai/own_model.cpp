@@ -4,12 +4,15 @@
 // Fortuan's own model: the helper process, its mistakes and the self-test (own_model.h).
 #include "ai/own_model.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <random>
 #include <thread>
 
@@ -188,6 +191,54 @@ Value ownTestSong() {
   return e.build();
 }
 
+namespace {
+
+// Are two songs the same, all of them: notes, dials, loop? ownState, which the model reads, leaves the notes out, so an octave of
+// 11 semitones looked right there (planted mistakes, 2 Jan 2027). New things get a random id each time: an id only has to
+// stand for the same thing everywhere. Missing, off, 0 and empty are one.
+struct SameSong {
+  std::map<std::string, std::string> there, back;  // ids of one song -> the other's, both ways
+
+  static bool nothing(const Value& v) {
+    return v.isNull() || (v.isBool() && !v.boolean()) || (v.isNum() && v.num() == 0) || (v.isStr() && v.str().empty()) || ((v.isArr() || v.isObj()) && v.size() == 0);
+  }
+  static std::string id(const Value& v) { return std::string(v.get("id").str()); }
+  void pair(const Value& a, const Value& b) {
+    if (a.isArr() && b.isArr())
+      for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) pair(a.at(i), b.at(i));
+    if (!a.isObj() || !b.isObj()) return;
+    if (const std::string x = id(a), y = id(b); !x.empty() && !y.empty()) there.emplace(x, y), back.emplace(y, x);
+    for (uint32_t i = 0; i < a.obj()->size(); ++i)
+      if (const Value* o = b.find(a.obj()->keyAt(i))) pair(a.obj()->valAt(i), *o);
+  }
+  bool text(const std::string& x, const std::string& y) const {
+    const auto i = there.find(x);
+    const auto j = back.find(y);
+    return (i == there.end() ? x : i->second) == y && (j == back.end() ? y : j->second) == x;
+  }
+  bool same(const Value& a, const Value& b) const {
+    if (nothing(a) && nothing(b)) return true;
+    if (a.tag() != b.tag()) return false;
+    if (a.isNum()) return std::fabs(a.num() - b.num()) <= 1e-6 * std::max(1.0, std::fabs(a.num()));
+    if (a.isStr()) return text(std::string(a.str()), std::string(b.str()));
+    if (a.isArr()) {
+      if (a.size() != b.size()) return false;
+      for (size_t i = 0; i < a.size(); ++i) if (!same(a.at(i), b.at(i))) return false;
+      return true;
+    }
+    if (!a.isObj()) return true;
+    for (uint32_t i = 0; i < a.obj()->size(); ++i) {
+      const Value* o = b.find(a.obj()->keyAt(i));
+      if (!same(a.obj()->valAt(i), o ? *o : Value())) return false;
+    }
+    for (uint32_t i = 0; i < b.obj()->size(); ++i)
+      if (!a.find(b.obj()->keyAt(i)) && !nothing(b.obj()->valAt(i))) return false;
+    return true;
+  }
+};
+
+}  // namespace
+
 bool ownRight(const Value& song, const OwnCase& c, const std::string& answer) {
   Json got;
   if (!ownParse(answer, got)) return false;
@@ -198,7 +249,10 @@ bool ownRight(const Value& song, const OwnCase& c, const std::string& answer) {
   const OwnDone b = ownRun(song, Json::parse(c.right), ids);
   if (!a.missed.empty() || !a.question.empty() || a.bpm != b.bpm) return false;
   std::vector<std::string> x, y;
-  return ownState(a.song, x) == ownState(b.song, y);
+  if (ownState(a.song, x) != ownState(b.song, y)) return false;
+  SameSong s;
+  s.pair(a.song, b.song);
+  return s.same(a.song, b.song);
 }
 
 }  // namespace fn::ai

@@ -2158,6 +2158,41 @@ int main(int argc, char** argv) {
       check(ownRight(song, c, right), "own model: right calls pass: " + c.request);
       check(!ownRight(song, c, R"([{"tool":"set_tempo","bpm":99}])"), "own model: wrong calls fail: " + c.request);
     }
+    {  // mistakes planted in right answers: the exam must see each of them, and take every other way to the right end
+      auto exam = [&](const char* request, const std::string& answer) {
+        for (const OwnCase& c : ownCases()) if (c.request == request) return ownRight(song, c, answer);
+        check(false, std::string("own model: no case called ") + request);
+        return false;
+      };
+      const char *up = "Transpose the lead up an octave", *grid = "Quantize the lead to sixteenths, half strength";
+      std::vector<std::pair<const char*, std::string>> wrong = {
+          {up, R"([{"tool":"transpose_clip","track":3,"clip":"A","semitones":11}])"},
+          {up, R"([{"tool":"transpose_clip","track":3,"clip":"A","semitones":-12}])"},
+          {up, R"([{"tool":"transpose_clip","track":2,"clip":"A","semitones":12}])"},
+          {grid, R"([{"tool":"quantize_clip","track":3,"clip":"A","grid":"1/16","strength":100}])"},
+          {grid, R"([{"tool":"quantize_clip","track":3,"clip":"A","grid":"1/16","strength":51}])"},
+          {grid, R"([{"tool":"quantize_clip","track":4,"clip":"A","grid":"1/16","strength":50}])"},
+          {"Turn the pad down by 3 dB", R"([{"tool":"set_volume","track":4,"db":-12.2}])"}};
+      size_t cases = 0, seen = 0;
+      for (const OwnCase& c : ownCases()) {  // the right calls, and the bass's notes moved by the smallest step
+        if (c.right == "ask") continue;
+        ++cases;
+        wrong.push_back({c.request.c_str(), c.right.substr(0, c.right.size() - 1) + R"(,{"tool":"transpose_clip","track":2,"clip":"A","semitones":1}])"});
+      }
+      for (auto& [q, a] : wrong) {
+        const bool caught = !exam(q, a);
+        seen += caught;
+        check(caught, std::string("own model: a planted mistake is seen: ") + q + " " + a);
+      }
+      std::printf("planted mistakes seen: %zu of %zu (%zu with the bass moved as well)\n", seen, wrong.size(), cases);
+      const std::pair<const char*, const char*> other[] = {  // right, said another way
+          {up, R"([{"tool":"transpose_clip","track":"Lead","clip":"A","semitones":5},{"tool":"transpose_clip","track":3,"clip":"A","semitones":7}])"},
+          {"Solo kick and bass", R"([{"tool":"solo","track":2,"on":true},{"tool":"solo","track":1,"on":true},{"tool":"solo","track":3,"on":false}])"},
+          {"Group lead and pad as Music", R"([{"tool":"group_tracks","tracks":[4,3],"name":"Music"}])"},
+          {"Loop bars 5 to 8", R"([{"tool":"set_loop","start_bar":5,"end_bar":9,"end_exclusive":true}])"},
+          {"Mute the vocal", R"([{"tool":"mute","track":"vocal","on":true}])"}};
+      for (auto& [q, a] : other) check(exam(q, a), std::string("own model: another right way passes: ") + q + " " + a);
+    }
     Json calls;
     check(ownParse("```json\n[{\"tool\":\"mute\",\"track\":\"vocal\",\"on\":true}]\n```", calls) && ownRun(song, calls, ids).did.size() == 1,
           "own model: a track by name, the list inside other text");
