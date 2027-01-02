@@ -1,0 +1,30 @@
+name: Live delay and sound
+
+on:
+  pull_request:
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-live-delay.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-live-delay.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  live-delay-and-sound:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build headless checks
+        run: |
+          cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2 --target allivedelaycheck alvoicecheck
+      - name: Check pad response, Voice Effects delay, reference sound and null buffer
+        run: build/allivedelaycheck native/tests/fixtures/live
+      - name: Check Voice Effects presets and wet correction
+        run: build/alvoicecheck

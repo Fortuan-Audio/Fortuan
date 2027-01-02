@@ -127,10 +127,12 @@
      "name": "Playback",
      "sub": "clips, tempo, warping by kind and piece",
      "list": [
-      "Dropout shield: a late block is carried over"
+      "Dropout shield: a late block is carried over",
+      "CI checks pad and Voice Effects delay and sound"
      ],
      "code": [
-      "native/engine/thalamus"
+      "native/engine/thalamus",
+      "native/tests/live_delay_check.cpp"
      ],
      "now": "128 samples at a time while you play: 2.7 ms at 48 kHz.",
      "goal": "64 samples or fewer, without a click.",
