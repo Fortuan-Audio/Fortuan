@@ -137,6 +137,7 @@ add_library(fn_monocypher STATIC "${_mono}/src/monocypher.c" "${_mono}/src/optio
 target_include_directories(fn_monocypher PUBLIC "${_mono}/src" "${_mono}/src/optional")
 
 # the public half of the signing key (empty = not sealed yet); tools/native-app/sign_manifest.py holds releases to it
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt" _update_key REGEX "^[A-Za-z0-9+/]+=*$")
 
 add_library(fn_core STATIC
@@ -242,7 +243,8 @@ target_include_directories(fn_core PRIVATE ../third_party ../third_party/llvm-li
 target_compile_definitions(fn_core PRIVATE LIBC_NAMESPACE=__llvm_libc_al)
 target_link_libraries(fn_core PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(fn_core PUBLIC fn_monocypher)
-target_compile_definitions(fn_core PRIVATE FN_UPDATE_KEY="${_update_key}")
+# on the one file that reads it, so a new key rebuilds nothing else
+set_source_files_properties(frame/frame.cpp PROPERTIES COMPILE_DEFINITIONS "FN_UPDATE_KEY=\"${_update_key}\"")
 # task NGP spectral: repair devices + spectral editor of audio clips (native/app/spectral/)
 target_sources(fn_core PRIVATE spectral/dsp.cpp spectral/repair.cpp spectral/edits.cpp spectral/layers.cpp spectral/view.cpp spectral/song_model.cpp)
 # task NGP (midiwin): Capture and Chord Match

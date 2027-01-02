@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the real manifest writer and upload logic against in-memory releases."""
+import os
+os.environ['UPDATE_KEY_FILE'] = os.devnull  # unsealed, whatever this copy of the repository holds
+os.environ.pop('UPDATE_SIGNING_KEY', None)
 import hashlib, io, json, struct, tempfile, unittest, zipfile
 from contextlib import redirect_stdout
 from pathlib import Path

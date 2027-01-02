@@ -518,6 +518,7 @@ void testUpdater(const std::string& out) {
   corrupt = false;
   m.set("version", "99.5").set("notes", "v99.5 New window\nv99.4 A long line about something that got better in this version, longer than the window wants to show in one bullet\nv1.4 Older");
   r.fr().updater.setIO(io);
+  r.fr().updater.setKey({});  // made-up answers carry no seal
   r.fr().updater.setFeeds({"https://new-name/m.json"});
   r.fr().updater.setOrigin("");
   r.fr().updater.setBuild(0);  // this test program has a build number on a build machine
@@ -600,6 +601,7 @@ void testUpdater(const std::string& out) {
       wait.clear();
       closed = 0;
       q.fr().updater.setIO(one);
+      q.fr().updater.setKey({});  // made-up answers carry no seal
       q.fr().updater.setFeeds({"https://new-name/m.json"});
       q.fr().updater.setOrigin("");
       q.fr().updater.setBuild(1);
@@ -701,6 +703,7 @@ void testUpdater(const std::string& out) {
       kept.clear();
       closed = swaps = opens = loads = 0;
       q.fr().updater.setIO(self);
+      q.fr().updater.setKey({});  // made-up answers carry no seal
       q.fr().updater.setFeeds({"https://new-name/m.json"});
       q.fr().updater.setOrigin("");
       q.fr().updater.setBuild(1);
@@ -760,6 +763,7 @@ void testUpdater(const std::string& out) {
       UpdateIO slow = self;
       slow.download = [&, inner = io.download](const std::string& u, const std::string& dest, std::function<void(double)> p, UpdateIO::Done cb) { arrive = [=] { inner(u, dest, p, cb); }; };
       q.fr().updater.setIO(slow);
+      q.fr().updater.setKey({});  // made-up answers carry no seal
       wait = "Restarts when song stops.";
       q.fr().prefs.set("general.autoUpdate", Json(true));
       check(!arrive && q.fr().updater.state() == Updater::Available, "Automatic updates: no download starts while the song plays");
@@ -817,6 +821,7 @@ void testUpdater(const std::string& out) {
     m.set("version", cur).set("build", 1);
     Rig w(dirFor("updback"), out);
     w.fr().updater.setIO(wio);
+    w.fr().updater.setKey({});  // made-up answers carry no seal
     w.fr().updater.setOrigin("");
     w.fr().updater.setBuild(1);
     w.fr().cmds.run("help.checkUpdates");
@@ -860,6 +865,7 @@ void testUpdater(const std::string& out) {
     w.fr().shutdown();
     Rig k(dirFor("updback2"), out);
     k.fr().updater.setIO(wio);
+    k.fr().updater.setKey({});  // made-up answers carry no seal
     k.fr().updater.setOrigin("");
     k.fr().prefs.set("updates.skip", Json("99.5 (build 12)"));
     m.set("version", "99.5").set("build", 12);
@@ -877,6 +883,7 @@ void testUpdater(const std::string& out) {
   // the real start: the system says "in front" before the first frame and again while the splash covers the window
   Rig s(dirFor("updstart"), out, true);
   s.fr().updater.setIO(io);
+  s.fr().updater.setKey({});  // made-up answers carry no seal
   s.fr().updater.setFeeds({"https://new-name/m.json"});
   s.fr().updater.setOrigin("");
   s.fr().updater.setBuild(1);
@@ -899,6 +906,7 @@ void testUpdater(const std::string& out) {
     Rig q(dirFor("updnews"), out);
     const std::string cur = q.fr().updater.current();
     q.fr().updater.setIO(io);
+    q.fr().updater.setKey({});  // made-up answers carry no seal
     q.fr().updater.setBuild(1);
     q.fr().lookForNews(false);
     check(!q.fr().hasNews() && q.fr().prefs.text("updates.seen") == cur, "What is new: a first start tells nothing");
@@ -1023,6 +1031,7 @@ void testUpdateAtStart(const std::string& out) {
   fs::create_directories(host.app);
   auto app = std::make_unique<AppCore>(host, 200, true);
   app->frame().updater.setBuild(1);
+  app->frame().updater.setKey({});  // the made-up answer carries no seal (update_test checks the seal)
   app->frame().prefs.set("setup.done", Json("done"));  // not the first start: no setup card
   auto surf = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(1280, 800, SkColorSpace::MakeSRGB()));
   app->appShown(true);
