@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
@@ -80,7 +81,6 @@ FeelState& feelState() { static FeelState s; return s; }  // kept while the app 
 class FeelWindow : public NoteWindow {
  public:
   FeelWindow(PianoRoll* r, int tab) : NoteWindow(r, PianoRoll::WFeel, "Feel", 440) {
-    fOpen = r->notes;
     View* t = add<View>();
     t->row().gap(3);
     t->add<Button>("Quantize", [this] { PianoRoll* q = fR; closeMe(); q->openQuantize(); })->grow();
@@ -88,6 +88,7 @@ class FeelWindow : public NoteWindow {
     for (int i = 0; i < 3; ++i) { fTab[i] = t->add<Button>(n[i], [this, i] { setTab(i); }); fTab[i]->grow(); }
     fBody = add<View>();
     fBody->gap(8);
+    captureOpen(r->partIds());
     setTab(tab);
     r->fWinRefresh[PianoRoll::WFeel] = [this] { refresh(); };
   }
@@ -96,6 +97,8 @@ class FeelWindow : public NoteWindow {
     fBase.clear();
     for (int k = 0; k < 3; ++k) fTab[k]->setOn(k == i);
     fBody->clearChildren();
+    fInfo = nullptr;
+    fViz = nullptr;
     fTiles.clear();
     FeelState& f = feelState();
     auto change = [this] { apply(false); };
@@ -133,6 +136,8 @@ class FeelWindow : public NoteWindow {
       k->setOn(f.h.tight);
       k->onClick = [this, k] { bool& t = feelState().h.tight; t = !t; k->setOn(t); apply(true); };
     } else {
+      fChordRoot = fR->root;
+      fChordScale = fR->scale;
       chords();
     }
     if (i < 2) {
@@ -145,11 +150,28 @@ class FeelWindow : public NoteWindow {
     refresh();
     relayout();
   }
+  ~FeelWindow() override { if (View::alive(fR)) quietChord(); }
   int tab() const { return fTabI; }
   std::string describe() const override { return "feel"; }
 
  private:
+  void captureOpen(std::vector<std::string> ids) {
+    fOpenClips = std::move(ids);
+    fOpen = fR->notes;
+    for (auto& n : fOpen) n.s -= fR->partAt(n.part).shift;
+  }
   void refresh() {
+    auto ids = fR->partIds();
+    if (ids != fOpenClips) {
+      quietChord();
+      fPreviewOff = 0;
+      captureOpen(std::move(ids));
+      if (fTabI == 0) {
+        fPool = pr::groovePool(fR->screen()->song() ? fR->screen()->song()->value().get("grooves") : Value());
+        if (window()) { fRebuild = true; wakeAt(window()->now()); }
+      }
+    }
+    if (fTabI == 2 && (fChordRoot != fR->root || fChordScale != fR->scale) && window()) { fRebuild = true; wakeAt(window()->now()); }
     const int n = fR->selCount();
     if (fInfo) fInfo->setText("Live on " + (n ? std::to_string(n) + " selected notes" : "all " + std::to_string(fR->notes.size()) + " notes") + ".");
     if (!fMine) fBase.clear();  // the notes or the selection changed elsewhere: the next move starts from there
@@ -157,6 +179,7 @@ class FeelWindow : public NoteWindow {
   void apply(bool done) {
     song::Song* S = fR->screen()->song();
     if (!S || fR->notes.empty()) return;
+    if (fTabI == 0 && (feelState().groove < 0 || feelState().groove >= (int)fPool.size())) return;
     if (fBase.empty()) { fBase = fR->notes; fSel = fR->sel; }
     std::vector<int> which;
     for (size_t i = 0; i < fSel.size(); ++i) if (fSel[i]) which.push_back((int)i);
@@ -173,7 +196,9 @@ class FeelWindow : public NoteWindow {
     fMine = false;
   }
   void revert() {
+    if (fR->parts.empty() || fR->partIds() != fOpenClips) return;
     fR->notes = fOpen;
+    for (auto& n : fR->notes) n.s += fR->partAt(n.part).shift;
     fR->sel.assign(fOpen.size(), 0);
     fBase.clear();
     fR->commit("Revert feel");
@@ -189,11 +214,20 @@ class FeelWindow : public NoteWindow {
     for (size_t i = 0; i < g.size(); ++i) l.push_back(g.at(i));
     l.push_back(pr::grooveValue(pr::grooveOf(fR->notes, fR->songOff(), name + " groove")));
     S->setSongKey("grooves", fm::makeArr(std::move(l)));
-    feelState().groove = (int)(pr::grooves().size() + g.size());
+    fPool = pr::groovePool(S->value().get("grooves"));
+    feelState().groove = (int)fPool.size() - 1;
     window()->notify("Saved this clip's timing and accents to your groove pool.", 1);
-    window()->wakeAt(this, 0);  // rebuilt after this click: the button that was pressed is one of the tiles
+    fRebuild = true;
+    wakeAt(window()->now());  // rebuilt after this click: the pressed button is one of the tiles
   }
-  void wake(double) override { setTab(fTabI); }
+  void wake(double now) override {
+    if (fPreviewOff > 0 && now >= fPreviewOff) {
+      quietChord();
+      fPreviewOff = 0;
+    }
+    if (fRebuild) { fRebuild = false; setTab(fTabI); }
+    if (fPreviewOff > 0) wakeAt(fPreviewOff);
+  }
   void chords() {
     const unsigned mask = fR->scale > 0 ? pr::scales()[fR->scale].mask : 0xFFF;
     const auto cs = pr::keyChords(fR->root, mask);
@@ -235,21 +269,42 @@ class FeelWindow : public NoteWindow {
   }
   void addChord(int i) {
     song::Song* S = fR->screen()->song();
-    if (!S) return;
+    if (!S || fR->parts.empty() || fR->root != fChordRoot || fR->scale != fChordScale || fR->scale <= 0) return;
+    const int part = fR->into;
+    const auto& target = fR->partAt(part);
     const FeelState& f = feelState();
     const std::vector<int> ps = pr::keyChordPitches(fR->root, pr::scales()[fR->scale].mask, i, f.kind, f.inv, f.oct);
-    const double s = std::clamp(fR->screen()->beatNow() - fR->clipStart + fR->clipOff, fR->clipOff, std::max(fR->clipOff, fR->clipOff + fR->clipLen - fR->lastLen));
+    const double from = target.from(), to = from + target.len;
+    const double len = std::min(target.len, fR->lastLen);
+    const double s = std::clamp(fR->screen()->beatNow() - fR->songOff(), from, to - len);
+    const double strum = f.strum / 1000 * S->tempo.bpmAt(s + fR->songOff()) / 60;
+    const std::string track = target.trackId;
     fR->sel.assign(fR->notes.size(), 0);
     for (size_t k = 0; k < ps.size(); ++k) {
       pr::Note n;
-      n.p = ps[k]; n.s = s + k * f.strum / 1000 * S->tempo.bpmAt(fR->clipStart) / 60; n.l = fR->lastLen; n.v = fR->lastVel;
+      n.p = ps[k]; n.s = std::min(s + k * strum, to - len); n.l = len; n.v = fR->lastVel; n.part = part;
       fR->notes.push_back(n);
       fR->sel.push_back(1);
     }
     fR->commit("Add a chord");
-    fR->hear(ps, (float)fR->lastVel, true);
-    fR->hearOff();
+    quietChord();
+    fPreviewTrack = track;
+    fPreviewPitches = ps;
+    for (int p : fPreviewPitches) fR->screen()->engine().note(track, true, p, (float)fR->lastVel * 0.7f);
+    fPreviewOff = window()->now() + 0.3;
+    wakeAt(fPreviewOff);
   }
+  void quietChord() {
+    for (int p : fPreviewPitches) fR->screen()->engine().note(fPreviewTrack, false, p, 0);
+    fPreviewPitches.clear();
+  }
+
+  std::vector<std::string> fOpenClips;
+  std::string fPreviewTrack;
+  std::vector<int> fPreviewPitches;
+  double fPreviewOff = 0;
+  bool fRebuild = false;
+  int fChordRoot = -1, fChordScale = -1;
 
   Button* fTab[3] = {};
   View *fBody = nullptr, *fViz = nullptr;
@@ -345,7 +400,15 @@ class SlideWindow : public NoteWindow {
                  [this] { fR->commitLive("Note pressure", true); }, 62);
     View* f = fBody->add<View>();
     f->row();
-    f->add<Button>("Reset notes", [this] { fS = fP = ""; set(true, true); set(false, true); })->tip = "Remove slide and pressure from the selected notes";
+    f->add<Button>("Reset notes", [this] {
+      const auto picked = fR->selected();
+      if (picked.empty()) return;
+      for (int i : picked) {
+        pr::setSlideShape(fR->notes[i], "", fA);
+        pr::setPressShape(fR->notes[i], "", fD);
+      }
+      fR->commit("Reset slide and pressure");
+    })->tip = "Remove slide and pressure from the selected notes";
     refresh();
     r->fWinRefresh[PianoRoll::WSlide] = [this] { refresh(); };
   }
@@ -532,8 +595,10 @@ void PianoRoll::loadLane() {
     const Value p = c.get("cc").get(laneKey.c_str());
     for (size_t i = 0; i < p.size(); ++i) {
       const Value b = p.at(i).get("b"), v = p.at(i).get("v");
-      if (b.isNum() && v.isNum()) ccPts.push_back({b.num() + fFrame, std::clamp(v.num(), 0.0, 1.0)});
+      if (b.isNum() && v.isNum() && std::isfinite(b.num()) && std::isfinite(v.num()))
+        ccPts.push_back({b.num() + fFrame, std::clamp(v.num(), 0.0, 1.0)});
     }
+    std::stable_sort(ccPts.begin(), ccPts.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   }
   if (l != liveQuant) { liveQuant = l; refreshBar(); }
 }
@@ -608,6 +673,7 @@ void PrCanvas::drawCc(SkCanvas* c, const Ctx& x) {  // inside the lane
   const float top = gridBottom(), W = bounds().width(), h = laneH();
   const SkColor col = pr::ccColor(fR->laneKey);
   const auto& P = fR->ccPts;
+  ccPointsDrawn = 0;
   auto Y = [&](double v) { return laneY(v); };
   const double rest = pr::ccRest(fR->laneKey);
   if (rest == 0.5) c->drawRect(SkRect::MakeXYWH(KEYW, std::round(Y(0.5)), W - KEYW, 1), fillP(0x1fffffff));
@@ -617,16 +683,31 @@ void PrCanvas::drawCc(SkCanvas* c, const Ctx& x) {  // inside the lane
     line.setColor(withAlpha(col, 0.35f));
     c->drawLine(KEYW, Y(rest), W, Y(rest), line);
   } else {
+    const auto at = [&](double beat) {
+      return std::lower_bound(P.begin(), P.end(), beat, [](const auto& point, double at) { return point.first < at; });
+    };
+    const auto valueAt = [&](double beat, pr::CcPts::const_iterator after) {
+      if (after == P.begin()) return after->second;
+      const auto before = std::prev(after);
+      if (after == P.end()) return before->second;
+      const double frac = (beat - before->first) / (after->first - before->first);
+      return before->second + frac * (after->second - before->second);
+    };
+    const double left = beatAt(KEYW), right = beatAt(W);
+    const auto first = at(left), last = at(right);
+    ccPointsDrawn = (size_t)(last - first);
     SkPath p;
-    p.moveTo(KEYW, Y(P.front().second));
-    for (auto [b, v] : P) p.lineTo(xOf(b), Y(v));
-    p.lineTo(W, Y(P.back().second));
+    p.moveTo(KEYW, Y(valueAt(left, first)));
+    for (auto i = first; i != last; ++i) p.lineTo(xOf(i->first), Y(i->second));
+    p.lineTo(W, Y(valueAt(right, last)));
     c->drawPath(p, line);
     p.lineTo(W, top + h);
     p.lineTo(KEYW, top + h);
     p.close();
     c->drawPath(p, fillP(withAlpha(col, 0.16f)));
-    if (ppb >= 20) for (auto [b, v] : P) if (const float px = xOf(b); px > KEYW - 3 && px < W + 3) c->drawCircle(px, Y(v), 2.2f, fillP(col));
+    if (ppb >= 20)
+      for (auto i = at(beatAt(KEYW - 3)); i != P.end() && xOf(i->first) < W + 3; ++i)
+        c->drawCircle(xOf(i->first), Y(i->second), 2.2f, fillP(col));
   }
   if (fR->laneKey == "pb") {
     textAt(c, x, "+" + std::to_string(fR->bendRange) + " st", KEYW + 4, top + 14, 9, 0x73ffffff);
