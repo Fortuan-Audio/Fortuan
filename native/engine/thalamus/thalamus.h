@@ -140,8 +140,10 @@ void pullPlay(PullFn f);
 void pullStop();
 void closeOutput();                                       // as {"cmd":"close"}
 std::string play(double beat = 0, double inMs = 0);       // as {"cmd":"play"}
+// During a scene load, ask the next callback to start the song already in memory. False means use play() on the command thread.
+bool playAtOnce(double beat, uint32_t song, bool appLoading = false);
 void stop(bool hush = false);                              // as {"cmd":"stop"}
-void stopAtOnce(bool hush = false);                        // the same from any thread, also while a song is loading: it waits for nothing. stop() still has to follow, for a play that is on its way
+bool stopAtOnce(bool hush = false);                        // never waits. Follow with stop() if false (device gone, or a helper computer plays along) or if a play is queued on the command thread.
 // Energy saver (parts/rest.inc): the engine may sleep while the song stands; it wakes in the callback that finds something to do, so
 // nothing starts later. resting(): it sleeps now. Atomics: any thread, any time.
 void setRest(bool on);

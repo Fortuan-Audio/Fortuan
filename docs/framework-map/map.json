@@ -156,6 +156,7 @@
      "name": "Playback",
      "sub": "clips, tempo, warping by kind and piece",
      "list": [
+      "Play starts while an edit loads",
       "Dropout shield: a late block is carried over"
      ],
      "code": [
@@ -617,6 +618,7 @@
       "native/app/ai/team.cpp",
       "native/app/ai/screens.cpp",
       "native/app/ai/chat_parts.cpp",
+      "native/app/ai/speech.cpp",
       "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],

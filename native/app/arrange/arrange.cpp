@@ -698,9 +698,13 @@ void ArrangeScreen::picGo(int row, double start, double len, const PicMove& was,
     for (int i = 0; i < (int)fSong->tracks.size(); ++i) {
       m.hs1.push_back(rowHeight(i));
       const bool g0 = was0[(size_t)i], g1 = rowGone(i);
-      const float lanes = fSong->tracks[(size_t)i].hidden ? 0.f : float(fSong->tracks[(size_t)i].lanes.size());
-      if (g1 && !g0) m.hs0[(size_t)i] += lanes * was.from.laneH;
-      if (g0 && !g1) m.hs1.back() += lanes * m.end.laneH;
+      const auto lanes = [&](float full) {
+        float h = 0;
+        if (!fSong->tracks[(size_t)i].hidden) for (size_t l = 0; l < fSong->tracks[(size_t)i].lanes.size(); ++l) h += laneBase(i, (int)l, full);
+        return h;
+      };
+      if (g1 && !g0) m.hs0[(size_t)i] += lanes(was.from.laneH);
+      if (g0 && !g1) m.hs1.back() += lanes(m.end.laneH);
       m.fold[(size_t)i] = g0 || g1;
     }
     m.rows.insert(m.rows.end(), picRows.begin(), picRows.end());

@@ -9,6 +9,7 @@
 #include "core/ui/win_tab.h"
 #include "feedback/feedback.h"
 #include "include/core/SkPathBuilder.h"
+#include "lessons/habits.h"
 #include "lessons/path.h"
 #include "lessons/report.h"
 #include "lessons/find.h"
@@ -400,6 +401,29 @@ class ListWin : public Box {
                    [this, id] { later([id] { lessons::start(id, lessons::resumeAt(id)); }); }, p >= n ? HelpLine::Done : HelpLine::Open)
           ->picture(kind, std::hash<std::string>{}(id));
     };
+    // after the first day: yesterday's one thing, the words met, and how long a go is (habits.h)
+    AppCore* self = &app;
+    if (warmUpDue(a)) L->add<HelpLine>("Warm-up", "30 s", [this, self] { later([self] { startWarmUp(*self); }); }, HelpLine::Open);
+    L->add<HelpLine>("Words I've met", std::to_string(wordsMet(a).size()), [this, self] { later([self] { openWords(*self); }); });
+    View* how = L->add<View>();
+    how->row().gap(4).alignItems(1).wrap().padding(2, 8);
+    how->add<Label>("Pause after", 2, Label::Lab);
+    for (int n : {0, 1, 3, 5}) {
+      Button* b = how->add<Button>(n ? std::to_string(n) : std::string("Never"));
+      b->menuMark = b->glows = false;
+      b->setOn(pauseAfter(a) == n);
+      b->tip = n ? "Tutorial stops for a breath after " + std::to_string(n) + (n == 1 ? " step done" : " steps done") : "Tutorial goes on by itself";
+      fPauses.push_back({n, b});
+      b->onClick = [this, n] {
+        setPauseAfter(app, n);
+        for (auto& [m, q] : fPauses) q->setOn(m == n);
+      };
+    }
+    Button* quiet = how->add<Button>("Quiet view");
+    quiet->menuMark = quiet->glows = false;
+    quiet->setOn(quietView(a));
+    quiet->tip = "Tutorial dims all but the step. Everything can still be pressed";
+    quiet->onClick = [this, quiet] { setQuietView(app, !quietView(app)); quiet->setOn(quietView(app)); };
     head("First rounds");
     for (size_t k = 0; k < first.size(); ++k) row(*find(first[k]), "Round " + std::to_string(k + 1) + " · ");
     for (auto* g : goals()) {
@@ -433,6 +457,7 @@ class ListWin : public Box {
   void later(std::function<void()> f) { fThen = std::move(f); wakeAt(window()->now()); }
   AppCore& app;
   ScrollView* fList;
+  std::vector<std::pair<int, Button*>> fPauses;
   std::function<void()> fThen;
 };
 

@@ -161,10 +161,11 @@ void put(View* v, float l, float t, float w, float h) {
 }
 SkPoint under(const View* b) { const SkRect r = b->winRect(); return {r.left(), r.bottom() + 4}; }
 struct Range { bool any = false; int p0 = 127, p1 = 0; double s0 = 1e18, l0 = 1e18, l1 = 0, v0 = 2, v1 = 0; };
-Range rangeOf(const PianoRoll* R) {
+Range rangeOf(const PianoRoll* R, bool all = false) {
   Range r;
-  for (int i : R->selected()) {
-    const pr::Note& n = R->notes[(size_t)i];
+  for (size_t i = 0; i < R->notes.size(); ++i) {
+    if (!all && !(i < R->sel.size() && R->sel[i])) continue;
+    const pr::Note& n = R->notes[i];
     r.any = true;
     r.p0 = std::min(r.p0, n.p); r.p1 = std::max(r.p1, n.p);
     r.s0 = std::min(r.s0, n.s);
@@ -225,6 +226,13 @@ bool NoteField::key(const KeyEvent& e) {
 void NoteField::paint(SkCanvas* c, const Ctx& x) {
   if (focused()) { TextField::paint(c, x); return; }
   const SkRect b = bounds();
+  if (!enabled() && what != Name) {  // nothing selected: what the whole clip holds, as plain words in the same place
+    std::string t = value();
+    float fs = 11;
+    while (fs > 8 && textW(x, t, fs, true) > b.width() - 14) fs -= 0.5f;
+    textAt(c, x, t, 7, b.centerY() + fs * 0.36f, fs, x.th.mut, true);
+    return;
+  }
   const SkRRect rr = SkRRect::MakeRectXY(b.makeInset(0.5f, 0.5f), cardCorner(5), cardCorner(5));
   c->drawRRect(rr, fillP(pageC(0xff0c0e14)));
   c->save();
@@ -372,16 +380,20 @@ void NoteBoxes::refresh() {
 }
 
 void NoteBoxes::refreshNotes() {
-  const Range r = rangeOf(fR);
+  // The box stands still (Ilja, 2 Jan 2027: "nothing should be moving around by appearing and disappearing"): with nothing
+  // selected it tells about all notes of the clip, only to read; a selection makes the same four lines fields to type in
   const int n = fR->selCount();
-  const std::string t = n ? "Selected · " + std::to_string(n) + (n == 1 ? " note" : " notes") : "Selected · none";
+  const Range r = rangeOf(fR, !n);
+  const int all = (int)fR->notes.size(), say = n ? n : all;
+  const std::string t = !say ? "No notes yet" : (n ? "Selected · " : "All · ") + std::to_string(say) + (say == 1 ? " note" : " notes");
   if (t != fTitle) { fTitle = t; invalidate(); }
   if (!r.any) { for (int i = 0; i < 4; ++i) fField[i]->show("", false); return; }
   const song::SigMap flat, &sig = fR->screen()->song() ? fR->screen()->song()->sigs : flat;
-  fField[NoteField::Pitch]->show(span(pr::noteName(r.p0), pr::noteName(r.p1)), true);
-  fField[NoteField::Start]->show(pr::startText(r.s0 - fR->selPart().from(), fR->selPart().start, sig), true);
-  fField[NoteField::Length]->show(span(pr::lengthText(r.l0), pr::lengthText(r.l1)), true);
-  fField[NoteField::Velocity]->show(span(std::to_string(as127(r.v0)), std::to_string(as127(r.v1))), true, (float)r.v1);
+  const auto& part = n ? fR->selPart() : fR->partAt(0);
+  fField[NoteField::Pitch]->show(span(pr::noteName(r.p0), pr::noteName(r.p1)), n > 0);
+  fField[NoteField::Start]->show(pr::startText(r.s0 - part.from(), part.start, sig), n > 0);
+  fField[NoteField::Length]->show(span(pr::lengthText(r.l0), pr::lengthText(r.l1)), n > 0);
+  fField[NoteField::Velocity]->show(span(std::to_string(as127(r.v0)), std::to_string(as127(r.v1))), n > 0, n ? (float)r.v1 : -1.f);
 }
 
 void NoteBoxes::next(NoteField* f, int dir) {

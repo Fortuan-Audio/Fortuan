@@ -574,6 +574,37 @@ int main(int argc, char** argv) {
       check(S->tracks[S->trackIndex(oid)].envP["vol"].empty() && pieces().size() == 2, "one undo takes it back");
     }
   }
+  // ================================================================ a lane with little in it opens as a thin line (roast r15-lanes)
+  {
+    const auto keep = S->pauto;
+    const std::string vol = "t:" + S->tracks[pad].id + ":vol";
+    double end = 0;
+    for (const song::Track& t : S->tracks) for (const song::Clip& k : t.clips) end = std::max(end, k.start + k.len);
+    int li = -1;
+    for (size_t l = 0; l < S->tracks[pad].lanes.size(); ++l) if (S->tracks[pad].lanes[l].param && S->pauto.count(S->tracks[pad].lanes[l].key.substr(2))) li = (int)l;
+    if (li >= 0 && end >= 32) {
+      const std::string pid = S->tracks[pad].lanes[(size_t)li].key.substr(2);
+      song::Pt a, b;
+      a.b = 0; a.v = 0.2; b.b = end / 10; b.v = 0.8;
+      S->pauto[pid] = {a, b};
+      const float all = A->lanesHeight(pad);
+      A->lanesOpened(pad); A->rowsChanged();
+      check(A->laneThin(pad, li) && A->laneHeight(pad, li) < 20 && A->lanesHeight(pad) < all, "a tenth of the song moves: the lane opens thin");
+      const float top = A->laneTop(pad, li), in = top - A->laneTop(pad, 0);
+      check(A->laneAt(pad, in + 4) == li, "the pointer finds the thin lane");
+      shot("lane-thin");
+      S->pauto[pid] = {a, b, a};
+      S->pauto[pid][2].b = end;
+      check(A->laneThin(pad, li), "drawing in the song never changes a lane's height by itself");
+      for (int l = 0; l < (int)S->tracks[pad].lanes.size(); ++l) A->setLaneThin(pad, l, false);
+      check(!A->laneThin(pad, li) && std::fabs(A->lanesHeight(pad) - all) < 0.5f, "a click opens it");
+      A->lanesOpened(pad);
+      check(!A->laneThin(pad, li), "movement over the whole song: full height");
+      for (int l = 0; l < (int)S->tracks[pad].lanes.size(); ++l) A->setLaneThin(pad, l, false);
+    } else check(false, "a parameter lane to try");
+    S->pauto = keep;
+    A->rowsChanged();
+  }
   // ================================================================ the Add automation list
   {
     A->view().y0 = A->rowTop(pad) - 60;

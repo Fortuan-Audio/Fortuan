@@ -1,5 +1,7 @@
 v1.880 [fixed Notes] Edits keep bend and slide. Paste, Glue, Moves and MIDI export no longer lose them or put notes in the wrong place.
 v1.880 [fixed Notes] Note editor crashes and lost notes. Sing to Notes, chords, steps and several open clips hold up in the corners that broke them.
+v1.880 [new Help] Ask by voice. Press Speak in assistant, say your question, then Send. Speech model downloads once; your voice stays on your computer.
+v1.880 [new Help] Warm-up next day. Words I've Met, pauses and Quiet view too, in Tutorials list.
 v1.880 [new Clips] Other Ways. Mark a part and hear it differently: back later, thinner, jumps or swapped hits. Your own stays.
 v1.879 [better Speed] One performance test. One window: pick a quick or full test, see live numbers, send what was collected.
 v1.879 [better Speed] Quiet performance reports. Nothing pops up over the Mixer. Tick the box to send them together, at most every 3 days.
@@ -1313,3 +1315,8 @@ v1.770 Long audio clips get their waveform (peaks, bands and loudness body) from
 v1.766 The tabs above the devices are now off by default (more room); turn them on in Settings > Layout > Panels > Device tabs.
 v1.879 [new Playing] Your playing hears Shapeshift. Listens to: its track, or hits on the pads that play a song.
 v1.880 [new Playing] Takes keep pad moves. What Shapeshift pads did to a knob becomes its automation, so exports match.
+v1.880 [better Notes] Every note in sight. A clip opens with all its notes. When some hide, an arrow says how many: click it.
+v1.880 [better Notes] Steady note box. Nothing selected: it shows the values of all notes. Nothing moves when you select.
+v1.880 [better Automation] Thin lanes. Automation that hardly moves opens as a thin line. Click it for full height.
+v1.880 [better Playing] Capture shows what it does. An empty window has an example and small keys to play.
+v1.880 [better Instruments] Quasar says what you hear. Its tabs are Chirp, Noise, Wave, Tail, Echo and Loop.

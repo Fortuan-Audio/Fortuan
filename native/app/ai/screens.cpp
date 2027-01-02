@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <thread>
 
+#include "ai/speak_button.h"
 #include "ai/ai.h"
 #include "ai/limits.h"
 #include "ai/chat_parts.h"
@@ -707,6 +708,8 @@ class AssistantView : public Panel {
     // while typing, the drawer over the field fills with what fits
     fField->onChange = [this](const std::string& t) { fDrawer->set(picksFor(fAi, t)); };
     field->first = [this](const KeyEvent& e) { return fDrawer->key(e); };
+    // a question by voice: the words go into the field, Send sends them
+    in->add<SpeakButton>(ai, [this](const std::string& t) { fill(t); });
     fSend = in->add<Button>("Send", [this] {
       if (fAi.assistant.busy()) fAi.assistant.stop();
       else sendText(fField->value());

@@ -247,6 +247,7 @@ class PianoRoll : public View {
   pr::Sing* sing() const;                    // the open window's ear (tests), null when closed
   pr::SingOpts singOpts;
   std::function<std::string()> micInput;     // the input device picked in the settings
+  std::function<bool()> micTaken;            // someone else reads the microphone now
   enum Win { WFeel, WChance, WSlide, WSing, WMoves, kWins };
   // Arpeggiate, Shuffle, Speed up / slow down, Flam (moves_window.cpp): one window at a time; again closes it, or shuffles
   // again. what: MoveEdit::What
@@ -721,8 +722,13 @@ class PrCanvas : public View {
   int glideDotAt(SkPoint p, int* note) const;     // the point of a shown glide under p, -1 = none
   bool dotsShown(int note) const;
   int pressedKey = -1;
+  int notesHidden(bool above) const;  // notes of the clip over or under the rows in sight
+  SkRect hiddenTab(bool above) const;  // the small key that says so; empty = none
+  void showHidden(bool above);
+  void drawHidden(SkCanvas* c, const Ctx& x);
   bool needFit = false;             // fit on the next paint (the size is known only after layout)
   std::string emptyHint;  // the line an editor without notes shows now
+  float fitRow = -1, fitY = -1, fitRoom = -1;  // the rows as they were fitted, and in how much room
   int notesDrawn = 0, namesDrawn = 0, keyNames = 0, ghostsDrawn = 0, wavesBehind = 0, chordsDrawn = 0, paints = 0, waveDrawn = 0;
   size_t ccPointsDrawn = 0;         // interior controller points submitted to the last lane path
   // ---- the lane (canvas_lane.cpp): its names stand in the key column. A click on another name shows that lane, on the lit
