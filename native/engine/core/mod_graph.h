@@ -61,6 +61,7 @@
 namespace al {
 
 struct ModGraph {
+    bool offline = false;   // made for a file (an export, a frozen track, a Detail pass): nobody plays it, so the pads are not heard in it and the take's record stays as it is
     struct Wrap { long long next = -1; bool on = false; } wrap[4];   // by thread (own): the loop has just begun again (applyAutoSet)
     struct Route { int src = -1; double d = 0; bool key = false; };   // key: what it adds goes in steps of the song's notes (Lane::ky)
     // In key: a knob that moves a pitch, and which notes it may stand on. A frequency (abs) stands on the notes themselves; a transpose

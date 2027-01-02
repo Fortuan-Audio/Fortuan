@@ -13,6 +13,16 @@ One line each: date, the claim, where it came from, what proof is missing. A cla
 - 2027-01-01: Audio around a loop wrap can be placed on the wrong pass. Grok timing 2 (`native/engine/thalamus/parts/record.inc`). Need a recording that distinguishes first-pass preroll from delayed input on later passes.
 - 2027-01-01: A plug-in's last parameter changes may be missing after deleting the device and using Undo. Grok quit-switch 5 (`native/app/devices/dock.cpp`). Need a device that changes state just before deletion and exposes the difference after Undo.
 - 2027-01-01: A cancelled Map analysis may race a later analysis or quit. Grok quit-switch 2 and 3 (`native/app/arrange/arrange_edit.cpp`). Need a repeatable race that loses work or ends the app.
+- 2027-01-01: Quantize scans and copies notes during slider edits (piano-roll audit claim 9). Need a trace on a large clip that separates rebasing from quantizing and writing the result.
+- 2027-01-01: Chord window copies and lays out its strip on each paint or click (piano-roll audit claim 13). Need a trace that shows a delay from this work on a valid song.
+- 2027-01-01: Smart Snap scans the drag's note list on each move (piano-roll audit claim 13). Need a large-clip drag trace that isolates snapping from drawing and writing notes.
+- 2027-01-01: Glide lighting, mesh envelopes and repeat dot decoding (piano-roll audit part 1, claim 9). Need a trace with many visible glides that separates mesh, lighting and dot work.
+- 2027-01-01: Pressure marks, Quantize preview drawing and note pairing, selection bounds and Capture refresh work (piano-roll audit part 1, claim 10). Need a zoomed-in paint trace, a dense preview trace, and a Glue plus Chop case showing incorrect arrows.
+- 2027-01-01: Large-clip MPE import, Flam, Erase, Glue and Join work (piano-roll audit part 1, claim 11). Need repeatable import and edit timings on a valid dense clip.
+- 2027-01-01: Selected-note lamp search, note meshes and repeated glide geometry (piano-roll audit part 3, claim 9). Need a frame trace on a valid dense clip with mixed selection.
+- 2027-01-01: Velocity-lane sweep and retained ramp state checks (piano-roll audit part 3, claim 10). Need a large-clip pointer and repaint trace that separates both paths.
+- 2027-01-01: Repeated clip-ground sampling and note-colour search (piano-roll audit part 3, claim 12). Need a trace showing their share of frame time for window and in-clip drawing.
+- 2027-01-01: Wave peak scans and large-clip overview mesh rebuilds (piano-roll audit part 3, claim 13). Need a scroll and zoom trace that separates both costs.
 - 2027-01-02: `retroCmd` ignores what `fclose` says, so a full disk could pass as a kept take. Deep check, `native/engine/parts/record.inc`. Need a disk that fills at the last write.
 - 2027-01-02: backup copies run on a thread nobody joins. Deep check, `copyBackup` and `copyTo` in `native/app/core/app_settings.cpp`. Need a quit during a slow copy.
 - 2027-01-02: a warp render that failed once is not tried again until the clip changes. Deep check, `fWarpTried`. Need a render that fails once.

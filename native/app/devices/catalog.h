@@ -99,6 +99,7 @@ struct Band {
   bool solo = false;         // only this band is heard
   bool dyn = false;          // reacts to the level in its own band: over th it moves by up to dr
   double dr = -6, th = -24;  // dB
+  bool spec = false;         // reacting: only what sticks out inside the band moves (the engine is one window later)
   bool operator==(const Band&) const = default;
   double db(double hz, double sr = 48000) const;  // this band's gain in dB at hz (RBJ biquads)
 };

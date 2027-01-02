@@ -45,6 +45,7 @@ struct ExportSettings {
   Format format = Format::Wav;
   int bits = 24, mp3Kbps = 320;
   double rate = 48000;
+  bool twoMasters = false;       // the mix twice from one render: "<name> Club" as set here and "<name> Streaming" (that preset)
   std::string range = "song";  // song | loop | playhead | film (from..to, beats)
   double from = 0, to = 0;
   double tail = 2;
@@ -130,7 +131,7 @@ class Exporter {
   enum State { Idle, Waiting, Bouncing, Processing };
   song::Song& fSong;
   song::Engine& fEngine;
-  std::string fWork, fMain;
+  std::string fWork, fMain, fStreaming;  // fStreaming: the second of two masters, "" = one
   BounceWave fWave;
   ExportSettings fES;
   std::vector<Job> fJobs;

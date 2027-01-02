@@ -274,6 +274,16 @@ int main() {
           run<md::Clip>(std::string("{\"gain\":12,\"ceil\":-1,\"knee\":0,\"os\":\"4x\",\"ph\":\"") + ph + "\",\"mix\":100,\"tp\":true}", L, R, loud, 128);
           check(std::string("clipper_4x_") + ph + "_holds_a_loud_chord_under_the_ceiling (peak)", finite(L) && peak(L) < 1.0 && peak(L) > .7, peak(L));
       } }
+    {   // how long the Clipper's cuts last: a 100 Hz sine 6 dB over a hard ceiling is 0.5 dB or more under from 32 to 148
+        // degrees of each half, 3.2 ms; one that stays under the ceiling is never cut
+        std::vector<float> L, R; float o[Processor::DR_MAX]; uint32_t q = 0; double longest = 0;
+        auto told = [&](md::Clip& d, size_t i) { if (i > 24000 && d.drRead(o, q) == 4) longest = std::max(longest, (double)o[3]); };
+        run<md::Clip>("{\"gain\":6,\"ceil\":0,\"knee\":0,\"os\":\"1x\",\"tp\":false}", L, R, sine(100, 1, 1.0), 128, told);
+        check("clipper_tells_how_long_its_cuts_last (ms, 3.2)", longest > 3.0 && longest < 3.4, longest);
+        longest = 0;
+        run<md::Clip>("{\"gain\":0,\"ceil\":0,\"knee\":0,\"os\":\"1x\",\"tp\":false}", L, R, sine(100, 1, .5), 128, told);
+        check("clipper_tells_no_cut_under_the_ceiling (ms)", longest == 0, longest);
+    }
     printf("sat_check: %s %d/%d\n", fails ? "FAIL" : "PASS", total - fails, total);
     return fails ? 1 : 0;
 }

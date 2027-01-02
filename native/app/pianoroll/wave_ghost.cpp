@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 
+#include "edits.h"
 #include "ai/audio.h"
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
@@ -118,12 +119,14 @@ void PianoRoll::wake(double t) {
   waveRun();
 }
 
+PianoRoll::~PianoRoll() { *fWaveAlive = false; }
+
 void PianoRoll::waveRun() {
   namespace fs = std::filesystem;
   fWave.want = false;
   song::Song* S = fS->song();
   int ti, ci;
-  if (!S || !S->findClip(clipId, ti, ci)) return;
+  if (!S || !(clipLen > 0) || !std::isfinite(clipLen) || !S->findClip(clipId, ti, ci)) return;
   song::Engine::BounceJob j;
   j.rate = 48000;
   j.scene = S->clipScene(ti, ci, j.rate, S->audioDir(), &fWave.plugin);
@@ -137,7 +140,7 @@ void PianoRoll::waveRun() {
   std::error_code ec;
   const fs::path dir = fs::temp_directory_path(ec) / "fortuan-wave";
   fs::create_directories(dir, ec);
-  j.out = (dir / "clip.wav").string();
+  j.out = (dir / ("clip-" + fm::edits::newId() + ".wav")).string();
   j.from = clipStart;
   j.to = clipStart + clipLen;
   j.tail = 0;
@@ -145,8 +148,11 @@ void PianoRoll::waveRun() {
   fWave.busy = true;
   ++fWave.runs;
   const double start = clipStart, len = clipLen, off = clipOff, bpm = std::max(1.0, S->bpm);
-  fS->engine().bounce(j, dir.string(), [this, key, id = clipId, start, len, off, bpm, map = S->tempo, out = j.out](bool ok, std::string) {
-    if (!ok) {  // play or an edit came first: again when it is quiet
+  fS->engine().bounce(j, dir.string(), [this, alive = fWaveAlive, key, id = clipId, start, len, off, bpm, map = S->tempo, out = j.out](bool ok, std::string) {
+    if (!ok || !*alive) {
+      std::error_code ec;
+      std::filesystem::remove(out, ec);
+      if (!*alive) return;  // play or an edit came first: again when it is quiet
       fWave.busy = false;
       if (++fWave.fails < 20) { fWave.want = true; fWave.due = now() + 1.5; wakeAt(fWave.due); }
       return;
@@ -161,12 +167,14 @@ void PianoRoll::waveRun() {
       std::string err;
       if (ai::readWav(out, a, err) && a.frames()) {
         const float *L = a.L(), *R = a.R();
-        const size_t n = (size_t)std::ceil(len * kCells);
+        constexpr double maxCells = 1 << 20;
+        w.cells = std::min(kCells, maxCells / len);
+        const size_t n = (size_t)std::clamp(std::ceil(len * w.cells), 1.0, maxCells);
         w.lin.assign(n, 0);
         auto frame = [&](double b) { return (size_t)std::max(0.0, (map.on() ? map.span(start, start + b) : b * 60 / bpm) * a.sr); };
         float mx = 1e-6f;
         for (size_t i = 0, s = 0; i < n; ++i) {
-          const size_t e = std::min(a.frames(), frame((i + 1) / kCells));
+          const size_t e = std::min(a.frames(), frame((i + 1) / w.cells));
           for (; s < e; ++s) w.lin[i] = std::max(w.lin[i], std::fabs(L[s]) + std::fabs(R[s]));
           mx = std::max(mx, w.lin[i]);
         }
@@ -194,11 +202,12 @@ bool PianoRoll::tick(double) {
 
 float PianoRoll::wavePeak(double b0, double b1, bool linear) const {
   const std::vector<float>& P = linear ? fWave.lin : fWave.pk;
-  if (P.empty()) return 0;
-  const long n = (long)P.size(), i0 = std::max(0L, (long)std::floor((b0 - fWave.off) * kCells));
-  const long i1 = std::min(n, std::max(i0 + 1, (long)std::ceil((b1 - fWave.off) * kCells)));
+  const double a = (b0 - fWave.off) * fWave.cells, b = (b1 - fWave.off) * fWave.cells;
+  if (P.empty() || !(b > 0) || !(a < double(P.size()))) return 0;
+  const size_t i0 = (size_t)std::max(0.0, std::floor(a));
+  const size_t i1 = (size_t)std::min(double(P.size()), std::max(double(i0 + 1), std::ceil(b)));
   float m = 0;
-  for (long i = i0; i < i1; ++i) m = std::max(m, P[i]);
+  for (size_t i = i0; i < i1; ++i) m = std::max(m, P[i]);
   return m;
 }
 
@@ -214,7 +223,7 @@ SkColor velHeat(double v) {  // blue (soft) to red (loud)
 
 void PrCanvas::drawWaveBehind(SkCanvas* c, float gb) {
   waveDrawn = 0;
-  if ((fR->waveNow() != 1 && fR->waveNow() != 2) || !fR->waveReady()) return;
+  if (part > 0 || (fR->waveNow() != 1 && fR->waveNow() != 2) || !fR->waveReady()) return;
   const float W = bounds().width();
   SkPath path;
   // one closed shape from x0 to x1 around `mid`, `step` points a column
@@ -234,7 +243,10 @@ void PrCanvas::drawWaveBehind(SkCanvas* c, float gb) {
   } else {  // behind every note, from its start through its tail (up to half a beat, or the next note of its row)
     const auto& N = fR->notes;
     std::vector<int> ord;
-    for (int i = 0; i < (int)N.size(); ++i) if (!N[i].m) ord.push_back(i);
+    for (int i = 0; i < (int)N.size(); ++i) {
+      const auto& n = N[i];
+      if (n.part == 0 && !n.m && xOf(n.s + n.l + .5) > KEYW && xOf(n.s) < W) ord.push_back(i);
+    }
     std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return N[a].s > N[b].s; });
     std::array<double, 128> next;
     next.fill(1e9);

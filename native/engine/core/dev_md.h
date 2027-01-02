@@ -313,6 +313,7 @@ struct Clip : Processor {
     RenderContext& c; double sr;
     ClChan ch[2]; int N = 0, ns = 0; std::string key;
     Glide2 d, cc, kn, m, og; double pi = 0, po = 0, pr = 0, lastI = 0, lastO = 0, lastR = 0; int cnt = 0; bool u = false;
+    int run = 0, longest = 0; double lastMs = 0;   // how long the curve stays 0.5 dB or more under the sound: now, the longest in this window
     double knLast = -1e300, knPow = 1;   // task SE3: 10^(-knee x 0.006) only when the knee has moved (was a pow per sample)
     ClTp tp; bool tpOn = false;
     std::vector<double> zl, zr; int zw = 0;   // the delta waits as long as the true-peak stage
@@ -363,7 +364,8 @@ struct Clip : Processor {
             const double wl = one(ul, ch[0], T, cv, tl), wr = one(ur, ch[1], T, cv, tr);   // wl, wr: what the curve took off
             double vl = tl + wl * mv, vr = tr + wr * mv;
             pi = std::max(pi, std::max(std::fabs(ul), std::fabs(ur)));
-            { const double aa = std::max(std::fabs(tl), std::fabs(tr)), bb = std::max(std::fabs(vl), std::fabs(vr)); if (aa > 1e-6 && (bb < aa || pr < 0)) { const double rr = lgd(aa) - lgd(bb); if (rr > pr) pr = rr; } }   // SE3: two logs only where the level fell
+            { const double aa = std::max(std::fabs(tl), std::fabs(tr)), bb = std::max(std::fabs(vl), std::fabs(vr)); if (aa > 1e-6 && (bb < aa || pr < 0)) { const double rr = lgd(aa) - lgd(bb); if (rr > pr) pr = rr; }   // SE3: two logs only where the level fell
+              if (aa > 1e-4 && bb < aa * .944) { if (++run > longest) longest = run; } else run = 0; }
             const double cutL = tl - vl, cutR = tr - vr;
             if (tpo) { tp.C = cv; tp.run(vl, vr); }
             zl[zw] = cutL; zr[zw] = cutR;
@@ -374,13 +376,13 @@ struct Clip : Processor {
             po = std::max(po, std::max(std::fabs(yl), std::fabs(yr)));
         }
         cnt += n;
-        if (cnt >= 512) { cnt = 0; lastI = pi; lastO = po; lastR = pr; pi = po = pr = 0; drSeq++; }
+        if (cnt >= 512) { cnt = 0; lastI = pi; lastO = po; lastR = pr; lastMs = longest * 1000.0 / sr; longest = run; pi = po = pr = 0; drSeq++; }
     }
     std::vector<std::pair<std::string, double>> meters() const override { return {{"i", lastI}, {"o", lastO}, {"r", lastR}}; }
     // the display report (the Mixer's live sign): how many dB the curve took off the loudest moment of the last 512 frames, the
-    // peak going into the curve and the peak coming out of the device
+    // peak going into the curve, the peak coming out of the device and the longest unbroken cut in ms
     uint32_t drSeq = 0;
-    int drRead(float* o, uint32_t& seq) const override { seq = drSeq; o[0] = (float)lastR; o[1] = (float)lastI; o[2] = (float)lastO; return 3; }
+    int drRead(float* o, uint32_t& seq) const override { seq = drSeq; o[0] = (float)lastR; o[1] = (float)lastI; o[2] = (float)lastO; o[3] = (float)lastMs; return 4; }
     void flushTiny() override { for (auto& c2 : ch) for (int i = 0; i < ns; i++) { c2.up[i].flushAll(); c2.dw[i].flushAll(); c2.dt[i].flushAll(); } }
 };
 

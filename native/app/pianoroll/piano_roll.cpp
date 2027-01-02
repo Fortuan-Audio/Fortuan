@@ -95,6 +95,7 @@ void PianoRoll::setKey(int r, const std::string& name) {
   if (scale == was && root == wasRoot) return;
   refreshBar();
   fCanvas->invalidate();
+  if (fWinRefresh[WFeel]) fWinRefresh[WFeel]();
 }
 
 void PianoRoll::refreshBar() {
@@ -170,6 +171,7 @@ void PianoRoll::close() {
   closeSing();  // a running take goes into the clip first
   if (fQWin && window()) { window()->closeLayer(fQWin); fQWin = nullptr; fQRefresh = nullptr; }
   for (int i = 0; i < kWins; ++i) if (fWin[i] && window()) { window()->closeLayer(fWin[i]); fWin[i] = nullptr; fWinRefresh[i] = nullptr; }
+  fMoves.start(MoveEdit::None);
   for (auto& h : fHeld) for (int p : h.second) preview(p, 0, false);
   fHeld.clear();
   clipId.clear();
@@ -306,9 +308,13 @@ void PianoRoll::write(const char* label, bool live) {
   notes = ns;
   sel = ss;
   if (!fQuant.busy()) fQuant.stale();
+  const pr::Sing* voice = sing();
+  const bool taking = voice && voice->taking();
+  const fm::Value before = taking ? S->clipValue(clipId).get("notes") : fm::Value{};
   fCommitting = true;
   bool ok = several() ? writeParts(label, live) : S->setClipNotes(clipId, notes, live, label);
   if (ok) {
+    if (taking) singNotesWritten(*S, before);
     ++stats.commits;
     fS->timeline()->dropPictures();
     fS->edited(!slotClip);  // a slot's notes go to the engine as the launcher's clips, without loading the song again
@@ -389,7 +395,14 @@ void PianoRoll::duplicateSel() {
   for (int i : s) { a = std::min(a, notes[i].s); b = std::max(b, notes[i].s + notes[i].l); }
   double d = std::max(snapStep(), std::ceil((b - a) / snapStep() - 1e-9) * snapStep());
   sel.assign(notes.size(), 0);
-  for (int i : s) { pr::Note n = notes[i]; n.s += d; n.qo = n.ql = 0; notes.push_back(n); sel.push_back(1); }
+  for (int i : s) {
+    pr::Note n = notes[i];
+    n.s += d;
+    n.qo = n.ql = 0;
+    n.singPreview = false;
+    notes.push_back(n);
+    sel.push_back(1);
+  }
   commit("Duplicate notes");
 }
 
@@ -414,12 +427,13 @@ void PianoRoll::paste() {
     at = to.from();
     for (int i : s) at = std::max(at, notes[i].s + notes[i].l);
   }
-  at = snapB(at, false);
+  at = std::max(to.from(), snapB(at, false));
   sel.assign(notes.size(), 0);
   for (pr::Note n : fClip) {
-    n.s += at;
-    n.raw = fm::Value();
     n.part = mixed ? std::clamp(n.part, 0, (int)parts.size() - 1) : into;
+    n.s = std::max(n.s + at, partAt(n.part).shift);
+    n.singPreview = false;
+    if (n.raw.get("gr").isArr()) n.raw = fm::objWithout(n.raw, fm::key("gr"));
     notes.push_back(n);
     sel.push_back(1);
   }
@@ -431,14 +445,16 @@ void PianoRoll::transposeSel(int d) {
   if (s.empty()) return;
   if (drums() && std::abs(d) == 1) { if (!fCanvas->stepSel(-d)) return; }  // on a kit: to the next pad's row
   else pr::transpose(notes, s, d);
+  const int pitch = notes[s[0]].p;
+  const float velocity = (float)notes[s[0]].v;
   commit("Transpose notes");
-  if (noteSound) { preview(notes[s[0]].p, (float)notes[s[0]].v, true); preview(notes[s[0]].p, 0, false); }
+  if (noteSound) { preview(pitch, velocity, true); preview(pitch, 0, false); }
 }
 
 void PianoRoll::nudgeSel(double d) {
   std::vector<int> s = selected();
   if (s.empty()) return;
-  pr::nudge(notes, s, d);
+  pr::nudge(notes, s, d, [this](const pr::Note& n) { return partAt(n.part).shift; });
   commit("Move notes");
 }
 
@@ -768,11 +784,11 @@ int PianoRoll::chordsFromClip() {
   }
   keep.insert(keep.end(), found.begin(), found.end());
   fCommitting = true;
-  S->setChords(keep, "Chords from this clip");
+  const bool changed = S->setChords(keep, "Chords from this clip");
   fCommitting = false;
   lane = S->chords();
   fS->edited(true);
-  chordLaneChanged();
+  chordLaneChanged(changed);
   return (int)found.size();
 }
 
@@ -1713,7 +1729,7 @@ bool PrCanvas::press(const PointerEvent& e, SkPoint p) {
         R->commit("Note pressure");
         break;
       case G::Dot: case G::Bend: fG = g; glideUp(); break;
-      case G::Vel: if (fOnNote) velocityUp(); else R->commit("Velocity"); break;
+      case G::Vel: if (fOnNote) velocityUp(); else if (fMoved) R->commit("Velocity"); break;
       case G::Speed: if (fMoved) curveTo(p, true); break;
       case G::VelLane: if (fLaneAt >= 0) R->commit(R->laneLabel()); break;
       case G::Box:

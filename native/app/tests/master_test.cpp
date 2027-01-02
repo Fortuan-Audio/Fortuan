@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "../../dsp/al_mixmeasure.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
 #include "devices/catalog.h"
@@ -26,12 +27,15 @@
 #include "json.h"
 #include "mixer/mixer.h"
 #include "platform/fontmgr.h"
+#include "rest/rest_util.h"
 #include "song/engine.h"
 #include "devices/song_link.h"
 #include "devices/track_pick.h"
 #include "scene.h"
 #include "song/knobs.h"
 #include "song/song.h"
+
+namespace fn::song { void setSimMeasure(std::function<void(const std::string&, double, al::mm::Result&)> f); }
 
 namespace fs = std::filesystem;
 using namespace fn;
@@ -211,6 +215,83 @@ int main(int argc, char** argv) {
     check(A->masterSelected() && shown(), "a click on the Mixer's Master strip selects it");
     png("master-mixer.png");
   } else check(false, "the Mixer has a Master strip");
+
+  // ---- the Master chain window: without effects and one at a time, each as loud as all of them; clippers and limiters
+  A->toggleMixer();
+  settle(0.4);
+  // what the pass hears: -12 dB into the Master's effects, then +4 dB from the Compressor and +2 dB from the Clipper
+  fn::song::setSimMeasure([](const std::string&, double, al::mm::Result& r) {
+    al::mm::Track m;
+    m.id = "@master";
+    const auto at = [](double db) { return std::pow(10.0, db / 10); };
+    m.slots = {{"", "in", 0.25f, at(-12)}, {"m1", "comp", 0.3f, at(-8)}};
+    r.tracks.push_back(m);
+  });
+  A->selectMaster();
+  settle(0.3);
+  D->browser()->onAdd(*dev::Catalog::get().fx("clip"));
+  settle(0.4);
+  const std::string clip = mfx().size() == 3 ? std::string(mfx().at(2).get("id").str()) : std::string();
+  check(!clip.empty(), "a Clipper is on the Master");
+  fn::song::setSimMeasure([clip](const std::string&, double, al::mm::Result& r) {
+    al::mm::Track m;
+    m.id = "@master";
+    const auto at = [](double db) { return std::pow(10.0, db / 10); };
+    m.slots = {{"", "in", 0.25f, at(-12)}, {"m1", "comp", 0.3f, at(-8)}, {clip, "clip", 0.3f, at(-6)}};
+    r.tracks.push_back(m);
+  });
+  app->frame().cmds.run("mix.chain");
+  settle(2.5);
+  std::function<ui::View*(ui::View*, const std::string&)> find = [&](ui::View* v, const std::string& t) -> ui::View* {
+    if (!v->hidden() && v->describe() == t) return v;
+    for (auto& k : v->children()) if (ui::View* f = find(k.get(), t)) return f;
+    return nullptr;
+  };
+  auto named = [&](const std::string& t) -> ui::View* {
+    for (ui::View* l : app->ui().layers()) if (ui::View* f = find(l, t)) return f;
+    return nullptr;
+  };
+  auto press = [&](const std::string& t) {
+    ui::View* v = named(t);
+    if (!v) { check(false, "the window has " + t); return; }
+    const SkRect r = v->winRect();
+    click({r.centerX() * app->ui().zoom(), r.centerY() * app->ui().zoom()});
+  };
+  auto heard = [&] {
+    Value sc; std::string e;
+    fm::json::read(S()->sceneJsonLive(48000, out), sc, e);
+    return std::pair<size_t, double>{sc.get("masterFx").size(), sc.get("master").num()};
+  };
+  png("master-chain.png");
+  const auto whole = heard();
+  press("Without Master Effects");
+  check(heard().first == 0 && std::fabs(20 * std::log10(heard().second / whole.second) - 6) < 0.05, "without effects: none is heard, turned up the 6 dB they add");
+  check(mfx().at(1).get("on").boolean() && mfx().at(2).get("on").isNull() == false ? mfx().at(2).get("on").boolean() : true, "the song still has them on");
+  press("+ Compressor");
+  check(heard().first == 1 && std::fabs(20 * std::log10(heard().second / whole.second) - 2) < 0.05, "one step: the Compressor alone, turned up 2 dB");
+  png("master-chain-step.png");
+  check(named("Blind test") != nullptr, "the Clipper has a blind test");
+  app->frame().cmds.run("play");
+  settle(0.5);
+  app->frame().cmds.run("play");
+  settle(0.3);
+  press("+ Clipper (all)");
+  check(heard().first == whole.first && std::fabs(heard().second - whole.second) < 1e-9, "all of them: as it is");
+  press("Blind test");
+  settle(0.4);
+  check(named("Play 2") != nullptr, "the blind test opens for the Master's Clipper");
+  png("master-blind.png");
+  press("Play 2");
+  press("Play 1");
+  if (auto* b = fn::rest::findSheet("blindfx")) b->close();
+  settle(0.3);
+  check(heard().first == whole.first, "closed: the whole chain again");
+  press("Without Master Effects");
+  if (auto* w = fn::rest::findSheet("masterchain")) w->close();
+  settle(0.3);
+  check(heard().first == whole.first && std::fabs(heard().second - whole.second) < 1e-9, "closing the window puts the effects back");
+  fn::song::setSimMeasure(nullptr);
+
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;
 }

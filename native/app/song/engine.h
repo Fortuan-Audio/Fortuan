@@ -221,7 +221,8 @@ class Engine {
   // of its bands moves now, in dB by band.
   virtual void watchReductions(std::unordered_map<std::string, std::string> watch) { fWatch = std::move(watch); }
   virtual void reductions(std::unordered_map<std::string, float>& out) { out.clear(); }
-  struct Live { float amount = 0; std::vector<float> moves; };
+  // db, ms: of a clipper or limiter only: the most it took off, and the Clipper's longest unbroken cut (db -1: neither)
+  struct Live { float amount = 0; std::vector<float> moves; float db = -1, ms = 0; };
   virtual void signs(std::unordered_map<std::string, Live>& out) { out.clear(); }
   virtual void poll() = 0;                    // UI thread, every frame: runs finished load callbacks
 

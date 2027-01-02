@@ -1295,6 +1295,10 @@ class ArrangeScreen : public View, public ClipsHost {
   const std::vector<song::Meter>& meters() const { return fMeters; }
   // how far an effect turns its track down now, in dB (0 = not at all, or not an effect that does)
   float reduction(const std::string& fxId) const { auto it = fRed.find(fxId); return it == fRed.end() ? 0 : it->second; }
+  // what each clipper and limiter took off in its newest report; onTaken: on the meters' clock while a window asks
+  struct Taken { float db = 0, ms = 0; double at = 0; };
+  std::unordered_map<std::string, Taken> taken;
+  std::function<void(double now)> onTaken;
   // the Mixer's live signs (song::Sign): how much an effect does right now, 0..1; whether it shows a sign at all (it is on,
   // its kind has one, and a Pro EQ only with a band that reacts); how far a Pro EQ's bands move now (dB by band, null = not)
   float sign(const std::string& fxId) const { auto it = fSign.find(fxId); return it == fSign.end() ? 0 : it->second; }

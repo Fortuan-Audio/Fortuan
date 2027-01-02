@@ -22,18 +22,18 @@ double r6(double d) { return std::round(d * 1e6) / 1e6; }
 
 // ---------------------------------------------------------------- step clips
 void Steps::set(int r, int i, const Step* s) {
+  const std::optional<Step> step = s ? std::optional<Step>(*s) : std::nullopt;
   fit();
   if (r < 0 || r >= (int)on.size() || i < 0 || i >= n) return;
-  if (!s) { on[r][i] = 0; return; }
-  if (on[r][i]) cells[on[r][i] - 1] = *s;
-  else { cells.push_back(*s); on[r][i] = (int)cells.size(); }
+  on[r][i] = step;
 }
 
 void Steps::fit() {
+  n = std::clamp(n, 1, 64);
   on.resize(rows.size());
   for (auto& a : on) {
     const size_t old = a.size();
-    a.resize(n, 0);
+    a.resize(n);
     if (old) for (size_t i = old; i < (size_t)n; ++i) a[i] = a[i % old];
   }
 }
@@ -228,6 +228,7 @@ double hitTarget(const std::vector<double>& H, double x, double step, double sw)
 
 // ---------------------------------------------------------------- follow tracks
 namespace {
+constexpr double kMinFollowerNote = 1 / 64.0;  // minimum length stored by the song
 struct Hit { double t, l, v; char d; };                 // d: which note of the chord the bass plays
 struct Pattern { const char* id; const char* name; bool start; std::vector<Hit> h; };  // start = also a hit where the chord begins
 const std::vector<Pattern>& chordPatterns() {
@@ -307,8 +308,9 @@ std::vector<Choice> choices(const std::vector<Pattern>& ps) {
 std::vector<Note> followPattern(const std::vector<LaneChord>& lane, const Follow& f, double from) {
   std::vector<Note> out;
   auto add = [&](int p, double t, double l, double v) {
-    if (t - from < -1e-6 || l <= 0) return;
-    Note n; n.p = std::clamp(p, 0, 127); n.s = r6(std::max(0.0, t - from)); n.l = r6(std::max(.03, l)); n.v = std::round(std::min(1.0, v) * 1000) / 1000;
+    const double s = std::max(t, from), len = r6(t + l - s);
+    if (len < kMinFollowerNote) return;
+    Note n; n.p = std::clamp(p, 0, 127); n.s = r6(s - from); n.l = len; n.v = std::round(std::min(1.0, v) * 1000) / 1000;
     out.push_back(n);
   };
   std::vector<int> prev;
@@ -430,28 +432,32 @@ int followC(const Follow& f, int octave) { return !f.rh.empty() ? 12 * (octave +
 std::vector<Note> followNotes(const std::vector<LaneChord>& lane, const Follow& f, double from) {
   if (!f.rh.empty()) return followPattern(lane, f, from);
   std::vector<Note> out;
+  const double rhythm = f.r > 0 ? std::max(f.r, kMinFollowerNote) : 0;
+  const auto gated = [](double room, double fraction) { return std::min(room, std::max(kMinFollowerNote, room * fraction)); };
   const int low = 12 * (f.o + 2);
   for (const auto& k : lane) {
     const double b = k.b - from;
     if (b + k.l <= 0) continue;
     auto add = [&](int p, double s, double l, double v) {
-      if (s < 0 || l <= 0) return;
-      Note n; n.p = std::clamp(p, 0, 127); n.s = r6(s); n.l = r6(l); n.v = v;
+      const double start = std::max(0.0, s), len = r6(s + l - start);
+      if (len < kMinFollowerNote) return;
+      Note n; n.p = std::clamp(p, 0, 127); n.s = r6(start); n.l = len; n.v = v;
       out.push_back(n);
     };
     std::vector<int> tones = chordPitches(k.r, k.q, low);
     if (f.m == "bass") {
       const int root = low - 24 + ((k.r - (low % 12)) + 12) % 12;
-      const double step = f.r > 0 ? f.r : k.l;
-      for (double t = 0; t < k.l - 1e-9; t += step) add(root, b + t, std::min(step, k.l - t) * (f.r > 0 ? 0.9 : 1), t == 0 ? 0.85 : 0.75);
+      const double step = rhythm > 0 ? rhythm : k.l;
+      for (double t = 0; t < k.l - 1e-9; t += step) add(root, b + t, gated(std::min(step, k.l - t), rhythm > 0 ? 0.9 : 1), t == 0 ? 0.85 : 0.75);
     } else if (f.m == "arp") {
-      const double step = f.r > 0 ? f.r : 0.5;
+      const double step = rhythm > 0 ? rhythm : 0.5;
       int i = 0;
-      for (double t = 0; t < k.l - 1e-9; t += step, ++i) add(tones[i % tones.size()] + 12 * (int)((i / tones.size()) % 2), b + t, step * 0.9, i % 2 ? 0.7 : 0.8);
+      const double gate = std::max(kMinFollowerNote, step * 0.9);
+      for (double t = 0; t < k.l - 1e-9; t += step, ++i) add(tones[i % tones.size()] + 12 * (int)((i / tones.size()) % 2), b + t, std::min(gate, k.l - t), i % 2 ? 0.7 : 0.8);
     } else {  // chords
-      const double step = f.r > 0 ? f.r : k.l;
+      const double step = rhythm > 0 ? rhythm : k.l;
       for (double t = 0; t < k.l - 1e-9; t += step)
-        for (int p : tones) add(p, b + t, std::min(step, k.l - t) * (f.r > 0 ? 0.9 : 0.98), 0.72);
+        for (int p : tones) add(p, b + t, gated(std::min(step, k.l - t), rhythm > 0 ? 0.9 : 0.98), 0.72);
     }
   }
   std::stable_sort(out.begin(), out.end(), [](const Note& a, const Note& b) { return a.s < b.s || (a.s == b.s && a.p < b.p); });

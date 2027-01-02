@@ -724,6 +724,28 @@ void liveOlderAndSynths() {
     check(out.size() == 1 && out[0].inst && out[0].value.get("preset").str() == ours, std::string(theirs) + " plays " + ours);
   }
   check(out.size() == 1 && out[0].shift == 12, "Operator's octave moves the notes");
+  out.clear();
+  auto drift = dev("Drift", {{"Global_Volume", 0.1}});
+  drift.instrument = true;
+  imports::translateChain({drift}, true, out, rep);
+  check(out.size() == 1 && nearly(out[0].value.get("gain").num(), 0.05, 1e-6), "a quiet Drift stays quiet");
+  out.clear();
+  rep.tempo = 150;
+  imports::translateChain({dev("MidiArpeggiator", {{"Mode", 1}, {"SyncState", 0}, {"FreeRate", 100}, {"Gate", 200}})}, true, out, rep);
+  const auto arp = out.empty() ? decltype(out[0].value){} : out[0].value;
+  check(out.size() == 1 && arp.get("type").str() == "arp" && arp.get("p").get("style").str() == "down" && arp.get("p").get("rate").str() == "1/16" && nearly(arp.get("p").get("gate").num(), 200, 1e-6),
+        "Live's Arpeggiator plays its notes one by one: down, 100 ms as 1/16 at 150 BPM");
+  out.clear();
+  imports::translateChain({dev("Compressor2", {{"Threshold", 0.1}, {"Ratio", 4}, {"Gain", 0}})}, false, out, rep);
+  check(out.size() == 1 && nearly(out[0].value.get("p").get("og").num(), -9, 1e-3), "a compressor adds no loudness of its own: -20 dB at 4:1 takes 9 dB off again");
+  out.clear();
+  auto rack = dev("AudioEffectGroupDevice", {});
+  imports::FChain wet, dry;
+  wet.devices.push_back(dev("Overdrive", {}));
+  dry.vol = 0.5;
+  rack.chains = {wet, dry};
+  imports::translateChain({rack}, false, out, rep);
+  check(out.size() == 1 && out[0].value.get("type").str() == "util", "a rack with an untouched chain plays that one, at its fader");
 }
 
 void measured() {
