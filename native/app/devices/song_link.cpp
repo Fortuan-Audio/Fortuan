@@ -124,6 +124,7 @@ Value bandsValue(const std::vector<Band>& bs) {
     o.set(fm::key("sl"), Value::num(b.sl));
     o.set(fm::key("pl"), Value::str(b.pl));
     if (b.solo) o.set(fm::key("solo"), Value::boolean(true));
+    if (b.spec) o.set(fm::key("spec"), Value::boolean(true));
     if (b.dyn || b.dr != Band().dr || b.th != Band().th) {
       o.set(fm::key("dyn"), Value::boolean(b.dyn));
       o.set(fm::key("dr"), Value::num(b.dr));
@@ -309,6 +310,7 @@ std::vector<DeviceState> devicesOfTrack(const Value& t) {
         x.on = !b.get("on").isBool() || yes("on");
         x.solo = yes("solo");
         x.dyn = yes("dyn");
+        x.spec = yes("spec");
         if (b.get("sl").num() > 0) x.sl = (int)b.get("sl").num();
         if (b.get("pl").str() == "m" || b.get("pl").str() == "s") x.pl = std::string(b.get("pl").str());
         if (b.get("dr").isNum()) x.dr = b.get("dr").num();
@@ -506,7 +508,7 @@ std::string paramsEntry(const std::string& trackId, int sceneFx, const DeviceSta
       auto& b = s.bands[i];
       p += (i ? "," : "") + std::string("{\"t\":") + jstr(b.t) + ",\"f\":" + num(b.f) + ",\"g\":" + num(b.g) + ",\"q\":" + num(b.q) +
            ",\"on\":" + (b.on ? "true" : "false") + ",\"sl\":" + std::to_string(b.sl) + ",\"pl\":" + jstr(b.pl) + ",\"solo\":" +
-           (b.solo ? "true" : "false") + ",\"dyn\":" + (b.dyn ? "true" : "false") + ",\"dr\":" + num(b.dr) + ",\"th\":" + num(b.th) + "}";
+           (b.solo ? "true" : "false") + ",\"dyn\":" + (b.dyn ? "true" : "false") + ",\"dr\":" + num(b.dr) + ",\"th\":" + num(b.th) + (b.spec ? ",\"spec\":true" : "") + "}";
     }
     p += "]";
   } else if (key == "ch" && liveText(s, key)) {

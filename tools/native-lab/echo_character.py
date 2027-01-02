@@ -34,6 +34,10 @@ CHOICES = {'etape': [{'chk': False, 'k': 'leanw', 'l': 'Lean moves', 'o': [['eac
 DESC = {'etape': 'Tape and analogue echo: sixteen machines, five ways of working, one of them with eight heads on one loop.'}
 GOOD = {   # type: [(id, name, what differs from a new device)]; Ilja's marks of 27 to 29 Dec 2026
     'etape': [
+        # Ghost (2 Jan 2027, from a producers' video): a delay of a few thousandths of a second that slowly sways, heard as phase and width, not as an echo
+        ('gh-wide', 'Ghost|Wide phase', dict(mach='Clean', sync='free', time=2.5, rep=0, blend=35, warm=0, fade=0, lowc=20, highc=20000, drag=19, drate=0.12, dshape='Sine', dlink=100, offset=3, spread=150)),
+        ('gh-crack', 'Ghost|Bending and cracking', dict(mach='Clean', sync='free', time=6, rep=0, blend=40, warm=0, fade=0, lowc=20, highc=20000, drag=75, drate=0.3, dshape='Sine', dlink=100, offset=4, spread=120)),
+        ('gh-ring', 'Ghost|Hollow ring', dict(mach='Clean', sync='free', time=1.6, rep=55, blend=35, warm=0, fade=0, lowc=40, highc=16000, drag=8, drate=0.15, dshape='Sine', dlink=0, offset=0, spread=0, level=2)),
         ('c-walkman', 'Machines|A walkman answers', dict(mach='Portable', mode='Bounce', sync='dotted', note='1/8', noteR='1/16', rep=50, lowc=200, highc=9000, warm=45, spread=90, drag=45, blend=50)),
         ('c-burnt', 'Machines|Burnt amp, laid back', dict(mach='Burnt', sync='note', note='1/4', swing=45, rep=48, lean=25, lowc=260, highc=5000, warm=70, spread=80, blend=47, leanw='row')),
         ('c-pedal', 'Machines|Chorus pedal on the offbeat', dict(mach='Ensemble', sync='dotted', note='1/8', rep=42, lowc=260, highc=8000, warm=35, spread=130, blend=33)),

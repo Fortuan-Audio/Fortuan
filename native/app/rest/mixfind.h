@@ -66,6 +66,7 @@ struct Finding {
   Fix fix = None;
   std::string fixText;                         // what Fix does
   double amount = 0, hz = 0;                   // dB, % or Hz as `fix` needs them
+  double th = -30;                             // Dip: from which level of the other track (tracks[1]) a cut that follows it reacts
 };
 const char* kindName(const std::string& kind); // the filter chips' names
 

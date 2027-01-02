@@ -129,7 +129,7 @@ std::string eqBandText(const Band& b) {
   if (eqHasGain(b)) t += " · " + std::string(b.g > 0 ? "+" : "") + num(b.g, 1) + " dB";
   if (eqIsPass(b)) t += " · " + std::to_string(b.sl) + " dB/oct";
   else if (b.t != "tilt") t += " · Q " + num(b.q, 2);
-  if (b.dyn) t += " · dyn " + num(b.dr, 0) + " dB";
+  if (b.dyn) t += (b.spec ? " · spectral " : " · dyn ") + num(b.dr, 0) + " dB";
   return t;
 }
 
