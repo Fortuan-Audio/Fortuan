@@ -9,11 +9,13 @@ No AI and no state file: when each check ran and how it ended is read from GitLa
 when what it looks at changed (a new commit, a new release) and its pause is over. The pause doubles, twice at most,
 while it keeps passing, and is back to the shortest after a finding. One that failed is not run again on the same commit:
 its line is work to repair, and the repair's commit starts it again. A new check is one line in CHECKS."""
-import json, sys, urllib.request
+import json, sys, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 GITLAB = 'https://gitlab.com/api/v4/projects/90964595'
 LATEST = 'https://api.github.com/repos/Fortuan421/Fortuan/releases/latest'
+BRUSSELS = ZoneInfo('Europe/Brussels')
 # job name and SYSTEM=: what it protects, shortest pause in hours, what makes it due, whether it also runs when usage is tight
 CHECKS = {
     'installed': ('whether the released app starts', 168, 'release', True),
@@ -40,7 +42,7 @@ def judge(jobs, head, released, now, tight=False):
     """jobs: GitLab's jobs, newest first. Returns ([(check, why)] to start, lines that are work for somebody)."""
     start, work = [], []
     for name, (what, hours, on, vital) in CHECKS.items():
-        mine = [j for j in jobs if j['name'] == name]
+        mine = [j for j in jobs if j['name'] == name and j['ref'] in ('main', 'check/' + name)]
         runs = [j for j in mine if j['status'] in DONE]
         busy = any(j['status'] in ('running', 'pending') for j in mine)
         last = runs[0] if runs else None
@@ -62,10 +64,25 @@ def judge(jobs, head, released, now, tight=False):
     return start, work
 
 
-def call(url, body=None):
-    req = urllib.request.Request(url, data=body and json.dumps(body).encode(), headers={'Content-Type': 'application/json'} if body else {})
+def reminders(release, head, now):
+    """Two things only an AI or a person can do, asked for at the moment they matter. release: tag, published, commit."""
+    tag, out_at, commit = release
+    work = []
+    if now - out_at < timedelta(hours=6):
+        work.append(f'New release {tag}: confirm every ask marked done since the one before is really in it '
+                    f'(gh api repos/Fortuan421/Fortuan/compare/{tag}...<merge commit> says behind or identical). Reopen what is not.')
+    here = now.astimezone(BRUSSELS)
+    if 16 <= here.hour < 22 and out_at.astimezone(BRUSSELS).date() < here.date() and commit != head:
+        work.append("No release yet today and main has moved: make sure today's update is coming. If it will miss 20:00 "
+                    "Brussels, tell Ilja what is late, why, and when it will be out.")
+    return work
+
+
+def call(url, body=None, method=None):
+    req = urllib.request.Request(url, data=body and json.dumps(body).encode(), headers={'Content-Type': 'application/json'} if body else {}, method=method)
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+        text = r.read()
+        return json.loads(text) if text else None
 
 
 def read(tight=False):
@@ -76,7 +93,23 @@ def read(tight=False):
         if len(got) < 100 or all(any(j['name'] == n and j['status'] in DONE for j in jobs) for n in CHECKS):
             break
     head = call(f'{GITLAB}/repository/commits/main')['id']
-    return judge(jobs, head, when(call(LATEST)['published_at']), datetime.now(timezone.utc), tight)
+    latest, now = call(LATEST), datetime.now(timezone.utc)
+    out_at = when(latest['published_at'])
+    commit = call(f'{LATEST.rsplit("/releases", 1)[0]}/commits/{latest["tag_name"]}')['sha']
+    start, work = judge(jobs, head, out_at, now, tight)
+    return start, work + reminders((latest['tag_name'], out_at, commit), head, now)
+
+
+def run_check(name):
+    """GitLab lets this key set no variables, so the branch's name says which job runs (.gitlab-ci.yml, workflow)."""
+    branch = 'check/' + name
+    try:
+        call(f'{GITLAB}/repository/branches/{urllib.parse.quote(branch, safe="")}', method='DELETE')
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    call(f'{GITLAB}/repository/branches?branch={urllib.parse.quote(branch, safe="")}&ref=main', method='POST')
+    return call(f'{GITLAB}/pipeline', {'ref': branch})
 
 
 def look():
@@ -88,7 +121,7 @@ def main(args):
     print('\n'.join(work) or 'Nothing failing, nothing unchecked.')
     for name, why in start:
         if '--start' in args:
-            run = call(f'{GITLAB}/pipeline', {'ref': 'main', 'variables': [{'key': 'SYSTEM', 'value': name}, {'key': 'WHY', 'value': why}]})
+            run = run_check(name)
             print(f'started {name}, because {why}: {run["web_url"]}')
         else:
             print(f'due {name}, because {why}')
