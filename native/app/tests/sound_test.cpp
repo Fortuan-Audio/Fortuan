@@ -1170,6 +1170,17 @@ int main(int argc, char** argv) {
     std::snprintf(b, sizeof b, " (%.1f s)", took);
     check(slept && took > 4.9 && took < 20, std::string("on: it rests five seconds after the last sound") + b);
     check(r.until(4, [&] { return A->cpuMeter()->value() == 0; }) && lines().find("resting") != std::string::npos && live["energy.engineRest"].hint().find("It rests now") != std::string::npos, "the CPU read-out falls to 0, the CPU box and the row say it");
+    {  // asked to look again right after a reading, the CPU box still reads on
+      int reads = 0;
+      auto read = A->cpuMeter()->read;
+      A->cpuMeter()->read = [&] { ++reads; return 0.0; };
+      A->cpuMeter()->look();
+      r.until(3, [&] { return reads > 0; });
+      const int before = reads;
+      A->cpuMeter()->look();
+      check(before == 1 && r.until(3, [&] { return reads > before; }), "the CPU box asked to look right after a reading takes one more a second later");
+      A->cpuMeter()->read = read;
+    }
     const int was = wakes();
     for (int i = 0; i < 40; ++i) { r.app->pointer({PointerEvent::Move, 200.f + i * 20, 150.f + i * 12}); r.run(0.1); }
     check(E.resting() && wakes() == was, "the pointer over the window, meters, tips: nothing wakes it");

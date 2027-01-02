@@ -337,7 +337,10 @@ class CpuMeter : public Button {
   std::function<bool()> falls;                    // the engine goes to rest soon: read on until it does, for a while
   void look() { if (window()) wakeAt(now()); }  // something changed that is not in a frame
   std::function<bool()> playing;
-  void wake(double) override { sample(playing && playing()); }
+  void wake(double now) override {
+    if (fAt >= 0 && now - fAt < 0.95) wakeAt(fAt + 1);  // look() came too soon after a reading: it waits, and the next one is not lost
+    else sample(playing && playing());
+  }
   void paint(SkCanvas* c, const Ctx& x) override;
   std::string describe() const override { return "CPU " + (fV < 0 ? std::string("-") : std::to_string(fV) + "%"); }
 
