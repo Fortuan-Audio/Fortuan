@@ -377,6 +377,8 @@ class DevicesDock : public ui::View {
   void openDice();  // the shown instrument's dice (dice_window.h)
   void setPadSlide(const fm::Value& v);  // the instrument's dial that a finger moves on its pad (song/pad_slide.h)
   void knobSpots(std::vector<KnobSpot>& out) const override;
+  std::string deviceName(SkPoint win) const;  // and what it is called
+  std::string deviceAt(SkPoint win) const;  // the device under a point of the window: what the ids of its dials begin with. "" = none
   uint64_t paramsSent = 0, writes = 0;
 
  private:
