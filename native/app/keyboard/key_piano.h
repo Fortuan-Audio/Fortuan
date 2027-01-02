@@ -97,10 +97,16 @@ class KeyPiano : public View {
   void apply(const std::string& json);
   std::function<void(std::vector<MenuItem>& to)> moreScale;  // rows at the end of the scale menu: the song's tuning (rest/tuning_menu.cpp)
   std::function<void()> onSettings, onState;  // save; the transport button's light
+  // One key for the song: followKey takes the song's (scale as the song writes it; lock stays as the user has it), onKey says
+  // that the user picked one here, when the song can write it (not a scale only this keyboard has)
+  void followKey(int root, const std::string& songScale);
+  std::function<void(int root, const std::string& songScale)> onKey;
   SkSize sizedFor() const { return fSizedFor; }  // the window's size at the last refresh()
   void refresh();                    // the head's texts, the size and the picture
+  int presses = 0;  // notes started by hand since the app began (the first tutorial looks for one)
   void press(int id, int pitch, float vel, bool chord = true);
   void release(int id);
+  SkPoint aKey() const;  // the middle of a plain key near the middle, window points
   void setUnit(float u);
   void moveTo(float x, float y, bool snap);
   int pitchOf(int off) const { return octave * 12 + off; }
@@ -136,6 +142,7 @@ class KeyPiano : public View {
   std::vector<std::string> fSaidTracks;
   std::vector<std::vector<int>> fSaidPads;
   void changed();
+  void keyPicked();
   bool nearIt(SkPoint win) const;    // the pointer is on the window or close to it
   bool inUse() const;                // something in it is being dragged or held
   void open(bool out);               // brings the row out or puts it away

@@ -131,7 +131,11 @@ struct Writer {
       v("Fixed", false);
     });
   }
-  void scale() { in("ScaleInformation", [&] { v("RootNote", 0); v("Name", "Major"); }); }
+  static std::string liveScale(const std::string& s) {  // Live's name of the song's scale
+    for (const ScaleName& n : kLiveScales) if (s == n.song) return n.live;
+    return s == "minor chord" ? "Minor" : "Major";
+  }
+  void scale() { in("ScaleInformation", [&] { v("RootNote", std::max(0, P.keyRoot)); v("Name", P.keyRoot >= 0 ? liveScale(P.keyScale) : "Major"); }); }
   void follow(int jump) {  // what a scene or a clip does when it is over: nothing
     in("FollowAction", [&] {
       v("FollowTime", 4);
@@ -606,7 +610,7 @@ struct Writer {
     v("AutoQuantisation", 0);
     grid("Grid", 20, true);
     scale();
-    v("InKey", false);
+    v("InKey", P.keyRoot >= 0);  // Live's scale mode: on when the song has a key, so it is read back
     v("SmpteFormat", 0);
     in("TimeSelection", [&] { v("AnchorTime", 0); v("OtherTime", 0); });
     in("SequencerNavigator", [&] {

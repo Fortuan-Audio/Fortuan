@@ -5,6 +5,7 @@
 #include "crash/crash.h"
 
 #include <algorithm>
+#include <utility>
 #include <cctype>
 
 #include "include/core/SkCanvas.h"
@@ -120,6 +121,7 @@ bool Registry::isOpen(const std::string& id) const {
 bool Registry::tap(const std::string& id) {
   const CommandDef* c = find(id);
   if (!c) return false;
+  if (!fByKey && c->palette && id.rfind("transport.", 0) != 0) often.used(id);
   if (!fWin) return run(id);
   if (c->shut && c->shut()) return true;
   auto close = [&](const std::string& by) {
@@ -164,10 +166,13 @@ bool Registry::tap(const std::string& id) {
 bool Registry::runKey(const std::string& id, bool second) {
   const CommandDef* c = find(id);
   if (c && !second && keyMeans && (!allowed || allowed(*c)) && keyMeans(*c)) return true;
-  return (c && onKey && (!allowed || allowed(*c)) && onKey(*c)) || tap(id);
+  if (c && onKey && (!allowed || allowed(*c)) && onKey(*c)) return true;
+  struct ByKey { bool& b; bool was; ~ByKey() { b = was; } } by{fByKey, std::exchange(fByKey, true)};
+  return tap(id);
 }
 
 void Registry::used(const std::string& id) {
+  often.used(id);
   fRecent.erase(std::remove(fRecent.begin(), fRecent.end(), id), fRecent.end());
   fRecent.insert(fRecent.begin(), id);
   if (fRecent.size() > 20) fRecent.pop_back();
@@ -175,17 +180,19 @@ void Registry::used(const std::string& id) {
 
 std::vector<Match> Registry::search(const std::string& q, size_t limit) const {
   std::vector<Match> r;
+  const std::vector<std::string> first = q.empty() ? often.top(8) : std::vector<std::string>();
   for (auto& c : fCmds) {
     if (!c.palette || (allowed && !allowed(c))) continue;
     if (q.empty()) {
       auto it = std::find(fRecent.begin(), fRecent.end(), c.id);
-      r.push_back({&c, it == fRecent.end() ? 0 : 1000 - (int)(it - fRecent.begin())});
+      const auto of = std::find(first.begin(), first.end(), c.id);
+      r.push_back({&c, of != first.end() ? 2000 - (int)(of - first.begin()) : it == fRecent.end() ? 0 : 1000 - (int)(it - fRecent.begin())});
       continue;
     }
     int s = std::max({fuzzyScore(q, c.title) * 3, fuzzyScore(q, c.group + " " + c.title), fuzzyScore(q, c.keywords)});
     if (s < 0) continue;
     auto it = std::find(fRecent.begin(), fRecent.end(), c.id);
-    if (it != fRecent.end()) s += 20 - (int)(it - fRecent.begin());
+    s += std::max(it == fRecent.end() ? 0 : 20 - (int)(it - fRecent.begin()), std::min(24, (int)(4 * often.score(c.id))));
     r.push_back({&c, s});
   }
   std::stable_sort(r.begin(), r.end(), [](const Match& a, const Match& b) { return a.score > b.score; });
@@ -547,7 +554,7 @@ class Palette : public Box {
     if (!q.empty() && std::any_of(fHits.begin(), fHits.end(), [](const Hit& h) { return h.whole; }))
       fHits.erase(std::remove_if(fHits.begin(), fHits.end(), [](const Hit& h) { return !h.whole; }), fHits.end());
     if (!q.empty() && fReg.ask)
-      fHits.push_back({"Ask Assistant: “" + q + "”", "Assistant", "", "", [ask = fReg.ask, q] { ask(q, true); }, true, 0, true});
+      fHits.push_back({"Ask Engineers: “" + q + "”", "Engineers", "", "", [ask = fReg.ask, q] { ask(q, true); }, true, 0, true});
     show();
   }
   void show() {

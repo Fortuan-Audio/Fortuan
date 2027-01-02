@@ -1,5 +1,7 @@
 # Tape Stop / Stutter: a plain-language guide
 
+![Tape Stop / Stutter in Fortuan](img/tape-stop.webp)
+
 Tape Stop / Stutter creates beat-synced DJ turntable stops, half-time drops, double-speed fills, reverse flips, and rhythmic beat stutters, all driven by a **16-step pattern** locked to your song's tempo or triggered live on demand. Inside, it continuously records the last four seconds of stereo audio into a rolling tape buffer and manipulates playback speed or loops a short beat-synced slice whenever an active step (or the **Trigger** button) turns on, with clean `~1.4 ms` crossfades in and out so transitions never click. It reports **zero latency** and sits in **Space & time** (in the track **＋ Add effect** menu) and **Delay & space** (in the Effects browser).
 
 *(Want rhythmic volume gates, sidechain pumps, or freehand chop patterns? Use [Fractal](fractal.md). Want tape echoes and pitch-gliding delays? Use [Echo Tape](echo-tape.md). Want a frozen stereo cloud or loop smear? Use [Blur](blur.md). Want a long gravitational pitch drop into darkness? Use [Black Hole](black-hole.md).)*

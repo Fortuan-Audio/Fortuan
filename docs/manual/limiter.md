@@ -1,5 +1,7 @@
 # Limiter: a plain-language guide
 
+![Limiter in Fortuan](img/limiter.webp)
+
 The Limiter makes a song or a track louder and keeps every peak under a ceiling. Use it last on the Master. It also works on a track. For many tracks, or for a light safety net, use the [Simple Limiter](simple-limiter.md).
 
 To cut the peaks hard or soft, use the [Clipper](clipper.md). The Limiter of older songs is now called [Classic Limiter](classic-limiter.md).

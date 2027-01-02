@@ -9,6 +9,8 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "value.h"
 
@@ -23,6 +25,24 @@ struct KeyStay {
 KeyStay keyStay(const fm::Value& track);
 // Groups, returns and buses have no notes; an audio track without a clip has nothing to move.
 bool keyTrack(const fm::Value& track);
+
+// The key the user chose for the song (S.prKey: the note editor, the Song key window, the Push). All that asks for "the
+// song's key" asks here first and guesses from the notes only when none is chosen.
+struct ChosenKey {
+  int root = -1;        // 0 = C; -1 = none chosen
+  bool minor = false;   // a minor third and no major one
+  std::string scale;    // as the song writes it: "dorian", "major", …
+};
+ChosenKey chosenKey(const fm::Value& song);
+
+// The key these notes (pitch, length in beats) fit best: Krumhansl's profiles, a long note counts for 4 beats at most.
+// The one guess behind the assistant's tools, Start me a loop and "Fits this song"; each decides how good a fit it asks for.
+struct HeardKey {
+  int root = 0;       // 0 = C
+  bool minor = false;
+  double fit = -2;    // the correlation, -1..1
+};
+HeardKey keyFromNotes(const std::vector<std::pair<int, double>>& notes);
 
 // How far everything was moved so far: the song and each track count their half steps ("kmv"), so a drag, a tick and Undo
 // always know where they are, and a note is never rounded or cut off on the way.

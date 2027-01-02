@@ -36,6 +36,8 @@ namespace np {
 struct RoomSet {
     struct Side { std::vector<room::Bell> bells; double gainDb = 0, lateMs = 0; std::vector<double> phase; };
     std::vector<Side> side; double trimDb = 0, guardHz = 0;       // one side = the same for every channel
+    double cross = 0;                                             // headphones: so much of the other side's low notes in each ear, 0 to 0.45 (RoomCross)
+    bool any() const { return !side.empty() || cross > 0; }
 };
 
 // a filter of a few thousand samples, a block late, without a jump in the work it makes
@@ -85,13 +87,25 @@ private:
     size_t at = 0, nat = 0, calm = 0; bool busy = false; std::vector<std::vector<float>> x; std::vector<float> need, smooth; double sum, back, gain = 1;
 };
 
+// Crossfeed: on speakers each ear hears both, and the far one without its high notes, because the head is in the way. What is the
+// same left and right (a voice in the middle) comes through untouched, sample for sample; nothing arrives later.
+struct RoomCross {
+    RoomCross(double part, double rate) : a(std::min(part, 0.45)), k(1 - std::exp(-2 * 3.14159265358979323846 * kHz / rate)) {}
+    void run(float& l, float& r) { low += ((double)r - l) * k - low * k; const float d = (float)(a * low); l += d; r -= d; }
+    void reset() { low = 0; }
+    void flush() { if (std::fabs(low) < 1e-20) low = 0; }
+    static constexpr double kHz = 700;   // as in the circuits for it since Bauer (1961)
+private:
+    double a, k, low = 0;
+};
+
 class RoomEq {
 public:
-    static constexpr int MOST = 24, CHANNELS = 8; static constexpr double kLatest = 100;   // bells and channels; ms
+    static constexpr int MOST = 32, CHANNELS = 8; static constexpr double kLatest = 100;   // bells and channels; ms
     ~RoomEq() { delete next.exchange(nullptr); delete trash.exchange(nullptr); delete cur; if (old != &none) delete old; }
     // who asks for it, never the device's thread
     void set(const RoomSet& s, double rate) { std::lock_guard<std::mutex> g(m); want = s; build(rate); }
-    void prepare(double rate) { std::lock_guard<std::mutex> g(m); if (rate != built && !want.side.empty()) build(rate); }   // the device runs at another rate now
+    void prepare(double rate) { std::lock_guard<std::mutex> g(m); if (rate != built && want.any()) build(rate); }   // the device runs at another rate now
     bool on() const { return works.load(std::memory_order_relaxed); }
     double leadFrames() const { return lead.load(std::memory_order_relaxed); }   // everything is heard so much later
     bool ready(double rate) const { return !works.load() || rate == builtRate.load(); }
@@ -131,27 +145,32 @@ private:
         void reset() { for (dsp::Biquad& b : q) b.reset(); std::fill(line.begin(), line.end(), 0.f); if (fir) fir->reset(); }
     };
     struct Chain {
-        double rate = 0; bool plain = true; std::vector<Channel> ch; std::unique_ptr<RoomCeiling> hold;
+        double rate = 0; bool plain = true; std::vector<Channel> ch; std::unique_ptr<RoomCeiling> hold; std::unique_ptr<RoomCross> cross;
         void run(float* const* x, int channels, int n, double r, float ceil) {
             if (plain || r != rate) return;                        // made for another rate: nothing rather than something wrong
             float* p[CHANNELS]; channels = std::min(channels, (int)ch.size());
+            if (cross && channels > 1) for (int i = 0; i < n; i++) cross->run(x[0][i], x[1][i]);
             for (int c = 0; c < channels; c++) { Channel& q = ch[(size_t)c]; for (int i = 0; i < n; i++) x[c][i] = q.run(x[c][i]); }
             for (int i = 0; i < n; i++) { for (int c = 0; c < channels; c++) p[c] = x[c] + i; hold->run(p, channels, ceil); }
         }
-        void reset() { for (Channel& c : ch) c.reset(); if (hold) hold->reset(); }
-        void flush() { for (Channel& c : ch) for (dsp::Biquad& b : c.q) b.flushState(); }
+        void reset() { for (Channel& c : ch) c.reset(); if (hold) hold->reset(); if (cross) cross->reset(); }
+        void flush() { if (cross) cross->flush(); for (Channel& c : ch) for (dsp::Biquad& b : c.q) b.flushState(); }
     };
     void done() { if (old && old != &none) trash.store(old, std::memory_order_release); old = nullptr; fade = 0; }
     void build(double rate) {
         Chain* c = new Chain; c->rate = rate; const size_t S = want.side.size(); double late = 0;
-        if (S && rate > 0) {
+        if (want.any() && rate > 0) {
+            if (want.cross > 0) c->cross = std::make_unique<RoomCross>(want.cross, rate);
             c->plain = false; c->hold = std::make_unique<RoomCeiling>(CHANNELS, rate); bool phase = false; for (const auto& s : want.side) phase = phase || !s.phase.empty();
             const size_t block = rate > 100000 ? 1024 : rate > 50000 ? 512 : 256; const size_t mid = (size_t)std::lround(room::kPhaseMs / 1000 * rate) + block;
             for (int k = 0; k < CHANNELS; k++) {
                 Channel q; const bool has = S == 1 || (size_t)k < S; static const RoomSet::Side flat; const RoomSet::Side& s = has ? want.side[S == 1 ? 0 : (size_t)k] : flat;
                 q.g = std::pow(10.0, (want.trimDb + s.gainDb) / 20);
                 if (has && want.guardHz > 0) for (double Q : {0.5412, 1.3066}) q.q.push_back(dsp::Biquad::highpass(want.guardHz, Q, rate));
-                for (const room::Bell& b : s.bells) if (b.db != 0 && q.q.size() < (size_t)MOST + 2) q.q.push_back(dsp::Biquad::trueBell(std::min(b.hz, rate * 0.45), b.q, b.db, rate));
+                for (const room::Bell& b : s.bells) if (b.db != 0 && q.q.size() < (size_t)MOST + 2) {
+                    const double f = std::min(b.hz, rate * 0.45);
+                    q.q.push_back(b.type == 1 ? dsp::Biquad::lowShelf(f, b.q, b.db, rate) : b.type == 2 ? dsp::Biquad::highShelf(f, b.q, b.db, rate) : dsp::Biquad::trueBell(f, b.q, b.db, rate));
+                }
                 size_t wait = (size_t)std::llround(std::clamp(s.lateMs, 0.0, kLatest) / 1000 * rate);
                 if (s.phase.size() >= 3) q.fir = std::make_unique<RoomFir>(room::phaseFir(s.phase, rate), block); else if (phase) wait += mid;
                 q.line.assign(wait, 0.f); c->ch.push_back(std::move(q));

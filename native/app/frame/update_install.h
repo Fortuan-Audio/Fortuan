@@ -15,17 +15,23 @@
 
 namespace fn::frame {
 
-// Can the app at `app` (Mac: the .app, Windows: the folder of the exe) be replaced? "" = yes, else why not, in plain words.
+// Linux: what an update replaces, from this process: the AppImage file (only when `exe` really runs out of it, since APPIMAGE
+// is inherited from any AppImage that started Fortuan), the program's folder of a .deb, .rpm or Flatpak (cannot be replaced,
+// the user is only told), "" = never look (Snap: its store updates it; a build of one's own).
+std::string linuxApp(const std::string& exe, const std::string& appImage, const std::string& appDir, bool snap);
+bool fromPackage(const std::string& app);
+
+// Can the app at `app` (Mac: the .app, Windows: the folder of the exe, Linux: the AppImage) be replaced? "" = yes, else why not, in plain words.
 std::string whyNotReplaceable(const std::string& app);
 
 bool unpackUpdate(const std::string& zip, const std::string& dir, std::string* err);
-// the .app / the program's folder inside an unpacked package ("" = none), and the program inside that
+// the .app / the program's folder / the AppImage inside an unpacked package ("" = none), and the program inside that
 std::string findPayload(const std::string& dir);
 std::string programIn(const std::string& payload);
 bool probeUpdate(const std::string& payload, const std::string& version, int build, std::string* err);
 
 struct SwapPair { std::string from, to; };
-// what replaces what: the whole .app on the Mac; on Windows only the entries the package holds, so files the user keeps in
+// what replaces what: the whole .app on the Mac, the one AppImage file on Linux; on Windows only the entries the package holds, so files the user keeps in
 // the same folder stay
 std::vector<SwapPair> swapList(const std::string& payload, const std::string& app);
 bool swapFiles(const std::vector<SwapPair>& list, std::string* err, double retrySeconds = 10);

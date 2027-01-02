@@ -121,7 +121,8 @@ inline void sceneClipNotes(const JValue& clips, double fpb, bool npOk, std::vect
         };
         for (auto& nt : c["notes"].a) {
             if (nt["m"].t == JValue::Bool && nt["m"].b) continue;
-            const double ns = nt["s"].num(0), nl = held((int)nt["p"].num(60), ns, std::max(1e-3, nt["l"].num(0.25)));
+            const double ns = nt["s"].num(0), keyLen = std::max(1e-3, nt["l"].num(0.25));
+            const double nl = held((int)nt["p"].num(60), ns, keyLen);
             if (ns < off || ns >= off + cl) continue;
             const double endBeat = std::min(cs + ns - off + nl, cs + cl);   // cut at the clip's end
             NoteEv on; on.frame = std::lround((cs + ns - off) * fpb); on.on = 1; on.pitch = (int)nt["p"].num(60); on.vel = nt["v"].num(0.8);
@@ -134,6 +135,7 @@ inline void sceneClipNotes(const JValue& clips, double fpb, bool npOk, std::vect
             noteChance(nt, on.luck);
             NoteEv offE = on; offE.on = 0; offE.frame = std::max(on.frame + 1, std::lround(endBeat * fpb));
             on.len = offE.frame - on.frame;
+            on.keyEnd = std::clamp(std::lround((cs + ns - off + keyLen) * fpb), on.frame + 1, offE.frame);
             if (npX && npOk && nt["nex"].t == JValue::Object) {   // task NP 3
                 const JValue& ps = nt["nex"]["ps"]; const JValue& pp = nt["nex"]["pp"]; const JValue& pt = nt["nex"]["pt"];
                 const bool hs = !npOwn && ps.t == JValue::Array && !ps.a.empty(), hp = pp.t == JValue::Array && !pp.a.empty(), ht = slides && pt.t == JValue::Array && !pt.a.empty();
@@ -444,6 +446,22 @@ inline bool loadScene(const SceneDoc& doc, BusGraph& g, size_t& frames, std::vec
             }
             if (opt.lenient && !deviceRegistry().count(d["type"].str())) { if (opt.skipped) opt.skipped->push_back("device " + d["type"].str()); return true; }
             if (opt.lenient && d["on"].t == JValue::Bool && !d["on"].b) return true;
+            // Cortex as an effect: its models that are files ("mafile" to "mdfile", next to the scene) as absolute paths, as for the
+            // instrument (dev_cortex.h)
+            if (d["type"].str() == "cortex" && d["p"].t == JValue::Object) {
+                JValue cd = d;
+                for (auto& kv : cd.o) if (kv.first == "p") {
+                    for (const char* k : {"ma", "mb", "mc", "md"}) {
+                        const JValue& f = d["p"][std::string(k) + "file"];
+                        if (f.t != JValue::String || f.s.empty()) continue;
+                        JValue s; s.t = JValue::String; s.s = sceneRel(dir, f.s);
+                        kv.second.o.emplace_back(std::string(k) + "path", s);
+                    }
+                }
+                const bool ok = put(*ch, cd, sceneDevSig(d), made);
+                g.ctx.appRandom = nullptr;
+                return ok;
+            }
             const bool ok = put(*ch, d, sceneDevSig(d), made);
             g.ctx.appRandom = nullptr;
             if (!ok) return false;
@@ -491,7 +509,7 @@ inline bool loadScene(const SceneDoc& doc, BusGraph& g, size_t& frames, std::vec
         const bool koDirty = ko && (size_t)koi < opt.keep->dirty.size() && opt.keep->dirty[(size_t)koi];
         BusNode b; b.src = doc.nodes[nodeAt]; b.id = n["id"].str(); b.kind = n["kind"].str("audio");
         b.kmag.read(n["kmag"]);
-        b.magnetPitched = n["magnetPitched"].b || n["kmag"].t == JValue::Object;
+        b.magnetPitched = n["magnetPitched"].t == JValue::Bool ? n["magnetPitched"].b : n["kmag"].t == JValue::Object;
         b.vol = (float)n["vol"].num(1); b.pan = (float)n["pan"].num(0); b.panL = b.panLNow = BusGraph::splitAt(n["panl"].num(-1)); b.panR = b.panRNow = BusGraph::splitAt(n["panr"].num(1)); b.delay = (int)n["delay"].num(0); b.volNow = b.vol; b.panNow = b.pan; b.hush = n["hush"].t == JValue::Bool && n["hush"].b;
         // task NB H29: the timing nudge comes in microseconds (the page's plan at 1 MHz), turned into samples at this rate
         if (n["nudgeUs"].t == JValue::Number) b.nudge = std::max(0, std::min((int)(g.sr * 0.99), (int)std::lround(n["nudgeUs"].num(0) * g.sr / 1e6)));
@@ -710,6 +728,7 @@ inline bool loadScene(const SceneDoc& doc, BusGraph& g, size_t& frames, std::vec
             b.slotIds.assign(b.chain->size(), std::string());
             for (size_t k = 0; k < b.fxMap.size() && k < n["fx"].a.size(); k++) { const int sl = b.fxMap[k]; const JValue& v = n["fx"].a[k]["id"];
                 if (sl >= 0 && (size_t)sl < b.slotIds.size()) b.slotIds[sl] = v.t == JValue::String ? v.s : v.t == JValue::Number ? (std::floor(v.num(0)) == v.num(0) && std::fabs(v.num(0)) < 9e15 ? std::to_string((long long)v.num(0)) : std::to_string(v.num(0))) : std::string(); }
+            for (size_t k = 0; k < b.slotIds.size(); k++) if (!b.slotIds[k].empty()) b.chain->slot(k).dev->proc().named(b.id + ":" + b.slotIds[k]);
         }
         if (b.chain) b.read(*b.chain);   // who its devices listen to (ears.h)
         if (n["inst"].t == JValue::Object && n["inst"]["ksrc"].str() == "MIDI track" && n["inst"]["ksrcT"].t == JValue::String) b.instNoteSrc = n["inst"]["ksrcT"].s;

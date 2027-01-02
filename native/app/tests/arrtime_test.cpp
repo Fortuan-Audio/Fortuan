@@ -117,6 +117,7 @@ void magnetTrackChecks(AppCore& app, const std::string& out) {
   const int kit = cmds::addInstrumentTrack(app, "drums");
   const fm::Value settings = s.trackValue(keys).get("kmag");
   check(keys >= 0 && kit >= 0 && settings.get("on").boolean() && settings.get("strength").str() == "auto" &&
+        settings.get("held").str() == al::magnet::heldName(al::magnet::defaultHeld) &&
         s.trackValue(kit).get("kmag").isNull(), "fresh keys default to Gentle via Auto and drums bypass Key Magnet");
   check(!fm::scene::magnetPitched(fm::objWith(s.trackValue(keys).get("inst"), fm::key("preset"), fm::Value::str("vst3"))),
         "a plug-in with unknown keyswitches is left alone");
@@ -135,6 +136,7 @@ void magnetTrackChecks(AppCore& app, const std::string& out) {
     return nullptr;
   };
   if (auto* dial = strengthDial(dock)) {
+    check(dial->parent() && dial->parent()->card > 0, "Key Magnet's row is a card: the tracks do not show through its controls");
     const auto steps = s.history().undoSteps().size();
     const auto value = [&] { return s.trackValue(keys).get("kmag").get("strength").str(); };
     dial->pointer({PointerEvent::Down, 0, 0, 0, 1}, {0, -5});
@@ -152,11 +154,17 @@ void magnetTrackChecks(AppCore& app, const std::string& out) {
   rec.noteOn(tid, 65, .8, 1, 0, 0, 64);
   rec.noteOff(tid, 65, 1.25, 0);
   rec.write(s, true, 2, 0);
+  const auto moving = fm::objWith(s.trackValue(keys).get("kmag"), fm::key("held"), fm::Value::str("move"));
+  check(s.setTrackDevices(keys, "kmag", moving, false) && s.undo() &&
+        s.trackValue(keys).get("kmag").get("held").str() == "ring" && s.redo(),
+        "undo and redo keep the chosen held-note setting");
   const std::string path = out + "/key-magnet.421";
   song::Song reopened;
   check(s.saveCopy(path, err, false) && reopened.open(path, err) &&
         reopened.trackValue(keys).get("kmag").get("on").boolean() && reopened.trackValue(0).get("kmag").isNull(),
         "a 421 file keeps Key Magnet settings and the distinction from old tracks");
+  check(reopened.trackValue(keys).get("kmag").get("held").str() == "move",
+        "a 421 file keeps the held-note setting");
   const auto recorded = reopened.trackValue(keys).get("clips").at(0).get("notes");
   check(recorded.size() == 2 && recorded.at(0).get("p").num() == 61 && recorded.at(0).get("kmPlayed").at(1).num() == 60 &&
         recorded.at(1).get("p").num() == 65 && recorded.at(1).get("kmPlayed").at(1).num() == 64 &&

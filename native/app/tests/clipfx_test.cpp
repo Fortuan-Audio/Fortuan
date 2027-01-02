@@ -22,6 +22,7 @@
 #include "clipfx/silence.h"
 #include "clipfx/slices.h"
 #include "clipfx/tools.h"
+#include "ai/ai.h"
 #include "core/app_core.h"
 #include "devices/panel.h"
 #include "frame/frame.h"
@@ -33,6 +34,7 @@
 #include "spectral/view.h"
 #include "platform/fontmgr.h"
 #include "song/song.h"
+#include "spectral/layers.h"
 #include "spectral/repair.h"
 #ifdef FN_ENGINE
 #include "thalamus.h"
@@ -107,6 +109,63 @@ FxSpec fxWith(const char* type, std::initializer_list<std::pair<const char*, Val
 void silenceFound();
 void silenceKinds();
 void silenceOnSong(ClipModel& m, song::Song* S);
+
+// the layers of an unmixed clip in its render: 500 Hz is Vocals, 3 kHz is Drums, a little 120 Hz is Other
+void layersRendered() {
+  const double sr = 48000;
+  const fs::path d = fs::path(gOut) / "layers";
+  fs::create_directories(d);
+  Buf voc = sine(500, 4, sr, .3f, 2), dr = sine(3000, 4, sr, .2f, 2), oth = sine(120, 4, sr, .1f, 2), rec = voc;
+  for (int c = 0; c < 2; ++c) for (size_t i = 0; i < rec.frames(); ++i) rec.ch[c][i] += dr.ch[c][i] + oth.ch[c][i];
+  std::vector<std::pair<std::string, std::string>> files;
+  for (auto& [n, b] : {std::pair<const char*, const Buf*>{"v", &voc}, {"d", &dr}, {"o", &oth}}) { files.push_back({n, (d / (std::string(n) + ".wav")).string()}); writeWav(files.back().second, *b); }
+  auto job = [&](const std::string& change, const std::string& edits = "", Value warp = Value(), const char* recBuf = "rec", const std::string& solo = "") {
+    fm::Value sp;
+    std::string err, l;
+    for (auto [k, n] : {std::pair{"v", "Vocals"}, {"d", "Drums"}, {"o", "Other"}})
+      l += std::string(l.empty() ? "" : ",") + "{\"k\":\"" + k + "\",\"n\":\"" + n + "\",\"buf\":\"" + k + "\",\"c\":\"#ff8800\"" + (change.find(k) != std::string::npos ? ",\"on\":false" : "") + "}";
+    fm::json::read("{\"ly\":{\"of\":\"rec\",\"solo\":\"" + solo + "\",\"list\":[" + l + "]},\"edits\":[" + edits + "]}", sp, err);
+    Value c = clipV("c", recBuf, 0, 8, 4, obj({{"sp", sp}}));
+    if (!warp.isNull()) c = fm::objWith(c, fm::key("warp"), warp);
+    ClipJob j = parseClip(c, 120);
+    j.layerFiles = files;
+    return j;
+  };
+  auto db = [&](const Buf& b, double hz, double a, double z) { return spectral::toneDb(b.ch[0], sr, hz, (int64_t)(a * sr), (int64_t)(z * sr)); };
+  auto render = [&](const ClipJob& j, const Buf& r) { return renderClip(j, r); };
+  check(!needsRender(job("")), "Layers: all on and nothing edited, the clip plays its recording itself");
+  Buf x = render(job("v"), rec);
+  check(needsRender(job("v")) && db(x, 500, .5, 3.5) < -90 && std::fabs(db(x, 3000, .5, 3.5) - db(rec, 3000, .5, 3.5)) < .01, "Layers: Vocals off, only the voice is gone (500 Hz " + std::to_string(db(x, 500, .5, 3.5)) + " dB)");
+  check(x.ch[0].size() == rec.frames() && render(job("vdo"), rec).peak() < 1e-5, "Layers: all off is silence, they are the whole clip");
+  x = render(job("", "", Value(), "rec", "d"), rec);
+  check(db(x, 3000, .5, 3.5) > -20 && db(x, 500, .5, 3.5) < -90 && db(x, 120, .5, 3.5) < -90, "Layers: Solo leaves one");
+  check(!needsRender(job("v", "", Value(), "other")), "Layers: another recording in the clip, they are not used");
+  // a marked area from one layer to another: beats 2 to 4 (1 to 2 s), around 3 kHz
+  const std::string box = "\"k\":\"box\",\"t0\":2,\"t1\":4,\"f0\":2000,\"f1\":4000}";
+  const std::string move = "{\"id\":\"m\",\"op\":\"move\",\"to\":\"v\"," + box, from = "{\"id\":\"m\",\"op\":\"move\",\"ly\":\"o\",\"to\":\"v\"," + box;
+  check(!needsRender(job("", move)), "Layers: a move between layers that all sound changes nothing you hear");
+  x = render(job("v", move), rec);
+  check(db(x, 3000, 1.2, 1.8) < -50 && std::fabs(db(x, 3000, 2.3, 3.5) - db(rec, 3000, 2.3, 3.5)) < .1, "Layers: what was moved to Vocals goes with Vocals (" + std::to_string(db(x, 3000, 1.2, 1.8)) + " dB there)");
+  x = render(job("v", from), rec);
+  check(std::fabs(db(x, 3000, 1.2, 1.8) - db(rec, 3000, 1.2, 1.8)) < .1, "Layers: a move from Other leaves Drums alone");
+  Buf with = render(job("d", move), rec), without = render(job("vo", move), rec);
+  double diff = 0;
+  for (size_t i = 0; i < rec.frames(); ++i) diff = std::max(diff, (double)std::fabs(with.ch[0][i] + without.ch[0][i] - rec.ch[0][i]));
+  check(diff < 1e-4, "Layers: after a move they still add up to the clip (difference " + std::to_string(diff) + ")");
+  x = render(job("", "{\"id\":\"e\",\"op\":\"erase\",\"ly\":\"v\",\"k\":\"box\",\"t0\":0,\"t1\":8,\"f0\":0,\"f1\":24000}"), rec);
+  check(db(x, 500, .5, 3.5) < -60 && std::fabs(db(x, 3000, .5, 3.5) - db(rec, 3000, .5, 3.5)) < .1, "Layers: Erase on one layer leaves the others whole");
+  // warped to half speed in Re-Pitch: 3 kHz sounds at 1.5 kHz, and beats 4 to 6 of the clip are 1 to 1.5 s of the recording
+  Value warp;
+  std::string err;
+  fm::json::read(R"({"on":true,"mode":"pitch","pts":[{"s":0,"b":0},{"s":4,"b":16}]})", warp, err);
+  x = render(job("", "{\"id\":\"e\",\"op\":\"erase\",\"ly\":\"d\",\"k\":\"box\",\"t0\":4,\"t1\":6,\"f0\":1300,\"f1\":1700}", warp), rec);
+  check(db(x, 1500, 2.2, 2.8) < -50 && db(x, 1500, .5, 1.7) > -20 && db(x, 1500, 3.3, 3.9) > -20, "Layers: in a warped clip an edit is where it was drawn, in time and in pitch (" + std::to_string(db(x, 1500, 2.2, 2.8)) + " dB there)");
+  // a mono recording
+  Buf mono = rec;
+  mono.ch.resize(1);
+  x = render(job("v"), mono);
+  check(x.channels() == 1 && db(x, 500, .5, 3.5) < -90, "Layers: a mono recording with stereo layers");
+}
 
 void testDsp() {
   std::string d = gOut + "/tmp";
@@ -325,6 +384,13 @@ void testDsp() {
   bool both = false, rep = false;
   for (auto& st : stages()) { if (st.order == 55 && st.name == "spectral") both = true; if (st.order == 50 && st.name == "repair") rep = true; }
   check(both && rep, "Stages 50 repair and 55 spectral are registered");
+  // an edit lies on the sound: a clip that begins 2 s into its recording has it where the window shows it
+  Buf long1 = sine(1000, 6, 48000, 0.5f, 2);
+  fm::json::read(R"({"edits":[{"id":"e","on":true,"op":"erase","k":"box","t0":5,"t1":6,"f0":0,"f1":24000}]})", spv, err);
+  auto at = [&](double off) { Value v = clipV("c", "b", 0, 4, 6, obj({{"sp", spv}})); return fm::objWith(v, fm::key("off"), N(off)); };
+  Buf late = renderClip(parseClip(at(4), 120), long1);
+  check(rmsOf(late.ch[0], 24000 + 6000, 48000 - 6000) < .003 && rmsOf(late.ch[0], 60000, 90000) > .3, "Spectral edit: in its place in a clip that begins later in its recording");
+  layersRendered();
 }
 
 // ---------------------------------------------------------------------------------------------------- song + cache
@@ -346,7 +412,32 @@ std::unique_ptr<song::Song> makeSong(const std::string& dir) {
   return s;
 }
 
+void tempoKeepsEdits() {
+  std::string d = gOut + "/tempo";
+  fs::create_directories(d);
+  auto song = makeSong(d);
+  SongHooks h;
+  h.song = [&] { return song.get(); };
+  auto model = makeSongModel(h);
+  fm::Value sp;
+  std::string err;
+  fm::json::read(R"({"edits":[{"id":"e","on":true,"op":"erase","k":"box","t0":2,"t1":3,"f0":0,"f1":24000},
+    {"id":"g","on":true,"op":"att","db":6,"k":"sel","parts":[{"k":"brush","rt":0.5,"rf":0.2,"pts":[[4,500]]}]}]})", sp, err);
+  model->setClip("c2", {{"off", N(1)}, {"cd", obj({{"sp", sp}, {"gl", fm::makeArr({obj({{"x", N(4)}, {"v", N(-6)}})})}})}}, "Edit");
+  const Buf was = clipSound(*model, "c2", false);
+  song->setBpm(60);
+  const Value c = model->clip("c2"), e = c.get("cd").get("sp").get("edits");
+  const Buf now = clipSound(*model, "c2", false);
+  double diff = 0;
+  for (size_t i = 0; i < std::min(was.frames(), now.frames()); ++i) diff = std::max(diff, (double)std::fabs(was.ch[0][i] - now.ch[0][i]));
+  check(c.get("off").num() == .5 && e.at(0).get("t0").num() == 1 && e.at(0).get("t1").num() == 1.5 && e.at(1).get("parts").at(0).get("pts").at(0).at(0).num() == 2 &&
+            e.at(1).get("parts").at(0).get("rt").num() == .25 && c.get("cd").get("gl").at(0).get("x").num() == 2 && diff < 1e-4,
+        "Tempo change: edits and gain line stay on the sound they were made on (difference " + std::to_string(diff) + ")");
+  song->undo();
+}
+
 void testSongCache() {
+  tempoKeepsEdits();
   std::string d = gOut + "/song";
   fs::remove_all(d);
   fs::create_directories(d);
@@ -664,6 +755,56 @@ void testApp() {
     check(spectral::currentEditor() == E && spectral::parseEdits(spectral::editorSp(E), false).empty(), "Spectrum: undo takes the edit out of the open window");
     R.win().closeLayer(R.win().topLayer());
     R.settle();
+  }
+  {  // Unmix into layers: into the clip, the window shows them, off and a move are heard, saved and read back
+    A->select({"c2"}, false);
+    int ti, ci;
+    std::string id = "c2";
+    if (!A->song()->findClip(id, ti, ci)) { id = A->song()->tracks[1].clips[0].id; A->song()->findClip(id, ti, ci); A->select({id}, false); }
+    Buf rec;
+    readWav(A->song()->wavPath(A->song()->tracks[(size_t)ti].clips[(size_t)ci].buf), rec);
+    rec.stereo();
+    auto part = [&](const char* n, uint32_t col, const Buf& b) { return ai::StemPart{n, col, std::make_shared<const std::vector<float>>(b.ch[0]), std::make_shared<const std::vector<float>>(b.ch[1]), b.sr}; };
+    Buf voc = rec, hat = rec;
+    for (auto& c : voc.ch) for (float& v : c) v *= .6f;
+    for (auto& c : hat.ch) for (size_t i = 0; i < c.size(); ++i) c[i] = .05f * (float)std::sin(2 * kPi * 6000 * i / rec.sr);
+    std::string said;
+    check(R.app->ai()->bridge.addLayers(id, part("Original", 0xffcccccc, rec), {part("Vocals", 0xffff5d8f, voc), part("Sax & Brass", 0xffffb13d, hat)}, said), "Unmix into layers: " + said);
+    R.settle();
+    spectral::SpectralEditor* E = spectral::currentEditor();
+    check(E && A->song()->tracks.size() == 2, "Layers: the Spectrum view opens, no new tracks");
+    if (E) {
+      spectral::editorFlush(E);
+      R.settle();
+      R.shot("clipfx_layers");
+      const spectral::Layers L = spectral::parseLayers(spectral::editorSp(E), A->song()->tracks[(size_t)ti].clips[(size_t)ci].buf);
+      check(L.v.size() == 3 && L.v[1].key == "saxbrass" && L.v[2].name == "Other" && !A->song()->playAs.count(id), "Layers: what is in none of them is in Other, and the clip still plays its recording");
+      F->cache().waitIdle(1e3);
+      spectral::Edit e;
+      e.k = "box"; e.t0 = 1; e.t1 = 3; e.f0 = 200; e.f1 = 900;
+      spectral::editorSetLayer(E, "vocals");
+      spectral::editorSelect(E, e);
+      check(spectral::editorMove(E, "other") && !spectral::editorMove(E, "nobody"), "Layers: a move to Other");
+      spectral::editorFlush(E);
+      R.settle();
+      R.shot("clipfx_layers_move");
+      auto sp = R.app->arrangement()->song()->clipValue(id).get("cd").get("sp");
+      check(sp.get("edits").size() == 1 && sp.get("edits").at(0).get("ly").str() == "vocals" && sp.get("edits").at(0).get("to").str() == "other", "Layers: the move is in the song");
+      std::string err;
+      const std::string file = gOut + "/layers.421";
+      song::Song back;
+      const bool kept = A->song()->saveCopy(file, err, false) && back.open(file, err);
+      int bt, bc;
+      check(kept && back.findClip(id, bt, bc), "Layers: saved and opened " + err);
+      if (kept && back.findClip(id, bt, bc)) {
+        back.writeAudio(gOut + "/layers-audio", err);
+        bool all = true;
+        for (auto& l : spectral::parseLayers(frame::Json::parse(fm::json::toText(back.clipValue(id).get("cd").get("sp"))), back.tracks[(size_t)bt].clips[(size_t)bc].buf).v) all = all && fs::exists(back.wavPath(l.buf));
+        check(all && back.clipValue(id).get("cd").get("sp").get("ly").get("list").size() == 3, "Layers: their sounds are in the saved song");
+      }
+      R.win().closeLayer(R.win().topLayer());
+      R.settle();
+    }
   }
   std::printf("     UI ms per full frame (headless CPU raster, 1280x800): panel Clip %.2f, Clip FX %.2f, Slices %.2f, Bounce %.2f\n",
               msClip, msFx, msSl, msB);

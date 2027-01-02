@@ -298,6 +298,7 @@ class Host {
   // The Visuals (visuals/wall.h): a full-screen window on another screen than the app's. false = there is no other screen,
   // or this platform cannot yet. It draws AppCore::visuals() while that says needsFrame(); wallWake() starts its clock again.
   virtual bool wallWindow(bool on) { return false; }
+  virtual std::string wallScreenName() { return {}; }  // the screen Fortuan is not on, "" = none
   virtual bool wallCan() { return false; }  // false: no such window on this platform yet
   virtual void wallWake() {}
   virtual std::string displayName() { return {}; }   // which display the window is on; the same name after a restart

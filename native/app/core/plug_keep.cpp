@@ -15,6 +15,7 @@
 #include "plugins/pic_keeper.h"
 #include "plugins/preset_keeper.h"
 #include "plugins/plugins.h"
+#include "rest/rest_util.h"
 #include "rest/standby.h"
 #include "song/song.h"
 #include "yoga/Yoga.h"
@@ -167,6 +168,10 @@ void AppCore::wirePlugs(bool atStart) {
   };
   fPlug->watch(this, [this] { fDevices->browser()->scanMoved(); });
   song::Song::plugPlace = [this](const std::string& path, const std::string& uid, const std::string& name) { return fPlug->place(path, uid, name); };
+  fPlug->onHere = [this](const std::string& file, const std::string& why) {
+    const bool together = rest::helperFellBack(*this, file);
+    fUi.notify("plug-helper", std::string(together ? "Native Instruments all run here: one computer at a time (" : "Helper computer: its plug-ins run here (") + why + ")", 2, {}, 10);
+  };
   fPlug->onTrouble = [this](const std::string& key, const std::string& k, const std::string& why) {
     if (k == "crash") fPlugDown.insert(key); else fPlugDown.erase(key);
     std::string name = "A plug-in", vendor, type;

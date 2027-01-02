@@ -1,5 +1,7 @@
 # Analog synths (classic instruments): a plain-language guide
 
+![Saw lead in Fortuan](img/analog-synths.webp)
+
 Fortuan's **nine classic analog instruments** — **Saw lead**, **Square lead**, **Soft pad**, **Strings**, **Pluck**, and **Soft keys** (under **Synths** in the **Instruments** browser), plus **Sub bass**, **Square bass**, and **Reese bass** (under **Bass & acid**) — all share the same **lightweight, zero-latency polyphonic subtractive synthesizer engine** (`Analog`). Each browser entry starts pre-tuned for its musical role and carries its own tailored preset bank (**144 presets** across the nine instruments), giving you instant, CPU-friendly leads, basses, plucks, pads, strings, and keys without menus or pages getting in the way. They run identically in **421Thalamus** and the **web engine**.
 
 *(When you want a physically modelled acoustic grand or upright piano, see [Piano](piano.md); when you want stereo unison, dual-oscillator morphing, FM, and built-in space, step up to [Plant](plant.md); for scanning wavetables or deep modulation, see [Wavetable](wavetable.md) and [Venom](venom.md); for alias-free overtone sub-bass with small-speaker layers, see [Sub](sub.md); for rolling psytrance or 303 bass, see [Psy Bass](psy-bass.md) and [Acid](acid.md). To add stereo width, grit, or movement after any classic synth, pair it with [Chorus / Flanger](chorus.md), [Echo delay](echo-delay.md), [Space reverb](space-reverb.md), [Drive](drive.md), or [Sidechain](sidechain.md).)*

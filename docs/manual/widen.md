@@ -1,5 +1,7 @@
 # Widen: a plain-language guide
 
+![Widen in Fortuan](img/widen.webp)
+
 Widen lays two copies beside your sound: one a little higher on the left, one a little lower on the right. The sound gets wide, and in mono only your own sound is left.
 
 You find it in the effects browser under **Stereo & utility**, and as **Insert > Widen**.

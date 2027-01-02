@@ -14,12 +14,16 @@ class AppCore;
 namespace fn::ui {
 class View;
 }
+namespace fn::frame {
+class Prefs;
+}
 
 namespace fn::rest {
 
 struct Reg;
 void installPicker(AppCore& app, Reg& C);
-void openPicker(AppCore& app);
+void openPicker(AppCore& app, bool newest = false);  // newest: only the latest release's presets
+int soundsLeft(const frame::Prefs& p, bool newest);  // presets with no rating yet
 
 // what the headless test reads
 struct PickerState {

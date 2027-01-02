@@ -22,6 +22,8 @@
 #include "include/encode/SkPngEncoder.h"
 #include "json.h"
 #include "platform/fontmgr.h"
+#include "rest/pick_send.h"
+#include "rest/picks_page.h"
 #include "rest/sound_picker.h"
 #include "song/engine.h"
 #include "song/song.h"
@@ -248,6 +250,57 @@ void run(const std::string& out) {
   }
 }
 
+// Settings > Developer > Picks: counts, "new", done; the newest presets have a round of their own
+void picks(const std::string& out) {
+  const std::string dir = out + "/picks";
+  std::filesystem::create_directories(dir);
+  App a(dir, songFile(dir));
+  auto& p = a.app->frame().prefs;
+  auto row = [&](const std::string& id) {
+    for (rest::PickRow& r : rest::pickRows(*a.app))
+      if (r.id == id) return r;
+    return rest::PickRow{};
+  };
+  check(row("newest").left == 79 && row("newest").fresh, "79 newest presets wait, marked new (" + row("newest").words + ")");
+  check(row("sounds").left == -1 && row("scale").left > 0 && row("names").left == -1, "Sound Lab, Scaling Lab and names are listed");
+  check(row("design").id.empty(), "design picks are not offered before their page is here");
+  a.app->frame().cmds.run("dev.picks");
+  a.settle(.4);
+  a.png("picks.png");
+  auto layer = [&](const std::string& what) {
+    for (ui::View* v : a.app->ui().layers()) if (v->describe() == what) return v;
+    return (ui::View*)nullptr;
+  };
+  check(layer("picks") != nullptr, "the Picks page opens");
+  // its first row, by keys
+  std::function<ui::View*(ui::View*)> newest = [&](ui::View* v) -> ui::View* {
+    if (v->describe().rfind("Newest presets", 0) == 0) return v;
+    for (auto& c : v->children()) if (ui::View* f = newest(c.get())) return f;
+    return nullptr;
+  };
+  ui::View* first = layer("picks") ? newest(layer("picks")) : nullptr;
+  check(first != nullptr, "with a row for the newest presets");
+  if (first) { first->focus(); key(a, Key::Enter); a.settle(.4); }
+  check(!layer("picks") && st().open && st().size == 20, "the row opens a round and the page goes");
+  int newestOnly = 0;
+  for (int i = 0; i < 20 && !st().end; ++i) {
+    const std::string k = st().key;
+    for (const char* t : {"inst:carou/", "inst:cortex/", "inst:pno/", "inst:vxkit/", "inst:vxsyn/"}) if (k.rfind(t, 0) == 0) { ++newestOnly; break; }
+    key(a, st().duel ? Key::Num3 : Key::Num2);
+  }
+  check(newestOnly == 20, "only the newest presets are in it (" + std::to_string(newestOnly) + ")");
+  check(row("newest").left < 79 && !row("newest").fresh, "fewer wait, and it is no longer new");
+  // a design page that has come over from web
+  const std::string lab = a.app->host().settingsDir() + "/labs/design";
+  std::filesystem::create_directories(lab + "/site");
+  std::filesystem::create_directories(lab + "/out");
+  std::ofstream(lab + "/site/index.html") << "<p>";
+  std::ofstream(lab + "/site/parts.js") << "'use strict';\nconst SDK_HUB=\"\";\nconst SDK_PARTS=[{\"key\":\"x\",\"q\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"}]},{\"key\":\"y\",\"held\":1,\"q\":[{\"id\":\"A\"}]}];\n";
+  std::ofstream(lab + "/in.json") << "{\"docs\":{\"answers/x.A\":{\"v\":\"1\"}}}";
+  std::ofstream(lab + "/out/1.json") << "{\"path\":\"answers/x.B\",\"op\":\"set\",\"data\":{}}";
+  check(row("design").left == 1 && row("design").fresh, "design picks: one open, the held part not asked (" + row("design").words + ")");
+}
+
 #ifdef FN_ENGINE
 void hear(const std::string& out) {
   App a(out, songFile(out));
@@ -273,6 +326,50 @@ void hear(const std::string& out) {
 #endif
 }  // namespace
 
+// Picks sent by themselves, against a stand-in server: what goes, when, and what is said when it cannot.
+struct FakeHttp : fn::ai::Http {
+  int status = 200;
+  std::vector<fn::ai::HttpRequest>* got;
+  explicit FakeHttp(std::vector<fn::ai::HttpRequest>* g) : got(g) {}
+  fn::ai::HttpResponse send(const fn::ai::HttpRequest& r) override { got->push_back(r); return {status, "", "", {}}; }
+};
+
+void sending(const std::string& out) {
+  const std::string dir = out + "/send";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  fn::frame::Prefs prefs(dir);
+  std::vector<fn::ai::HttpRequest> got;
+  auto http = std::make_unique<FakeHttp>(&got);
+  FakeHttp* server = http.get();
+  fn::rest::PickSend s(dir, prefs, std::move(http), std::make_unique<fn::ai::MemoryKeyStore>());
+  std::string said;
+  s.onProblem = [&](const std::string& p) { said = p; };
+  s.tick(1000);
+  check(!s.on() && said.empty(), "no key and no Link: silent");
+  check(!s.setKey("nonsense"), "not a key");
+  check(s.setKey("trig_abc123 sk-ant-test"), "key taken with its address");
+  s.tick(1010);
+  check(got.empty(), "nothing before a quiet minute");
+  s.tick(1070);
+  s.wait();
+  check(got.size() == 1 && got[0].url.find("trig_abc123/fire") != std::string::npos && s.waiting() == 0, "the test line goes");
+  prefs.set("picker.marks", fn::frame::Json(std::string("inst:saw/pad=2")));
+  s.tick(1080);
+  s.tick(1150);
+  s.wait();
+  check(got.size() == 2 && got[1].body.find("inst:saw/pad=2") != std::string::npos, "a sound rating goes by itself");
+  server->status = 401;
+  s.putByLab("{\"path\":\"duels/a\",\"op\":\"set\",\"data\":{\"pick\":\"A\"}}");
+  s.tick(1300);
+  s.wait();
+  check(s.waiting() == 1 && said == "Picks are not sent: Claude key stopped working", "a refused key is said and the pick kept");
+  server->status = 200;
+  s.tick(2000);
+  s.wait();
+  check(s.waiting() == 0 && said.empty(), "and goes later, the notice gone");
+}
+
 int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   std::string out = "soundpicker-out";
@@ -290,8 +387,11 @@ int main(int argc, char** argv) {
 #else
     check(false, "--engine needs a build with FN_ENGINE");
 #endif
-  } else
+  } else {
     run(out);
+    picks(out);
+    sending(out);
+  }
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;
 }

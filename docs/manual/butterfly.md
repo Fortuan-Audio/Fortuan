@@ -1,5 +1,7 @@
 # Butterfly: a plain-language guide
 
+![Butterfly in Fortuan](img/butterfly.webp)
+
 Butterfly is a synth whose wave is a **path of chaos**. A point flies along the famous butterfly of the weather model, a folded spiral
 or a pendulum that hangs from a pendulum. Left alone such a path never repeats, so it has no pitch. Here every cycle of the note pulls
 the point back to where it began. The leash is short: a clean tone, exactly in tune. The leash is long: growl, tearing, and at last free flight.

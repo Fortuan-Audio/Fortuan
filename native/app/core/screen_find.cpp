@@ -4,6 +4,7 @@
 #include "core/screen_find.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -106,6 +107,12 @@ Readout readEdid(const std::vector<uint8_t>& e) {
       while (!r.name.empty() && r.name.back() == ' ') r.name.pop_back();
     }
   }
+  // some screens send nonsense (289 x 21 mm), or 16 x 9 cm for the shape: the size must have the shape of the picture
+  auto fits = [&](float w, float h) { return w > 0 && h > 0 && !(w == 160 && (h == 90 || h == 100)) && (!r.px || !r.py || std::fabs(w / h * r.py / r.px - 1) < 0.15f); };
+  if (!fits(r.mmW, r.mmH)) {
+    r.mmW = e[21] * 10.f; r.mmH = e[22] * 10.f;
+    if (!fits(r.mmW, r.mmH)) r.mmW = r.mmH = 0;
+  }
   for (size_t x = 128; x + 128 <= e.size(); x += 128) {  // DisplayID 2: "display parameters" may name the technology
     if (e[x] != 0x70 || e[x + 1] >> 4 != 2) continue;
     const size_t end = std::min(x + 5 + e[x + 2], x + 127);
@@ -117,6 +124,15 @@ Readout readEdid(const std::vector<uint8_t>& e) {
     }
   }
   return r;
+}
+
+double density(const ScreenInfo& s) {
+  double q = s.pxPerMm;
+  if (const Readout r = readEdid(s.edid); r.ok && s.high > 0) {
+    const double own = r.mmW > 0 ? s.high / std::min(r.mmW, r.mmH) : 0;
+    if (own <= 0 || q <= 0 || std::fabs(q / own - 1) > 0.1) q = own;  // a Mac guesses 72 dots an inch where it got no size
+  }
+  return q >= 1 && q <= 30 ? q : 0;  // from a wall of a television to a phone
 }
 
 int knownScreens() { return int(lists().n + lists().oled.size()); }

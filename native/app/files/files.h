@@ -68,6 +68,7 @@ struct ExportSettings {
   std::vector<std::string> returns;  // also these returns, each as it sounds, before the Master
   std::string returnsMode = "each";  // stems: the returns in each stem | separate (dry stems, a stem per return) | both
   std::string stemDir;         // where the stems go, "" = "<name> stems/" beside the file
+  bool songInStemName = true;  // "Fractals 1 Kick.wav" (false = "1 Kick.wav", for renders the app takes in again)
   static ExportSettings fromPrefs(const frame::Prefs& p);
 };
 // presets of your own, kept in this computer's settings: under a name, deleted (false = none of yours is picked)

@@ -16,8 +16,9 @@
 // Low delay ("live", 31 Dec 2026), for singing through it: instead of waiting D samples for whole grains, each voice reads
 // the input a few milliseconds back at the changed speed and, when it drifts too near or too far, jumps one period with a
 // crossfade. 4 ms reported; the true delay moves between 2 ms and about 2 ms + one period. It only works for small shifts
-// that keep the singer's own voice, so it is used when Voice is Natural, Formant 0, Pitch within 2 semitones, no One note
-// and no harmony interval; anything else is sung by the grains as before.
+// that keep the singer's own voice. For characters, Formant, harmony intervals and Pitch up to an octave, the voice's
+// shape is first taken off by linear prediction, the rest is shifted and the shape is put back, moved (struct Lpc), with
+// no more delay. Only One note, and Pitch or Formant beyond an octave, are still sung by the grains.
 // The output, dry and wet alike, is exactly D frames late: the page's fxLat already sends D (vxLat) to delay
 // compensation for 'voice', so addedLatency stays 0 here (reporting it too would hold the other tracks twice).
 // Glides: Mix, Pitch and Formant glide per sample (8 ms); the other knobs act per grain and are crossfaded by the
@@ -35,6 +36,7 @@
 #include "../../dsp/al_biquad.h"
 #include "../../dsp/al_dsp.h"
 #include "device.h"
+#include "note_sense.h"
 
 namespace al {
 namespace vox {
@@ -154,17 +156,101 @@ struct Tap {
         if (f >= fn) {
             double to = -1;
             if (d < lo) to = d + T; else if (d > lo + 1.25 * T) to = d - T;
-            if (to >= 0) { d2 = d; d = to; f = 0; fn = std::max(16, (int)std::min(T, xf)); }
+            if (to >= 0) {
+                d2 = d; d = to; f = 0; fn = std::max(16, (int)std::min(T, xf));
+                if (r > 1) fn = std::min(fn, std::max(16, (int)((d2 - 2) / (r - 1))));   // the old reading must not catch up with now
+            }
         }
         return y;
     }
 };
 
+// The shape of a voice (its formants) for the low-delay way, apart from its pitch: linear prediction on the newest
+// 20 ms takes the shape off (the residual: only the vocal folds and breath), the residual is shifted, and the shape goes
+// back on, moved up or down by F. Lattice filters on reflection numbers inside -1..1, so gliding between two sets stays
+// stable. It adds no delay.
+struct Lpc {
+    static constexpr int MP = 64, NG = 256, NC = 12;
+    int p = 50; double rate = 48000; std::vector<double> win, cs, frame;
+    double k[MP] = {0}, kt[MP] = {0}, b[MP + 1] = {0};           // the voice's own shape: now, target, analysis state
+    double r0 = 0, err = 0, pw[NG];                             // its level, what is left, its spectrum
+    struct Set { double F = 1, g = 1, k[MP]; bool ok = false; } set_[NC]; int ns = 0;   // moved shapes of this block
+    void init(double sr) {
+        rate = sr; p = std::min(MP, (int)std::lround(sr / 1000) + 2);
+        const int n = (int)std::lround(.02 * sr); win.resize(n); frame.resize(n);
+        const int up = n * 7 / 8;   // most of the weight on the newest samples: a slow rise, a short fall
+        for (int i = 0; i < n; i++) win[i] = i < up ? .54 - .46 * std::cos(kPi * i / up) : std::cos(.5 * kPi * (i - up + .5) / (n - up));
+        cs.resize((size_t)NG * (MP + 1));
+        for (int j = 0; j < NG; j++) for (int t = 0; t <= MP; t++) cs[(size_t)j * (MP + 1) + t] = std::cos(kPi * (j + .5) / NG * t);
+    }
+    void reset() { std::fill(k, k + MP, 0.0); std::fill(kt, kt + MP, 0.0); std::fill(b, b + MP + 1, 0.0); r0 = err = 0; ns = 0; }
+    // reflection numbers from an autocorrelation; returns what the prediction leaves
+    double levinson(const double* r, double* out) const {
+        double a[MP + 1] = {1}, e = r[0];
+        for (int i = 1; i <= p; i++) {
+            double acc = r[i]; for (int j = 1; j < i; j++) acc += a[j] * r[i - j];
+            double q = e > 0 ? -acc / e : 0; q = std::max(-.999, std::min(.999, q));
+            for (int j = 1; j <= i / 2; j++) { const double x = a[j], y = a[i - j]; a[j] = x + q * y; a[i - j] = y + q * x; }
+            a[i] = q; out[i - 1] = q; e *= 1 - q * q;
+        }
+        return e;
+    }
+    void analyse(const float* X, int64_t XM, int64_t n) {
+        const int N = (int)win.size();
+        for (int i = 0; i < N; i++) frame[i] = X[(n - N + i) & XM] * win[i];
+        double r[MP + 1];
+        for (int t = 0; t <= p; t++) { double s = 0; for (int i = t; i < N; i++) s += frame[i] * frame[i - t]; r[t] = s * std::exp(-.5 * std::pow(2 * kPi * 60 * t / rate, 2)); }   // no peak sharper than about 60 Hz
+        r[0] *= 1.001; r0 = r[0]; ns = 0;
+        if (r0 < 1e-9) { std::fill(kt, kt + MP, 0.0); r0 = err = 0; return; }
+        err = levinson(r, kt);
+        double a[MP + 1] = {1};
+        for (int i = 1; i <= p; i++) { const double q = kt[i - 1]; for (int j = 1; j <= i / 2; j++) { const double x = a[j], y = a[i - j]; a[j] = x + q * y; a[i - j] = y + q * x; } a[i] = q; }
+        for (int j = 0; j < NG; j++) {
+            double re = 0, im2 = 0; const double w = kPi * (j + .5) / NG;
+            const double cw = std::cos(w), sw = std::sin(w); double c = 1, sn = 0;
+            for (int t = 0; t <= p; t++) { re += a[t] * c; im2 += a[t] * sn; const double c2 = c * cw - sn * sw; sn = c * sw + sn * cw; c = c2; }
+            pw[j] = err / std::max(1e-12, re * re + im2 * im2);
+        }
+    }
+    // the shape moved by F (above 1: a smaller head), with the gain that keeps the level
+    const Set& moved(double F) {
+        F = std::max(.5, std::min(2.0, F));
+        for (int i = 0; i < ns; i++) if (std::fabs(set_[i].F - F) < .004 * F) return set_[i];
+        Set& S = set_[ns < NC ? ns++ : NC - 1]; S.F = F; S.g = 1;
+        if (r0 <= 0 || err <= 0) { std::fill(S.k, S.k + MP, 0.0); return S; }
+        double m[NG], r[MP + 1] = {0};
+        for (int j = 0; j < NG; j++) { const double x = std::max(0.0, std::min(NG - 1.0, (j + .5) / F - .5)); const int i = (int)x; const double f = x - i; m[j] = pw[i] + (pw[std::min(NG - 1, i + 1)] - pw[i]) * f; }
+        for (int j = 0; j < NG; j++) { const double* c = &cs[(size_t)j * (MP + 1)]; for (int t = 0; t <= p; t++) r[t] += m[j] * c[t]; }
+        r[0] *= 1.001;
+        const double e2 = levinson(r, S.k);
+        // the residual carries the voice's own err; through the new shape it comes out r[0]/e2 times that: bring it to r0
+        S.g = e2 > 0 ? std::sqrt(std::max(0.0, std::min(16.0, r0 * e2 / (r[0] * err)))) : 1;
+        return S;
+    }
+    double residual(double x, double glide) {
+        double f = x, bp = x;
+        for (int i = 0; i < p; i++) { k[i] += (kt[i] - k[i]) * glide; const double bd = b[i]; b[i] = bp; bp = bd + k[i] * f; f += k[i] * bd; }
+        return f;
+    }
+};
+// one lane's shape going back on
+struct Shape {
+    double k[Lpc::MP] = {0}, b[Lpc::MP + 1] = {0}, g = 1;
+    void reset() { std::fill(k, k + Lpc::MP, 0.0); std::fill(b, b + Lpc::MP + 1, 0.0); g = 1; }
+    double step(double e, const Lpc::Set& S, int p, double glide) {
+        g += (S.g - g) * glide; double f = e * g;
+        for (int i = p - 1; i >= 0; i--) { k[i] += (S.k[i] - k[i]) * glide; f -= k[i] * b[i]; b[i + 1] = b[i] + k[i] * f; }
+        b[0] = f; if (!(std::fabs(f) < 64)) { reset(); return 0; }
+        return f;
+    }
+};
+
 struct Voice : Processor {
-    struct Lane { int64_t dv = 0; double det = 0, pan = 0, fm = 0, g = 1, gv = 0, lf = .11, lp = 0, la = 0, cs = 1, sn = 0, l = 1, r = 0; int hs = 0, ho = 0; bool on = false; };   // gv, l, r: the level and the place now, on their way to g, cs, sn
+    struct Lane { int64_t dv = 0; double det = 0, pan = 0, fm = 0, g = 1, gv = 0, lf = .11, lp = 0, la = 0, cs = 1, sn = 0, l = 1, r = 0; int hs = 0, ho = 0; bool on = false; int tight = 0; };   // gv, l, r: the level and the place now, on their way to g, cs, sn
     const double sr;
     int64_t SZ, XM, YM, n = 0, quiet;
-    std::vector<float> X, DL, DR, Y;
+    std::vector<float> X, DL, DR, Y, SS;   // SS: how much of each input sample is an s, t or breath (0..1)
+    double hf = 0, all = 0, sib = 0, prevX = 0;
     int64_t yn = 0;
     Dec dec; double gd = 0; int hop = 256;
     Marks MK; std::vector<uint8_t> mv; std::vector<float> mm, ms, mt;
@@ -173,19 +259,36 @@ struct Voice : Processor {
     int maxL = 0, minL = 2, W = 0; std::vector<double> dd, rr;
     int64_t D = 0;
     std::vector<Lane> NL; Tap tap[12]; bool fast = false;
+    // the low-delay way with the shape held apart (characters, formant, harmonies, larger shifts)
+    bool env = false; Lpc lpc; Shape shape[12]; const Lpc::Set* want[12] = {nullptr}; double wantF[12] = {0};
+    double peakIn = 0, held = 1;   // the guard: what comes out of the shape is never far above what went in
+    std::vector<float> E, EL; double ea[5], eb[5], es[8] = {0};
     Grains vox[12]; Lane L[12]; double gC = 0;   // 0 to 7 the voices, 8 and 9 the doubler; a lane that is not on fades out with its last settings
     // the knobs
     std::string rg = "n", ch = "none"; double corr = 0, spd = 0, tune = 0; int key = 0; std::vector<int> sc, hsc; bool keep = true, idw = true;
     bool one = false; double note = 48;   // One note: every voiced sound is sung on this note, whatever the key says
+    // Sing it once: the notes of a learned take (song beat, length, note). While the song plays, the correction goes to the
+    // learned note of that moment, in the octave nearest to the singer, in place of the nearest note of the scale.
+    struct Learned { double b, l; int m; };
+    std::vector<Learned> part; const RenderContext* ctx = nullptr; double blockBeat = 0, beatsPerFrame = 0; int64_t blockStart = 0;
+    // Learns your notes: while somebody sings into the track, the order of their notes is learned (note_sense.h), and a note sung
+    // between two others goes to the likely one. What plays from the song is never learned from: it takes what the song kept
+    // ("mem"), so an export sounds as playback does.
+    std::shared_ptr<NoteSense> live; NoteSense kept; NoteBelief belief; NoteJudge judge; double nearTg = 0; bool trusts = false; int heardAs = 0; bool sense = false, keptAny = false; std::string keptText;
+    int noteIs = -1, noteWas = -1; double noteMs = 0, noteOff = 0, gapMs = 0;   // the note being sung, the one before it, how long and how clean it is
+    double amt = 1;   // New voice: how much of the character (its throat; the octave from half way)
     Smoother mixS, pitS, fmS, wvS;
     bool first = true;
     explicit Voice(RenderContext& c) : sr(c.sampleRate) {
+        ctx = &c; part.reserve(4096); keptText.reserve(NoteSense::N + 1);
         int64_t sz = 1; while (sz < sr * .36) sz <<= 1; SZ = sz; XM = sz - 1; quiet = sz;
-        X.assign(sz, 0); DL.assign(sz, 0); DR.assign(sz, 0);
+        X.assign(sz, 0); SS.assign(sz, 0); DL.assign(sz, 0); DR.assign(sz, 0);
         dec.init(sr); int64_t ysz = 1; while (ysz < sz / dec.q + 8) ysz <<= 1; Y.assign(ysz, 0); YM = ysz - 1;
         gd = dec.delay(sr) / dec.q;
         int hp = 1; while (hp < sr * .0053) hp <<= 1; hop = hp;
         MK.pos.assign(4096, 0); MK.T.assign(4096, 0); mv.assign(4096, 0); mm.assign(4096, 0); ms.assign(4096, 0); mt.assign(4096, 0);
+        E.assign(sz, 0); EL.assign(sz, 0); lpc.init(sr);
+        dsp::Biquad::lowpass(.22 * sr, .5412, sr).coefs(ea); dsp::Biquad::lowpass(.22 * sr, 1.3066, sr).coefs(eb);
         Tc = sr / 150; std::fill(hist, hist + 48, 0.0);
         for (Smoother* s : {&mixS, &pitS, &fmS}) s->setTime(8, sr);
         wvS.setTime(10, sr); gC = tauCoef(.01, sr);
@@ -197,8 +300,12 @@ struct Voice : Processor {
     // may the low-delay way sing these settings?
     static bool fastOf(const Params& p) {
         if (!Params::truthy(p.at("live")) || Params::truthy(p.at("one"))) return false;
-        if (p.orStr("ch", "none") != "none" || p.orNum("fm", 0) != 0 || std::fabs(p.orNum("pitch", 0)) > 2) return false;
-        return std::lround(p.orNum("nv", 1)) <= 1 || p.orStr("harm", "uni") == "uni";
+        return std::fabs(p.orNum("pitch", 0)) <= 12 && std::fabs(p.orNum("fm", 0)) <= 12;
+    }
+    // and does it need the voice's shape held apart from its pitch? (else the plain, cheaper way)
+    static bool envOf(const Params& p) {
+        if (p.orStr("ch", "none") != "none" || p.orNum("fm", 0) != 0 || std::fabs(p.orNum("pitch", 0)) > 2) return true;
+        return std::lround(p.orNum("nv", 1)) > 1 && p.orStr("harm", "uni") != "uni";
     }
     int lookAhead() const override { return (int)(fastOf(p) ? fastLatOf(sr) : latOf(sr, p.orStr("rg", "n"))); }
     void set(const JValue& np) override { Processor::set(np); configure(); }
@@ -208,9 +315,9 @@ struct Voice : Processor {
         const double fmin = rg == "l" ? 65 : rg == "h" ? 140 : 85, sd = dec.sd;
         maxL = (int)std::ceil(sd / fmin); minL = std::max(2, (int)std::floor(sd / 1100)); W = maxL;
         dd.assign(maxL + 3, 0); rr.assign(maxL + 3, 0);
-        const bool was = fast; fast = fastOf(p);
+        const bool was = fast, wasEnv = env; fast = fastOf(p); env = fast && envOf(p);
         const int64_t d2 = fast ? fastLatOf(sr) : latOf(sr, rg); if (D != d2) { D = d2; for (Grains& g : vox) g.reset(); }
-        if (was != fast) { for (Tap& t : tap) t.reset(); if (!first) wvS.snap(0); }   // fade over from the dry voice
+        if (was != fast || wasEnv != env) { for (Tap& t : tap) t.reset(); for (Shape& h : shape) h.reset(); lpc.reset(); peakIn = 0; held = 1; std::fill(es, es + 8, 0.0); std::fill(E.begin(), E.end(), 0.f); std::fill(EL.begin(), EL.end(), 0.f); if (!first) wvS.snap(0); }   // fade over from the dry voice
         corr = clampd(p.orNum("corr", 0), 0, 100) / 100; spd = std::max(0.0, p.orNum("spd", 0)); tune = p.orNum("tune", 0);
         key = (int)p.orNum("key", 0);
         static const struct { const char* n; int s[12]; int k; } SC[] = {
@@ -222,6 +329,13 @@ struct Voice : Processor {
         { const int h = SC[si].k < 12 ? si : 1; hsc.assign(SC[h].s, SC[h].s + SC[h].k); }
         const JValue& kp = p.at("keep"); keep = !(kp.t == JValue::Bool && !kp.b) && !(kp.t == JValue::String && kp.s == "false");
         ch = p.orStr("ch", "none");
+        amt = clampd(p.nnNum("amt", 100), 0, 100) / 100;
+        readPart(p.at("part"));
+        sense = Params::truthy(p.at("sense"));
+        if (const JValue& k = p.at("mem"); k.t == JValue::String ? k.s != keptText : !keptText.empty()) {
+            keptText.assign(k.t == JValue::String && NoteSense::fits(k.s.size()) ? k.s.c_str() : ""); kept.take(keptText); keptAny = !kept.empty();
+            if (live && live->empty()) live->take(keptText);
+        }
         one = Params::truthy(p.at("one")); note = clampd(p.orNum("note", 48), 24, 84);
         const double pitch = clampd(p.orNum("pitch", 0), -48, 48), fm = clampd(p.orNum("fm", 0), -24, 24);
         const double mix = clampd(p.nnNum("mix", 100), 0, 100) / 100;
@@ -243,8 +357,8 @@ struct Voice : Processor {
         }
         const double db = clampd(p.orNum("dbl", 0), 0, 100) / 100;
         if (db > 0) {
-            Lane a; a.dv = (int64_t)std::lround(.011 * sr); a.det = -7; a.pan = -.8 * std::max(.3, wd); a.g = db * .8; a.lf = .17; a.lp = .5; a.la = 3; NL.push_back(a);
-            Lane b; b.dv = (int64_t)std::lround(.019 * sr); b.det = 8; b.pan = .8 * std::max(.3, wd); b.g = db * .8; b.lf = .23; b.lp = 2.1; b.la = 3; NL.push_back(b);
+            Lane a; a.dv = (int64_t)std::lround(.011 * sr); a.det = -7; a.pan = -.8 * std::max(.3, wd); a.g = db * .8; a.lf = .17; a.lp = .5; a.la = 3; a.tight = (int)std::lround(.0015 * sr); NL.push_back(a);
+            Lane b; b.dv = (int64_t)std::lround(.019 * sr); b.det = 8; b.pan = .8 * std::max(.3, wd); b.g = db * .8; b.lf = .23; b.lp = 2.1; b.la = 3; b.tight = (int)std::lround(.0025 * sr); NL.push_back(b);
             const double nz = 1 / std::sqrt(1 + 2 * std::pow(db * .8, 2)); for (Lane& q : NL) q.g *= nz;
         }
         for (Lane& q : NL) { const double pa = (q.pan + 1) * kPi / 4; q.cs = std::cos(pa) * std::sqrt(2.0); q.sn = std::sin(pa) * std::sqrt(2.0); }
@@ -259,6 +373,49 @@ struct Voice : Processor {
         if (first) { mixS.snap(mix); pitS.snap(pitch); fmS.snap(fm); wvS.snap(idw ? 0 : 1); first = false; }
         else { mixS.set(mix); pitS.set(pitch); fmS.set(fm); wvS.set(idw ? 0 : 1); }
         chr();
+    }
+    // "beat,length,note;..." from the app; kept in the reserved room, nothing is allocated
+    void readPart(const JValue& v) {
+        part.clear();
+        if (v.t != JValue::String) return;
+        const char* q = v.s.c_str();
+        while (*q && part.size() < part.capacity()) {
+            char* e; const double b = std::strtod(q, &e); if (e == q || *e != ',') return; q = e + 1;
+            const double l = std::strtod(q, &e); if (e == q || *e != ',') return; q = e + 1;
+            const long m = std::strtol(q, &e, 10); if (e == q) return; q = e;
+            part.push_back({b, l, (int)m});
+            if (*q == ';') q++;
+        }
+    }
+    // the learned note at a song beat (a little early counts: singers come in ahead); -1: none there
+    int learnedAt(double beat) const {
+        auto it = std::upper_bound(part.begin(), part.end(), beat + .12, [](double x, const Learned& n) { return x < n.b; });
+        if (it == part.begin()) return -1;
+        --it;
+        return beat < it->b + it->l + .1 ? it->m : -1;
+    }
+    void named(const std::string& place) override {
+        live = noteSense(place, true);
+        if (const JValue& k = p.at("mem"); k.t == JValue::String && live->empty()) live->take(k.s);
+    }
+    // the note to sing at pitch m: with what was learned where that helps this singer, else the nearest. `mine`: the singer's own,
+    // it goes on learning. It changes between the two only where both say the same note, so that never makes a step
+    double likely(double m, double ms, NoteSense& S, bool mine) {
+        double share[12]; S.shares(noteWas, share); const auto ok = [&](int i) { return inSc(sc, pcOf(i, key)); };
+        const bool starts = nearTg <= 0; nearTg = snap(m, key, sc, nearTg, .15);
+        const int k = belief.at(m, ms, share, ok); heardAs = k < 0 ? (int)nearTg : k;
+        if (mine) judge.at(S, m, ms, (int)nearTg, heardAs, noteIs >= 0 && noteMs >= 90 ? noteIs : noteWas, [&](double x) { return snap(x, key, sc, 0, 0); }, ok);
+        if (starts || heardAs == (int)nearTg) trusts = S.helps.load(std::memory_order_relaxed);
+        return trusts ? heardAs : nearTg;
+    }
+    void rests(double ms) {
+        if (live) judge.end(*live, [&](double x) { return snap(x, key, sc, 0, 0); }, [&](int i) { return inSc(sc, pcOf(i, key)); });
+        noteEnds(); belief.rest(ms); nearTg = 0; gapMs += ms; if (gapMs > 1500) noteWas = -1;   // a long breath: a new phrase
+    }
+    // the note that was sung ends: long enough to be one, it is the one before the next; clean, it is learned
+    void noteEnds() {
+        if (noteIs >= 0 && noteMs >= 90) { if (noteWas >= 0 && noteOff / noteMs < .3 && live && RenderContext::sung()) live->heard(noteWas, noteIs); noteWas = noteIs; }
+        noteIs = -1; noteMs = noteOff = 0;
     }
     // pitch every hop; the voice class from the middle pitch of the last voiced seconds
     void yin(int64_t e, double& lag, double& apo) {
@@ -306,11 +463,14 @@ struct Voice : Processor {
             if (one) { tg = note; sh = tg + tune / 100 - m; s2 = sh; }
             else if (ch == "robot") { const double mr = key + 12 * std::round(((mhz ? midiOf(mhz) : m) - key) / 12); tg = mr; sh = mr - m; s2 = sh; }
             else {
-                tg = snap(m, key, sc, ptg, .15); ptg = tg; const double want = (tg + tune / 100 - m) * corr;
+                NoteSense* minds = !sense ? nullptr : live && RenderContext::sung() ? live.get() : keptAny ? &kept : nullptr;
+                const int lm = part.empty() || !RenderContext::rolling() ? -1 : learnedAt(blockBeat + (pos - (double)blockStart) * beatsPerFrame);
+                tg = lm >= 0 ? lm + 12 * std::round((m - lm) / 12) : minds ? likely(m, T / sr * 1000, *minds, minds == live.get()) : snap(m, key, sc, ptg, .15); ptg = tg;
+                if (sense) { const double ms2 = T / sr * 1000; const int is = lm < 0 && minds ? heardAs : (int)tg; if (is != noteIs) { noteEnds(); noteIs = is; } noteMs += ms2; noteOff += ms2 * std::fabs(m - is); gapMs = 0; } const double want = (tg + tune / 100 - m) * corr;
                 if (!mv[(h - 1) & M] || spd <= .5) sh = want; else sh += (want - sh) * (1 - std::exp(-T / sr * 1000 / spd));
                 s2 = sh;
             }
-        } else { mm[i] = 0; ptg = 0; }
+        } else { mm[i] = 0; ptg = 0; if (sense) rests(T / sr * 1000); }
         ms[i] = (float)s2; mt[i] = (float)tg; MK.head = h + 1; last = pos;
     }
     // character: pitch and formant in semitones
@@ -321,7 +481,22 @@ struct Voice : Processor {
         double p2 = 0, f2 = 0;
         if (to >= 0 && src >= 0) { const double hz = mhz ? mhz : HZ[src], ideal = 12 * std::log2(HZ[to] / hz); p2 = std::fabs(ideal) < 6 ? 0 : 12 * std::round(ideal / 12); f2 = CLF[to] - CLF[src]; }
         else if (ch == "deep") f2 = -3; else if (ch == "bright") f2 = 2.5; else if (ch == "giant") { p2 = -12; f2 = -5; } else if (ch == "small") { p2 = 12; f2 = 6; }
-        cp = p2; cf = f2;
+        cp = amt >= .5 ? p2 : 0; cf = f2 * amt;
+    }
+    // Consonants have their energy high up, vowels low down: told apart within a millisecond, with no wait for the pitch
+    double hiss(double x) {
+        const double d = x - prevX, a = 1 / (.002 * sr); prevX = x;
+        hf += (d * d - hf) * a; all += (x * x - all) * a;
+        const double want = all > 1e-7 && hf > .35 * all ? 1 : 0;
+        sib += (want - sib) * (want > sib ? 1 / (.0005 * sr) : 1 / (.004 * sr));
+        return sib < 1e-6 ? 0 : sib;
+    }
+    // A double keeps its own timing on vowels, but says s and t with the lead: its late copy is silent on them and the
+    // consonant comes in a couple of milliseconds after the lead's (a little quieter than the copy it replaces: they can add up in step)
+    double tighten(double o, const Lane& Q, int64_t lead) const {
+        const int64_t own = lead - Q.dv, t = lead - Q.tight;
+        const double late = std::max(SS[own & XM], SS[(own + (int64_t)(.001 * sr)) & XM]), now = SS[t & XM];
+        return o * (1 - late) + .9 * X[t & XM] * now;
     }
     void par(const Lane& Q, int64_t k, double& r, double& F) const {
         const int64_t j = k & MK.M; const double fmv = fmS.v;
@@ -334,13 +509,23 @@ struct Voice : Processor {
     }
     void process(const float* Li, const float* Ri, float* oL, float* oR, int nfr) override {
         if (first) configure();
+        if (!part.empty()) { beatsPerFrame = ctx->bpm / 60 / sr; blockStart = n; blockBeat = ctx->beat0 + ctx->currentFrame * beatsPerFrame; }
         for (int i = 0; i < nfr; i++) {
             const double l = Li[i], r = Ri ? Ri[i] : Li[i], x = (l + r) * .5; const int64_t w = n & XM;
             const double mix = mixS.tick(); pitS.tick(); fmS.tick(); const double wv = wvS.tick();
-            X[w] = (float)x; DL[w] = (float)l; DR[w] = (float)r; if (x != 0) quiet = 0; else quiet++;
+            X[w] = (float)x; SS[w] = (float)hiss(x); DL[w] = (float)l; DR[w] = (float)r; if (x != 0) quiet = 0; else quiet++;
             const double y = dec.step(x); if (n % dec.q == 0) { Y[yn & YM] = (float)y; yn++; }
             n++;
             if (n % hop == 0 && quiet < SZ) est();
+            if (env) {
+                if (n % hop == 0) { if (quiet < SZ) lpc.analyse(X.data(), XM, n); else lpc.reset(); std::fill(wantF, wantF + 12, 0.0); }
+                const double e = lpc.residual(x, .02);
+                // a second copy without the top, for reading faster than it was sung (else it folds back as hiss)
+                const double y1 = ea[0] * e + ea[1] * es[0] + ea[2] * es[1] - ea[3] * es[2] - ea[4] * es[3]; es[1] = es[0]; es[0] = e; es[3] = es[2]; es[2] = y1;
+                const double z = eb[0] * y1 + eb[1] * es[4] + eb[2] * es[5] - eb[3] * es[6] - eb[4] * es[7]; es[5] = es[4]; es[4] = y1; es[7] = es[6]; es[6] = z;
+                for (double& q : es) if (q < 1e-30 && q > -1e-30) q = 0;
+                E[w] = (float)e; EL[w] = (float)z;
+            }
             if (last < 0 || last < n - sr * .3) mark(n - Tc * 2);
             double nT = vo ? Tc : sr * .005;
             while (last + 2 * nT <= n) { mark(last + nT); nT = vo ? Tc : sr * .005; }
@@ -354,19 +539,38 @@ struct Voice : Processor {
             for (int v = 0; v < 12; v++) {
                 Lane& Q = L[v]; Grains& gx = vox[v];
                 Q.gv = Q.g + (Q.gv - Q.g) * gC; if (std::fabs(Q.gv - Q.g) < 1e-9) Q.gv = Q.g;
-                if (!Q.on && Q.gv == 0) { gx.reset(); tap[v].reset(); continue; }
+                if (!Q.on && Q.gv == 0) { gx.reset(); tap[v].reset(); shape[v].reset(); wantF[v] = 0; continue; }
                 Q.l = Q.cs + (Q.l - Q.cs) * gC; if (std::fabs(Q.l - Q.cs) < 1e-9) Q.l = Q.cs;
                 Q.r = Q.sn + (Q.r - Q.sn) * gC; if (std::fabs(Q.r - Q.sn) < 1e-9) Q.r = Q.sn;
+                if (fast && env) {
+                    double rr2 = 1, F = 1;
+                    if (voiced) par(Q, nm, rr2, F);
+                    else F = std::exp2((fmS.v + cf + Q.fm) / 12);
+                    rr2 = std::max(.45, std::min(2.2, rr2));
+                    o = tap[v].tick((double)(n - 1 - Q.dv), rr2, T, .002 * sr, .006 * sr, rr2 > 1.3 ? EL.data() : E.data(), XM);
+                    if (!want[v] || std::fabs(F - wantF[v]) > .004 * F || wantF[v] == 0) { want[v] = &lpc.moved(F); wantF[v] = F; }
+                    o = shape[v].step(o, *want[v], lpc.p, .02);
+                    if (Q.tight) o = tighten(o, Q, n - 1 - fastLatOf(sr));
+                    const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r; continue;
+                }
                 if (fast) {
                     double rr2 = 1;
                     if (voiced) rr2 = std::exp2((ms[nm] + pitS.v + (Q.det + Q.la * std::sin(kTau * Q.lf * (double)n / sr + Q.lp)) / 100) / 12);
                     o = tap[v].tick((double)(n - 1 - Q.dv), rr2, T, .002 * sr, .006 * sr, X.data(), XM);
+                    if (Q.tight) o = tighten(o, Q, n - 1 - fastLatOf(sr));
                     const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r; continue;
                 }
                 const double t = (double)(n - 1 - D - Q.dv);
                 if (t >= gx.due) gx.feed(t, MK, [&](int64_t k, double& rr2, double& F) { par(Q, k, rr2, F); });
                 const double ws = gx.tick(t, X.data(), XM, o); gx.norm(ws, o, .002, one);
+                if (Q.tight) o = tighten(o, Q, n - 1 - D);
                 const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r;
+            }
+            if (fast && env) {
+                peakIn = std::max(std::fabs(x), peakIn * (1 - 1 / (.05 * sr)));
+                const double top = std::max(std::fabs(sL), std::fabs(sR)), lim = 2.5 * peakIn;
+                held += (1 - held) / (.05 * sr); if (top * held > lim) held = top > 0 ? lim / top : 1;
+                sL *= held; sR *= held;
             }
             const double m = mix * wv;
             oL[i] = (float)(dl * (1 - m) + sL * m); oR[i] = (float)(dr * (1 - m) + sR * m);

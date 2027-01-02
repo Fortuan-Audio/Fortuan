@@ -24,8 +24,29 @@ the issue "Update watch", which closes itself. It names the owner only when the 
 
 `python3 tools/release-watch/watch.py` looks without changing anything.
 
+## Nothing waits (Ilja, 2 Jan 2027)
+
+What is ready is released at once. `nothing_waits.py` (run by the watch) names each system that is built and not out,
+and pull requests left untouched. A line from it is work to do now: publish that system alone, or merge that part.
+The hours above are the latest time for a release, never a reason to hold one.
+
+It also reads the newest GitLab run (`build_times.py`, alone with `-v` for every step in minutes): a job that failed or ran
+out of time though the run says passed, a job close to its limit, one slower than usual, and one that spends its time
+setting the machine up. A new build job prints `== name` before each step so this can see it.
+
+**Moving a build to another machine:** first write down its time on the old one, the cores of both and the time limit of
+the new one. Old minutes x old cores / new cores over two thirds of the limit: split it or cache it before the first run.
+
+## Each system goes out by itself (1 Jan 2027)
+
+`publish-mac` and `publish-win` in native-ui.yml each write their own update list on the release `update-lists` as soon as
+their build passed. The release marked Latest, with the combined list that copies up to 1.871 read, follows once both are
+out; the Linux packages when they are ready. A red Linux suite stops the next publishing (`tools/native-app/linux_gate.py`).
+To take a bad build back, upload the previous list to `update-lists` again as well as re-marking the previous release.
+
 ## Traps already met
 
+- Never re-run a native-ui run from before 1 Jan 2027: its release clean-up deletes `update-lists`.
 - A merge that changes `.github/workflows` while a publishing run goes makes `gh release create` fail with 403.
 - GitHub's Macs are sometimes not to be had; the Mac mini build goes through `tools/mac-gate`.
 

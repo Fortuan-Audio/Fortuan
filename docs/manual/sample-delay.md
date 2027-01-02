@@ -1,5 +1,7 @@
 # Sample Delay: a plain-language guide
 
+![Sample Delay in Fortuan](img/sample-delay.webp)
+
 Sample Delay shifts a track slightly **later** or **earlier** in time — by milliseconds or down to a single audio sample — without colouring the tone, adding echoes, or using extra DSP power. Use it to line up layered drum hits so their transients lock together, fix a micro-timing offset between double-tracked recordings or hardware synths, pull a slow-attack pad or bass a few milliseconds ahead of the groove, or push hi-hats and claps subtly back in the pocket.
 
 Sample Delay runs identically in both **421Thalamus** and the **web engine** (replacing the old timing nudge row that used to sit on each mixer strip), lives under **Stereo & utility** in the left **Effects** browser, and shows up in the Mixer's effects rack as **`SmplDly`**.

@@ -80,6 +80,7 @@ foreach(_n names name_fit songs song_fit)  # Artist Name Lab (rest/name_bank.h)
 endforeach()
 list(APPEND _embed "feedback/fixed-reports.txt" "${CMAKE_CURRENT_SOURCE_DIR}/res/fixed-reports.txt")  # reported crashes that are fixed (docs/bugs/README.md)
 list(APPEND _embed "plugins/plug_catalog.txt" "${CMAKE_CURRENT_SOURCE_DIR}/plugins/plug_catalog.txt")  # well-known plug-ins and what they do (devices/plug_marks.h)
+list(APPEND _embed "headphones/opra.tsv" "${CMAKE_CURRENT_SOURCE_DIR}/res/headphones/opra.tsv")  # published headphone curves, OPRA, CC BY-SA 4.0 (core/head_fix.h; tools/native-app/make_headphones.py)
 list(APPEND _embed "phone/page.html" "${CMAKE_CURRENT_SOURCE_DIR}/res/phone/page.html")  # what a phone opens to control Fortuan (ctl/phone.h)
 list(APPEND _embed "plugins/os_ways.txt" "${CMAKE_CURRENT_SOURCE_DIR}/plugins/os_ways.txt")  # how well-known plug-ins come along to Fortuan OS (plugins/os_ways.h)
 list(APPEND _embed "singing/words.bin" "${CMAKE_CURRENT_SOURCE_DIR}/../singing/words.bin")  # English words and their sounds (singing/words.h)
@@ -119,12 +120,13 @@ endif()
 
 # ---- the platform-free core --------------------------------------------------------------------------------
 add_library(fn_core STATIC
-  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp
-  core/sound_page.cpp core/sound_rank.cpp core/sound_own.cpp
+  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
+  core/sound_page.cpp core/sound_rank.cpp core/sound_own.cpp core/sound_use.cpp
   core/sound_page.cpp
   core/preset_sounds.cpp
   core/device_profiles.cpp
-  core/pointers.cpp core/lang.cpp visuals/show.cpp visuals/wall.cpp core/ui/view.cpp core/ui/again.cpp core/ui/soon.cpp core/ui/widgets.cpp core/ui/type_value.cpp core/ui/dial_ruler.cpp core/ui/dial_cap.cpp core/ui/glass_windows.cpp core/ui/win_tab.cpp core/ui/menu_icons.cpp core/ui/face_button.cpp core/ui/live_sign.cpp core/ui/hdr.cpp core/ui/theme.cpp core/ui/theme_maker.cpp
+  core/ui/reader.cpp core/app_reader.cpp
+  core/pointers.cpp core/lang.cpp visuals/show.cpp visuals/wall.cpp visuals/reel.cpp visuals/setup.cpp core/ui/view.cpp core/ui/again.cpp core/ui/soon.cpp core/ui/widgets.cpp core/ui/type_value.cpp core/ui/dial_ruler.cpp core/ui/dial_cap.cpp core/ui/glass_windows.cpp core/ui/win_tab.cpp core/ui/menu_icons.cpp core/ui/face_button.cpp core/ui/live_sign.cpp core/ui/hdr.cpp core/ui/theme.cpp core/ui/theme_maker.cpp
   frame/json.cpp frame/store.cpp frame/commands.cpp frame/settings.cpp frame/settings_look.cpp frame/settings_layout.cpp frame/settings_pics.cpp frame/settings_icons.cpp frame/settings_visual.cpp frame/settings_mixer.cpp frame/settings_schema.cpp frame/perf.cpp
   frame/settings_backup.cpp frame/settings_tools.cpp frame/scale_lab.cpp
   frame/updater.cpp frame/update_window.cpp frame/changes.cpp frame/panels.cpp frame/notices.cpp frame/frame.cpp frame/splash.cpp frame/start_sound.cpp frame/axolotl.cpp frame/about.cpp frame/about_map.cpp frame/about_pics.cpp frame/relaunch.cpp core/ui/sharp_hand.cpp
@@ -132,11 +134,11 @@ add_library(fn_core STATIC
   frame/time_machine.cpp
   frame/screens.cpp frame/lab_record.cpp
   core/ui/materials.cpp
-  song/song.cpp song/tempo.cpp song/edit.cpp song/env_layers.cpp song/auto_colours.cpp song/notes.cpp song/clip_versions.cpp song/ses.cpp song/launcher.cpp song/engine.cpp song/measure.cpp arrange/arrange.cpp arrange/arrange_edit.cpp arrange/knob_turn.cpp arrange/lane_hand.cpp arrange/lane_box.cpp arrange/lane_trim.cpp arrange/lane_list.cpp arrange/auto_menus.cpp arrange/arrange_clips.cpp arrange/map_box.cpp arrange/hands.cpp arrange/clip_tabs.cpp arrange/aim.cpp arrange/clip_name.cpp arrange/clip_info.cpp arrange/clip_groove.cpp arrange/track_drag.cpp arrange/many_tracks.cpp clips/clips.cpp arrange/auto_editor.cpp arrange/auto_room.cpp arrange/auto_tile.cpp arrange/auto_bend.cpp arrange/auto_shapes.cpp arrange/shapes_window.cpp arrange/silence.cpp arrange/clip_bar.cpp arrange/tempo_row.cpp arrange/warp_bar.cpp arrange/warp_bar_draw.cpp arrange/warp_view.cpp arrange/frame_bars.cpp arrange/live_icons.cpp arrange/animals.cpp arrange/live_moves.cpp arrange/settings_mark.cpp arrange/fortuan_logo.cpp arrange/loudness.cpp arrange/float_glass.cpp arrange/bar_menus.cpp mixer/mixer.cpp mixer/mixer_tools.cpp
+  song/song.cpp song/tempo.cpp song/edit.cpp song/env_layers.cpp song/auto_colours.cpp song/notes.cpp song/clip_versions.cpp song/ses.cpp song/launcher.cpp song/engine.cpp song/measure.cpp arrange/arrange.cpp arrange/arrange_edit.cpp arrange/knob_turn.cpp arrange/lane_hand.cpp arrange/lane_box.cpp arrange/lane_trim.cpp arrange/lane_list.cpp arrange/auto_menus.cpp arrange/arrange_clips.cpp arrange/map_box.cpp arrange/hands.cpp arrange/clip_tabs.cpp arrange/aim.cpp arrange/clip_name.cpp arrange/clip_info.cpp arrange/clip_groove.cpp arrange/track_drag.cpp arrange/many_tracks.cpp clips/clips.cpp arrange/auto_editor.cpp arrange/auto_room.cpp arrange/auto_tile.cpp arrange/auto_bend.cpp arrange/auto_shapes.cpp arrange/shapes_window.cpp arrange/silence.cpp arrange/clip_bar.cpp arrange/tempo_row.cpp arrange/warp_bar.cpp arrange/warp_bar_draw.cpp arrange/warp_view.cpp arrange/frame_bars.cpp arrange/live_icons.cpp arrange/animals.cpp arrange/live_moves.cpp arrange/settings_mark.cpp arrange/fortuan_logo.cpp arrange/loudness.cpp arrange/float_glass.cpp arrange/bar_menus.cpp mixer/mixer.cpp mixer/mixer_tools.cpp mixer/vca_strip.cpp
   arrange/tools.cpp arrange/mouse_tools.cpp arrange/quick.cpp
   arrange/master_pop.cpp arrange/metro_pop.cpp arrange/tutorial.cpp
   song/live.cpp song/parts.cpp song/live_play.cpp song/live_log.cpp song/live_take.cpp song/env_loop.cpp arrange/song_edge.cpp arrange/clip_look.cpp arrange/live_page.cpp arrange/takes.cpp arrange/take_lanes.cpp arrange/note_art.cpp clips/slot_rec.cpp clips/slot_menu.cpp
-  song/track_ops.cpp song/split_pan.cpp arrange/split_pan.cpp arrange/master_map.cpp arrange/map_peek.cpp arrange/map_docks.cpp arrange/song_overview.cpp arrange/hdr_layout.cpp arrange/hdr_window.cpp
+  song/track_ops.cpp song/split_pan.cpp arrange/split_pan.cpp arrange/master_map.cpp arrange/map_peek.cpp arrange/map_docks.cpp arrange/song_overview.cpp arrange/hdr_layout.cpp arrange/hdr_window.cpp arrange/spoken_song.cpp pianoroll/spoken_notes.cpp
   mixer/fader_looks.cpp mixer/levels.cpp mixer/impact.cpp mixer/device_load.cpp mixer/console.cpp mixer/cables.cpp mixer/mixer_look.cpp mixer/mixer_menu.cpp
   arrange/song_grid.cpp arrange/measure.cpp
   core/ui/pic_colors.cpp mixer/pic_view.cpp mixer/pic_menu.cpp mixer/compare.cpp mixer/open_strip.cpp mixer/vocal_quick.cpp mixer/focus.cpp mixer/pan_screen.cpp mixer/row.cpp
@@ -149,7 +151,7 @@ add_library(fn_core STATIC
   arrange/bar_move.cpp arrange/bar_pics.cpp
   arrange/mixer_skyline.cpp arrange/channels_rise.cpp arrange/bar_buttons.cpp arrange/bar_extras.cpp arrange/bar_parts.cpp arrange/bar_place.cpp
   song/song.cpp song/edit.cpp song/engine.cpp arrange/arrange.cpp arrange/arrange_edit.cpp arrange/knob_turn.cpp
-  ctl/hub.cpp ctl/maps.cpp ctl/follow.cpp ctl/templates.cpp ctl/mackie.cpp ctl/osc.cpp ctl/osc_remote.cpp ctl/grid.cpp ctl/learn_view.cpp ctl/ctl_panel.cpp ctl/push1.cpp ctl/arp.cpp ctl/push_view.cpp ctl/controllers.cpp ctl/connected.cpp ctl/playable.cpp ctl/song_model.cpp
+  ctl/hub.cpp ctl/maps.cpp ctl/follow.cpp ctl/templates.cpp ctl/mackie.cpp ctl/osc.cpp ctl/osc_remote.cpp ctl/grid.cpp ctl/learn_view.cpp ctl/ctl_panel.cpp ctl/push1.cpp ctl/arp.cpp ctl/push_view.cpp ctl/controllers.cpp ctl/connected.cpp ctl/playable.cpp ctl/song_model.cpp ctl/song_model_grow.cpp
   files/early.cpp arrange/early_sound.cpp devices/difference.cpp devices/sound_view.cpp devices/listen_keys.cpp devices/limiter_song.cpp devices/corner.cpp devices/load_meter.cpp devices/catalog.cpp devices/main_dials.cpp devices/dice.cpp devices/dice_window.cpp devices/melt_places.cpp devices/pictures.cpp devices/emblems.cpp devices/fx_cards.cpp devices/panel.cpp devices/add_sketch.cpp devices/preset_wheel.cpp devices/eq.cpp devices/eq_match.cpp devices/eq_panel.cpp devices/remotes.cpp devices/easy_view.cpp devices/dev_mods.cpp devices/duck.cpp devices/browser.cpp devices/browser_list.cpp devices/browse_look.cpp devices/browser_columns.cpp devices/browser_preview.cpp devices/browse_part.cpp devices/overview_plan.cpp devices/tags.cpp
   song/devices_edit.cpp song/fx_groups.cpp song/double_clip.cpp song/join.cpp song/knobs.cpp song/pad_slide.cpp song/plugs.cpp song/standby.cpp song/seal_part.cpp song/finished.cpp devices/song_link.cpp devices/note_lengths.cpp devices/own_presets.cpp devices/macros.cpp arrange/macro_turn.cpp devices/track_pick.cpp devices/dock.cpp devices/dock_groups.cpp devices/mods.cpp devices/track_strip.cpp  # stage 9 part 2
   devices/family.cpp devices/drag.cpp devices/quick_add.cpp devices/sketch_picker.cpp  # task W2-A
@@ -157,7 +159,7 @@ add_library(fn_core STATIC
   ctl/shapeshift_view.cpp  # the Push in 3D
   ctl/song_maker.cpp  # a song file cut into a loop for the pads
   ctl/direct.cpp  # what is played, straight to the engine
-  ../perform/shapes.cpp ../perform/links.cpp ../perform/stage.cpp ../perform/deck.cpp ../perform/macros.cpp ../perform/adapt.cpp  # Push live performer: shapes on the pads, which pad is which sound
+  ../perform/shapes.cpp ../perform/links.cpp ../perform/stage.cpp ../perform/deck.cpp ../perform/macros.cpp ../perform/adapt.cpp ../perform/grow.cpp  # Push live performer: shapes on the pads, which pad is which sound
   keyboard/quick_keys.cpp  # and the computer's keys
   devices/design.cpp devices/fx_pics.cpp devices/fx_pics2.cpp devices/fx_pics3.cpp devices/fx_pics4.cpp devices/fx_pics5.cpp devices/fx_pics6.cpp devices/fx_pics7.cpp devices/fx_pics8.cpp devices/fx_pics9.cpp devices/fx_pics10.cpp devices/fx_pics_plate.cpp devices/gauge.cpp devices/choice_strip.cpp devices/vol_shape.cpp devices/pic_tools.cpp  # the redesigned devices
   devices/fx_pics_abac.cpp devices/fx_pics_colib.cpp devices/fx_pics_catch.cpp devices/catch_panel.cpp devices/fx_pics_bsig.cpp devices/fx_pics_pcard.cpp devices/fx_pics_loopr.cpp devices/fx_pics_outb.cpp devices/fx_pics_strip.cpp  # creative devices, group Time
@@ -168,7 +170,7 @@ add_library(fn_core STATIC
   devices/inst_pics.cpp devices/inst_pics2.cpp devices/drum_pads.cpp devices/inst_sound.cpp devices/inst_sound_psy.cpp devices/inst_sound_wt.cpp devices/inst_sound_ball.cpp
   devices/inst_pics3.cpp devices/inst_pics4.cpp devices/inst_pics5.cpp devices/inst_pics6.cpp devices/inst_pics7.cpp devices/inst_pics8.cpp devices/inst_pics9.cpp devices/inst_pics_meldo.cpp devices/inst_pics_etrum.cpp devices/inst_pics_keybd.cpp devices/inst_pics_cicad.cpp devices/inst_pics_gaia.cpp devices/gaia_song.cpp devices/gaia_bodies.cpp devices/wave_stack.cpp devices/mouth_kit.cpp devices/inst_sound_emit.cpp devices/inst_sound_grain.cpp devices/inst_sound_echo.cpp devices/inst_sound_sing.cpp devices/inst_sound_field.cpp devices/inst_sound_topo.cpp
   devices/grid_patch.cpp devices/grid_view.cpp devices/grid_front.cpp devices/grid_steps.cpp devices/grid_help.cpp devices/grid_share.cpp
-  ctl/push1_sets.cpp ctl/push1_cues.cpp ctl/push1_chords.cpp ctl/push1_live.cpp ctl/push1_song.cpp ctl/song_pads.cpp ctl/push1_second.cpp
+  ctl/push1_sets.cpp ctl/push1_cues.cpp ctl/push1_chords.cpp ctl/push1_live.cpp ctl/push1_song.cpp ctl/song_pads.cpp ctl/push1_grow.cpp ctl/grow_pads.cpp ctl/push1_second.cpp
   ctl/push_light.cpp ctl/push_pics.cpp ctl/push_help.cpp ctl/push_learn.cpp
   ctl/push_map.cpp ctl/push_editor.cpp
   ctl/push_list.cpp ctl/focus_box.cpp
@@ -176,7 +178,7 @@ add_library(fn_core STATIC
   arrange/map_wave.cpp arrange/map_panel.cpp arrange/map_looks.cpp arrange/map_song.cpp
   arrange/playhead.cpp arrange/playhead_live.cpp frame/settings_playhead.cpp frame/settings_mouse.cpp frame/settings_keys.cpp platform/logi_receiver.cpp decks/models.cpp decks/proto.cpp decks/link.cpp decks/actions.cpp decks/draw.cpp decks/decks.cpp frame/settings_decks.cpp frame/settings_picker.cpp frame/keyboard_pic.cpp frame/pick_list.cpp mice/mice.cpp mice/mice_data.cpp mice/hands.cpp frame/settings_theme.cpp frame/settings_glass.cpp
   song/vector_map.cpp devices/vector_map.cpp
-  song/sigil.cpp song/weather.cpp song/web.cpp song/morph.cpp song/mod_dials.cpp devices/sigil.cpp devices/weather.cpp devices/web.cpp devices/morph.cpp devices/mods_move.cpp song/tide_mod.cpp devices/tide_mod.cpp devices/mods_tide.cpp
+  song/sigil.cpp song/weather.cpp song/web.cpp song/morph.cpp song/mod_dials.cpp song/hands.cpp devices/sigil.cpp devices/weather.cpp devices/web.cpp devices/morph.cpp devices/mods_move.cpp song/tide_mod.cpp devices/tide_mod.cpp devices/mods_tide.cpp
   devices/pic_controls.cpp
   devices/wave_table.cpp devices/cast.cpp devices/cast_sounds.cpp devices/train_box.cpp core/app_train.cpp core/app_sing.cpp
   devices/heard.cpp
@@ -195,10 +197,10 @@ add_library(fn_core STATIC
   pianoroll/extras.cpp pianoroll/piano_roll_more.cpp pianoroll/in_clip.cpp pianoroll/window_host.cpp pianoroll/tools.cpp
   pianoroll/note_moves.cpp pianoroll/moves_window.cpp pianoroll/moves_canvas.cpp
   pianoroll/several_clips.cpp pianoroll/quiet_tools.cpp pianoroll/note_snap.cpp pianoroll/wave_ghost.cpp pianoroll/canvas_look.cpp pianoroll/note_calm.cpp pianoroll/canvas_glide.cpp pianoroll/glide.cpp pianoroll/drum_rows.cpp pianoroll/canvas_drums.cpp pianoroll/canvas_lane.cpp pianoroll/feel.cpp pianoroll/feel_windows.cpp pianoroll/note_bars.cpp pianoroll/note_boxes.cpp pianoroll/select_box.cpp pianoroll/pick_notes.cpp pianoroll/sing.cpp pianoroll/sing_window.cpp pianoroll/chord_lane.cpp pianoroll/chord_window.cpp keyboard/key_piano.cpp keyboard/genie.cpp keyboard/glissando.cpp keyboard/mini_push.cpp
-  ai/net.cpp ai/connect.cpp ai/plan_chat.cpp ai/audio.cpp ai/onnx.cpp ai/models.cpp ai/child.cpp ai/train.cpp ai/limits.cpp ai/stems.cpp ai/unmix.cpp ai/voice.cpp ai/listen.cpp ai/mix.cpp ai/team.cpp ai/assistant.cpp ai/generate.cpp
+  ai/net.cpp ai/connect.cpp ai/plan_chat.cpp ai/audio.cpp ai/onnx.cpp ai/models.cpp ai/child.cpp ai/train.cpp ai/limits.cpp ai/stems.cpp ai/unmix.cpp ai/voice.cpp ai/listen.cpp ai/mix.cpp ai/team.cpp ai/assistant.cpp ai/cards.cpp ai/generate.cpp
   ai/gen_maker.cpp ai/generate_window.cpp vocal/window.cpp vocal/parts.cpp vocal/roll.cpp vocal/flow.cpp
   ai/gen_maker.cpp ai/generate_window.cpp
-  ai/skills.cpp ai/screens.cpp ai/ai.cpp
+  ai/skills.cpp ai/screens.cpp ai/chat_parts.cpp ai/ai.cpp
   ai/rx.cpp ai/song_edit.cpp ai/studio.cpp ai/measure.cpp ai/ear.cpp ai/moves.cpp ai/ears.cpp ai/skills_hear.cpp ai/skills_listen.cpp ai/skills_checks.cpp ai/skills_fixit.cpp ai/skills_mix.cpp ai/skills_arrange.cpp ai/skills_write.cpp
   rebuild/rebuild.cpp rebuild/rebuild_cmd.cpp
   "${CMAKE_BINARY_DIR}/fn_resources.cpp")
@@ -219,7 +221,7 @@ target_include_directories(fn_core PRIVATE ../third_party ../third_party/llvm-li
 target_compile_definitions(fn_core PRIVATE LIBC_NAMESPACE=__llvm_libc_al)
 target_link_libraries(fn_core PUBLIC ${CMAKE_DL_LIBS})
 # task NGP spectral: repair devices + spectral editor of audio clips (native/app/spectral/)
-target_sources(fn_core PRIVATE spectral/dsp.cpp spectral/repair.cpp spectral/edits.cpp spectral/view.cpp spectral/song_model.cpp)
+target_sources(fn_core PRIVATE spectral/dsp.cpp spectral/repair.cpp spectral/edits.cpp spectral/layers.cpp spectral/view.cpp spectral/song_model.cpp)
 # task NGP (midiwin): Capture and Chord Match
 target_sources(fn_core PRIVATE midiwin/capture.cpp midiwin/pulse.cpp midiwin/chordmatch.cpp midiwin/chord_zones.cpp midiwin/sinks.cpp midiwin/midiwin.cpp midiwin/sound.cpp midiwin/windows.cpp midiwin/chord_sets_page.cpp midiwin/capture_window.cpp)
 # task NGP samples: sample library (listening via the engine's aj_listen.h over al::js maths), clip log, their screens
@@ -230,6 +232,7 @@ target_sources(fn_core PRIVATE samples/sound_math.cpp samples/sound_model.cpp sa
 target_sources(fn_core PRIVATE places/scan.cpp places/files_page.cpp core/app_places.cpp arrange/stash_page.cpp core/app_stash.cpp)
 # the Browser's Splice tab: Splice's own connection, the page, the sign-in's way back
 target_sources(fn_core PRIVATE splice/client.cpp splice/loopback.cpp splice/page.cpp core/app_splice.cpp)
+target_sources(fn_core PRIVATE account/client.cpp account/page.cpp account/region.cpp core/app_account.cpp)
 # the tempo follows a recording, a second voice lined up with the lead (docs/native-ui/tempo-lineup.md)
 target_sources(fn_core PRIVATE timing/frames.cpp timing/beats.cpp timing/auto_warp.cpp timing/lineup.cpp timing/double.cpp timing/timing_util.cpp timing/follow_window.cpp timing/lineup_window.cpp song/tempo_follow.cpp song/voice_lineup.cpp)
 # similar sounds (Ilja, 24 Dec 2026): swap a drum pad, a kit, a preset, a sample or a clip for one that sounds alike
@@ -253,7 +256,7 @@ target_link_libraries(fn_core PUBLIC fn_shine)
 # a phone as a controller (docs/native-ui/phone.md)
 target_sources(fn_core PRIVATE devices/inst_pics_copy.cpp copies/leave.cpp)  # the pad of a changeable copy
 target_sources(fn_core PRIVATE song/copy_fx.cpp copies/effects.cpp copies/window_fx.cpp)  # copies of effects
-target_sources(fn_core PRIVATE ctl/phone.cpp ctl/phone_net.cpp rest/phone_window.cpp)
+target_sources(fn_core PRIVATE ctl/phone.cpp ctl/phone_net.cpp rest/phone_window.cpp rest/helper_window.cpp)
 # QR Code generator (MIT, native/third_party/qrcodegen): the code a phone scans to be the microphone of room correction
 if(NOT EMSCRIPTEN)  # it throws, which the web build can't
   target_sources(fn_core PRIVATE ../third_party/qrcodegen/qrcodegen.cpp)
@@ -435,10 +438,10 @@ target_sources(fn_core PRIVATE cmds/more_commands.cpp cmds/metronome.cpp cmds/tr
 target_sources(fn_core PRIVATE song/tuning.cpp rest/tuning_window.cpp rest/tuning_menu.cpp)  # the song's own tuning
 target_sources(fn_core PRIVATE picker/model.cpp picker/layout.cpp picker/control_at.cpp picker/actions.cpp picker/layer.cpp picker/edit.cpp picker/picker.cpp)  # the Tool Picker at the pointer
 target_sources(fn_core PRIVATE ease/keys.cpp ease/holds.cpp ease/daw_keys.cpp ease/key_sets.cpp ease/set_commands.cpp ease/cursors.cpp ease/hints.cpp ease/again.cpp ease/screens.cpp)  # task EASE
-target_sources(fn_core PRIVATE rest/rest_a.cpp rest/rest_clips.cpp rest/clip_menu.cpp rest/bounce.cpp rest/bounce_box.cpp rest/clip_windows.cpp rest/slice_cuts.cpp rest/clip_modes.cpp rest/double_bar.cpp rest/clip_lanes.cpp rest/warp_kinds.cpp rest/warp_menu.cpp rest/groove_window.cpp rest/add_audio.cpp rest/audio_notes.cpp rest/analysis.cpp rest/listen.cpp rest/preset_listen.cpp rest/device_maker.cpp rest/sound_picker.cpp rest/name_bank.cpp rest/name_lab.cpp rest/song_views.cpp rest/dawproject.cpp rest/live_set.cpp rest/osc_window.cpp rest/files_c.cpp rest/racks.cpp rest/pitch_tool.cpp rest/midi_sync.cpp rest/ltc_sync.cpp rest/catch_out.cpp)
+target_sources(fn_core PRIVATE rest/rest_a.cpp rest/rest_clips.cpp rest/clip_menu.cpp rest/bounce.cpp rest/bounce_box.cpp rest/clip_windows.cpp rest/slice_cuts.cpp rest/clip_modes.cpp rest/double_bar.cpp rest/clip_lanes.cpp rest/warp_kinds.cpp rest/warp_menu.cpp rest/groove_window.cpp rest/add_audio.cpp rest/audio_notes.cpp rest/analysis.cpp rest/listen.cpp rest/preset_listen.cpp rest/device_maker.cpp rest/device_workshop.cpp rest/sound_picker.cpp rest/picks_page.cpp rest/pick_send.cpp rest/name_bank.cpp rest/name_lab.cpp rest/song_views.cpp rest/dawproject.cpp rest/live_set.cpp rest/osc_window.cpp rest/files_c.cpp rest/racks.cpp rest/pitch_tool.cpp rest/midi_sync.cpp rest/ltc_sync.cpp rest/catch_out.cpp)
 target_sources(fn_core PRIVATE labs/lab_mixer.cpp labs/lab_folder.cpp labs/lab_desk.cpp labs/labs.cpp)  # Settings > Developer > Labs: the web's Labs inside Fortuan, in step with them
 # projects of other programs (Ableton Live first): read into one neutral model, translated device by device, built as a song
-target_sources(fn_core PRIVATE imports/als_read.cpp imports/daw_read.cpp imports/bitwig_read.cpp imports/rpp_read.cpp imports/flp_read.cpp imports/s1_read.cpp imports/ptx_read.cpp ../third_party/ptformat/ptformat.cc imports/plug_state.cpp imports/translate.cpp imports/build.cpp imports/als_write.cpp imports/unbuild.cpp)
+target_sources(fn_core PRIVATE imports/als_read.cpp imports/daw_read.cpp imports/bitwig_read.cpp imports/rpp_read.cpp imports/cpr_read.cpp imports/logic_read.cpp imports/flp_read.cpp imports/s1_read.cpp imports/ptx_read.cpp ../third_party/ptformat/ptformat.cc imports/plug_state.cpp imports/translate.cpp imports/build.cpp imports/als_write.cpp imports/unbuild.cpp)
 target_sources(fn_core PRIVATE cmds/arrange_commands.cpp cmds/live_commands.cpp song/arrange_time.cpp arrange/sections.cpp arrange/section_name.cpp arrange/swatches.cpp arrange/track_name.cpp song/arrange_range.cpp song/carry.cpp song/range_shape.cpp arrange/range.cpp arrange/range_box.cpp arrange/marquee_draw.cpp arrange/range_stretch.cpp arrange/snap.cpp arrange/loop_hand.cpp arrange/kept_loops.cpp arrange/places.cpp song/kept_loops.cpp arrange/live_row.cpp arrange/live_screen.cpp arrange/live_signs.cpp arrange/live_paint.cpp song/links.cpp song/warp_group.cpp song/warp_how.cpp song/warp_edits.cpp song/groove.cpp song/stretch.cpp song/turn.cpp song/echo_parts.cpp devices/echo_cells.cpp devices/echo_panel.cpp devices/fx_pics_echo.cpp song/lane_carry.cpp song/auto_trim.cpp song/try_clips.cpp song/clip_hold.cpp song/edit_group.cpp song/clip_group.cpp song/blend.cpp song/rotate.cpp arrange/clip_marks.cpp arrange/clip_blend.cpp song/pieces.cpp song/repeats.cpp arrange/clip_repeats.cpp song/track_versions.cpp arrange/track_versions.cpp arrange/rename_many.cpp arrange/notes_mark.cpp arrange/turn_mark.cpp arrange/tool_aim.cpp song/smart_loop.cpp arrange/smart_loop.cpp)
 target_sources(fn_core PRIVATE arrange/clip_dials.cpp)  # Live: four dials beside Hold for the clip that plays
 target_sources(fn_core PRIVATE arrange/track_look.cpp)  # the tracks in full colour
@@ -466,22 +469,27 @@ elseif(NOT EMSCRIPTEN)
 endif()
 target_sources(fn_core PRIVATE ${FN_VIDEO} video/fit.cpp video/score.cpp video/mix_in.cpp video/scorer.cpp video/film_row.cpp video/picture.cpp video/steps.cpp video/icons.cpp)
 target_link_libraries(fn_core PUBLIC ${FN_VIDEO_LIBS})
-target_sources(fn_core PRIVATE rest/rec_computer.cpp rest/mixfind.cpp rest/mixcalc.cpp rest/mixwin.cpp rest/fair.cpp rest/hardware_notes.cpp rest/match_tone.cpp rest/limiter_scan.cpp rest/mixstore.cpp rest/autofreeze.cpp rest/detail_run.cpp rest/standby.cpp rest/seal.cpp rest/mixcheck.cpp rest/startmix.cpp rest/startmix_sums.cpp rest/references.cpp)
+target_sources(fn_core PRIVATE rest/why_silent.cpp rest/blind_fx.cpp rest/rec_computer.cpp rest/song_listen.cpp rest/foresight.cpp rest/sound_history.cpp rest/mixfind.cpp rest/mixcalc.cpp rest/mixwin.cpp rest/fair.cpp rest/hardware_notes.cpp rest/match_tone.cpp rest/limiter_scan.cpp rest/mixstore.cpp rest/autofreeze.cpp rest/detail_run.cpp rest/standby.cpp rest/seal.cpp rest/mixcheck.cpp rest/startmix.cpp rest/startmix_sums.cpp rest/references.cpp)
+target_sources(fn_core PRIVATE rest/filter_test.cpp)
 target_sources(fn_core PRIVATE rest/pitch_bar.cpp rest/inst_windows.cpp rest/casts.cpp rest/cast_windows.cpp)
 if(WIN32)
   target_link_libraries(fn_core PRIVATE ws2_32)  # OSC over UDP (ctl/osc.cpp)
 endif()  # task NGP7: the last parity commands
 target_sources(fn_core PRIVATE setup/items.cpp setup/pics.cpp setup/example.cpp setup/setup.cpp setup/stage.cpp)  # the setup of a new app, and "Set up again"
-target_sources(fn_core PRIVATE lessons/lessons.cpp lessons/guide.cpp lessons/pics.cpp lessons/hand.cpp lessons/places.cpp lessons/first_steps.cpp lessons/more_steps.cpp lessons/film_steps.cpp lessons/help_menu.cpp lessons/find.cpp)  # Tutorials and the ? menu
+target_sources(fn_core PRIVATE lessons/lessons.cpp lessons/guide.cpp lessons/pics.cpp lessons/hand.cpp lessons/places.cpp lessons/first_steps.cpp lessons/more_steps.cpp lessons/film_steps.cpp lessons/help_menu.cpp lessons/help_ways.cpp lessons/path.cpp lessons/report.cpp lessons/find.cpp)  # Tutorials and the ? menu
 target_sources(fn_core PRIVATE core/ui/text_area.cpp core/daily_run.cpp feedback/feedback.cpp feedback/window.cpp feedback/screenshot.cpp feedback/crash_window.cpp feedback/trouble.cpp share/learned.cpp share/window.cpp feedback/use.cpp crash/use_log.cpp crash/crash.cpp)  # Feedback: the window beside ?, its screenshot; crash reports
 target_sources(fn_core PRIVATE cloud/place.cpp cloud/keeper.cpp cloud/cloud.cpp cloud/window.cpp)  # songs in the user's own cloud
 target_sources(fn_core PRIVATE together/parts.cpp together/folder.cpp together/together.cpp together/sound.cpp together/outside.cpp together/have.cpp together/window.cpp)  # one song, several people
+target_sources(fn_core PRIVATE tidy/tidy.cpp tidy/window.cpp)  # Clean Up Project (docs/native-ui/tidy.md)
 target_sources(fn_core PRIVATE tips/tips.cpp tips/stage.cpp tips/demo_song.cpp tips/tips_window.cpp)  # Tips: every function on the real thing
 target_sources(fn_core PRIVATE workshop/workshop.cpp)  # task NGP5: Workshop
+target_sources(fn_core PRIVATE terminal/shell.cpp terminal/window.cpp)  # the terminal
 # app frame checks (settings, palette, start screen, updater, crash guard...); not in the browser build
 if(NOT EMSCRIPTEN)
   add_executable(fortuan_native_perform_test tests/perform_test.cpp)  # Push live performer
   target_link_libraries(fortuan_native_perform_test PRIVATE fn_core)
+  add_executable(fortuan_native_grow_test tests/grow_test.cpp)  # Grow: variations of a clip, and what Live keeps to
+  target_link_libraries(fortuan_native_grow_test PRIVATE fn_core)
   add_executable(fortuan_native_macros_test tests/macros_test.cpp)  # the effects on the Push's dials
   target_link_libraries(fortuan_native_macros_test PRIVATE fn_core)
   add_executable(fortuan_native_song_maker_test tests/song_maker_test.cpp)  # a song file to a loop for the pads
@@ -492,6 +500,8 @@ if(NOT EMSCRIPTEN)
   target_link_libraries(fortuan_native_video_frames_test PRIVATE fn_core)
   add_executable(fortuan_native_wintab_test tests/wintab_test.cpp)  # task WCN: the window tab on every window
   target_link_libraries(fortuan_native_wintab_test PRIVATE fn_core)
+  add_executable(fortuan_native_reader_test tests/reader_test.cpp)  # what a screen reader is told
+  target_link_libraries(fortuan_native_reader_test PRIVATE fn_core)
   add_executable(fortuan_native_again_test tests/again_test.cpp)  # a second press closes what the first one opened
   target_link_libraries(fortuan_native_again_test PRIVATE fn_core)
   add_executable(fortuan_native_glass_test tests/glass_test.cpp)  # full glass windows and their switches
@@ -530,6 +540,9 @@ if(NOT EMSCRIPTEN)
   target_link_libraries(fortuan_native_phone_test PRIVATE fn_core)
   add_executable(fortuan_native_devices_test tests/devices_test.cpp)
   target_link_libraries(fortuan_native_devices_test PRIVATE fn_core)
+  # the front page's numbers are the program's
+  add_executable(fortuan_native_page_numbers_test tests/page_numbers_test.cpp)
+  target_link_libraries(fortuan_native_page_numbers_test PRIVATE fn_core)
   # stage 13: plug-ins (scan list, device panel, Remote Controls, editor frame) on a fake engine
   add_executable(fortuan_native_plugins_test tests/plugins_test.cpp)
   target_link_libraries(fortuan_native_plugins_test PRIVATE fn_core)
@@ -780,6 +793,13 @@ if(NOT EMSCRIPTEN)
   add_executable(fortuan_native_namelab_test tests/name_lab_test.cpp)
   target_link_libraries(fortuan_native_namelab_test PRIVATE fn_core)
   # devices picked and grouped in the chain, the user's library, in the whole app
+  add_executable(fortuan_native_tidy_test tests/tidy_test.cpp)
+  if(FN_ENGINE)  # with it, the clean-up is rendered before and after by 421Thalamus
+    target_compile_definitions(fortuan_native_tidy_test PRIVATE FN_WITH_ENGINE=1)
+    target_link_libraries(fortuan_native_tidy_test PRIVATE fn_engine_check)
+  else()
+    target_link_libraries(fortuan_native_tidy_test PRIVATE fn_core)
+  endif()
   add_executable(fortuan_native_groups_test tests/groups_test.cpp)
   target_link_libraries(fortuan_native_groups_test PRIVATE fn_core)
   # the Browser's Files tab: folders, sounds and tracks of other songs dragged into the song, in the whole app
@@ -835,9 +855,22 @@ if(NOT EMSCRIPTEN)
   else()
     target_link_libraries(fortuan_native_room_test PRIVATE fn_core)
   endif()
+  # headphone correction: the window, the catalogue, matching by ear, what the engine is told
+  add_executable(fortuan_native_head_test tests/head_test.cpp)
+  if(FN_ENGINE)
+    target_link_libraries(fortuan_native_head_test PRIVATE fn_engine_check)
+  else()
+    target_link_libraries(fortuan_native_head_test PRIVATE fn_core)
+  endif()
   # the Browser's Splice tab, with a stand-in for Splice: sign-in, search, a sound dragged in
   add_executable(fortuan_native_splice_test tests/splice_test.cpp tests/splice_visit.cpp)
   target_link_libraries(fortuan_native_splice_test PRIVATE fn_core)
+  # signing in, with a stand-in for the sign-in server
+  add_executable(fortuan_native_account_test tests/account_test.cpp tests/splice_visit.cpp)
+  target_link_libraries(fortuan_native_account_test PRIVATE fn_core)
+  if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)  # its --server run talks to a login server on this computer
+    target_sources(fortuan_native_account_test PRIVATE platform/linux/net_linux.cpp)
+  endif()
   # similar sounds: the swap in the whole app, with 421Thalamus listening
   add_executable(fortuan_native_similar_test tests/similar_test.cpp)
   if(FN_ENGINE)
@@ -870,6 +903,8 @@ if(NOT EMSCRIPTEN)
   # task NGP3: the parity list's missing commands through the registry
   add_executable(fortuan_native_workshop_test tests/workshop_test.cpp)
   target_link_libraries(fortuan_native_workshop_test PRIVATE fn_core)
+  add_executable(fortuan_native_terminal_test tests/terminal_test.cpp)
+  target_link_libraries(fortuan_native_terminal_test PRIVATE fn_core)
   add_executable(fortuan_native_feedback_test tests/feedback_test.cpp)
   target_link_libraries(fortuan_native_feedback_test PRIVATE fn_core)
   add_executable(fortuan_native_crash_test tests/crash_test.cpp)
@@ -940,6 +975,11 @@ if(NOT EMSCRIPTEN)
     # the Sound seal: made after a save, compared after opening somewhere else
     add_executable(fortuan_native_seal_test tests/seal_test.cpp)
     target_link_libraries(fortuan_native_seal_test PRIVATE fn_engine_check)
+    # Foresight: what it says without playing, against the whole song measured the long way
+    add_executable(fortuan_native_foresight_test tests/foresight_test.cpp)
+    target_link_libraries(fortuan_native_foresight_test PRIVATE fn_engine_check)
+    add_executable(fortuan_native_sound_history_test tests/sound_history_test.cpp)
+    target_link_libraries(fortuan_native_sound_history_test PRIVATE fn_engine_check)
     if(UNIX AND NOT APPLE)
       add_executable(fortuan_native_standby_test tests/standby_test.cpp)  # recordings of plug-in tracks in the whole app
       target_link_libraries(fortuan_native_standby_test PRIVATE fn_engine_check)
@@ -1036,6 +1076,9 @@ if(NOT EMSCRIPTEN)
   target_link_libraries(fortuan_native_theme_test PRIVATE fn_core)
   # Settings > Audio in the running app, with 421Thalamus on its pretend sound card (needs FN_ENGINE)
   if(FN_ENGINE)
+    # listening: one choice for the sound card, the listening level, two filters blind, references at the engine's rate
+    add_executable(fortuan_native_hifi_test tests/hifi_test.cpp)
+    target_link_libraries(fortuan_native_hifi_test PRIVATE fn_engine_check)
     add_executable(fortuan_native_sound_test tests/sound_test.cpp)
     target_link_libraries(fortuan_native_sound_test PRIVATE fn_engine_check)
     # the sound card pulled out, the app killed while it records; the app killed while it plays and is edited
@@ -1064,6 +1107,14 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(fortuan_native_files_test PRIVATE fn_core)
   endif()
 endif()
+# the manual's pictures (docs/manual/img), taken by the app itself; built only when asked for
+if(FN_ENGINE AND NOT EMSCRIPTEN AND TARGET fn_engine_check)
+  add_executable(fortuan_native_manual_pics EXCLUDE_FROM_ALL tests/manual_pics.cpp)
+  target_link_libraries(fortuan_native_manual_pics PRIVATE fn_engine_check)
+  # a song file and its sound from a plain description (tools/demo): the listening page's music
+  add_executable(fortuan_native_make_demo EXCLUDE_FROM_ALL tests/make_demo.cpp)
+  target_link_libraries(fortuan_native_make_demo PRIVATE fn_engine_check)
+endif()
 # the toolkit test screens (widget gallery, shapes test, materials demo): only in the test programs, the headless check
 # and the browser check build, never in the app (Ilja 21 Dec 2026). An object library, so its installer always links in.
 add_library(fn_testscreens OBJECT core/ui/gallery.cpp core/ui/materials_demo.cpp core/ui/test_screens.cpp)
@@ -1077,10 +1128,12 @@ endforeach()
 enable_testing()
 if(NOT EMSCRIPTEN)
   add_test(NAME perform COMMAND fortuan_native_perform_test)
+  add_test(NAME grow COMMAND fortuan_native_grow_test)
   add_test(NAME macros COMMAND fortuan_native_macros_test)
   add_test(NAME frame COMMAND fortuan_native_frame_test --out ${CMAKE_BINARY_DIR}/frame-out)
   add_test(NAME glass COMMAND fortuan_native_glass_test --out ${CMAKE_BINARY_DIR}/glass-out)
   add_test(NAME windowtop COMMAND fortuan_native_windowtop_test --out ${CMAKE_BINARY_DIR}/windowtop-out)
+  add_test(NAME reader COMMAND fortuan_native_reader_test --out ${CMAKE_BINARY_DIR}/reader-out)
   add_test(NAME again COMMAND fortuan_native_again_test --out ${CMAKE_BINARY_DIR}/again-out)
   add_test(NAME wintab COMMAND fortuan_native_wintab_test --out ${CMAKE_BINARY_DIR}/wintab-out)
   add_test(NAME layout COMMAND fortuan_native_layout_test --out ${CMAKE_BINARY_DIR}/layout-out)
@@ -1094,6 +1147,7 @@ if(NOT EMSCRIPTEN)
   add_test(NAME namelab COMMAND fortuan_native_namelab_test --out ${CMAKE_BINARY_DIR}/namelab-out)
   add_test(NAME settings COMMAND fortuan_native_settings_test --out ${CMAKE_BINARY_DIR}/settings-out)
   add_test(NAME ctl COMMAND fortuan_native_ctl_test --out ${CMAKE_BINARY_DIR}/ctl-out)
+  add_test(NAME page_numbers COMMAND fortuan_native_page_numbers_test --repo ${CMAKE_CURRENT_SOURCE_DIR}/../..)
   add_test(NAME phone COMMAND fortuan_native_phone_test --out ${CMAKE_BINARY_DIR}/phone-out)
   add_test(NAME devices COMMAND fortuan_native_devices_test --out ${CMAKE_BINARY_DIR}/devices-out)
   add_test(NAME plugins COMMAND fortuan_native_plugins_test --out ${CMAKE_BINARY_DIR}/plugins-out)
@@ -1172,11 +1226,12 @@ if(NOT EMSCRIPTEN)
   add_test(NAME together COMMAND fortuan_native_together_test --out ${CMAKE_BINARY_DIR}/together-out)
   add_test(NAME feedback COMMAND fortuan_native_feedback_test --out ${CMAKE_BINARY_DIR}/feedback-out)
   add_test(NAME tips COMMAND fortuan_native_tips_test --out ${CMAKE_BINARY_DIR}/tips-out)
-  foreach(PART words,course,mouse,mouseEmpty,mousePiano look alone0,alone1 alone2,alone3 alone4,alone5)
+  foreach(PART words,course,mouse,mouseEmpty,mousePiano,help,rounds look alone0,alone1 alone2,alone3 alone4,alone5)
     string(REPLACE "," "-" PART_NAME ${PART})
     add_test(NAME lessons-${PART_NAME} COMMAND fortuan_native_lessons_test --only ${PART} --out ${CMAKE_BINARY_DIR}/lessons-out-${PART_NAME})
   endforeach()
   add_test(NAME workshop COMMAND fortuan_native_workshop_test --out ${CMAKE_BINARY_DIR}/workshop-out)
+  add_test(NAME terminal COMMAND fortuan_native_terminal_test --out ${CMAKE_BINARY_DIR}/terminal-out)
 endif()
 add_test(NAME headless COMMAND fortuan_native_headless --out ${CMAKE_BINARY_DIR}/headless-out --frames 120)
 if(EMSCRIPTEN)
@@ -1218,8 +1273,8 @@ elseif(APPLE)
   # show as noise inside an .app (tools/native-app/check_icon.py fails on them)
   set(_icns "${CMAKE_CURRENT_SOURCE_DIR}/res/icon/icon.icns")
   set_source_files_properties("${_icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  add_executable(fortuan_native MACOSX_BUNDLE platform/mac/main_mac.mm platform/mac/labs_mac.mm platform/gpu_selftest.cpp "${_icns}")
-  set_source_files_properties(platform/mac/main_mac.mm platform/mac/labs_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+  add_executable(fortuan_native MACOSX_BUNDLE platform/mac/main_mac.mm platform/mac/labs_mac.mm platform/mac/reader_mac.mm platform/gpu_selftest.cpp "${_icns}")
+  set_source_files_properties(platform/mac/main_mac.mm platform/mac/labs_mac.mm platform/mac/reader_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
   set_target_properties(fortuan_native PROPERTIES
     OUTPUT_NAME "${_appname}"
     MACOSX_BUNDLE_BUNDLE_NAME "${_appname}"
@@ -1242,11 +1297,11 @@ elseif(APPLE)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSE" "${CMAKE_CURRENT_SOURCE_DIR}/../../NOTICE.md" "${CMAKE_CURRENT_SOURCE_DIR}/../../ADDITIONAL-TERMS.md" "$<TARGET_BUNDLE_CONTENT_DIR:fortuan_native>/Resources/licences/"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/../../docs/licenses" "$<TARGET_BUNDLE_CONTENT_DIR:fortuan_native>/Resources/licences/")
 elseif(WIN32)
-  add_executable(fortuan_native WIN32 platform/win/main_win.cpp platform/gpu_selftest.cpp platform/win/app.rc)
+  add_executable(fortuan_native WIN32 platform/win/main_win.cpp platform/win/reader_win.cpp platform/gpu_selftest.cpp platform/win/app.rc)
   target_link_options(fortuan_native PRIVATE /MANIFEST:NO)   # app.rc embeds our own manifest
   target_link_options(fortuan_native PRIVATE "/map:$<TARGET_FILE_DIR:fortuan_native>/Fortuan Native.map")  # its functions by name, for crash reports (tools/native-app/make_symbols.py); small letters: CMake would turn /MAP into a setting that lld-link never gets
   set_target_properties(fortuan_native PROPERTIES OUTPUT_NAME "Fortuan Native")
-  target_link_libraries(fortuan_native PRIVATE fn_core shell32 comdlg32 dwmapi shcore imm32)
+  target_link_libraries(fortuan_native PRIVATE fn_core shell32 comdlg32 dwmapi shcore imm32 uiautomationcore ole32 oleaut32)
   # ICU's data file must sit next to the program (Skia's paragraph module loads it at start-up)
   add_custom_command(TARGET fortuan_native POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SKIA_LIB_DIR}/icudtl.dat" "$<TARGET_FILE_DIR:fortuan_native>/icudtl.dat")

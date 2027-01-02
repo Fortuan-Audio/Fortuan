@@ -412,7 +412,7 @@ int pluginsApart(const char* argv0, const std::string& folder) {
   const auto t0 = std::chrono::steady_clock::now();
   auto last = t0;
   auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
-  for (double back = -1; secs(t0, last) < 6 && (back < 0 || secs(t0, last) - back < 0.6);) {
+  for (double back = -1; secs(t0, last) < 6 && (back < 0 || secs(t0, last) - back < 0.6 || reports <= 10);) {   // (a busy machine hears from the meters less often: listen until there are enough)
     e->poll();
     const auto now = std::chrono::steady_clock::now();
     held = std::max(held, secs(last, now));

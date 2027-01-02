@@ -177,6 +177,7 @@ void testPlaceLinks(const std::string& out) {
   check(rowLink.place == LinkPlace::Settings && rowLink.setting == "help.heatTest", "Link parser: exact Settings row id");
   check(parsePlaceLink("fortuan://go/help/performance").place == LinkPlace::Performance, "Link parser: Performance");
   check(parsePlaceLink("fortuan://go/push").place == LinkPlace::Push, "Link parser: Push");
+  check(parsePlaceLink("fortuan://go/front").place == LinkPlace::Front, "Link parser: Front");
   check(parsePlaceLink("fortuan://go/mixer").place == LinkPlace::Mixer, "Link parser: Mixer");
   check(parsePlaceLink("fortuan://go/browser").place == LinkPlace::Browser, "Link parser: Browser");
   for (const char* url : {"fortuan://go/", "https://go/mixer", "fortuan://go:1/mixer", "fortuan://go@elsewhere/mixer",
@@ -1607,18 +1608,28 @@ void testTemplates(const std::string& out) {
     }
     {  // Settings > Export: presets of your own
       auto& p = r.fr().prefs;
+      const std::pair<const char*, Json> choices[] = {
+          {"export.returns", "both"}, {"export.stems", true}, {"export.stemsByGroup", true},
+          {"export.midi", true}, {"export.flac", "fast"}};
       p.set("export.preset", Json("cd"));
       check(p.text("export.bitDepth") == "16", "A preset sets the rows");
       p.set("export.bitDepth", Json("24"));
       check(p.text("export.preset") == "custom", "Changing a row by hand: your own choices");
       p.set("export.format", Json("flac"));
       p.set("export.tail", Json("4"));
+      for (const auto& [id, value] : choices) p.set(id, value);
       files::saveExportPreset(p, "For the band");
       check(p.text("export.preset") == "own:For the band", "Saved under a name, and picked");
       p.set("export.preset", Json("club"));
       check(p.text("export.format") == "wav", "Another preset");
+      for (const auto& [id, value] : choices) {
+        check(p.get(id).dump() == value.dump(), std::string("Club keeps the current value of ") + id);
+        p.reset(id);
+      }
       p.set("export.preset", Json("own:For the band"));
       check(p.text("export.format") == "flac" && p.text("export.tail") == "4" && p.text("export.preset") == "own:For the band", "Your own preset comes back");
+      for (const auto& [id, value] : choices)
+        check(p.get(id).dump() == value.dump(), std::string("Your own preset restores ") + id);
       openSettings(r.win(), p, [](const std::string&) {}, "export");
       r.settle(0.1);
       r.shot("settings-Export-own");
@@ -1628,6 +1639,20 @@ void testTemplates(const std::string& out) {
       r.shot("export-window");
       r.closeAll();
       check(files::deleteExportPreset(p) && !files::deleteExportPreset(p) && p.text("export.preset") == "custom", "Deleted again; the built-in ones stay");
+
+      for (const auto& [id, value] : choices) p.set(id, value);
+      Json older = Json::object();
+      older.set("export.tail", "8");
+      Json presets = p.get("export.own");
+      presets.set("Older preset", older);
+      p.set("export.own", presets);
+      p.set("export.preset", "own:Older preset");
+      check(p.text("export.tail") == "8", "An older preset restores the choice it saved");
+      for (const auto& [id, value] : choices) {
+        check(p.get(id).dump() == value.dump(), std::string("An older preset keeps the current value of ") + id);
+        p.reset(id);
+      }
+      check(files::deleteExportPreset(p), "Delete the older test preset");
       for (const char* id : {"export.format", "export.bitDepth", "export.tail"}) p.reset(id);
     }
     {  // a clip whose sound is gone, and the file that brings it back
@@ -1969,6 +1994,38 @@ void testHowItWorks(const std::string& out) {
       check(r.findAny("Words on transport bar") != nullptr, "What is new: Show me opens the Settings page of the change");
   }
   r.closeAll();
+  {  // as tall as its lines, its foot dragged, the column names in view while the list scrolls (Ilja, 2 Jan 2027)
+    r.fr().cmds.run("help.whatsNew");
+    r.settle(0.4);
+    r.click(r.findAny("All changes \xE2\x80\xBA"));
+    r.settle(0.4);
+    View* w = r.findAny("updates");
+    const float tall = w->winRect().height();
+    check(tall > 590 * r.win().zoom() && tall <= 761 * r.win().zoom(), "What is new: a long list opens taller (" + std::to_string((int)tall) + ")");
+    auto at = [&](PointerEvent::Kind k, float x, float y) { r.app->pointer({k, x * r.win().zoom(), y * r.win().zoom(), 0, 1, 0}); };
+    const SkRect b = w->winRect();
+    at(PointerEvent::Move, b.centerX(), b.bottom() - 5);
+    at(PointerEvent::Down, b.centerX(), b.bottom() - 5);
+    at(PointerEvent::Move, b.centerX(), b.bottom() - 205);
+    at(PointerEvent::Up, b.centerX(), b.bottom() - 205);
+    r.settle(0.4);
+    check(std::abs(w->winRect().height() - (tall - 200)) < 3 && std::abs(w->winRect().top() - b.top()) < 2,
+          "What is new: its bottom edge is dragged, the top stays (" + std::to_string((int)w->winRect().height()) + ")");
+    check(r.fr().prefs.number("updates.windowHeight") > 300, "What is new: the height is kept");
+    ui::ScrollView* list = nullptr;
+    std::function<void(View*)> find = [&](View* v) {
+      if (v->hidden()) return;
+      if (!list && v->describe() == "scroll") list = static_cast<ui::ScrollView*>(v);
+      for (auto& k : v->children()) find(k.get());
+    };
+    find(w);
+    if (list) list->scrollTo(200);
+    r.settle(0.4);
+    check(list && list->offset() > 100, "What is new: the shorter window scrolls its list");
+    r.shot("what-is-new-scrolled");
+    r.closeAll();
+    r.fr().prefs.set("updates.windowHeight", Json(0));
+  }
   r.fr().shutdown();
 }
 
@@ -2207,7 +2264,7 @@ void testWindows(const std::string& out) {
     std::vector<std::string> ids;
     for (const char* t : {"Parts of a channel", "Parts of Master"})
       if (auto* m = static_cast<ui::ChannelMap*>(r.findAny(t))) for (auto& q : m->parts()) if (q.id != "pic.on") ids.push_back(q.id);  // (pic.on = mixer.picture, which has its tiles)
-    for (const char* q : {"mixer.meterBallistics", "mixer.peakHold", "mixer.levelWells", "mixer.pinMaster", "mixer.clipFlash", "mixer.groupBand", "mixer.names", "mixer.tileLook", "mixer.picture", "mixer.stereoPicture", "mixer.like", "mixer.fader", "mixer.panControl", "mixer.panGhost", "mixer.levelShows", "mixer.levelColour", "mixer.scaleNumbers", "mixer.sendMode",
+    for (const char* q : {"mixer.meterBallistics", "mixer.peakHold", "mixer.calmMeters", "mixer.levelWells", "mixer.pinMaster", "mixer.clipFlash", "mixer.groupBand", "mixer.names", "mixer.tileLook", "mixer.picture", "mixer.stereoPicture", "mixer.like", "mixer.fader", "mixer.panControl", "mixer.panGhost", "mixer.levelShows", "mixer.levelColour", "mixer.scaleNumbers", "mixer.sendMode",
                           "mixer.sendsOnOpen", "mixer.stripPx", "mixer.compact", "mixer.masterPx", "mixer.faderPx", "mixer.buttonColours"}) ids.push_back(q);
     for (auto& t : settingsSchema())
       if (t.id == "mixer") for (auto& q : t.rows) if (q.kind != SettingRow::Header) check(std::count(ids.begin(), ids.end(), q.id) == 1, "Mixer page: shows " + q.id);
@@ -2600,7 +2657,7 @@ void testPages(const std::string& out) {
         if (row.id == "export.flac" || row.id == "export.mp3" || row.id == "export.stemsByGroup" || row.id == "export.returns") continue;
         if (t.id == "project" && row.kind == SettingRow::Action) continue;  // the Save and Open columns hold these (checked above)
         bool has = false;
-        for (auto& d : said) has |= d == row.label || d.rfind(row.label + ": ", 0) == 0 || (row.id == "look.theme" && d.rfind("Theme: ", 0) == 0);
+        for (auto& d : said) has |= (row.id == "audio.use" && d == "Best sound") || d == row.label || d.rfind(row.label + ": ", 0) == 0 || (row.id == "look.theme" && d.rfind("Theme: ", 0) == 0);
         if (!has) { ++missing; std::printf("     no place on its page: %s\n", row.id.c_str()); }
       }
     r.closeAll();

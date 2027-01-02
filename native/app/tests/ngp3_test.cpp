@@ -126,12 +126,12 @@ int main(int argc, char** argv) {
   check(!A->songOverview()->isOpen(), "and closes");
   for (int i = 0; i < 3; ++i) { R.run("transport.tapTempo"); std::this_thread::sleep_for(std::chrono::milliseconds(500)); }
   check(std::fabs(S->bpm - 120) < 8, "Tap tempo: taps half a second apart set about 120 BPM (" + std::to_string(S->bpm) + ")");
-  // metronome: the setting and the click line for the engine
+  // metronome: the setting and the clicks for the engine
   R.run("transport.metronome");
   check(P.flag("midi.metronome"), "Metronome on (setting)");
-  std::string cl = cmds::clickLine(8, 0.5);
-  check(cl.find("\"at\":\"0:2,1:1,2:1,3:1,4:2,5:1,6:1,7:1\"") != std::string::npos && cl.find("\"hi\":\"") != std::string::npos,
-        "the click line: accent on each bar, base64 sounds");
+  const song::Engine::Clicks cl = cmds::clicksOf(8, 0.5);
+  check(cl.at.size() == 8 && cl.at[4] == 4 && cl.level[0] == 2 && cl.level[1] == 1 && cl.level[4] == 2 && !cl.sound[0].empty() && !cl.sound[1].empty(),
+        "the clicks: accent on each bar, with their sounds");
   R.run("transport.metronome");
   // count-in (task NGP6): on, two bars: a play from stopped gets the head start; off again: none
   A->stop();

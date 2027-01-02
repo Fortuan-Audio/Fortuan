@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 
+#include "ai/generate.h"
 #include "core/text.h"
 #include "core/ui/view.h"
 #include "core/ui/widgets.h"
@@ -305,6 +306,16 @@ int main(int argc, char** argv) {
   for (int r = 0; r < 4; ++r) for (int p : {57, 60, 64, 69, 72, 62, 65, 67}) notes.push_back({p, p == 57 || p == 69 ? 2.0 : 0.5});
   SongInfo song = songKeyFromNotes(notes, 120);
   check(song.keyRoot == 9 && song.keyMode == 1, "song key from notes: " + keyName(song.keyRoot, song.keyMode));
+  {  // one guess for all: a long held note no longer outweighs the tune here and not in the assistant's tools
+    std::vector<std::pair<int, double>> held;
+    std::vector<ai::GNote> same;
+    for (int p : {60, 62, 64, 65, 67, 69, 71, 72, 64, 67, 60, 60}) held.push_back({p, 1.0});
+    held.push_back({66, 64.0});
+    for (auto& [p, l] : held) same.push_back({0, l, p, .8});
+    const SongInfo h = songKeyFromNotes(held, 120);
+    const ai::MusicKey m = ai::matchKey(same);
+    check(h.keyRoot == m.root && h.keyMode == (m.minor ? 1 : 0), "samples and assistant hear one key under a held note: " + keyName(h.keyRoot, h.keyMode) + " / " + m.name());
+  }
   Fit f1 = fits(S("beat one").a, song), f3 = fits(S("beat three").a, song), f2 = fits(S("beat two").a, song), f4 = fits(S("beat four 128bpm").a, song);
   check(f1.ok && f1.tempo == 1 && isNear(f1.rate, 1, 0.01), "120 fits 120 (" + f1.why + ")");
   check(f3.tempo == 1 && isNear(f3.rate, 120 / S("beat three").a.bpm, 1e-9), "122 within 3 % fits, rate " + std::to_string(f3.rate));
@@ -551,6 +562,45 @@ int main(int argc, char** argv) {
     r.png(out + "/where-it-clipped-empty.png");
   }
 
+  // ---- two shown samples with one name say their folder; the same sound kept twice is marked
+  {
+    const std::string root = out + "/twins";
+    for (const char* d : {"/Kit A/Drums", "/Kit B/Drums", "/Old"}) fs::create_directories(root + d);
+    writeWav(root + "/Kit A/Drums/Kick 01.wav", kick, kick, SR);
+    writeWav(root + "/Kit B/Drums/Kick 01.wav", kick, kick, SR);
+    const std::vector<float> other = noise(0.5, 7);
+    writeWav(root + "/Old/Kick 01.wav", other, other, SR);
+    writeWav(root + "/Old/Kick 02.wav", other, other, SR);
+    Library two;
+    two.addFolder(root);
+    two.startIdle([] { return false; });
+    for (int i = 0; i < 400 && two.todo() > 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    const std::vector<Sample> all = two.all();
+    std::vector<const Sample*> list;
+    for (const Sample& s : all) list.push_back(&s);
+    const auto t = smp::twins(list);
+    int same = 0, named = 0, alone = 0;
+    for (size_t i = 0; i < t.size(); ++i) {
+      if (t[i].same) { ++same; check(t[i].where == "Kit A/Drums" || t[i].where == "Kit B/Drums", "the same sound: its folder, far enough to tell them apart (" + t[i].where + ")"); }
+      if (!t[i].same && !t[i].where.empty()) { ++named; check(t[i].where == "Old", "another sound with that name: its folder only (" + t[i].where + ")"); }
+      if (t[i].where.empty()) ++alone;
+    }
+    check(all.size() == 4 && same == 2 && named == 1 && alone == 1, "two copies marked, one namesake, one alone");
+    for (int w : {1280, 330}) {
+      Rig r(w, 420);
+      FakeSampleHost h;
+      h.s = song;
+      auto* b = r.root->add<dev::BrowserDrawer>();
+      b->height(380);
+      b->setSamplesView(std::make_unique<SampleBrowser>(two, h, true));
+      b->showSamples();
+      r.settle();
+      auto* sb = static_cast<SampleBrowser*>(findDesc(r.root, "samples"));
+      sb->setQuery("kick");
+      r.settle();
+      r.png(out + "/twins-" + std::to_string(w) + ".png");
+    }
+  }
   std::printf("%d checks, %d failed, %.1f s\n", gChecks, gFails, secsSince(t0));
   return gFails ? 1 : 0;
 }

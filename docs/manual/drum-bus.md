@@ -1,5 +1,7 @@
 # Strip (before: Drum Bus): a plain-language guide
 
+![Strip in Fortuan](img/drum-bus.webp)
+
 Strip is a whole chain in one device. **Chain** says which: **Drums**, **Vocal** or **Master**. Drums is the Drum Bus you know, with the same sound, and songs made with it open as they were. The rest of this page after the two new chains is about Drums.
 
 ## Vocal

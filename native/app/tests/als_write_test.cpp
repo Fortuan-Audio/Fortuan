@@ -453,7 +453,9 @@ void aSong(const fs::path& out) {
     fs::copy_file(s.wavPath(b), to, fs::copy_options::skip_existing, ec);
     return to.string();
   };
+  s.setSongKey("prKey", fm::json::read(R"({"root":4,"scale":"dorian"})", v, err) ? v : Value());
   const Unbuilt u = unbuild(s, how);
+  check(u.project.keyRoot == 4 && u.project.keyScale == "dorian", "the song's chosen key goes along");
   std::vector<std::string> names;
   for (auto& t : u.project.tracks) names.push_back(t.name);
   check(names == std::vector<std::string>{"Drums", "Kick", "Kick notes", "Bare", "Take", "Vox", "Vox dry", "Hall"}, "a track with devices goes as two");
@@ -473,8 +475,20 @@ void aSong(const fs::path& out) {
   rules(file);
   std::string own;
   check(abletonXml(file, own, err) && asWeWroteIt(own), "a set nobody touched is known");
+  check(own.find("<RootNote Value=\"4\" />") != std::string::npos && own.find("<Name Value=\"Dorian\" />") != std::string::npos, "the set says E Dorian, not C Major");
   own += " ";
   check(!asWeWroteIt(own), "a set that was saved since is not ours any more");
+  {  // the key comes back with the set, and a set nobody gave a key brings none
+    Project back, plain;
+    std::string e2;
+    Built made;
+    check(readAbleton(file, back, e2) && back.keyRoot == 4 && back.keyScale == "dorian", "the set's key is read: " + back.keyScale + " " + e2);
+    check(build(back, made, e2) && made.song.get("prKey").get("root").num() == 4 && made.song.get("prKey").get("scale").str() == "dorian", "and is the key of the song made from it");
+    Project none = u.project;
+    none.keyRoot = -1;
+    const std::string other = (home / "No key.als").string();
+    check(writeAbleton(none, other, e2) && readAbleton(other, plain, e2) && plain.keyRoot < 0, "a set nobody gave a key brings none " + e2);
+  }
   fs::rename(home, out / "Moved folder", ec);
   if (ec) { fs::remove_all(out / "Moved folder", ec); fs::rename(home, out / "Moved folder", ec); }
   Report rep;

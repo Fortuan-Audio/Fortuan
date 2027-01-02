@@ -1,9 +1,11 @@
 # Cicadas: a plain-language guide
 
+![Cicadas in Fortuan](img/cicadas.webp)
+
 A swarm of up to 48 cicadas that sings along with your song. Add it to an empty track: while the song plays it sings by itself, on the song's chords and beat. No notes needed.
 
 ## Swarm
-- **Song**: six kinds of cicada song. **Hum** is one long tone, **Pharaoh** swells and sinks at the end, **Ticks and buzz** counts and then lets go, **Evening** falls like a slow laugh, **Siren** climbs, **Rattle** is dry.
+- **Song**: six kinds of cicada song. **Hum** is one long tone, **Pharaoh** swells and sinks at the end, **Ticks and buzz** counts and then lets go (a new one starts with it), **Evening** falls like a slow laugh, **Siren** climbs, **Rattle** is dry.
 - **Together**: at 100 every call starts on the beat. Lower, each insect sings when it likes.
 - **A call every**: how often the call comes back, from a beat to 8 bars.
 - **Turns**: all together, call and response between left and right, an arpeggio of the chord, one by one, or a sweep across the stereo field.

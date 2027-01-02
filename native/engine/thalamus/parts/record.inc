@@ -4,11 +4,11 @@
 // 421Thalamus (libthalamus), part of thalamus/engine.cpp: included there in order, not compiled alone (task NUI1).
 // ---- task NB, recording (alengine 0.12) ----------------------------------------------------------------
 static int64_t steadyNs() { return (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-static void recPushEv(int kind, uint64_t at, double beat, uint64_t early = ~0ull) {   // the input's thread (or the command thread once the input has stopped)
+static bool recPushEv(int kind, uint64_t at, double beat, uint64_t early = ~0ull) {   // the input's thread (or the command thread once the input has stopped)
     const uint64_t w = E.evW.load(std::memory_order_relaxed);
-    if (w - E.evR.load(std::memory_order_acquire) >= 64) return;
+    if (w - E.evR.load(std::memory_order_acquire) >= 64) return false;
     E.recEv[w % 64].kind = kind; E.recEv[w % 64].at = at; E.recEv[w % 64].beat = beat; E.recEv[w % 64].early = early;
-    E.evW.store(w + 1, std::memory_order_release);
+    E.evW.store(w + 1, std::memory_order_release); return true;
 }
 // the input's thread: a meter, and while armed and playing every frame into the ring
 // task CXR (alengine 1.57): the monitoring input at the output's rate when the two differ. Input's thread only; no allocation.
@@ -85,7 +85,7 @@ struct HearRing {
 // how long ago the input's samples were played, in its frames
 static al::link::NetIn NETIN;                                       // sound from the network as an input (mix/np_link_audio.h)
 static double inLate() { return NETIN.on() ? NETIN.lateFrames() : (double)E.input.latencyFrames; }
-static void inStop() { NETIN.stop(); E.input.stop(); }
+static void inStop() { HG.physicalInput.store(false, std::memory_order_release); NETIN.stop(); E.input.stop(); }
 static void onInput(void*, const float* const* in, int ch, int frames) {
     AL_RT_SCOPE;
     const int64_t nowNs = steadyNs();
@@ -141,25 +141,33 @@ static void onInput(void*, const float* const* in, int ch, int frames) {
     // alengine 0.15: a take starts only once the device has taken the play's seek (seekReq consumed, outPub fresh); a
     // stale outPub from an earlier play (stopped by an export or a reload, not by the callback) placed takes 30 beats late
     const bool want = E.recArmed.load() && std::fabs(E.input.rate - gRecRate.load(std::memory_order_relaxed)) < 0.5 && E.playing.load() && E.source.load() == 4 && pub >= 0 && E.seekReq.load() < 0 && !exporting() && E.inCap > 0 && (!NETIN.on() || NETIN.ready());
-    if (!want) { if (E.recOn.load()) { recPushEv(2, E.inW.load(std::memory_order_relaxed), 0); E.recOn = false; } return; }
+    if (!want) { if (E.recOn.load() && recPushEv(2, E.inW.load(std::memory_order_relaxed), 0)) E.recOn = false; return; }
+    uint64_t w = E.inW.load(std::memory_order_relaxed); const uint64_t r = E.inR.load(std::memory_order_acquire), over = E.inOverruns.load(std::memory_order_relaxed);
+    // What is lost (the writer fell 4 s behind, the input was silent for longer than the ring holds) ends the take, and what comes
+    // after it is a take of its own at its own beat: put behind what was lost, all of it would play too early
+    const bool lost = over != E.recOver0.load(std::memory_order_relaxed);
+    if (w - r + (uint64_t)frames > E.inCap || (lost && w - r > E.inCap / 2)) {
+        if (!lost) E.recDisk++;
+        if (E.recOn.load() && recPushEv(2, w, 0)) E.recOn = false;
+        E.inOverruns += (uint64_t)frames; return;
+    }
+    if (E.recOn.load()) {   // alengine 0.16: the input stopped calling for a while (more than 4 buffers): silence for the gap, so what follows stays in place
+        const double gap = lastNs > 0 ? (double)(nowNs - lastNs) * 1e-9 * E.input.rate - frames : 0;
+        if (gap > 4.0 * frames) {
+            const uint64_t g = (uint64_t)std::min(gap, 1e12); const int C0 = E.inCh;
+            if (g <= E.inCap / 2 && w - r + g + (uint64_t)frames <= E.inCap) { for (uint64_t i = 0; i < g; i++) { float* d = E.inRing.data() + ((w + i) % E.inCap) * (size_t)C0; for (int c = 0; c < C0; c++) d[c] = 0.f; } w += g; E.inGapFill += (int64_t)g; }
+            else if (recPushEv(2, w, 0)) E.recOn = false;
+        }
+    }
     if (!E.recOn.load()) {
         // the graph frame the device takes now, less the way out (output latency) and the way in (input latency, this
         // buffer included): the frame that was heard when this buffer's first sample came in; less the lead: the beat
         const double nowFrame = (double)pub + (double)(steadyNs() - E.outPubNs.load()) * 1e-9 * E.rate.load();
         const double f0 = nowFrame - E.outLat.load() - inLate() * (E.input.rate > 0 ? E.rate.load() / E.input.rate : 1.0) - gRecOffMs.load() * 1e-3 * E.rate.load() - E.graphLead.load();
-        recPushEv(1, E.inW.load(std::memory_order_relaxed), f0 / E.outFpb.load(), early);
+        if (!recPushEv(1, w, f0 / E.outFpb.load(), early)) { E.inOverruns += (uint64_t)frames; return; }
         E.recOn = true;
     }
-    uint64_t w = E.inW.load(std::memory_order_relaxed); const uint64_t r = E.inR.load(std::memory_order_acquire);
-    if (w - r + (uint64_t)frames > E.inCap) { if (E.inOverruns.load(std::memory_order_relaxed) == E.recOver0.load(std::memory_order_relaxed)) E.recDisk++; E.inOverruns += (uint64_t)frames; return; }   // the writer fell 4 s behind
-    E.recOver0.store(E.inOverruns.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    {   // alengine 0.16: the input stopped calling for a while (more than 4 buffers): silence for the gap, so what follows stays in place
-        const double gap = lastNs > 0 ? (double)(nowNs - lastNs) * 1e-9 * E.input.rate - frames : 0;
-        if (gap > 4.0 * frames && E.recOn.load(std::memory_order_relaxed)) {
-            const uint64_t g = (uint64_t)std::min(gap, (double)(E.inCap / 2)); const int C0 = E.inCh;
-            if (w - r + g + (uint64_t)frames <= E.inCap) { for (uint64_t i = 0; i < g; i++) { float* d = E.inRing.data() + ((w + i) % E.inCap) * (size_t)C0; for (int c = 0; c < C0; c++) d[c] = 0.f; } w += g; E.inGapFill += (int64_t)g; }
-        }
-    }
+    E.recOver0.store(over, std::memory_order_relaxed);
     const int C = E.inCh;
     for (int i = 0; i < frames; i++) { float* d = E.inRing.data() + ((w + (uint64_t)i) % E.inCap) * (size_t)C; for (int c = 0; c < C; c++) d[c] = c < ch ? in[c][i] : 0.f; }
     E.inW.store(w + (uint64_t)frames, std::memory_order_release);
@@ -189,6 +197,7 @@ static void recEarlyWrite(RecFile& f, uint64_t end) {
 // {"cmd":"record","now":true} (alengine 1.80): what is recorded so far is on the disk, as valid files, and the answer lists it as the
 // end of the recording would. The writer does it between two pieces, so the files are never read half written.
 static std::atomic<int> gRecAsk{0}, gRecTold{0}; static std::string gRecNow;   // gRecNow: under E.recM
+static std::atomic<int> gRecSlowMs{0};
 static void recWriter() {
     RecSync sync;
     std::vector<RecFile> open; std::vector<float> st; bool firstTake = true; uint64_t dropBase = E.stream.overloads.load();
@@ -219,6 +228,7 @@ static void recWriter() {
     };
     for (;;) {
         const bool running = E.recRun.load();
+        if (const int ms = gRecSlowMs.exchange(0)) std::this_thread::sleep_for(std::chrono::milliseconds(ms));   // tests only: a disk that hangs
         const uint64_t w = E.inW.load(std::memory_order_acquire);
         uint64_t r = E.inR.load(std::memory_order_relaxed);
         for (;;) {
@@ -321,10 +331,13 @@ static std::string inputCmd(const Msg& m) {
     std::string err;
     gRetroIn = false;
     { std::lock_guard<std::mutex> l(gEar.m); if (!gEarWant || gEarUid != m.str("uid") || gInUid != gEarUid) gEar.cut(); }
+    HG.physicalInput.store(false, std::memory_order_release);
     NETIN.stop();
     if (net) { E.input.stop(); if (!netStart(err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); } }
     else if (inAsk(), !E.input.start(dev, onInput, nullptr, err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); }
     gInUid = m.str("uid");
+    HG.inputGen.fetch_add(1, std::memory_order_release);
+    HG.physicalInput.store(!net && !comp, std::memory_order_release);
     if (gEarWant && gInUid == gEarUid) { std::lock_guard<std::mutex> l(gEar.m); if (const uint64_t c = gEar.channels()) gEar.on = gEar.set(gEar.sec, E.input.rate, c); }   // the sound from before Record goes on
     if (retroInput() && gInUid == gRetroUid) gRetroIn = NPR.set(NPR.sec(), E.input.rate);   // the sound buffer goes on, at this input's rate
     E.inOn = true; E.monCh = std::min(E.input.channels, (int)Eng::MONS);   // alengine 0.17: monitoring reads these
@@ -440,7 +453,7 @@ static std::string outboardCmd(const Msg& m, const std::string& re) {
 }
 // room correction (np_room.h says what the lines mean)
 static std::atomic<bool> gRoomQuit{false};
-static void latencyFresh() { const DeviceInfo d = outInfo(); E.outLat = (double)d.way() + NPK.leadFrames() + NPQ.leadFrames(); }
+static void latencyFresh() { const DeviceInfo d = outInfo(); E.outLat = (double)d.way() + NPK.leadFrames() + eqLead(); }
 static double dbOf(double v) { return std::round(200 * std::log10(std::max(1e-6, v))) / 10; }
 static std::string roomList(const std::vector<double>& v, size_t from = 0) { std::string t = "["; for (size_t i = from; i < v.size(); i++) t += (i > from ? "," : "") + jnum(std::round(v[i] * 100) / 100); return t + "]"; }
 static void roomFree() { NPW.listens = false; if (gRoomThread.joinable()) gRoomThread.join(); }   // whoever measures next has the thread
@@ -718,6 +731,29 @@ static std::string lineCmd(const Msg& m, bool each) {
     return "\"ok\":true,\"seconds\":" + jnum(((double)was.size() + 1) * al::follow::kSlot + .3);
 }
 static std::string cardLineCmd(const Msg& m) { return lineCmd(m, false); }
+// {"cmd":"headeq","bands":"[[type,hz,dB,q],...]","pre":-24..0[,"cross":0..0.45]}: headphone correction, both ears alike, and crossfeed (RoomCross); none of them = none
+static std::string headEqCmd(const Msg& m) {
+    JValue a; std::string err; al::np::RoomSet set; al::np::RoomSet::Side s;
+    if (!parseJson(m.has("bands") ? m.str("bands") : "[]", a, err) || a.t != JValue::Array || a.a.size() > (size_t)al::np::RoomEq::MOST) return "\"ok\":false,\"error\":\"bands: up to 32 of [type, hz, dB, q]\"";
+    for (const JValue& b : a.a) {
+        if (b.t != JValue::Array || b.a.size() != 4) return "\"ok\":false,\"error\":\"bands: up to 32 of [type, hz, dB, q]\"";
+        const double t = b.a[0].num(-1), hz = b.a[1].num(0), db = b.a[2].num(99), q = b.a[3].num(0);
+        if (!(t >= 0 && t <= 2) || !(hz >= 10 && hz <= 24000) || !(db >= -24 && db <= 24) || !(q >= 0.1 && q <= 20)) return "\"ok\":false,\"error\":\"a band out of range\"";
+        s.bells.push_back({hz, db, q, (int)t});
+    }
+    const double pre = m.num("pre", 0); if (!(pre >= -24 && pre <= 0)) return "\"ok\":false,\"error\":\"pre is -24 to 0 dB\"";
+    const double cross = m.num("cross", 0); if (!(cross >= 0 && cross <= 0.45)) return "\"ok\":false,\"error\":\"cross is 0 to 0.45\"";
+    if (!s.bells.empty() || pre < 0) set.side.push_back(s), set.trimDb = pre;
+    set.cross = cross;
+    NPH.set(set, E.rate.load()); latencyFresh();
+    return "\"ok\":true,\"bands\":" + std::to_string(s.bells.size());
+}
+static std::string headToneCmd(const Msg& m) {   // np_head.h
+    if (!m.flag("on")) { NPHT.stop(); return "\"ok\":true,\"on\":false"; }
+    if (NPW.working.load()) return "\"ok\":false,\"error\":\"it is measuring\"";
+    NPHT.start(E.rate.load(), (int)m.num("band", 0), m.num("gain", 0), m.num("db", -32));
+    return std::string("\"ok\":true,\"on\":") + tf(NPHT.on());
+}
 static std::string roomEqCmd(const Msg& m) {   // np_room.h; no sides = no correction
     JValue a; std::string err; al::np::RoomSet set; set.trimDb = m.num("trim", 0); set.guardHz = m.num("guard", 0);
     if (!parseJson(m.has("sides") ? m.str("sides") : "[]", a, err) || a.t != JValue::Array || a.a.size() > (size_t)al::np::RoomEq::CHANNELS) return "\"ok\":false,\"error\":\"sides: up to 8 of {bells, gain, late, phase}\"";
@@ -728,7 +764,7 @@ static std::string roomEqCmd(const Msg& m) {   // np_room.h; no sides = no corre
         if (const JValue* q = x.get("late")) s.lateMs = q->num(0);
         if (!(s.gainDb >= -24 && s.gainDb <= 0) || !(s.lateMs >= 0 && s.lateMs <= al::np::RoomEq::kLatest)) return "\"ok\":false,\"error\":\"gain is -24 to 0 dB, late 0 to 100 ms\"";
         if (const JValue* q = x.get("bells")) for (auto& b : q->a) {
-            if (b.t != JValue::Array || b.a.size() != 3 || s.bells.size() >= (size_t)al::np::RoomEq::MOST) return "\"ok\":false,\"error\":\"bells: up to 24 of [hz, dB, q]\"";
+            if (b.t != JValue::Array || b.a.size() != 3 || s.bells.size() >= (size_t)al::room::kMostBells) return "\"ok\":false,\"error\":\"bells: up to 24 of [hz, dB, q]\"";
             const al::room::Bell v{b.a[0].num(0), b.a[1].num(0), b.a[2].num(0)};
             if (!(v.hz >= 10 && v.hz <= 22000) || !(std::fabs(v.db) <= 24) || !(v.q >= .1 && v.q <= 30)) return "\"ok\":false,\"error\":\"hz is 10 to 22000, dB -24 to 24, q 0.1 to 30\"";
             s.bells.push_back(v);
@@ -737,7 +773,7 @@ static std::string roomEqCmd(const Msg& m) {   // np_room.h; no sides = no corre
         set.side.push_back(std::move(s));
     }
     NPQ.set(set, E.rate.load()); latencyFresh();
-    return "\"ok\":true,\"sides\":" + std::to_string(set.side.size()) + ",\"laterMs\":" + jnum(E.rate.load() > 0 ? std::round(NPQ.leadFrames() / E.rate.load() * 1e4) / 10 : 0);
+    return "\"ok\":true,\"sides\":" + std::to_string(set.side.size()) + ",\"laterMs\":" + jnum(E.rate.load() > 0 ? std::round(eqLead() / E.rate.load() * 1e4) / 10 : 0);
 }
 // alengine 0.17 (task NB, input monitoring): {"cmd":"monitor","tracks":"[{\"id\":\"t3\",\"ch\":[0,1],\"mode\":\"in\"|\"auto\",
 // \"armed\":true}]","uid":"..."} the tracks that listen to the input (opened if needed, like record's); an empty list

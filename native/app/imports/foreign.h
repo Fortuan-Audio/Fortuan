@@ -125,11 +125,20 @@ struct FSig { double b = 0; int n = 4, d = 4; };
 struct FMarker { double b = 0; std::string name; uint32_t color = 0; };
 struct FScene { std::string name; double bpm = 0; uint32_t color = 0; };
 
+// A song's scale and Live's name for it (Save for Live writes it, a Live set is read back with it).
+struct ScaleName { const char *song, *live; };
+inline constexpr ScaleName kLiveScales[] = {
+    {"major", "Major"}, {"minor", "Minor"}, {"dorian", "Dorian"}, {"phrygian", "Phrygian"}, {"lydian", "Lydian"},
+    {"mixolydian", "Mixolydian"}, {"locrian", "Locrian"}, {"harmonic minor", "Harmonic Minor"}, {"melodic minor", "Melodic Minor"},
+    {"major pentatonic", "Major Pentatonic"}, {"minor pentatonic", "Minor Pentatonic"}, {"blues", "Minor Blues"}};
+
 struct Project {
   std::string app;           // "Ableton Live 12.2.7"
   std::string name, file, folder;
   double bpm = 120;
   int sigN = 4, sigD = 4;
+  int keyRoot = -1;          // the song's chosen key, 0 = C; -1 = none (Live sets carry it both ways)
+  std::string keyScale;      // its scale as a song writes it: "minor", "dorian"
   bool tempoRamp0 = true;    // a straight line from the start to the first change
   std::vector<FTempo> tempo; // changes after the start
   std::vector<FSig> sigs;

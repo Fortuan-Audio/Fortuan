@@ -6,6 +6,9 @@
 #include "lessons/lessons.h"
 
 #include "lessons/guide.h"
+#include "lessons/help_ways.h"
+#include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/runner.h"
 #include "video/scorer.h"
 
@@ -109,10 +112,18 @@ void Runner::leaveStep() {
 void Runner::stepIn() {
   leaveAct();
   ok = was = false;
+  lost = LostNone;
+  if (aloneLater) { aloneLater = false; alone = true; }
   if (!S()) return;
   const Work* w = work();
   note.erase("aim");
+  if (alone) beforeAlone(*this);
   s0 = snap();
+  fade = std::min(2, timesDone(*this, step().check));
+  since = now();
+  asked = byHand = false;
+  touched = since;
+  seen = way >= 0 ? 1u << way : 0;
   if (w && w->enter) w->enter(*this);
   if (w && std::find(entered.begin(), entered.end(), w) == entered.end()) entered.push_back(w);
   const StepDef& st = step();
@@ -144,7 +155,10 @@ void Runner::pass() {
     if (auto* n = clipOf(b)) s0.clip = n->id;
   goOn(t);
   while (!pk.empty() && pk.front().first < t - 3) pk.pop_front();
-  if (!ok && !hand.on && check(step().check)) { ok = true; turn = stay = false; did.insert(i); okAt = t; }
+  if (!ok && !hand.on && check(step().check)) {
+    ok = true; turn = stay = false; did.insert(i); okAt = t;
+    if (!byHand) { noteDone(*this, step().check); noteRight(*this); }  // their own doing: less help next time
+  }
   // on to the next action, once its tick was seen. Not in the middle of a drag, nor over an open menu
   if (ok && goesOn && !stay && !hand.on && t - okAt >= (was ? .4 : step().rest) && !app.ui().captured() && !app.ui().menuOpen(guide))
     if (const int k = nextHere(); k >= 0) { jump(k); return; }
@@ -192,6 +206,10 @@ bool start(const std::string& id, int at) {
   R->did.clear();
   R->entered.clear();
   R->stay = false;
+  R->alone = R->tried = R->nextAlone;
+  R->nextAlone = R->aloneLater = false;
+  R->helped = 0;
+  if (R->way < 0) R->way = std::clamp((int)R->app.frame().prefs.number("lessons.way"), 0, kWays - 1);
   for (int k = 0; k < R->i; ++k) R->did.insert(k);  // gone on with later
   R->ended = R->finished = R->answered = false;
   R->atStart.clear();
@@ -214,6 +232,7 @@ void end() {
 }
 void close() {
   if (!running()) return;
+  if (!gRun->ended) noteGaveUp(*gRun);
   if (!gRun->ended && (!gRun->added().empty() || gRun->filmAdded())) { gRun->leaveStep(); gRun->ended = true; gRun->show(); return; }  // asks what to do with them first
   end();
 }
@@ -226,11 +245,19 @@ bool stepOk() { return running() && gRun->ok; }
 std::string liveLine() { return running() ? gRun->live(gRun->step().check) : ""; }
 bool doIt() {
   if (!running() || gRun->ended || !gRun->step().fix) return false;
+  gRun->byHand = true;
+  noteHandDid(*gRun);
   return gRun->startHand(false);
 }
 bool showMe() {
   if (!running() || gRun->ended || !gRun->step().fix) return false;
   return gRun->startHand(true);
+}
+bool faded() { return running() && !gRun->ended && gRun->faded(); }
+std::string Runner::seenWays() const {
+  std::string s;
+  for (int k = 0; k < kWays; ++k) if (seen & 1u << k) s += (s.empty() ? "" : ", ") + std::string(wayName(k));
+  return s;
 }
 bool handBusy() { return running() && gRun->hand.on; }
 void next() {
@@ -286,7 +313,12 @@ void keep(bool yes) {
   }
   R->show();
 }
-const LessonDef* nextOf(const std::string& id) {  // the next one that is not done yet, in the order of the list
+const LessonDef* nextOf(const std::string& id) {  // the next round, else the next one not done yet in the order of the list
+  if (roundOf(id)) {
+    const auto v = myRounds();
+    for (size_t k = (size_t)roundOf(id); k < v.size(); ++k)
+      if (const LessonDef* l = find(v[k]); l && progress(l->id) < (int)l->steps.size()) return l;
+  }
   const auto L = ordered();
   size_t at = 0;
   for (size_t k = 0; k < L.size(); ++k) if (id == L[k]->id) at = k;
@@ -319,6 +351,10 @@ Runner* install(AppCore& app) {
   gRun = new Runner(app);  // lives with the app (one per process; tests make one app)
   frame::AppFrame& F = app.frame();
   F.prefs.define("lessons.progress", frame::Json("{}"));
+  F.prefs.define("lessons.report", frame::Json("{}"));  // where they got stuck (report.h)
+  F.prefs.define("lessons.done", frame::Json("{}"));  // how often each action was done by the person (path.h)
+  F.prefs.define("lessons.lost", frame::Json("{}"));  // where "Still lost" was asked, and how
+  F.prefs.define("lessons.way", frame::Json(0));      // the way of explaining last picked
   frame::Registry& R = F.cmds;
   auto C = [&](const std::string& id, const std::string& title, const std::string& kw, std::function<void()> run) {
     if (R.find(id)) return;
@@ -333,6 +369,7 @@ Runner* install(AppCore& app) {
   AppCore* ap = &app;
   C("help.lessons", "Tutorials…", "learn lesson tutorial course", [ap] { openList(*ap); });
   C("help.tour", "Look around", "tour tutorial start help welcome guided", [] { start("lm.lookAround"); });
+  app.watchPress = [](SkPoint at) { if (gRun && gRun->les) notePress(*gRun, at); };
   C("help.menu", "Help menu", "question mark search help", [ap] { openHelpMenu(*ap); });
   for (auto& l : all()) {
     std::string id = l.id;

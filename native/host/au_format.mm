@@ -437,7 +437,7 @@ private:
     }
     void readLatency() {
         Float64 s = 0; UInt32 n = sizeof s;
-        latency_ = AudioUnitGetProperty(unit, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &s, &n) == noErr ? (int)std::lround(s * rate_) : 0;
+        latency_ = AudioUnitGetProperty(unit, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &s, &n) == noErr ? plugLate(std::round(s * rate_)) : 0;
     }
     void everythingChanged() {
         AudioUnitParameter any{unit, kAUParameterListener_AnyParameter, 0, 0};

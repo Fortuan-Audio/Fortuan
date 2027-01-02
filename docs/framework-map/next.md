@@ -14,7 +14,10 @@ The order that everything follows: what is played goes to the engine first, the 
   waiting for a load; the song that is being made gets the newer values in the same hand-over. Checks: `alslotcheck`,
   `fortuan_native_play_test --dials`. Tracks rendered ahead (Dual buffer) still sound about 40 ms after the dial.
 - A song edited while it plays: the new version takes over in 0.07 ms (0.14 at most, 120 times measured on Linux, 5 tracks, blocks of
-  128 and 64), without a gap. A single pointer swap would gain nothing.
+  128 and 64), without a gap. A single pointer swap would gain nothing. The change now picks its moment between two blocks
+  (`swapMoment`), so the sound thread never waits for it (before: up to 5 ms when the two met). Check: "forty edits" in `shield_check.py`.
+- Plain calls for all that makes or shapes sound: play, notes, dials, automation, clips, metronome, count-in, listening, test tone,
+  output level, Delta (`thalamus.h`). `tools/native-app/check_guide.py` stops a build in which one of them goes as text again.
 
 - Steady timing (Ilja's pick S15, 27 Nov): a played note sounds one buffer after it was played (8 ms at most), at its own sample
   (`steadyHold`, `applyLiveQuantum`). `tools/native-lab/nb_steady_check.py` measures it on the recorded sound.
@@ -28,8 +31,8 @@ The order that everything follows: what is played goes to the engine first, the 
    `late` the ones that the window had first. If the Mac's stays 0, the way left is Input Monitoring, a permission: ask Ilja first.
 2. Play still waits behind a part of the song that is being loaded (`ThalEngine::post`, the engine's `cmdM`): 10 to 17 ms for a whole
    small song on Linux, 190 ms for a very heavy one, nothing otherwise. (Stop: `thal::stopAtOnce`. Dials: see Done.)
-3. Commands as JSON text (`thal::command`, about 20 places): none of them is a note. Turn the ones used while playing (automation,
-   clips) into plain calls, one at a time.
+3. Lines of text (`thal::command`) are left for sound cards, recording, room correction, frozen tracks, export and reports. Nobody hears
+   the difference there; make one a plain call when it is touched anyway.
 4. Fortuan OS: a processor core for sound, then blocks of 64 (1.3 ms, not 2.7).
 5. A million live notes checked for lost strikes and releases in CI (`almillionnotescheck`).
 6. Key to sound, measured with a cable from the output to the input.

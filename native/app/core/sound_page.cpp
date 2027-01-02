@@ -7,11 +7,13 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <initializer_list>
 #include <sstream>
 #include <utility>
 
 #include "arrange/arrange.h"
+#include "clips/clips.h"
 #include "frame/frame.h"
 #include "frame/settings.h"
 #include "json.h"
@@ -31,6 +33,24 @@ std::string num(double v, int digits = 1) {  // 9.9, 48, 44.1
   std::string s = b;
   if (s.find('.') != std::string::npos) { while (s.back() == '0') s.pop_back(); if (s.back() == '.') s.pop_back(); }
   return s == "-0" ? "0" : s;
+}
+// levels kept as one line for each output: the level (0..1), a space, the output's uid. -1 = none
+double levelIn(const std::string& lines, const std::string& uid) {
+  std::istringstream in(lines);
+  for (std::string l; !uid.empty() && std::getline(in, l);) {
+    const size_t sp = l.find(' ');
+    if (sp != std::string::npos && l.substr(sp + 1) == uid) return std::clamp(std::atof(l.c_str()), 0.0, 1.0);
+  }
+  return -1;
+}
+std::string levelsWith(const std::string& lines, const std::string& uid, double v) {
+  std::string all;
+  std::istringstream in(lines);
+  for (std::string l; std::getline(in, l);) {
+    const size_t sp = l.find(' ');
+    if (sp != std::string::npos && l.substr(sp + 1) != uid) all += l + "\n";
+  }
+  return v < 0 ? all : all + num(v, 4) + " " + uid + "\n";
 }
 const char* kAuto = "*";  // a part of the Recording setup nobody chose
 
@@ -77,13 +97,22 @@ SoundPage::SoundPage(ui::ArrangeScreen& a, frame::AppFrame& f, ui::Window& w, st
     setByRank(!byRank());
     fUi.notify(byRank() ? "Main device connects by itself. Rank devices in Settings > Audio" : "Devices stay as chosen", 1);
   });
-  frame::settingsTop()["audio/0"] = [this](ui::View* page) { addDelayBox(page); addRankBox(page, *this); addAsioBox(page, *this); };
+  frame::settingsTop()["audio/0"] = [this](ui::View* page) { addUseBox(page, *this); addDelayBox(page); addRankBox(page, *this); addAsioBox(page, *this); };
   frame::settingsTop()["audio/1"] = [this](ui::View* page) { addOwnSetups(page, *this); };
   command("audio.asio", "ASIO: driver settings, or use sound card's ASIO driver", "asio driver panel control direct latency interface windows", [this] {
     if (asio().button.empty()) fUi.notify(asio().any ? asio().text : "No ASIO driver found", 0);
     else asioGo();
   });
   command("audio.refresh", "Look for sound cards again", "device output input refresh", [this] { findDevices(true); });
+  command("audio.howlguard", "Howl guard", "feedback microphone speakers", [this] {
+    if (fHowlOn || fHowlStarting) stopHowl("Switched off");
+    else startHowl();
+  });
+  command("audio.howlFreeze", "Freeze howl guard", "hold feedback notch", [this] { howlAction(fHowlFrozen ? "resume" : "freeze"); });
+  command("audio.howlUndo", "Undo howl notch", "feedback cut restore", [this] { howlAction("undo"); });
+  command("audio.howlLog", "Howl guard change log", "feedback frequency input time", [this] { howlLog(); });
+  command("audio.howlWrong", "Last howl warning was wrong", "feedback false alarm", [this] { howlMark(false); });
+  command("audio.howlMissed", "A howl was missed", "feedback miss", [this] { howlMark(true); });
   command("audio.panic", "Stop all sound", "panic hanging note silence tail", [this] { panic(); });
   command("audio.restartEngine", "Restart audio engine", "sound reset crackle", [this] { restart(); });
   command("audio.tone", "Test tone on or off", "sine noise sweep speaker check", [this] { toneOn(!fTone); });
@@ -104,8 +133,14 @@ SoundPage::SoundPage(ui::ArrangeScreen& a, frame::AppFrame& f, ui::Window& w, st
     fUi.notify("Recording setup: " + nameOf(recording().in, false) + " in, " + nameOf(recording().out, true) + " out", 1);
   });
   command("audio.recommended", "Use recommended sound card settings", "dac interface buffer", [this] { recommended(); });
+  command("audio.listenLevel", "Back to listening level", "volume output monitor level saved reference loudness", [this] {
+    if (listenLevel() >= 0) { toListenLevel(); return; }
+    keepListenLevel(true);
+    if (listenLevel() >= 0) fUi.notify("Listening level saved: " + num(std::round(listenLevel() * 100)) + " %. This brings you back to it", 1);
+  });
   command("audio.volumeFull", "Sound card's own volume at 100 %", "dac loud", [this] { setDeviceVolume(100); });
   fSetup = fFrame.prefs.text("audio.setup");
+  fUsed = fFrame.prefs.text("audio.use");
   setLive();
   findDevices(false, [this] {  // the output the app starts with is no news: it plays at its normal level
     fOn = outputNow();
@@ -127,6 +162,185 @@ SoundPage::~SoundPage() {
   frame::settingsClosed() = nullptr;
   frame::settingsTop().erase("audio/0");
   frame::settingsTop().erase("audio/1");
+}
+
+std::string SoundPage::howlState() const {
+  if (fHowlStarting) return "Checking speaker output";
+  if (!fHowlOn) return "Off. Enable for a speaker output";
+  const std::string status = fHowlRecording ? "Paused during recording" : fHowlFrozen ? "Frozen" :
+                             fFrame.prefs.flag("audio.howlCut") ? "Watching live inputs, may cut" : "Only watching, cuts nothing";
+  return status + " at " + fHowlPlace + (fHowlLast.empty() ? "" : ". " + fHowlLast);
+}
+
+double SoundPage::howlCount(const char* what) const { return fFrame.prefs.number("state.howl." + std::string(what)); }
+
+void SoundPage::howlAdd(const char* what, double by) {
+  fFrame.prefs.set("state.howl." + std::string(what), frame::Json(howlCount(what) + by));
+}
+
+std::string SoundPage::howlCounts() const {
+  const double hours = howlCount("seconds") / 3600, wrong = howlCount("wrong"), missed = howlCount("missed");
+  std::string text = num(howlCount("warned"), 0) + " warnings, " + num(wrong, 0) + " false, " + num(missed, 0) +
+                     " missed, " + num(hours, 1) + " hours watched";
+  if (hours >= 0.1) text += ". Per hour: " + num(wrong / hours, 1) + " false, " + num(missed / hours, 1) + " missed";
+  return text;
+}
+
+void SoundPage::howlMark(bool missed) {
+  if (!missed && !fHowlUnmarked) { fUi.notify("No unmarked howl warning", 0); return; }
+  howlAdd(missed ? "missed" : "wrong", 1);
+  if (!missed) fHowlUnmarked = false;
+  const std::string line = missed ? "Marked: howl was missed" : "Marked: warning was wrong";
+  logHowl(line);
+  fUi.notify(line, 0);
+}
+
+void SoundPage::logHowl(const std::string& line) {
+  const std::time_t now = std::time(nullptr);
+  std::tm when{};
+#ifdef _WIN32
+  localtime_s(&when, &now);
+#else
+  localtime_r(&now, &when);
+#endif
+  char time[32];
+  std::strftime(time, sizeof time, "%d %b %H:%M:%S", &when);
+  fHowlLog.push_back(std::string(time) + "  " + fHowlPlace + "  " + line);
+}
+
+void SoundPage::howlLog(size_t offset) {
+  std::string body;
+  constexpr size_t page = 5;
+  for (size_t i = offset; i < std::min(fHowlLog.size(), offset + page); ++i) {
+    if (!body.empty()) body += "\n\n";
+    body += fHowlLog[fHowlLog.size() - i - 1];
+  }
+  std::vector<std::string> buttons = {"Newer", "Older", "Close"};
+  ui::openDialog(fUi, "Howl Guard Change Log", body.empty() ? "No changes yet" : body,
+                 std::move(buttons), [this, offset](int button) {
+    if (button == 0) howlLog(offset >= page ? offset - page : 0);
+    if (button == 1) howlLog(offset + page < fHowlLog.size() ? offset + page : offset);
+  });
+}
+
+void SoundPage::stopHowl(const std::string& reason) {
+  if (!fHowlOn && !fHowlStarting) return;
+  if (fHowlOn) logHowl("Off. " + reason + ". Any notch removed");
+  fHowlOn = fHowlFrozen = fHowlStarting = false;
+  fHowlLast.clear();
+  fUi.dropNote("howl");
+  ++fHowlSession;
+  fArr.engine().send("{\"cmd\":\"howlguard\",\"action\":\"stop\"}", nullptr);
+}
+
+void SoundPage::howlRecording(bool recording) {
+  if (fHowlRecording == recording) return;
+  fHowlRecording = recording;
+  if (fHowlOn) logHowl(recording ? "Paused for recording" : "Recording ended");
+  fArr.engine().send(std::string("{\"cmd\":\"howlguard\",\"action\":\"recording\",\"on\":") +
+                     (recording ? "true}" : "false}"), nullptr);
+}
+
+void SoundPage::startHowl() {
+  const std::string output = outputNow();
+  const std::string pair = fFrame.prefs.text("audio.outPair");
+  auto* song = fArr.song();
+  if (output.empty() || !song) { fUi.notify("Open a song and choose a speaker output", 1); return; }
+  ui::askText(fUi, "Name this place for howl guard", fHowlPlace, [this, song, output, pair](const std::string& name) {
+    if (name.empty() || song != fArr.song()) return;
+    ui::openDialog(fUi, "Use Howl Guard?", "Confirm speakers on " + nameOf(output, true) +
+                   ". Use a live mic monitored through Fortuan. Howl detection starts at 120 Hz.",
+                   {"Cancel", "Enable for speakers"},
+                   [this, song, output, pair, name](int button) {
+      if (button != 1 || fHowlOn || fHowlStarting || song != fArr.song() ||
+          output != outputNow() || pair != fFrame.prefs.text("audio.outPair")) return;
+      using frame::Json;
+      const std::string place = name.substr(0, 120);
+      Json placeKey = Json::array();
+      placeKey.push(place); placeKey.push(output); placeKey.push(pair);
+      const std::string key = placeKey.dump();
+      const fm::Value known = song->viewValue("howlFrequencies").get(key);
+      Json hz = Json::array();
+      for (size_t i = 0; i < std::min<size_t>(16, known.size()); ++i) hz.push(known.at(i).num());
+      Json cmd = Json::object();
+      const unsigned session = ++fHowlSession;
+      cmd.set("cmd", "howlguard").set("action", "start").set("session", double(session))
+          .set("cut", fFrame.prefs.flag("audio.howlCut"))
+          .set("output", output).set("pair", std::atoi(pair.c_str())).set("frequencies", hz.dump());
+      fHowlStarting = true;
+      fArr.engine().send(cmd.dump(), [this, session, place, key](const std::string& answer) {
+        if (session != fHowlSession) return;
+        fHowlStarting = false;
+        const frame::Json result = frame::Json::parse(answer);
+        if (!result.find("ok") || !result.find("ok")->boolean()) {
+          fUi.notify(result.get("error", "Could not start howl guard"), 1);
+          return;
+        }
+        fHowlOn = true;
+        fHowlFrozen = false;
+        fHowlLast.clear();
+        fHowlPlace = place;
+        fHowlKey = key;
+        logHowl("On. Speaker output confirmed");
+        fUi.notify("Howl guard on at " + place, 0);
+      });
+    });
+  });
+}
+
+void SoundPage::howlAction(const std::string& action) {
+  if (!fHowlOn) { fUi.notify("Howl guard is off", 0); return; }
+  const unsigned session = fHowlSession;
+  fArr.engine().send("{\"cmd\":\"howlguard\",\"action\":" + quoted(action) + "}", [this, action, session](const std::string& answer) {
+    if (session != fHowlSession) return;
+    const frame::Json result = frame::Json::parse(answer);
+    if (!result.find("ok") || !result.find("ok")->boolean()) return;
+    fHowlFrozen = action != "resume";
+    if (action == "undo") fHowlLast = "Notch undone";
+    const std::string line = action == "undo" ? "Undo requested. Guard frozen" :
+                             fHowlFrozen ? "Frozen. Current notch held" : "Resumed. Watching live inputs";
+    logHowl(line);
+    fUi.notify(line, 0);
+  });
+}
+
+void SoundPage::howlEvent(const frame::Json& event) {
+  if ((!fHowlOn && !fHowlStarting) || event.getNum("session") != fHowlSession) return;
+  const std::string action = event.get("action"), reason = event.get("reason");
+  if (action == "off") { stopHowl(reason); return; }
+  if (action == "time") { howlAdd("seconds", event.getNum("seconds")); return; }
+  const double hz = event.getNum("hz");
+  const int input = int(event.getNum("input")), db = int(event.getNum("db"));
+  const std::string where = num(hz, 0) + " Hz, input " + std::to_string(input);
+  const std::string change = action == "cut" ? "Notch " + std::to_string(db) + " dB" :
+                             action == "warn" ? "Ringing detected" :
+                             action == "would" ? "Would have cut" :
+                             action == "release" ? "Notch releasing" : "Notch removed";
+  fHowlLast = change + " at " + where;
+  logHowl(fHowlLast + ". " + reason);
+  if (action == "warn") { howlAdd("warned", 1); fHowlUnmarked = true; }
+  if (action == "warn" || action == "cut" || action == "would") {
+    const std::string text = fHowlLast + ". Turn mic away, move monitor or lower gain";
+    if (fFrame.prefs.flag("audio.howlCut"))
+      fUi.notify("howl", text, 2, {{"Freeze", [this] { howlAction("freeze"); }}, {"Undo", [this] { howlAction("undo"); }}}, 8);
+    else
+      fUi.notify("howl", text, 2, {{"Wrong warning", [this] { howlMark(false); }}}, 8);
+  }
+  if (action == "cut" && fArr.song() && hz >= 120 && hz <= 9000) {
+    auto* song = fArr.song();
+    const fm::Value all = song->viewValue("howlFrequencies");
+    const fm::Value list = all.get(fHowlKey);
+    std::vector<fm::Value> remembered;
+    for (size_t i = 0; i < std::min<size_t>(16, list.size()); ++i) {
+      const auto frequency = list.at(i);
+      if (std::abs(frequency.num() - hz) < 6) return;
+      remembered.push_back(frequency);
+    }
+    if (remembered.size() == 16) remembered.erase(remembered.begin());
+    remembered.push_back(fm::Value::num(hz));
+    song->setViewValue("howlFrequencies", fm::objWith(all.isObj() ? all : fm::emptyObj(),
+                       fm::key(fHowlKey), fm::makeArr(std::move(remembered))));
+  }
 }
 
 void SoundPage::command(const char* id, const char* title, const char* keywords, std::function<void()> run) {
@@ -162,6 +376,17 @@ void SoundPage::setLive() {
     return !fNow.open ? std::string("–") : (fNow.drops == 0 ? std::string("None since output opened") : std::to_string(fNow.drops) + " since the output opened" + (fDropWho.empty() ? "" : ", the last one with " + fDropWho)) + own;
   };
   live("audio.restartEngine").button = [] { return std::string("Restart"); };
+  frame::SettingLive& howl = live("audio.howlguard");
+  howl.button = [this] { return std::string(fHowlOn || fHowlStarting ? "Turn off" : "Set up"); };
+  howl.hint = [this] { return howlState(); };
+  frame::SettingLive& freeze = live("audio.howlFreeze");
+  freeze.button = [this] { return std::string(fHowlFrozen ? "Resume" : "Freeze"); };
+  freeze.hint = [this] { return std::string(fHowlFrozen ? "Watch live inputs again" : "Hold current notch and pause changes"); };
+  live("audio.howlCounts").value = [this] { return howlCounts(); };
+  live("audio.howlWrong").button = [] { return std::string("Mark"); };
+  live("audio.howlMissed").button = [] { return std::string("Mark"); };
+  live("audio.howlUndo").button = [] { return std::string("Undo"); };
+  live("audio.howlLog").button = [] { return std::string("Open"); };
   live("audio.panic").button = [] { return std::string("Stop"); };
   live("audio.refresh").button = [] { return std::string("Look"); };
   frame::SettingLive& in = live("audio.testInput");
@@ -224,6 +449,13 @@ void SoundPage::changed(const std::string& id) {
   auto& p = fFrame.prefs;
   song::Engine& e = fArr.engine();
   if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.keepRate" || id == "audio.upsample") fLoose = false;
+  useChanged(id);
+  if (id == "audio.output" || id == "audio.outPair" || id == "audio.input") stopHowl("Audio route changed");
+  if (id == "audio.howlCut" && (fHowlOn || fHowlStarting)) {
+    const bool cut = fFrame.prefs.flag(id);
+    fArr.engine().send(std::string("{\"cmd\":\"howlguard\",\"action\":\"mode\",\"cut\":") + (cut ? "true}" : "false}"), nullptr);
+    logHowl(cut ? "May cut now" : "Only watching now");
+  }
   const bool paused = fUpPaused;
   if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.keepRate" || id == "audio.upsample") fUpPaused = false;
   if (id == "audio.upsample") fKeepT = -100;  // chosen anew: another program's change is set back once more
@@ -246,7 +478,7 @@ void SoundPage::changed(const std::string& id) {
   else if (id == "audio.output" || id == "audio.input") {  // another card: its own pairs, its own delay
     fHeard = false;
     fMeasured.clear(); fKeySaid.clear();
-    if (id == "audio.output") { fGone.clear(); fUi.dropNote("unplug"); }
+    if (id == "audio.output") { fStaged.clear(); fGone.clear(); fUi.dropNote("unplug"); }
     if (id == "audio.input") { fArr.engine().inputIsNetwork = p.text(id) == "link"; fTested.clear(); if (fTesting) testInput(false); }
     oneAsio(id == "audio.output");
     if (!fBusy) { keepChoice(); if (byRank()) learnPick(id == "audio.output"); }
@@ -254,6 +486,8 @@ void SoundPage::changed(const std::string& id) {
   }
   else if (id == "audio.buffer" || id == "audio.sampleRate") { fHeard = false; fMeasured.clear(); fKeySaid.clear(); }
 }
+
+frame::Prefs& SoundPage::prefs() const { return fFrame.prefs; }
 
 void SoundPage::findDevices(bool say, std::function<void()> then) {
   fArr.engine().send("{\"cmd\":\"devices\"}", [this, say, then = std::move(then)](const std::string& a) {
@@ -269,6 +503,9 @@ void SoundPage::findDevices(bool say, std::function<void()> then) {
     const auto was = lists();
     const std::string chosen = fFrame.prefs.text("audio.output");
     int chans = 2;
+    // the card the sound is on: the chosen one, or what "System sound" leads to
+    const Device* at = fOn.empty() ? nullptr : device(fOn, true);
+    const std::string used = !at ? std::string() : at->playsOn.empty() ? at->uid : at->playsOn;
     fDevices.clear();
     for (auto& x : d->a) {
       const std::string uid = x.get("uid"), name = x.get("name", uid);
@@ -294,12 +531,14 @@ void SoundPage::findDevices(bool say, std::function<void()> then) {
       v.volume = yes("hasVolume") ? x.getNum("volume", -1) : -1;
       v.owner = (int)x.getNum("hogPid", -1);
       v.wire = x.get("physicalFormat");
+      v.playsOn = x.get("playsOn");
       if (uid.empty() || uid.find('|') != std::string::npos) continue;
       fDevices.push_back(v);
       if (n > 0) out.push_back(uid + "|" + name);
       if (x.getNum("inChannels") > 0) in.push_back(uid + "|" + name);
       if (n > 2 && (chosen.empty() ? def && def->boolean() : uid == chosen)) chans = n;
     }
+    if (!used.empty() && std::none_of(fDevices.begin(), fDevices.end(), [&](const Device& k) { return k.uid == used; })) fVanished = used;
     for (int k = 0; k < std::min(32, chans / 2); ++k) pairs.push_back(std::to_string(k) + "|" + std::to_string(2 * k + 1) + " + " + std::to_string(2 * k + 2));
     if (fFrame.prefs.text("link.on") == "on" && fFrame.prefs.text("link.audio") == "on") {  // others on the network (rest/link_sync.cpp)
       in.push_back("link|Ableton Link Audio");
@@ -774,7 +1013,7 @@ void SoundPage::opening() {
   const bool fade = p.flag("audio.fadeIn");
   fUi.dropNote("quiet");
   if (fHush) return hush(true);
-  fArr.engine().send("{\"cmd\":\"outlevel\",\"from\":0,\"level\":" + num(fLevel, 3) + ",\"sec\":" + (fade ? "1.5" : "0.05") + "}", nullptr);
+  fArr.engine().outLevel(fLevel, fade ? 1.5 : 0.05, 0);
   if (fQuiet) fUi.notify("quiet", nameOf(to, true) + " is new here: it starts at " + num(level * 100) + " %", 0, {{"Normal level", [this] { normalLevel(); }}}, 10);
 }
 
@@ -826,6 +1065,41 @@ void SoundPage::lost() {
   if (next) b.push_back({"Play through " + next->name, [this, uid = next->uid] { fFrame.prefs.set("audio.output", frame::Json(uid)); }});
   if (mode != "wait") b.push_back({"Wait for it", nullptr});
   fUi.notify("unplug", mode == "wait" ? t + " until it is back" : t, 2, std::move(b), mode == "wait" ? 10 : 0);  // "ask" is a question: it stays
+}
+
+// "No jump to the inside speakers during a show" (Fortuan OS brief). While Live is on, neither the system's default nor the ranks
+// take the sound to another output: the engine goes on into nothing, and a button moves it by hand.
+void SoundPage::holdForShow() {
+  const std::string v = std::exchange(fVanished, std::string());
+  if (v.empty() || !fStaged.empty() || !fArr.livePlay().on()) return;
+  const std::string mode = fFrame.prefs.text("audio.unplug");
+  if (mode == "keep") return;  // asked for: keep playing on the default output
+  fStaged = fGone = v;
+  endPull();
+  if (fArr.playing() && (mode != "hold" || (taking && taking()))) fArr.stop();  // a take ends, so that it is kept
+  fArr.engine().send("{\"cmd\":\"hold\"}", nullptr);
+  const Device* next = device("", true);
+  std::vector<ui::Window::NoteButton> b;
+  if (next) b.push_back({"Play through " + next->name, [this, uid = next->uid] {
+    fStaged.clear();
+    fGone.clear();
+    if (fFrame.prefs.text("audio.output") == uid) fOpen(false);
+    else fFrame.prefs.set("audio.output", frame::Json(uid));
+  }});
+  fUi.notify("unplug", fGoneName + " was unplugged. Live stays silent until it is back", 2, std::move(b), 0);
+}
+
+// back: the card is here, and what was chosen leads to it again (the system moves its default a moment after the card)
+void SoundPage::freed() {
+  const Device* c = device(fStaged, true);
+  if (!c || c->uid != fStaged) return;
+  const std::string chosen = fFrame.prefs.text("audio.output");
+  if (chosen != fStaged) {
+    const Device* d = device(chosen, true);
+    if (!d || !(d->uid == fStaged || d->playsOn == fStaged)) return;
+  }
+  fStaged.clear();
+  cameBack();
 }
 
 void SoundPage::cameBack() {
@@ -981,6 +1255,7 @@ std::vector<ui::MenuItem> SoundPage::outputMenu() {
 void SoundPage::takeOutput(double rate, std::function<void(float*, float*, int)> source, std::function<void(double, const Direct&)> done, std::function<void()> ended) {
   if (fArr.playing()) fArr.stop();
   if (fHeld) fArr.engine().playPull([](float* l, float* r, int n) { std::fill(l, l + n, 0.0f); std::fill(r, r + n, 0.0f); });  // the source before was made for the old rate
+  if (!fHeld) { fPullBack = fNow.open ? fNow.rate : 0; fPullUid = outputNow(); }
   fHeld = true;
   fPullEnded = std::move(ended);
   const Device* d = device(outputNow(), true);
@@ -996,12 +1271,28 @@ void SoundPage::takeOutput(double rate, std::function<void(float*, float*, int)>
   });
 }
 
+double SoundPage::highestRate() const {
+  const Device* d = device(outputNow(), true);
+  double base = fNow.open ? fNow.rate : 0;
+  if (!d || !d->rateSettable || base <= 0) return base;
+  while (base > 48000.5) base /= 2;
+  for (int f : {8, 4, 2}) for (double r : d->rates) if (std::fabs(r - base * f) < 0.5) return r;
+  return base;
+}
+
 void SoundPage::giveOutput() {
   if (!fHeld) return;
   fHeld = false;
   fPullEnded = nullptr;
   fArr.engine().playPull(nullptr);
-  if (std::exchange(fPullRate, 0) > 0) fOpen(false);
+  if (fPullRate <= 0) return;
+  // "follow the device" leaves the card at the rate it has, and that is the test's now: first the one it had before
+  fPullRate = fPullBack;
+  const bool back = fPullBack > 0 && wantedRateOwn() <= 0 && outputNow() == fPullUid;
+  if (back) fOpen(false);
+  fPullRate = 0;
+  if (!back || wantedUpsample() != 0) fOpen(false);
+  askNow();
 }
 
 void SoundPage::endPull() {
@@ -1013,8 +1304,7 @@ void SoundPage::endPull() {
 
 void SoundPage::sendTone() {
   auto& p = fFrame.prefs;
-  fArr.engine().send("{\"cmd\":\"tone\",\"on\":" + std::string(fTone ? "true" : "false") + ",\"type\":" + quoted(p.text("audio.toneKind")) +
-                     ",\"hz\":" + num(std::clamp(p.number("audio.toneHz"), 20.0, 20000.0), 2) + ",\"db\":" + num(std::clamp(p.number("audio.toneDb"), -60.0, 0.0), 2) + "}", nullptr);
+  fArr.engine().testTone(fTone, p.text("audio.toneKind"), std::clamp(p.number("audio.toneHz"), 20.0, 20000.0), std::clamp(p.number("audio.toneDb"), -60.0, 0.0));
 }
 
 void SoundPage::toneOn(bool on) {
@@ -1023,6 +1313,7 @@ void SoundPage::toneOn(bool on) {
 }
 
 void SoundPage::panic() {
+  stopHowl("Sound stopped");
   if (fArr.playing()) fArr.stop();
   if (fTone) toneOn(false);
   fArr.engine().previewStop();
@@ -1084,7 +1375,9 @@ void SoundPage::event(const std::string& l) {
   frame::Json j = frame::Json::parse(l, &ok);
   if (!ok) return;
   const std::string ev = j.get("ev");
-  if (ev == "roomsweep" || ev == "roomlive") {
+  if (ev == "howl") {
+    howlEvent(j);
+  } else if (ev == "roomsweep" || ev == "roomlive") {
     if (onRoom) onRoom(j);
   } else if (ev == "cardline") {
     if (onCards) onCards(j);
@@ -1116,6 +1409,8 @@ void SoundPage::event(const std::string& l) {
   } else if (ev == "devices") {
     if (const Device* d = device(fOn, true)) fGoneName = d->name;  // its name, while the list still has it
     findDevices(false, [this] {
+      holdForShow();
+      if (!fStaged.empty()) return freed();
       applyRanks(false, false);  // first: with a next one in the list, nothing stops
       const std::string chosen = fFrame.prefs.text("audio.output");
       if (chosen.empty()) return;  // the system default follows the computer
@@ -1124,7 +1419,10 @@ void SoundPage::event(const std::string& l) {
       else if (here && chosen == fGone) cameBack();
     });
   } else if (ev == "default-output") {
+    if (fFrame.prefs.text("audio.output").empty()) stopHowl("Default output changed");
     findDevices(false, [this] {
+      holdForShow();
+      if (!fStaged.empty()) return freed();
       // Linux without a sound server: "default" keeps its name when it goes to another card, and has to be opened again
       // (its rank, or a pick from the list, can have chosen "default" by name)
       const std::string chosen = fFrame.prefs.text("audio.output");
@@ -1200,7 +1498,8 @@ void SoundPage::rateChanged() {
 
 // ---- the group "Interface and DAC": the old app's page for sound cards and converters
 
-double SoundPage::wantedRate() const { if (fPullRate > 0) return fPullRate; return fLoose ? 0 : std::atof(fFrame.prefs.text("audio.sampleRate").c_str()); }
+double SoundPage::wantedRate() const { return fPullRate > 0 ? fPullRate : wantedRateOwn(); }
+double SoundPage::wantedRateOwn() const { return fLoose ? 0 : std::atof(fFrame.prefs.text("audio.sampleRate").c_str()); }
 
 int SoundPage::wantedUpsample() const {
   const std::string s = fFrame.prefs.text("audio.upsample");
@@ -1348,39 +1647,47 @@ void SoundPage::setVolume(double v) {
 
 void SoundPage::hush(bool on) {
   fHush = on;
-  fArr.engine().send(on ? "{\"cmd\":\"outlevel\",\"from\":0,\"level\":0,\"sec\":0}" : "{\"cmd\":\"outlevel\",\"from\":0,\"level\":" + num(fLevel, 4) + ",\"sec\":1.5}", nullptr);
+  fArr.engine().outLevel(on ? 0 : fLevel, on ? 0 : 1.5, 0);
 }
 
 void SoundPage::ownLevel(double v, double sec) {
   fLevel = v;
   fLow = v < 0.995;  // Settings > Audio offers the normal level again
   if (!fLow) fQuiet = false;
-  if (!fHush) fArr.engine().send("{\"cmd\":\"outlevel\",\"level\":" + num(v, 4) + ",\"sec\":" + num(sec, 2) + "}", nullptr);
+  if (!fHush) fArr.engine().outLevel(std::clamp(v, 0.0, 1.0), sec);
   if (volume().bluetooth) keepLevel(outputNow(), v);
+}
+
+// one line per output: its level, a space, its uid
+double SoundPage::listenLevel() const { return levelIn(fFrame.prefs.text("state.audio.listenLevel"), outputNow()); }
+
+void SoundPage::keepListenLevel(bool on) {
+  const std::string uid = outputNow();
+  if (uid.empty() || !device(uid, true)) return;
+  fFrame.prefs.set("state.audio.listenLevel", frame::Json(levelsWith(fFrame.prefs.text("state.audio.listenLevel"), uid, on ? volume().v : -1)));
+  if (onVolume) onVolume();
+}
+
+void SoundPage::toListenLevel() {
+  const double v = listenLevel();
+  if (v < 0) return;
+  if (!volume().own) { setVolume(v); return; }
+  fUi.dropNote("quiet");
+  ownLevel(v, 0.4);
+  if (onVolume) onVolume();
 }
 
 // one line per Bluetooth output: its level, a space, its uid
 double SoundPage::keptLevel(const std::string& uid) const {
   const Device* d = device(uid, true);
   if (uid.empty() || !d || !bluetooth(d->transport, d->name)) return 1;
-  std::istringstream in(fFrame.prefs.text("state.audio.levels"));
-  for (std::string l; std::getline(in, l);) {
-    const size_t sp = l.find(' ');
-    if (sp != std::string::npos && l.substr(sp + 1) == uid) return std::clamp(std::atof(l.c_str()), 0.0, 1.0);
-  }
-  return 1;
+  const double v = levelIn(fFrame.prefs.text("state.audio.levels"), uid);
+  return v < 0 ? 1 : v;
 }
 
 void SoundPage::keepLevel(const std::string& uid, double v) {
   if (uid.empty()) return;
-  std::string all;
-  std::istringstream in(fFrame.prefs.text("state.audio.levels"));
-  for (std::string l; std::getline(in, l);) {
-    const size_t sp = l.find(' ');
-    if (sp != std::string::npos && l.substr(sp + 1) != uid) all += l + "\n";
-  }
-  if (v < 0.995) all += num(v, 4) + " " + uid + "\n";
-  fFrame.prefs.set("state.audio.levels", frame::Json(all));
+  fFrame.prefs.set("state.audio.levels", frame::Json(levelsWith(fFrame.prefs.text("state.audio.levels"), uid, v < 0.995 ? v : -1)));
 }
 
 // Only for the output that the computer's keys would move as well: with another one chosen in Fortuan they stay the computer's

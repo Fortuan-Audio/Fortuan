@@ -95,6 +95,21 @@ kernel waits for the chip's answer, and T1Bridge hears no finger meanwhile. So w
   window. The test measures under 1 ms from the touch to the picture that is sent, while the app does nothing for 40 ms.
   What USB and the chip take after that is only known on a real one. The pages and the start of a slide still go through the window.
 
+**A button lights before the window knows** (30 Dec 2026): the bar tells the strip where its buttons are (`Strip::pressable`),
+and the strip's own thread lights the one a finger lands on. The window may still be waiting for the display (up to one picture,
+16 ms) or be busy with a heavy one.
+
+**What the glass takes** is measured on every start: three seconds after the bar is there, the picture that stands is sent again,
+whole and as one button, 24 times each, unseen. Help > Performance report shows the middle and the worst time, and how often a
+finger is reported. Only a real Touch Bar gives real numbers. They decide what comes next:
+
+- whole picture well under 16 ms: the glass keeps up with 60 a second; what is left is on the way of the finger.
+- more: the way through T1Bridge and the kernel driver is too slow, and both get replaced by our own (below).
+
+**Read in T1Bridge, not yet repaired**: its service does everything on one thread. While a picture goes to the glass it reads no
+finger, and of the reports that gathered meanwhile only the last reaches Fortuan, so a very quick tap during heavy drawing can be
+lost. Our own service would read fingers on a thread of their own and keep every report.
+
 ## Checks
 
 `fortuan_native_touchbar_test --out DIR` runs the pages and the buttons, then a pretended T1Bridge that speaks its protocol, and

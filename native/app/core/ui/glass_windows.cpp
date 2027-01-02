@@ -102,6 +102,7 @@ const std::vector<GlassGroup>& glassGroups() {
           {"setlist", "Set list", "Set list", false},
           {"link", "Ableton Link", "Ableton Link", false},
           {"clock", "MIDI clock and time code", "MIDI clock and time code", false},
+          {"ltc", "Audio time code", "Audio time code", false},
           {"phone", "Phone as controller", "Phone as controller", false},
           {"osc", "OSC remote control", "OSC remote control", false}}},
       {"App itself", {
@@ -112,6 +113,7 @@ const std::vector<GlassGroup>& glassGroups() {
           {"history", "Undo and redo history", "Undo history|Redo history|History", false},
           {"workshop", "Workshop", "Workshop", false},
           {"scalelab", "Scaling Lab", "Scaling Lab", false},
+          {"picks", "Picks", "Picks", false},
           {"tips", "Tips", "Tips", false},
           {"feedback", "Feedback", "Feedback", false},
           {"lessons", "Tutorials", "Tutorials", false},
@@ -120,7 +122,7 @@ const std::vector<GlassGroup>& glassGroups() {
           {"bundle", "Bundle and notes per bar", "Bundle and notes per bar", false},
           {"frames", "CPU and frames", "CPU and frames", false},
           {"performance", "Performance", "Performance", false},
-          {"assistant", "Assistant", "axolotl", false},
+          {"assistant", "Engineers", "Engineers", false},
           {"export", "Export", "Export", false},
           {"about", "About Fortuan", "Fortuan", false},
           {"updates", "Updates", "Updates", false}}}};

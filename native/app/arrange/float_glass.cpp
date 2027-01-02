@@ -259,8 +259,8 @@ std::vector<SkRect> FloatHolder::collect() {
       p.frost = p.shade = false;
       p.rim = 0;
       if (!p.color) continue;
-      p.color = w->theme().panel;
-      p.line = w->theme().line;
+      p.color = p.apart ? apartBody(w->theme()) : w->theme().panel;
+      p.line = p.apart ? apartEdge(w->theme()) : w->theme().line;
       p.radius = std::min(p.radius, w->theme().radiusL);
     }
   const SkRect at = winRect();

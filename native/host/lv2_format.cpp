@@ -367,7 +367,7 @@ public:
     int64_t tailSamples() const override { return 0; }   // LV2 does not say
 
     // ---- its settings
-    bool getState(std::vector<uint8_t>& o) const override { Settings s; const_cast<Instance*>(this)->read(s); o = s.pack(); return true; }
+    bool getState(std::vector<uint8_t>& o) const override { Settings s; if (!const_cast<Instance*>(this)->read(s)) return false; o = s.pack(); return true; }
     bool setState(const std::vector<uint8_t>& in) override {
         Settings s; if (!s.unpack(in.data(), in.size())) return false;
         apply(s);
@@ -628,7 +628,7 @@ private:
     }
 
     // ---- settings
-    void read(Settings& s) {   // main thread; it may play meanwhile
+    bool read(Settings& s) {   // main thread; it may play meanwhile; false: its files did not fit
         for (const Port& p : d.ports) if (p.kind == Port::Control && p.in) for (const Dial& x : dials_) if (x.port == (int)p.index) s.controls.emplace_back(p.symbol, x.want);
         for (const Dial& x : dials_) if (x.port < 0) if (const char* u = unmapUri(x.uri)) s.params.emplace_back(u, x.want);
         if (state_ && state_->save && copies_[0].h) {
@@ -643,7 +643,7 @@ private:
                 return LV2_STATE_SUCCESS;
             }, &s, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE, list);
         }
-        files_.take(s);
+        return files_.take(s);
     }
     void apply(const Settings& s) {   // main thread
         files_.put(s);

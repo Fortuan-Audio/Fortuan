@@ -64,7 +64,7 @@ class MixerPage : public View {
     col->gap(14).grow(1).shrink(1);
     YGNodeStyleSetFlexBasis(col->node(), 330);
     YGNodeStyleSetMinWidth(col->node(), 330);
-    addStripSection(col, "mixer", "Levels", {"mixer.levelShows", "mixer.levelColour", "mixer.scaleNumbers", "mixer.meterBallistics", "mixer.peakHold", "mixer.levelWells", "mixer.buttonColours"}, p, addRow);
+    addStripSection(col, "mixer", "Levels", {"mixer.levelShows", "mixer.levelColour", "mixer.scaleNumbers", "mixer.meterBallistics", "mixer.peakHold", "mixer.calmMeters", "mixer.levelWells", "mixer.buttonColours"}, p, addRow);
     addStripSection(col, "mixer", "Channels",
                     {"mixer.like", "mixer.pinMaster", "mixer.clipFlash", "mixer.groupBand", "mixer.names", "mixer.tileLook", "mixer.panControl", "mixer.panGhost", "mixer.stereoPicture", "mixer.compact", "mixer.stripPx", "mixer.masterPx", "mixer.faderPx"}, p, addRow);
     addStripSection(col, "mixer", "Sends", {"mixer.sendMode", "mixer.sendsOnOpen"}, p, addRow);

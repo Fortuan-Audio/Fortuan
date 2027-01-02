@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: every edit is on the disk a moment after it was made, also while the song plays.
-//  - the autosave (core/song_keep.cpp) writes a whole song and waits for Stop. In between, each edit goes to the end of a
+//  - the autosave (core/song_keep.cpp) writes a whole song every few minutes. In between, each edit goes to the end of a
 //    small file in the settings folder ("edits", model/edit_log.h), with the sounds that are new since the last copy;
 //  - the app only hands over the song's root, which never changes (model/value.h). What is different, the writing and the
 //    disk are the work of one thread that comes after everything else; edits that come faster than it writes become one;

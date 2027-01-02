@@ -489,6 +489,10 @@ void PluginHost::loaded(std::function<void(std::vector<Loaded>, std::string)> do
         x.vendor = e.get("vendor");
         auto* i = e.find("instrument");
         x.inst = i && i->boolean();
+        x.path = e.get("path");
+        x.uid = e.get("uid");
+        auto* h = e.find("helper");
+        x.helper = h && h->boolean();
         if (!x.key.empty()) out.push_back(x);
       }
     done(out, "");
@@ -654,6 +658,7 @@ void PluginHost::event(const std::string& line) {
     if (onState && !e.get("state").empty()) onState(key, e.get("state"), own);
     return;
   }
+  if (ev == "plug" && e.get("k") == "here") { if (onHere) onHere(e.get("path") + "|" + e.get("uid"), e.get("why")); return; }  // the helper computer was not there
   if (ev == "plug" && (e.get("k") == "crash" || e.get("k") == "back" || e.get("k") == "gone")) {
     const std::string k = e.get("k");
     const auto* m = e.find("mine");
@@ -1164,6 +1169,16 @@ EditorFrame::EditorFrame(PluginHost& host, std::string key, std::string name, in
     fKeptH = l.getNum("h");
   }
   fPill = addFloatPill(this, fName, [this] { close(); }, [this] { return sizes(); });
+  fPill->setPicture("plug");
+  {
+    TabTool t{"Scale"};
+    t.live = [this] { return std::to_string((int)std::lround(fZoom * 100)) + " %"; };
+    t.wide = 44;
+    t.goes = 1;
+    t.tip = "Size of " + fName;
+    t.run = [this] { if (window()) openMenu(*window(), sizes(), {fPill->winRect().right() - 120, fPill->winRect().bottom() + 2}, this); };
+    fPill->addTool(std::move(t));
+  }
   if (fRoom) {  // one that takes a size of its own fills the app; the others are as big as they are
     fPill->isFull = [this] { return fFilled; };
     fPill->onFull = [this](bool on) { fillApp(on); };

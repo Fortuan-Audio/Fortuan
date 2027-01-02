@@ -187,17 +187,22 @@ static StKept stCarry(BusGraph* old, BusGraph* g, const std::vector<StPlan>& pla
             std::swap(n.inst, o.inst); std::swap(n.npLv, o.npLv); n.npAge = o.npAge;
             std::memcpy(n.sentBy, o.sentBy, sizeof n.sentBy); n.sentN = o.sentN;
             n.carryKeys(o);
+            n.heldHarmony = g->carryHeldHarmony(*old, o, n, o.heldHarmony);
             if (n.kmag.on && !o.kmag.on && !n.inst->fingers()) {
                 for (int p : n.npMainP) if (p >= 0 && !o.fingerOwners[p]) ++n.fingerOwners[p];
                 for (int p = 0; p < 128; ++p) if (!o.fingerOwners[p]) n.fingerOwners[p] += n.pedMain[p];
             }
             n.clipEpoch = o.clipEpoch;
             n.clipOwners = o.clipOwners;
-            static_cast<magnet::History&>(n.clipPhrase) = o.clipPhrase;
+            n.clipPhrase = std::move(o.clipPhrase);
             n.clipPhrase.silent = {};
             n.clipPhrase.silentCount = 0;
+            n.clipPhrase.harmony = g->carryHeldHarmony(*old, o, n, o.clipPhrase.harmony);
             for (const auto& e : n.notes) { e.owned = e.replayed = 0; } // throw away the prepared graph's chase
-            if (p.lanes) { std::swap(n.nx, o.nx); n.nxTick = o.nxTick; }
+            if (p.lanes) {
+                std::swap(n.nx, o.nx); n.nxTick = o.nxTick;
+                for (auto& x : n.nx) x.phrase.harmony = g->carryHeldHarmony(*old, o, n, x.phrase.harmony);
+            }
             bool placed = false, reset = false;
             if (p.notes) { std::swap(n.chs, o.chs); std::swap(n.noteBus, o.noteBus); n.sgHeld = o.sgHeld; if (o.sgDrums) { n.sgDrums = true; std::memcpy(n.sgEnds, o.sgEnds, sizeof n.sgEnds); } n.sgBent = o.sgBent; n.sgH[0] = o.sgH[0]; n.sgH[1] = o.sgH[1]; n.fxCtl = o.fxCtl; }
             else {
@@ -217,7 +222,12 @@ static StKept stCarry(BusGraph* old, BusGraph* g, const std::vector<StPlan>& pla
             if (!n.instByp) {
                 if (!reset) k.ended += BusGraph::carryClips(n, o.notes, n.notes, at, Q, o.kmag.on, rolling);
                 if (n.inst->chases() && E.playing.load() && !placed) for (size_t i = 0; i < n.notePos; i++) { const NoteEv& e = n.notes[i];   // Psy Bass's roll: a note drawn or moved over this place plays from here
-                    if (e.on == 1 && e.len > 0 && e.frame + e.len > at && !BusGraph::holds(o.notes, e, at) && !n.liveHeld[e.pitch & 127]) n.nOnE(0, e, e.frame + e.len - at, Q, g->sr); }
+                    if (e.on != 1 || e.len <= 0 || e.frame + e.len <= at || BusGraph::holds(o.notes, e, at) || n.liveHeld[e.pitch & 127]) continue;
+                    if (n.heldEnabled()) {
+                        if (!n.spendHeldWork()) break;
+                        n.chaseNote(nullptr, e, at, 0);
+                    } else n.nOnE(0, e, e.frame + e.len - at, Q, g->sr);
+                }
             } else { n.inst->allNotesOff(0); n.clearClips(); }
             k.insts++;
         }
@@ -231,7 +241,7 @@ static StKept stCarry(BusGraph* old, BusGraph* g, const std::vector<StPlan>& pla
         if (p.inst || p.chain || devs) k.tracks++;
     }
     stConns(old, g, old->masterIn, g->masterIn, again); ears(g->masterEars, old->masterEars);
-    g->eachLine([](DelayRing&, int) {});   // the key lines that came along get their blocks
+    g->eachLine([](DelayRing& r, int most, int) { r.grow(most); });   // the key lines that came along get their blocks
     g->masterNow = old->masterNow; g->fresh = old->fresh; if (again) g->master = old->master;
     if (!again && (rolling || live)) stMasterSeams(old, g, old->masterChain && g->masterChain && stAll(master, old->masterChain->size()));
     if (rolling && !again) {
@@ -271,6 +281,8 @@ static void clipsMove(BusGraph* old, BusGraph* g, const std::vector<uint8_t>& cl
             n.notes = o.notes; n.cenv = o.cenv;
             n.notePos = BusGraph::firstAt(n.notes, (long)std::max(0LL, E.playFrame.load()));
             std::swap(n.leaderClips, o.leaderClips);
+            std::swap(n.clipControls, o.clipControls);
+            for (size_t follower : n.heldIndexFollowers) g->nodes[follower].heldIndexValid = false;
         }
         if (c->hasAc) { n.aclips = o.aclips; n.joinsSeen(); }
         c->node = k; c->gen = E.gen + 1;
@@ -311,8 +323,9 @@ static std::string loadSwap(std::unique_ptr<BusGraph> g, const SceneDoc& doc, in
     if (how == SC_EDIT && !stOk) return loadDoc(doc, SC_LOAD);   // its stand-ins would have nothing to stand in for (applyScene does not ask for this)
     const bool sameHarmony = stOk && E.doc.head && doc.head && sameValue((*E.doc.head)["harmony"], (*doc.head)["harmony"]);
     stDrain();   // task SM: the frames rendered ahead are played out first
+    swapMoment();
     std::unique_lock<std::mutex> vl(valM);   // from here to the end of the swap no value looks for its place (before the callbacks are held: none waits for a dial)
-    E.stSwap = true; struct SW { ~SW() { E.stSwap = false; } } swGuard;   // task SM: a callback in the swap waits for it
+    const int64_t swapAt = steadyNs(); E.stSwap = true; struct SW { ~SW() { E.stSwap = false; } } swGuard;
     quiesce(); stDrained();
     if (const int us = SHD.swapUs.exchange(0)) std::this_thread::sleep_for(std::chrono::microseconds(us));   // a check: a swap that takes too long
     const auto tq = std::chrono::steady_clock::now();
@@ -368,7 +381,7 @@ static std::string loadSwap(std::unique_ptr<BusGraph> g, const SceneDoc& doc, in
     dfCarry();   // the device whose difference is listened to
     lvCarry();   // the track whose devices show their level
     E.tbRearm = E.playing.load() && E.tbOn.load() && E.tbK > 0;   // task HVO: the playback path runs again from the next callback
-    E.source = 4; E.stSwap = false; BRG.open = false;
+    E.source = 4; E.stSwap = false; BRG.open = false; E.swapNs = std::max((double)(steadyNs() - swapAt), 0.5 * E.swapNs);
     dtlNow();   // Detail: whether its render still fits the song
     const double swapUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - tq).count();   // task SM: how long the device's thread was off
     (void)was;

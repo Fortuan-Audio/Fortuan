@@ -1,5 +1,7 @@
 # Filament: a plain-language guide
 
+![Filament in Fortuan](img/filament.webp)
+
 Filament is a **physical waveguide synthesizer and resonator** that models vibrating **strings** and **wind tubes** from first principles. Instead of playing back samples, it runs live delay loops tuned to the exact wavelength of every note — complete with fractional-sample tuning, bridge damping, piano-style **Stiffness** dispersion, amplitude-driven **Tension mod** twang, up to **6 sympathetic strings**, acoustic **Resonator bodies** (including a buzzing **Sitar bridge**), impossible folded string **Lengths**, and reed or flute air columns. It has **zero latency**, runs in **421Thalamus** (the Fortuan desktop app's native engine), and lives under **Physical** in both the **Instruments** browser (short mixer name: **`Filament`**; Command Palette: **`Add a Filament track (the physical instrument)`**) and the **Effects** browser / **`＋ Add effect`** menu (short mixer name: **`Filamnt`**; Command Palette: **`Add Filament to the selected track`**).
 
 *(For a physically modelled 88-key acoustic piano, see [Piano](piano.md); for struck bars, bells, plates, and singing glass bowls, see [Resonant Matter](resonant-matter.md); for a dual modal-plus-waveguide modelling synth, see [Monolith](monolith.md); for mass-spring drum skins, plates, and rattling snare wires/chains, see [Lattice](lattice.md); for dispersive laser chirps and smears, see [Prism](prism.md); for simple delay-line comb resonators, see [Comb and Resonator](comb.md).)*

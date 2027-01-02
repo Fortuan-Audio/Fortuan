@@ -56,6 +56,8 @@ std::string cells4(const std::vector<std::string>& c);   // 4 boxes of 17 chars
 constexpr char kSelGlyph = 127, kFullGlyph = 5, kHalfGlyph = 3, kEmptyGlyph = 6, kRightGlyph = 4;
 }  // namespace p1
 
+class GrowPads;  // ctl/grow_pads.h
+
 class Push1 : public Surface {
  public:
   using Send = std::function<void(const uint8_t*, size_t)>;
@@ -121,6 +123,8 @@ class Push1 : public Surface {
   double lastControlAt() const { return fLastCcT; }
   bool shiftHeld() const { return fShift; }
   bool songOn() const;
+  bool growOn() const;
+  void showGrow(bool on);            // variations of the selected track's clip on the pads (ctl/grow_pads.h), also Shift + Double
   void showSong(bool on);            // a song on the pads (ctl/song_pads.h), also Shift + User
   // the light check (push_light.h): two pads, press the brighter one
   void startLightCheck();
@@ -421,6 +425,13 @@ class Push1 : public Surface {
   int fPartBank = 0;        // the part of the first column
   bool liveShown() const { return fLive.can && fMode == Mode::Session; }
   bool partButtons() const { return liveShown() && fRow == 0; }  // the upper row picks parts; Mute or Solo takes it back
+  // Grow (push1_grow.cpp)
+  std::unique_ptr<GrowPads> fGrow;
+  bool fGrowSelect = false;
+  void growPad(int i, bool on);
+  void growButton(int cc, bool down);
+  void growDial(int i, int clicks);
+  void wantGrow(Want& w);
   // a song on the pads (push1_song.cpp)
   void songPad(int i, bool on, int vel);
   void songDial(int i, int clicks);

@@ -16,9 +16,10 @@
 
 namespace fn {
 namespace ui { class ArrangeScreen; class Window; }
-namespace frame { class AppFrame; struct Json; }
+namespace frame { class AppFrame; class Prefs; struct Json; }
 
 void addOwnSetups(ui::View* page, class SoundPage& sound);
+void addUseBox(ui::View* page, class SoundPage& sound);  // core/sound_use.cpp
 
 class SoundPage {
  public:
@@ -27,6 +28,8 @@ class SoundPage {
   void changed(const std::string& id);  // a row has a new value
   void findDevices(bool say, std::function<void()> then = {});
   void panic();
+  void stopHowl(const std::string& reason);
+  void howlRecording(bool recording);
   void restart();
   void toneOn(bool on);
   void measure();
@@ -77,6 +80,14 @@ class SoundPage {
   std::function<void(const frame::Json&)> onCards;  // {"ev":"cardline"}: several sound cards (core/sound_cards.h)
   std::string outputUid() const { return outputNow(); }  // the output in use
   std::function<void(const frame::Json&)> onRoom;  // {"ev":"roomsweep"}, {"ev":"roomlive"}: room correction's (core/room_fix.h)
+  // the listening level: one for each output, marked on the volume slider
+  double listenLevel() const;        // 0..1, -1 = none saved
+  void keepListenLevel(bool on);     // the volume as it is now, or none any more
+  void toListenLevel();              // softly where it is Fortuan's own level
+  // one choice for all of it (core/sound_use.cpp): "best", "live" or "own"; the rows it sets, set by hand, make it "own" again
+  std::string useLine() const;       // what it did, in one line
+  frame::Prefs& prefs() const;
+  bool applying() const { return fApplying; }  // several rows change: the output opens once, after the last
   void hush(bool on);                // nothing is heard, whatever plays and whoever sets a level; then its level comes back softly
   std::function<void()> onVolume;    // it changed, here or on the device, or the output did
   // The computer's volume keys, while Fortuan is in front and plays through a Bluetooth output: they move Fortuan's own level.
@@ -86,6 +97,7 @@ class SoundPage {
   std::function<bool()> keysAllowed; // the computer lets Fortuan take them
   std::function<void()> askKeys;     // its own question for that permission
   bool switching() const { return fBusy; }
+  double engineRate() const { return fNow.open ? fNow.rate : 0; }  // what the song is made at now; 0 = not known yet
   bool quietStart() const { return fLow; }
   bool tone() const { return fTone; }
   double wantedRate() const;   // to open the output with; 0 = the rate the sound card has
@@ -107,15 +119,32 @@ class SoundPage {
   // ended: the hold is over without giveOutput(): the song starts, or the device was unplugged. The output is given back already.
   void takeOutput(double rate, std::function<void(float* left, float* right, int frames)> source, std::function<void(double rate, const Direct& d)> done,
                   std::function<void()> ended = nullptr);
+  double highestRate() const;  // the highest multiple, up to 8, of 44.1 or 48 kHz that the output takes; the engine's rate when there is none
   void giveOutput();           // back to the song and its rate
   bool measuring() const { return fMeasuring || fKeying; }
 
  private:
+  void startHowl();
+  void howlAction(const std::string& action);
+  void howlEvent(const frame::Json& event);
+  void howlLog(size_t offset = 0);
+  void logHowl(const std::string& line);
+  std::string howlState() const;
+  std::string howlCounts() const;
+  double howlCount(const char* what) const;
+  void howlAdd(const char* what, double by);
+  void howlMark(bool missed);
+  std::string fHowlPlace, fHowlKey, fHowlLast;
+  std::vector<std::string> fHowlLog;
+  unsigned fHowlSession = 0;
+  bool fHowlOn = false, fHowlFrozen = false, fHowlStarting = false, fHowlRecording = false;
+  bool fHowlUnmarked = false;  // the last warning can still be marked wrong
+
   struct Now { bool known = false, open = false; std::string device, wire, sent; bool standin = false; double rate = 0, songRate = 0, latency = 0; bool low = false; int buffer = 0, outs = 2, first = 1; long long drops = 0, skips = 0;
                int ups = 1; double cardRate = 0, upsMs = 0; long long over = 0; bool outside = false; std::string upsNote;
                bool alone = false, unmixed = false, flows = false; int asked = 0; std::string why, uid; };  // rate, buffer and latency are the engine's; cardRate is what the card runs at
   struct Device { std::string uid, name, transport; int outs = 0, ins = 0; bool defOut = false, defIn = false, pretend = false; double rate = 0, delayMs = 0; int bufMin = 0, bufMax = 0;
-                  std::vector<double> rates; bool rateSettable = false, volumeSettable = false; double volume = -1; int owner = -1; std::string wire; };
+                  std::vector<double> rates; bool rateSettable = false, volumeSettable = false; double volume = -1; int owner = -1; std::string wire, playsOn; };
   struct Pair { std::string out, in; };             // of a setup: "" = the system default
   const Device* device(const std::string& uid, bool out) const;  // "" = the default one
   std::string nameOf(const std::string& uid, bool out) const;
@@ -125,6 +154,8 @@ class SoundPage {
   void keepChoice();                                // the output and input chosen by hand belong to the setup in use
   std::string sameCard(const std::string& input) const;  // the output of the card an input belongs to
   void lost();
+  void holdForShow();  // Live: the card in use is gone, and the sound does not move by itself
+  void freed();        // the hold ends: an output was chosen, or the card is back
   void checkDirect();
   std::vector<PresentDevice> present(bool out) const;
   void mergeLists();                                // what is connected goes into the two ranked lists
@@ -151,6 +182,9 @@ class SoundPage {
   void setDeviceVolume(double percent);
   void showVolume(double v);                        // 0..1, or -1 = fixed: the slider shows it
   void ownLevel(double v, double sec);              // Fortuan's own level; a Bluetooth output's is kept for the next time
+  void useChanged(const std::string& id);
+  bool fApplying = false;
+  std::string fUsed = "own";        // audio.use as it is now
   double keptLevel(const std::string& uid) const;   // 1 = none kept
   void keepLevel(const std::string& uid, double v);
   void offerKeys();                                 // the keys moved the speaker, because the permission is missing
@@ -188,6 +222,9 @@ class SoundPage {
   mutable DeviceProfile fKnown;
   mutable bool fIsKnown = false;
   double fPullRate = 0;    // takeOutput(): the rate asked for, > 0 while it lasts and the device has it
+  double wantedRateOwn() const;  // without takeOutput()
+  double fPullBack = 0;    // what the engine ran at before the first one, and on which output
+  std::string fPullUid;
   int fPull = 0;           // the newest takeOutput() call, counted
   bool fHeld = false;
   std::function<void()> fPullEnded;
@@ -207,6 +244,7 @@ class SoundPage {
   bool fHush = false;
   double fLevel = 1;                 // that level
   std::string fOn, fGone, fGoneName, fSetup = "listen";  // the uid the sound is on; the one that was unplugged
+  std::string fVanished, fStaged;  // the card in use that the last look did not find; the one the sound waits for in Live
 };
 
 }  // namespace fn

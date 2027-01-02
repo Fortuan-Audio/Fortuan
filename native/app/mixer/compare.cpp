@@ -424,21 +424,79 @@ class CompareBar : public View {
   Part fHover = None;
 };
 
-// What stands in the channels' place during a blind test.
+// What stands in the channels' place during a blind test: two cards, 1 and 2. A click on a number plays it, the button
+// under it says "this one is better", and both are mixed up again. After seven rounds the answer, in plain words.
 class BlindCover : public View {
  public:
-  explicit BlindCover(MixerPanel*) { grow(); }
+  explicit BlindCover(MixerPanel* p) : fP(p) { grow(); }
   std::string describe() const override { return "Blind test"; }
   bool hitSelf(SkPoint) const override { return true; }
+  std::string hintAt(SkPoint p) const override {
+    for (int k : {0, 1}) {
+      if (fHear[k].contains(p.x(), p.y())) return std::string("Play mix ") + (k ? "2" : "1");
+      if (fPick[k].contains(p.x(), p.y())) return fP->blindResult().empty() ? "This one sounds better. Then both are mixed up again." : "";
+    }
+    return {};
+  }
+  bool pointer(const PointerEvent& e, SkPoint p) override {
+    if (e.kind != PointerEvent::Down || e.button != 0) return true;
+    const bool done = !fP->blindResult().empty();
+    for (int k : {0, 1}) {
+      if (fHear[k].contains(p.x(), p.y())) { fP->pickMix(k); invalidate(); return true; }
+      if (fPick[k].contains(p.x(), p.y())) {
+        if (!done) fP->blindAnswer(k);
+        else if (k) fP->setBlind(false);
+        else fP->blindAgain();
+        invalidate();
+        return true;
+      }
+    }
+    return true;
+  }
   void paint(SkCanvas* c, const Ctx& x) override {
     const SkRect b = bounds();
     c->drawRect(b, fillP(pageC(kSlate)));
     const SkColor ink = inkC(), lab = labC();
-    const float cy = b.centerY();
-    drawTxt(c, x, "Blind test", b.centerX(), cy - 16, 15, ink, b.width() - 20, true, false, true);
-    drawTxt(c, x, "1 and 2 on the pill are your two mixes, in random order.", b.centerX(), cy + 4, 11, lab, b.width() - 20, true);
-    drawTxt(c, x, "Listen, decide, then switch Blind test off: it tells you which was which.", b.centerX(), cy + 20, 11, lab, b.width() - 20, true);
+    const std::string res = fP->blindResult();
+    const bool done = !res.empty(), low = b.height() < 150;
+    const float cx = b.centerX(), top = std::max(b.top() + 4, b.centerY() - (low ? 50.f : 76.f));
+    for (int k : {0, 1}) fHear[k] = fPick[k] = SkRect::MakeEmpty();
+    const int at = fP->blindRound();
+    drawTxt(c, x, done ? res : "Which one is better?", cx, top + 12, 15, ink, b.width() - 20, true, false, true);
+    // a dot for each round, filled once it is answered
+    for (int i = 0; i < MixerPanel::kBlindRounds; ++i) {
+      const float px = cx + (i - (MixerPanel::kBlindRounds - 1) / 2.f) * 14;
+      if (i < at) c->drawCircle(px, top + 27, 4, fillP(x.th.accentFill));
+      else c->drawCircle(px, top + 27, 3.5f, strokeP(lab));
+    }
+    auto btn = [&](const SkRect& r, const std::string& t, bool on, float size) {
+      c->drawRRect(SkRRect::MakeRectXY(r, corner(5, kCtlR), corner(5, kCtlR)), fillP(on ? x.th.accentFill : pageC(0xff353943)));
+      drawTxt(c, x, t, r.centerX(), r.centerY() + size * 0.36f, size, on ? x.th.onAccent : x.th.ink, r.width() - 8, true, false, true);
+    };
+    const float y = top + 40, w = std::min(120.f, (b.width() - 40) / 2);
+    if (done) {
+      const int won = fP->blindFor(0) >= fP->blindFor(1) ? 0 : 1, n = fP->blindFor(won);
+      drawTxt(c, x, n == 7 ? "By luck alone that happens once in 64 times." : n == 6 ? "By luck alone that happens once in 8 times. Once more makes it sure." : "That can easily be luck. Both mixes are fine, take the one you like.",
+              cx, y + 12, 11, lab, b.width() - 20, true);
+      for (int k : {0, 1}) fPick[k] = SkRect::MakeXYWH(cx + (k ? 6 : -6 - w), y + 24, w, 24);
+      btn(fPick[0], "Once more", false, 11);
+      btn(fPick[1], "Back to mix", true, 11);
+      return;
+    }
+    for (int k : {0, 1}) {
+      fHear[k] = SkRect::MakeXYWH(cx + (k ? 6 : -6 - w), y, w, low ? 26 : 50);
+      fPick[k] = SkRect::MakeXYWH(fHear[k].left(), fHear[k].bottom() + 4, w, 22);
+      btn(fHear[k], k ? "2" : "1", fP->blindMix(k) == fP->mixAB(), low ? 14 : 24);
+      btn(fPick[k], k ? "2 is better" : "1 is better", false, 11);
+    }
+    if (!low)
+      drawTxt(c, x, fP->mixDiffer() ? "Listen to both, then choose. They are mixed up again after each answer." : "A and B are the same now: change something in one of them first.",
+              cx, fPick[0].bottom() + 18, 11, lab, b.width() - 20, true);
   }
+
+ private:
+  MixerPanel* fP;
+  SkRect fHear[2] = {}, fPick[2] = {};
 };
 
 // ---- the history's window: newest first, the line the mixer stands at is lit, later ones (undone) are pale
@@ -558,7 +616,7 @@ void MixerPanel::doSwitch(int to) {
   song::Song* S = song();
   fWaitMix = -1;
   if (!S || to == mixAB()) { compareChanged(); return; }
-  noteStep(nullptr, true);  // the history has the mixer as it stood before: a first switch in a song just opened is a line too
+  noteStep(true);  // the history has the mixer as it stood before
   mixHeardLook();
   const Value ab = abOf(S), now = mixCapture(S);
   const Value other = ab.get("other").isObj() ? ab.get("other") : now;  // the first time, B starts as a copy of A
@@ -566,13 +624,13 @@ void MixerPanel::doSwitch(int to) {
   S->label(fBlind ? "Switch mix" : to ? "Mix B" : "Mix A");
   S->recallMix(other.get("tracks"), other.get("master"), true, true, true, false, false, "mxab", next);
   fMixSince = -1;  // the loudness looks back three seconds: this mix is measured once only it is in there
-  fHistBusy = true;  // one line for the switch, not one for what it moved
+  fHistBusy = true;  // a switch is listening, not a move: no line (roast r11-history)
   commit(true);
   fHistBusy = false;
   if (onRecall) onRecall();
   fMixOtherOf = abOf(S).get("other");  // the mix that was on is the other one now, with the loudness it was heard at
   fMixCurOf = to;
-  noteStep(fBlind ? "Mix switched" : to ? "Mix B on" : "Mix A on");
+  fHistBase = mixCapture(song(), false);
   valuesChanged();
   compareChanged();
   mixLoudnessIn(-99, fS->playing());  // the match for the mix that is on now, before the next meter comes
@@ -668,19 +726,49 @@ void MixerPanel::setOnBar(bool on) {
   compareChanged();
 }
 
+// Which mix is behind which number, and which one is on: both by chance, so the one that goes on playing tells nothing.
+void MixerPanel::blindShuffle() {
+  static std::mt19937 rng{std::random_device{}()};
+  fBlindSwap = (rng() & 1) != 0;
+  fWaitMix = -1;
+  if (rng() & 1) doSwitch(1 - mixAB());
+  compareChanged();
+  if (fBlindView) fBlindView->invalidate();
+}
+
+void MixerPanel::blindAnswer(int pos) {
+  if (!fBlind || pos < 0 || pos > 1 || blindRound() >= kBlindRounds) return;
+  ++fBlindFor[blindMix(pos)];
+  if (blindRound() < kBlindRounds) blindShuffle();
+  else if (fBlindView) fBlindView->invalidate();
+}
+
+void MixerPanel::blindAgain() {
+  fBlindFor[0] = fBlindFor[1] = 0;
+  blindShuffle();
+}
+
+std::string MixerPanel::blindResult() const {
+  if (!fBlind || blindRound() < kBlindRounds) return {};
+  const int won = fBlindFor[0] >= fBlindFor[1] ? 0 : 1, n = fBlindFor[won];
+  return std::to_string(n) + " of " + std::to_string(kBlindRounds) + " for " + mixName(won) + (n == 7 ? ". You hear it." : n == 6 ? ". You probably hear it." : ". You don't hear it for sure.");
+}
+
 void MixerPanel::setBlind(bool on) {
   if (on == fBlind) return;
   if (on) {
-    static std::mt19937 rng{std::random_device{}()};
-    fBlindSwap = (rng() & 1) != 0;
     fBlind = true;
+    fBlindFor[0] = fBlindFor[1] = 0;
+    blindShuffle();
     fStage->close();  // the room's test sound stops, its picture is covered
     closeSettings();  // it names the mix that is on
     if (window() && fHistPop && window()->hasLayer(fHistPop)) window()->closeLayer(fHistPop);
-    if (window()) window()->notify("Blind test: 1 and 2 are your two mixes. Switch it off to see which was which.", 0);
+    if (window()) window()->notify("Blind test: 1 and 2 are your two mixes, seven rounds.", 0);
   } else {
+    const bool asked = blindRound() > 0;  // mixed up again since: what was which says nothing any more
     fBlind = false;
-    if (window()) window()->notify("1 was " + mixName(blindMix(0)) + ", 2 was " + mixName(blindMix(1)) + ". " + mixName(mixAB()) + " is on.", 1);
+    if (window() && asked) window()->notify(mixName(mixAB()) + " is on", 0);
+    else if (window()) window()->notify("1 was " + mixName(blindMix(0)) + ", 2 was " + mixName(blindMix(1)) + ". " + mixName(mixAB()) + " is on.", 1);
   }
   for (int k : {0, 1})  // the tips name the mixes: not while 1 and 2 stand for them in an order nobody knows
     if (fMixBtn[k])
@@ -775,6 +863,16 @@ SkRect MixerPanel::compareRect(const char* part) const {
   return r.isEmpty() ? r : SkRect::MakeXYWH(w.left() + r.left() * s, w.top() + r.top() * s, r.width() * s, r.height() * s);
 }
 
+SkRect MixerPanel::buttonRows() const {
+  auto inTree = [](const View* v) { for (; v; v = v->parent()) if (v->hidden()) return false; return true; };
+  const View* b = (const View*)fMixBtn[0];
+  if (!b || !inTree(b)) return SkRect::MakeEmpty();
+  const SkRect at = b->winRect(), all = winRect();
+  SkRect r = SkRect::MakeLTRB(at.left(), at.top(), all.right(), at.bottom());
+  if (fCmpBar && inTree(fCmpBar)) r.fBottom = std::max(r.fBottom, fCmpBar->winRect().bottom());
+  return r;
+}
+
 std::string MixerPanel::compareText() const { return fCmpBar ? static_cast<CompareBar*>(fCmpBar)->differText(false) : std::string(); }
 
 // ============================================================================================ Ref
@@ -789,7 +887,7 @@ void MixerPanel::refChanged() {
 
 // ============================================================================================ the history
 
-void MixerPanel::noteStep(const char* what, bool outside) {
+void MixerPanel::noteStep(bool outside) {
   song::Song* S = song();
   if (!S || fHistBusy) return;
   const Value now = mixCapture(S, false);
@@ -803,36 +901,46 @@ void MixerPanel::noteStep(const char* what, bool outside) {
   const double at = window() ? this->now() : 0;
   if (fresh) {
     fHist.clear();
-    fHist.push_back({"Mixer as it was", now, "", at});
+    fHist.push_back({"Mixer as it was", now, "", at, now});
     fHistAt = 0;
+    fHistBase = Value();
     fHistSong = S;
   } else {
     std::string key;
-    const std::string found = stepText(difs(S, fHist[fHistAt].mix, now), &key);
-    // nothing the history follows has moved: no line, unless the step has a name of its own (a switch to a mix that still
-    // equals the other one, as B does right after a song is opened)
-    if (found.empty() && !what) return;
+    const Value from = fHistBase.isObj() ? fHistBase : fHist[fHistAt].mix;
+    const std::string found = stepText(difs(S, from, now), &key);
+    if (found.empty()) return;  // nothing the history follows has moved: no line
     if (outside) {  // an undo or a redo may have brought back a state the history knows: it stands there and loses no line
-      for (int d = 1; d < (int)fHist.size(); ++d)
+      auto shown = [&] { if (fHistPop && window() && window()->hasLayer(fHistPop)) static_cast<HistoryPop*>(fHistPop)->fill(); };
+      std::string k0;
+      if (fHistAt > 0 && !fHistBase.isObj() && stepText(difs(S, fHist[fHistAt].from, now), &k0).empty()) {  // the first move after a switch, undone
+        fHistBase = fHist[fHistAt].from;
+        --fHistAt;
+        shown();
+        return;
+      }
+      for (int d = 0; d < (int)fHist.size(); ++d)
         for (int j : {fHistAt - d, fHistAt + d}) {
           if (j < 0 || j >= (int)fHist.size()) continue;
           std::string k2;
           if (!stepText(difs(S, fHist[j].mix, now), &k2).empty()) continue;
           fHistAt = j;
-          if (fHistPop && window() && window()->hasLayer(fHistPop)) static_cast<HistoryPop*>(fHistPop)->fill();
+          fHistBase = Value();
+          shown();
           return;
         }
     }
     fHist.resize(fHistAt + 1);
     // the wheel, or the same control again within a second: one line that says where it came from and where it stands
     Step& last = fHist.back();
-    if (!what && !key.empty() && key == last.key && at - last.at < 1.0 && fHistAt >= 1) {
+    if (!key.empty() && key == last.key && at - last.at < 1.0 && fHistAt >= 1 && !fHistBase.isObj()) {
       std::string k2;
-      const std::string all = stepText(difs(S, fHist[fHistAt - 1].mix, now), &k2);
-      if (all.empty()) { fHist.pop_back(); --fHistAt; }  // back where it was: no line
+      const std::string all = stepText(difs(S, last.from, now), &k2);
+      if (all.empty()) { fHistBase = last.from; fHist.pop_back(); --fHistAt; }  // back where it was: no line
       else { last.text = all; last.mix = now; last.at = at; }
     } else {
-      fHist.push_back({what ? std::string(what) : found, now, what ? std::string() : key, at});
+      fHist.push_back({found, now, key, at, from});
+      fHistBase = Value();
       if (fHist.size() > 80) fHist.erase(fHist.begin());
       fHistAt = (int)fHist.size() - 1;
     }
@@ -842,12 +950,13 @@ void MixerPanel::noteStep(const char* what, bool outside) {
 
 void MixerPanel::historyGo(int i) {
   song::Song* S = song();
-  if (!S || i < 0 || i >= (int)fHist.size() || i == fHistAt) return;
+  if (!S || i < 0 || i >= (int)fHist.size() || (i == fHistAt && !fHistBase.isObj())) return;
   const Value d = fHist[i].mix;
   fHistBusy = true;  // going back is not a new line
   S->label("Mixer history");
   S->recallMix(d.get("tracks"), d.get("master"), true, true, true, true, true);
   fHistAt = i;
+  fHistBase = Value();
   commit(true);
   if (onRecall) onRecall();
   valuesChanged();

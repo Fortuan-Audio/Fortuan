@@ -1,5 +1,7 @@
 # Mouth Kit: a plain-language guide
 
+![Mouth Kit in Fortuan](img/mouth-kit.webp)
+
 Mouth Kit is Fortuan's **beatbox-to-drums instrument**. Beatbox into your microphone and a 7-pad drum kit plays your kicks, snares, hats, claps, rims, and toms live — **your raw voice is never heard**. Four core drums (**Kick**, **Snare**, **Closed hat**, **Open hat**) work right out of the box, and you can teach any of the 7 pads your own mouth sounds in 8 quick hits (saved for you across every project). You can play Mouth Kit's own built-in drum kits, route your beatboxing to **any other instrument track** (such as a full [Drum kit](drum-kit.md)), and record your beatboxed grooves straight into back-dated MIDI clips. Mouth Kit runs in both **421Thalamus** and the **web engine**, ships with **4 built-in kits**, and lives under **Voice** in the **Instruments** browser.
 
 *(Want to sing, whistle, or beatbox live into **any** instrument or VST3 plug-in on a track—automatically reusing your taught Mouth Kit sounds in `Drums` mode? See [Sing](sing.md). Want to hum or sing melodies into a key-locked synth? See [Sing Synth](sing-synth.md). Want a 16-pad drum machine with custom audio slices and a stacked Kick Designer that Mouth Kit can trigger? See [Drum kit](drum-kit.md). For sculpting a standalone kick drum, see [Kick Designer](kick-designer.md). For gluing and thickening your recorded drum bus, see [Drum Bus](drum-bus.md) and [Glue Compressor](glue-compressor.md).)*

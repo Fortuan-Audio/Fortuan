@@ -95,10 +95,10 @@ inline void mixerCompareChecks(MixRig& R) {
 
   // ------------------------------------------------------------------------------------------ the pill
   {
-    check(M->showButton() && M->mixButton(0) && M->mixButton(1) && M->compareButton() && M->refButton(), "the title has Show, A, B, the compare arrow and Ref");
-    const SkRect h = M->showButton()->winRect(), a = M->mixButton(0)->winRect(), b = M->mixButton(1)->winRect(), c = M->compareButton()->winRect(), r = M->refButton()->winRect();
+    check(M->showButton(4) && M->mixButton(0) && M->mixButton(1) && M->compareButton() && M->refButton(), "the title has the history, A, B, the compare arrow and Ref");
+    const SkRect h = M->showButton(4)->winRect(), a = M->mixButton(0)->winRect(), b = M->mixButton(1)->winRect(), c = M->compareButton()->winRect(), r = M->refButton()->winRect();
     check(!h.isEmpty() && h.right() <= a.left() + 0.5f && a.right() <= b.left() + 0.5f && b.right() <= c.left() + 0.5f && c.right() <= r.left() + 0.5f,
-          "in the order Show, A, B, arrow, Ref (" + num(h.left()) + ", " + num(a.left()) + ", " + num(b.left()) + ", " + num(c.left()) + ", " + num(r.left()) + ")");
+          "in the order history, A, B, arrow, Ref (" + num(h.left()) + ", " + num(a.left()) + ", " + num(b.left()) + ", " + num(c.left()) + ", " + num(r.left()) + ")");
     check(std::fabs(c.width() - c.height()) < 4.5f && c.width() < 24, "the compare arrow is a small square (" + num(c.width()) + " x " + num(c.height()) + ")");
   }
 
@@ -383,6 +383,35 @@ inline void mixerCompareChecks(MixRig& R) {
       tapRect(M->compareRect("blind"));
       R.settle(0.2);
     }
+    {  // seven rounds, mixed up again after each answer; the answer for the same mix every time
+      auto press = [&](int k, bool pick) {  // the two cards, where they are drawn
+        const SkRect c = cover->winRect();
+        const bool low = c.height() < 150;
+        const float top = std::max(c.top() + 4, c.centerY() - (low ? 50.f : 76.f)), y = top + 40 + (pick ? (low ? 41 : 65) : 13);
+        tapRect(SkRect::MakeXYWH(c.centerX() + (k ? 50 : -50) - 4, y - 4, 8, 8));
+      };
+      std::set<int> orders, starts;
+      for (int i = 0; i < ui::MixerPanel::kBlindRounds; ++i) {
+        check(M->blindRound() == i && M->blindResult().empty(), "round " + std::to_string(i + 1) + " of the Blind test");
+        orders.insert(M->blindMix(0));
+        starts.insert(M->mixAB());
+        const int k = M->blindMix(0) == 1 ? 0 : 1;
+        press(k, false);
+        check(M->mixAB() == 1, "a click on the number plays that mix");
+        R.settle(0.1);
+        if (i == 2) R.shot("mixer-blind-round");
+        press(k, true);
+      }
+      R.settle(0.2);
+      check(M->blindFor(1) == 7 && M->blindResult().rfind("7 of 7 for ", 0) == 0 && M->blindResult().find("You hear it.") != std::string::npos, "seven times the same mix: you hear it (" + M->blindResult() + ")");
+      R.shot("mixer-blind-result");
+      M->blindAgain();
+      for (int i = 0; i < 7; ++i) M->blindAnswer(M->blindMix(0) == (i < 4 ? 0 : 1) ? 0 : 1);
+      check(M->blindResult().rfind("4 of 7 for ", 0) == 0 && M->blindResult().find("You don't hear it") != std::string::npos, "4 of 7: you don't (" + M->blindResult() + ")");
+      M->blindAgain();
+      R.settle(0.1);
+      check(M->blindRound() == 0 && M->blind(), "Once more starts again");
+    }
     M->openSettings({300, 100});
     R.settle(0.2);
     R.shot("mixer-blind");
@@ -483,11 +512,10 @@ inline void mixerCompareChecks(MixRig& R) {
     const size_t all = M->history().size();
     const double panNow = S->tracks[2].pan;
     // the window: newest first, a click on a line goes back to it
-    tapView(M->showButton());
-    tapView(find(app.ui().topLayer(), "History\xE2\x80\xA6"));
+    tapView(M->showButton(4));
     R.settle(0.2);
     ui::View* pop = app.ui().topLayer();
-    check(pop && pop->describe() == "Mixer history" && find(pop, last()), "History in the Show menu opens the list, the newest line in it");
+    check(pop && pop->describe() == "Mixer history" && find(pop, last()), "the title's history button opens the list, the newest line in it");
     R.shot("mixer-history");
     ui::View* row = pop ? find(pop, M->history()[(size_t)top - 2].text) : nullptr;
     check(row != nullptr, "the line from before the mute is in the list");
@@ -511,8 +539,7 @@ inline void mixerCompareChecks(MixRig& R) {
         Other() : Box(Box::Panel, 10, true) { width(120).height(40); }
         void* same = nullptr;  // as large as the list, so that it gets its place
       };
-      tapView(M->showButton());
-    tapView(find(app.ui().topLayer(), "History\xE2\x80\xA6"));
+      tapView(M->showButton(4));
       ui::View* list = app.ui().topLayer();
       closeAll();
       std::vector<ui::View*> open;
@@ -530,13 +557,28 @@ inline void mixerCompareChecks(MixRig& R) {
       undo();
       R.settle(0.1);
     }
-    // a switch of the mix is one line
+    // a switch of the mix is listening: no line
     R.settle(1.2);
     n0 = M->history().size();
     M->switchMix(1);
-    check(last() == "Mix B on", "a switch to mix B is one line: \"" + last() + "\"");
+    R.settle(1.2);
+    check(grown(n0, 0), "a switch to mix B leaves no line");
+    {
+      const double v1 = S->tracks[1].vol;
+      const int at1 = M->historyAt();
+      S->label("Volume");
+      S->setTrackNum(1, "vol", v1 * 0.8);
+      M->commit(false);
+      M->noteStep();
+      const size_t with = M->history().size();  // the earlier undo left the history in its middle: a new move takes the lines after it away
+      check(M->historyAt() == at1 + 1 && with == (size_t)at1 + 2 && last().rfind(n1 + " ", 0) == 0 && last().find("together") == std::string::npos, "a move in B is a line that says only what moved there: \"" + last() + "\"");
+      undo();
+      R.settle(0.1);
+      check(M->history().size() == with && M->historyAt() == at1 && std::fabs(S->tracks[1].vol - v1) < 1e-9, "its undo steps back and leaves no line");
+    }
+    n0 = M->history().size();
     M->switchMix(0);
-    check(last() == "Mix A on", "and back: \"" + last() + "\"");
+    check(grown(n0, 0), "and back: none either");
     {  // Copy takes the loudness along, and an undo takes it back (hands-on test of 1.846: B kept the copied -10.7 LUFS)
       R.settle(1.2);
       const int on = M->mixAB();
@@ -553,18 +595,6 @@ inline void mixerCompareChecks(MixRig& R) {
       R.settle(0.1);
       check(std::fabs(M->mixLufs(1 - on) - heardOn) < 0.01f, "and a redo the copied one (" + num(M->mixLufs(1 - on)) + " LUFS)");
       undo();
-    }
-    {  // a switch to a mix that equals the other one is a line too (hands-on test of 1.845: B right after opening a song was not)
-      R.settle(1.2);
-      M->copyMix();
-      R.settle(1.2);
-      const size_t nb = M->history().size();
-      const int was = M->mixAB();
-      M->switchMix(1 - was);
-      check(M->mixDiffer() == 0 && grown(nb, 1) && last() == (was ? "Mix A on" : "Mix B on"), "a switch between two equal mixes is a line: \"" + last() + "\"");
-      R.settle(1.2);
-      M->switchMix(was);
-      R.settle(1.2);
     }
   }
 

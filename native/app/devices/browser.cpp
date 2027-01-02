@@ -1303,9 +1303,9 @@ std::vector<DeviceCard*> BrowserDrawer::visibleCards() const {
 void BrowserDrawer::otherKind(View* to, bool found) {
   if (fQuery.empty()) return;
   std::vector<std::string> names;
-  for (auto& g : Catalog::get().groups(!fInst))
+  for (auto& g : Catalog::get().groups(!fInst, false, false, true))
     for (const DeviceDef* d : g.items) {
-      if (d->type == "vst3") continue;
+      if (d->type == "vst3" || !Catalog::listed(*d, fQuery)) continue;
       const DeviceFamily* fam = familyOfType(d->type, d->inst);
       std::string in = d->name + (fam ? " " + fam->name : "");
       if (!found) in += " " + d->group + " " + d->desc;  // nothing here: whatever has to do with it over there
@@ -1364,7 +1364,7 @@ void BrowserDrawer::rebuild() {
   fPlugV = Catalog::pluginsVersion();
   struct G { std::string name; SkColor col; std::vector<const DeviceDef*> items; std::vector<std::pair<int, int>> parts; };  // parts: column, how many
   std::vector<G> gs, plugs;  // the app's own devices; the VST3 plug-ins under them
-  for (auto& g : Catalog::get().groups(fInst, false, true)) {
+  for (auto& g : Catalog::get().groups(fInst, false, true, true)) {
     if (!fGroup.empty() && g.name != fGroup) continue;
     G o{g.name, g.color, {}};
     for (const DeviceDef* d : g.items) {
@@ -1681,7 +1681,7 @@ void BrowserDrawer::makePresets() {
     return same.emplace(k, g).first->second;
   };
   for (bool inst : {true, false})
-    for (auto& g : Catalog::get().groups(inst))
+    for (auto& g : Catalog::get().groups(inst, false, false, true))
       for (const DeviceDef* d : g.items) {
         auto put = [&](const std::string& id, const std::string& name, const std::string& folder, const std::string& raw = "") {
           BrowseItem it;
@@ -1737,9 +1737,9 @@ std::vector<BrowseList::Section> BrowserDrawer::quickFind(const std::string& typ
     if (v.size() > most) v.resize(most);
   };
   std::vector<Hit> devs, pres;
-  for (auto& g : Catalog::get().groups(inst))
+  for (auto& g : Catalog::get().groups(inst, false, false, true))
     for (const DeviceDef* d : g.items) {
-      if (!fits(*d)) continue;
+      if (!fits(*d) || !Catalog::listed(*d, q)) continue;
       BrowseItem it = itemOf(*d);
       const DeviceFamily* fam = familyOfType(d->type, d->inst);
       if (int r = rank(d->name, it.find + (fam ? " " + lower(fam->name) : "")); r >= 0) devs.push_back({r, std::move(it)});
@@ -1853,7 +1853,7 @@ PreviewInfo BrowserDrawer::previewOf(const BrowseItem* it) const {
 // the instruments or effects as the lists have them: the groups, narrowed by the search and the buttons beside it
 std::vector<BrowseList::Section> BrowserDrawer::deviceSections() {
   std::vector<BrowseList::Section> S;
-  for (auto& g : Catalog::get().groups(fInst, false, true)) {
+  for (auto& g : Catalog::get().groups(fInst, false, true, true)) {
     if (!fGroup.empty() && g.name != fGroup) continue;
     BrowseList::Section o{g.name, g.color, {}};
     for (const DeviceDef* d : g.items) if (offers(*d)) o.items.push_back(itemOf(*d));
@@ -1878,6 +1878,7 @@ bool BrowserDrawer::offers(const DeviceDef& d) const {
   if (fOnly == Plugins && !d.plug()) return false;
   const DeviceFamily* fam = fQuery.empty() ? nullptr : familyOfType(d.type, d.inst);  // "analog" finds its nine sounds
   if (!fQuery.empty() && lower(d.name + " " + d.group + " " + d.desc + (fam ? " " + fam->name : "")).find(fQuery) == std::string::npos) return false;
+  if (fOnly != Recents && !Catalog::listed(d, fQuery)) return false;
   return fOnly != Recents || std::find(fRecent.begin(), fRecent.end(), markOf(d)) != fRecent.end();
 }
 
@@ -2050,9 +2051,9 @@ void BrowserDrawer::rebuildList() {
       for (auto& it : fLib.list()) if ((every || (favs ? fTags.fav(it.key) : fTags.has(it.key, fTag))) && found(it)) lib.items.push_back(marked(it));
     for (bool in : {true, false}) {
       if (!kindFits(in)) continue;
-      for (auto& g : Catalog::get().groups(in))
+      for (auto& g : Catalog::get().groups(in, false, false, !every))
         for (const DeviceDef* d : g.items)
-          if (every || (favs ? favourite(*d) : fTags.has(markOf(*d), fTag)))
+          if ((every && Catalog::listed(*d, fQuery)) || (!every && (favs ? favourite(*d) : fTags.has(markOf(*d), fTag))))
             if (BrowseItem it = itemOf(*d); found(it)) (in ? inst : fx).items.push_back(std::move(it));
     }
     for (auto& p : fAll)

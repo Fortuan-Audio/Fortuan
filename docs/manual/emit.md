@@ -1,5 +1,7 @@
 # Emit: a plain-language guide
 
+![Emit in Fortuan](img/emit.webp)
+
 Emit is Fortuan's **particle-over-spectrogram granular synthesizer**. Load a sample and Emit turns it into a glowing frequency picture — time from left to right, low to high pitch (`40 Hz – 16 kHz`) from bottom to top — then launches glowing particles from **one or two emitters** across that picture. Every particle acts as a tiny granular voice playing the exact slice of audio underneath it, filtered to its height (or panned by its height), and **moving backwards whenever it flies to the left**. Because particles are seeded deterministically, every note replays identically live and in exports. Emit runs with **zero latency** and up to **12 voices / 192 simultaneous particles** in both **421Thalamus** and the **web engine**, supports the **High quality** quality switch for cleaner high-pitched grains, and lives under **Sampling** in the **Instruments** browser.
 
 *(For a physics particle-field granular looper with `Forces`/`Flow` and `One per key` mode, see [Vector Grain](vector-grain.md); for direct waveform sampling, multisample zones, and 64-slice chopping, see [Sampler](sampler.md); for turning live audio tracks into granular clouds as an effect, see [Clouds](clouds.md); for particle-driven multi-tap delay, see [Vector Delay](vector-delay.md); for adding hall space or shaping the output, see [Hall](hall.md) and [Pro EQ](pro-eq.md).)*

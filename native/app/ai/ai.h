@@ -50,6 +50,9 @@ struct SongBridge {
   std::function<bool()> undo;
   std::function<bool()> playing;
   std::function<int()> selectedTrack;                                  // -1 = none
+  // what shows as selected: a track, tracks.size() = the Master, -1 = nothing; and selecting it from the assistant's tabs
+  std::function<int()> shownTrack;
+  std::function<void(int)> showTrack;
   // MIDI notes into the song (a new clip on the selected / a new track); returns what happened in words
   std::function<std::string(const std::vector<GNote>&, const std::string& name)> writeNotes;
   // task W1-A: drums, bass and chords as new looped tracks, one undo step; returns what happened in words
@@ -59,6 +62,9 @@ struct SongBridge {
   // the chosen stems as tracks, one undo step, in place of the clip they were split from ("" = a file: from the song's
   // start). said = what happened in words; false = nothing was added (said "" = no song is open)
   std::function<bool(const std::string& clip, const std::vector<StemPart>&, const std::string& name, std::string& said)> addStems;
+  // the chosen parts as layers of that clip, seen and edited in the Spectrum view (spectral/layers.h); what is in none of them
+  // goes into Other, so the layers are the whole clip. original = the clip's recording as it was split
+  std::function<bool(const std::string& clip, const StemPart& original, const std::vector<StemPart>&, std::string& said)> addLayers;
   // listening outside the song: a stem from `at` seconds, the one before stops; returns its number. hearing(number) =
   // nothing else was started or stopped since
   std::function<int(const StemPart&, double at)> hear;
@@ -157,6 +163,8 @@ struct AiServices {
   ui::View* assistantView = nullptr;
   ui::View* generateView = nullptr;
   std::shared_ptr<GenMemory> genMemory;
+  std::vector<std::string> tabs;  // track ids of the assistant's tabs (the Master: "__master"), oldest first
+  void songMoved();  // the selection or the song changed: the assistant's tabs and cards follow
 
  private:
   std::set<std::string> fNeeded;  // asked for since the app started

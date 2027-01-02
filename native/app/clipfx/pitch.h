@@ -7,6 +7,7 @@
 #pragma once
 #include "clipfx/audio.h"
 #include "clipfx/settings.h"
+#include "spectral/layers.h"
 
 namespace fn::clipfx {
 
@@ -19,6 +20,7 @@ Buf warpRender(const Buf& src, const ClipJob& j);  // with the song's tempo chan
 // sung: on the part it plays
 Buf sungWarp(const Buf& src, const ClipJob& j);
 void sung(Buf& b, const ClipJob& j);
+spectral::RawMap rawMap(const ClipJob& j, double recordingSeconds);  // the clip's beats -> its recording, as warpRender lays it
 std::string autoTakes(const Buf& b);  // the kind Auto picks for this sound
 
 }  // namespace fn::clipfx

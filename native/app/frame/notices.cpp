@@ -36,7 +36,6 @@ bool Notices::post(const std::string& text, int kind, Mode m) {
   if (fHist.size() > 100) fHist.pop_back();
   if (show) {
     fWin.notify(text, kind);
-    if (announce) announce(text);
   } else {
     ++fUnread;
   }
@@ -95,41 +94,6 @@ View* Notices::openList(SkPoint at) {
   fUrgent = false;
   if (at.isZero()) at = {fWin.size().width(), 28};  // under the bell, at the right end of the top bar
   return fWin.openLayer(std::make_unique<BellView>(*this), at, false, true);
-}
-
-// ---- accessibility
-
-static void walk(View* v, std::vector<AccessNode>& out, bool modal) {
-  if (v->hidden()) return;
-  std::string d = v->describe();
-  if (!d.empty() || v->canFocus()) {
-    AccessNode n;
-    n.label = d;
-    n.focusable = v->canFocus() && v->enabled();
-    n.focused = v->focused();
-    n.modal = modal;
-    n.rect = v->winRect();
-    out.push_back(std::move(n));
-  }
-  for (auto& k : v->children()) walk(k.get(), out, modal);
-}
-
-std::vector<AccessNode> accessTree(Window& w) {
-  std::vector<AccessNode> out;
-  auto layers = w.layers();
-  bool modalOpen = false;
-  for (View* l : layers) if (l != w.topLayer()) {}
-  // what is under an open layer is reported after it (a screen reader reads the top layer first)
-  for (size_t i = layers.size(); i-- > 0;) walk(layers[i], out, true);
-  if (w.root()) walk(w.root(), out, false);
-  (void)modalOpen;
-  return out;
-}
-
-int focusableCount(Window& w) {
-  int n = 0;
-  for (auto& a : accessTree(w)) n += a.focusable;
-  return n;
 }
 
 }  // namespace fn::frame

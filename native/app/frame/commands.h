@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/ui/widgets.h"
+#include "frame/often.h"
 
 namespace fn::frame {
 
@@ -99,7 +100,7 @@ class Registry {
   std::function<bool(const std::string& id)> taken;  // asked first: true = something else did it (the picked devices take Copy, Group, Delete)
   std::function<bool(const CommandDef&)> allowed;  // false = not now (no song is open): it does not run and the palette leaves it out; null = all
   const std::vector<CommandDef>& all() const { return fCmds; }
-  // Ranked by fuzzy match on title, group and keywords; empty query = recently run first, then the rest by group.
+  // Ranked by fuzzy match on title, group and keywords; empty query = what you use often, then what was run last, then the rest by group.
   std::vector<Match> search(const std::string& query, size_t limit = 50) const;
   // the other things the palette finds (from two letters on), best first
   std::vector<std::function<void(const std::string& query, std::vector<Found>& out)>> finders;
@@ -107,6 +108,9 @@ class Registry {
   std::vector<Found> findThings(const std::string& query, size_t limit = 60) const;
   // the commands picked in the palette last, newest first (keys and buttons do not count; kept in the session file, so the palette still knows them after a restart)
   const std::vector<std::string>& recent() const { return fRecent; }
+  // how often each command is used from the palette, a menu or a button. Not by its key: what the hands know needs no place at the top;
+  // nor Play, Stop and Record, which are always in sight
+  Often often;
   void used(const std::string& id);
   void setRecent(std::vector<std::string> r) { fRecent = std::move(r); }
   std::vector<std::string> groups() const;
@@ -132,6 +136,7 @@ class Registry {
  private:
   std::string mark(const std::string& id) const;  // under which name its window is remembered
   ui::Window* fWin = nullptr;
+  bool fByKey = false;   // tap() for a key
   bool fMarked = false;  // the command that runs now has its window
   ui::View* fGot = nullptr;  // the window the last command that ran opened or brought forward
   std::map<std::string, std::string> fRuns;  // a command that only runs another one, and the name its window has

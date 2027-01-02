@@ -85,6 +85,7 @@ struct AraDoc {
     ARADocumentControllerRef dc = nullptr;
     ARAMusicalContextRef mc = nullptr;
     std::map<std::string, std::unique_ptr<Src>> srcs;   // by persistent id (the sound file's name)
+    std::vector<std::unique_ptr<Src>> old;   // of a song before, under other names until their regions are gone
     std::vector<AraLink::Impl*> links;
     std::vector<std::weak_ptr<PluginInstance>> bound;   // every instance bound to the controller: it outlives them all
     std::vector<ARAContentTempoEntry> tempo = {{0.0, 0.0}, {0.5, 1.0}};
@@ -240,6 +241,35 @@ struct AraDoc {
         dci->endEditing(dc);
         for (auto it = srcs.begin(); it != srcs.end();) { if (it->second->users <= 0) it = srcs.erase(it); else ++it; }
     }
+    // another song is opened: its files may carry the same names. The sources of the song before give their names up, so
+    // the new ones are made afresh and read their own saved edits (document data too)
+    void retire() {
+        docRestored = false;
+        if (srcs.empty()) return;
+        dci->beginEditing(dc);
+        for (auto& kv : srcs) {
+            Src* s = kv.second.get();
+            s->id += "#was" + std::to_string(gArchEpoch); s->modId += "#was" + std::to_string(gArchEpoch);
+            const ARAAudioSourceProperties ap = {ARA_IMPLEMENTED_STRUCT_SIZE(ARAAudioSourceProperties, merits64BitSamples), s->id.c_str(), s->id.c_str(),
+                                                 (ARASampleCount)s->frames, s->sr, (ARAChannelCount)s->ch, kARAFalse};
+            dci->updateAudioSourceProperties(dc, s->ref, &ap);
+            const ARAAudioModificationProperties mp = {ARA_IMPLEMENTED_STRUCT_SIZE(ARAAudioModificationProperties, persistentID), s->id.c_str(), s->modId.c_str()};
+            dci->updateAudioModificationProperties(dc, s->mod, &mp);
+        }
+        dci->endEditing(dc);
+        for (auto& kv : srcs) old.push_back(std::move(kv.second));
+        srcs.clear();
+    }
+    // the sources of earlier songs that no region plays any more: not to be saved with this one
+    void dropOld() {
+        bool any = false; for (auto& s : old) any = any || s->users <= 0;
+        if (!any) return;
+        for (auto& s : old) if (s->users <= 0 && s->accessOn) { dci->enableAudioSourceSamplesAccess(dc, s->ref, kARAFalse); s->accessOn = false; }
+        dci->beginEditing(dc);
+        for (auto& s : old) if (s->users <= 0) { dci->destroyAudioModification(dc, s->mod); dci->destroyAudioSource(dc, s->ref); }
+        dci->endEditing(dc);
+        old.erase(std::remove_if(old.begin(), old.end(), [](const std::unique_ptr<Src>& s) { return s->users <= 0; }), old.end());
+    }
     bool idle() {   // no track uses it and every instance that was bound to it is gone
         if (!links.empty()) return false;
         for (auto& w : bound) if (!w.expired()) return false;
@@ -248,7 +278,9 @@ struct AraDoc {
     ~AraDoc() {
         if (!dci) return;
         for (auto& kv : srcs) if (kv.second->accessOn) dci->enableAudioSourceSamplesAccess(dc, kv.second->ref, kARAFalse);
+        for (auto& s : old) if (s->accessOn) dci->enableAudioSourceSamplesAccess(dc, s->ref, kARAFalse);
         dci->beginEditing(dc);
+        for (auto& s : old) { dci->destroyAudioModification(dc, s->mod); dci->destroyAudioSource(dc, s->ref); }
         for (auto& kv : srcs) { dci->destroyAudioModification(dc, kv.second->mod); dci->destroyAudioSource(dc, kv.second->ref); }
         if (mc) dci->destroyMusicalContext(dc, mc);
         dci->endEditing(dc);
@@ -570,7 +602,7 @@ void araSetArchives(std::vector<AraArchive> a) {
     gArchEpoch++;
     g.unlock();
     reap(false);
-    for (auto& kv : gDocs) kv.second->dropUnused();
+    for (auto& kv : gDocs) { kv.second->dropUnused(); kv.second->dropOld(); kv.second->retire(); }
     araFarSong();
 }
 long araContext(std::vector<AraTempo>& tempo, int& num, int& den) {
@@ -596,6 +628,7 @@ std::vector<AraArchive> araStoreArchives() {
     std::set<std::string> live;
     for (auto& kv : gDocs) {
         AraDoc& D = *kv.second;
+        D.dropOld();
         if (D.srcs.empty()) continue;
         AraArchive a; a.factory = D.fid; a.name = D.name; a.archiveId = D.f->documentArchiveID ? D.f->documentArchiveID : "";
         if (!D.store(a.data) || a.data.empty()) continue;

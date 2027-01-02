@@ -255,7 +255,7 @@ void Button::paintOver(SkCanvas* c, const Ctx& x) {
     const SkColor ink = fLabel->colorFn(x.th);
     drawListArrow(c, {a.centerX(), a.centerY() + 0.5f}, fOn || !enabled() ? ink : withAlpha(ink, 0.72f));
   }
-  if (!onRightClick || !menuMark) return;
+  if (!onRightClick || !menuMark || (menuMarkOnHover && !hovered())) return;
   const SkRect r = bounds();
   SkPathBuilder b;
   b.moveTo(r.right() - 2, r.bottom() - 6).lineTo(r.right() - 2, r.bottom() - 2).lineTo(r.right() - 6, r.bottom() - 2).close();
@@ -1545,6 +1545,17 @@ void NumberField::commit() {
   invalidate();
 }
 
+void Dial::speak(Spoken& s) const {
+  s.role = Role::Slider;
+  s.name = fName->text();
+  s.value = read();
+}
+void Slider::speak(Spoken& s) const {
+  s.role = Role::Slider;
+  s.name = fName;
+  s.value = numberText();
+  if (s.value.empty()) s.value = std::to_string((int)std::lround(fV * 100)) + " %";
+}
 bool NumberField::key(const KeyEvent& e) {
   if (fEditing) {
     if (e.key == Key::Enter) { commit(); return true; }
@@ -1814,6 +1825,23 @@ class MenuRow : public View {
   int cell = -1;  // the one under the pointer or picked with the arrows
   const MenuItem& item() const { return fIt; }
   std::string describe() const override { return fIt.label; }
+  void speak(Spoken& s) const override {
+    s.role = fIt.head || cells() ? Role::Text : sep() || fIt.icons ? Role::None : Role::MenuItem;
+    s.name = sep() || fIt.icons ? std::string() : fIt.label;
+    s.value = fIt.soon ? "Soon" : list() ? "submenu" : fIt.value;
+    if (fIt.check || fIt.onOff) s.on = fIt.checked;
+    s.enabled = !fIt.disabled && !fIt.soon;
+    s.chosen = active;
+  }
+  void spokenParts(std::vector<SpokenPart>& out) const override {
+    for (int i = 0; i < cellCount(); ++i) {
+      SpokenPart p{"cell" + std::to_string(i), {}, cellRect(i)};
+      p.say.role = Role::MenuItem;
+      p.say.name = fIt.chips ? fIt.kids[(size_t)i].label : "Colour " + std::to_string(i + 1);
+      p.say.on = fIt.chips ? fIt.kids[(size_t)i].checked : fIt.swatches[(size_t)i] == fIt.swatch;
+      out.push_back(std::move(p));
+    }
+  }
   int index;
   bool active = false;
   void setActive(bool on) {
@@ -1855,6 +1883,7 @@ class MenuIcon : public View {
   bool pointer(const PointerEvent& e, SkPoint p) override;
   void hoverChanged() override;
   std::string describe() const override { return fIt.label; }
+  void speak(Spoken& s) const override { s.role = Role::MenuItem; s.enabled = !fIt.disabled; if (fIt.check) s.on = fIt.checked; }
 
  private:
   MenuView* fMenu;
@@ -1901,6 +1930,7 @@ class MenuView : public View {
   // Ilja's picks of 26 Dec 2026: a grey line never makes a menu wider than kWidest. The menu is as wide as its longest
   // name (with its key, value and tick box); below kWidest the grey lines may widen it, past that they wrap.
   static constexpr float kWidest = 220;
+  void speak(Spoken& s) const override { s.role = Role::Menu; s.name = "Menu"; }
   void fitWidth() {
     std::vector<MenuRow*> subs;
     for (MenuRow* r : rows) if (r->subLabel) subs.push_back(r);
@@ -2502,6 +2532,12 @@ ScrollView::ScrollView() {
   fContent->shrink(0);
 }
 
+void ScrollView::reveal(const SkRect& win) {
+  const SkRect me = winRect();
+  const float k = std::max(0.01f, winScale());
+  if (win.top() < me.top()) scrollTo(offset() + (win.top() - me.top()) / k - 8);
+  else if (win.bottom() > me.bottom()) scrollTo(offset() + std::min((win.bottom() - me.bottom()) / k + 8, (win.top() - me.top()) / k));
+}
 void ScrollView::scrollTo(float y) {
   float max = std::max(0.f, fContent->frame().height() - bounds().height());
   y = std::clamp(y, 0.f, max);
@@ -2607,7 +2643,7 @@ class Tooltip : public Box {
 
 class Toast : public Box {
  public:
-  Toast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds) : Box(Box::None), fKind(kind), fStays(!buttons.empty() && seconds <= 0), fSmall(!buttons.empty() && seconds > 0), fSeconds(seconds > 0 ? seconds : fStays ? 0 : 4) {
+  Toast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds, bool there) : Box(Box::None), fKind(kind), fStays(!buttons.empty() && seconds <= 0), fSmall(!buttons.empty() && seconds > 0), fThere(there), fSeconds(seconds > 0 ? seconds : fStays || kind >= kMustSee ? 0 : 4) {
     cursor = Cursor::Point;  // a click closes it
     row().alignItems(1).gap(fSmall ? 8 : 10).padding(fSmall ? 5 : 10, fSmall ? 10 : 14);
     YGNodeStyleSetMaxWidth(node(), fSmall ? 440 : 320);
@@ -2617,7 +2653,7 @@ class Toast : public Box {
     View* in = this;
     if (fStays) { in = add<View>(); in->gap(8).shrink(1).grow(); }
     auto* l = in->add<Label>(text, fSmall ? 1 : 2, Label::Ink);
-    l->lines(fStays ? 6 : fSmall ? 2 : 3).shrink(1);
+    l->lines(fSeconds <= 0 ? 6 : fSmall ? 2 : 3).shrink(1);
     if (!buttons.empty()) {  // under the text; in a small notice beside it
       View* bs = in->add<View>();
       bs->row().gap(6);
@@ -2635,19 +2671,19 @@ class Toast : public Box {
       }
     }
     outset = 8;
-    alpha = 0;
+    alpha = fThere ? 1 : 0;
   }
   void paint(SkCanvas* c, const Ctx& x) override {
     const Theme& t = x.th;
     c->drawRRect(SkRRect::MakeRectXY(bounds(), t.radiusL, t.radiusL), fill(t.flat ? t.panel : mix(t.panel2, t.glass, 0.5f)));
     c->drawRRect(SkRRect::MakeRectXY(bounds().makeInset(0.5f, 0.5f), t.radiusL, t.radiusL), stroke(t.flat ? t.tipEdge : t.line, 1));
-    SkColor dc = fKind == 1 ? t.ok : fKind == 2 ? t.warn : fKind == 3 ? t.over : t.accent;
+    SkColor dc = fKind == 1 ? t.ok : fKind == 2 ? t.warn : fKind >= 3 ? t.over : t.accent;
     SkRect d = children()[0]->frame();
     c->drawCircle(d.centerX(), d.centerY(), 4, fill(dc));
   }
   bool tick(double now) override {
     if (fT0 < 0) {  // first frame: start the fade-in and the stay (4 s) (Window::notify starts the ticks)
-      fT0 = now;
+      fT0 = fThere ? now - 0.18 : now;  // one that takes another's place is there at once
       if (fSeconds > 0) wakeAt(now + fSeconds);
     }
     float a = fOut < 0 ? (float)std::min(1.0, (now - fT0) / 0.18) : (float)std::max(0.0, 1 - (now - fOut) / 0.25);
@@ -2677,6 +2713,7 @@ class Toast : public Box {
   void leave(double now) { fOut = now; animate(); }
   int fKind;
   bool fStays, fSmall;  // it waits for a click; it has buttons but goes by itself: one low line
+  bool fThere;  // it took the place of one about the same thing
   bool fHeld = false;
   double fSeconds;
   double fT0 = -1, fOut = -1;
@@ -2769,9 +2806,9 @@ std::unique_ptr<View> makeTooltip(const std::string& text) {
   t->movable = false;
   return t;
 }
-std::unique_ptr<View> makeToast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds) {
+std::unique_ptr<View> makeToast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds, bool there) {
   if (noticeHeard) noticeHeard(text, kind);
-  auto t = std::make_unique<Toast>(text, std::min(kind, 3), std::move(buttons), seconds);
+  auto t = std::make_unique<Toast>(text, kind, std::move(buttons), seconds, there);
   t->movable = false;
   return t;
 }

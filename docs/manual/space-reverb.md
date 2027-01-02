@@ -1,5 +1,7 @@
 # Space reverb: a plain-language guide
 
+![Space reverb in Fortuan](img/space-reverb.webp)
+
 Space reverb is an all-purpose stereo reverb covering everything from tight rooms and bright vocal plates to concert halls, techno kick rumbles, and 8-second dark washes. It combines a fast convolution tail with **Pre-delay** (free milliseconds or tempo-synced notes), **Damping**, input **Low cut**, built-in **Duck**ing, and an optional **High quality** room mode that adds fourteen early reflections and a natural swell-in. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and sits under **Space & time** in the track **＋ Add effect** menu (and **Delay & space** in the Effects browser).
 
 *(Want algorithmic Hall/Plate modulation, octave-up Shimmer, or an infinite Freeze button? Use [Hall](hall.md). Want a huge reverb tail filtered to your song key, chord lane, or MIDI track so decays never clash? Use [Keystone](keystone.md). Want real room impulse files or True stereo? Use [Convolution Reverb](convolution-reverb.md).)*

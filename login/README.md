@@ -25,8 +25,9 @@ Also: `/api/me`, `/api/signout`, `/api/signout-all`, `DELETE /api/account`, `/ap
 ## Users Page Draft
 
 Target URL: `https://login.fortuan421.com/users`. Set `ORIGIN` to that HTTPS origin without a trailing slash and set
-`OWNER_EMAIL`. The owner can use a code sent to that fixed address or a passkey already enrolled on the account with
-that verified address. Native account keys and `OWNER_KEY` do not open Users. Owner activity has a separate browser
+`OWNER_EMAIL` (one address or several with commas between; the code goes to each). The owner can use a code sent to those fixed addresses or a passkey already enrolled on the account with
+that verified address. Native account keys and `OWNER_KEY` do not open Users. The passkey button shows only once one is saved; after a
+code sign-in the Users page offers to save it. Owner activity has a separate browser
 session. Set `CURRENT_VERSION` to the current released version (for example `1.873`) to show the Old version flag.
 
 Signed-in apps can send the same three optional fields with their bearer key to `POST /api/presence` at most once per
@@ -52,7 +53,7 @@ More on the design, law and PR overlap in [Users page notes](USERS-PAGE-NOTES.md
   other group, a refused address is shown at once, and a service that is often late rests. "Send again" uses
   another service; after two mails the ways without mail stand first.
 - Above 80 % of the day, mail goes only to addresses that already have an account, and OWNER_EMAIL is told.
-- The four services, passkeys and letting in from another computer need no mail.
+- The three services, passkeys and letting in from another computer need no mail.
 - A signed-in computer keeps its key for a year. Any server fault answers 503, never "signed out": the app
   must keep its key on anything but 401, and never make opening a song wait for this server.
 - With `PASS_KEY` (an Ed25519 private key as JWK) the app gets a signed pass it can check by itself.
@@ -68,7 +69,9 @@ More on the design, law and PR overlap in [Users page notes](USERS-PAGE-NOTES.md
 `ORIGIN` (the server's own address), `PASS_KEY`, `MAIL_FROM`, `OWNER_EMAIL`, `OWNER_KEY`,
 `RESEND_KEY`, `MAILJET_KEY`, `MAILJET_SECRET`, `SMTP2GO_KEY`, `BREVO_KEY`,
 `SES_KEY_ID`, `SES_SECRET` (an IAM key that may only send), `SES_REGION` (eu-central-1 unless set), `SES_DAY`, `AHASEND_KEY`, `AHASEND_ACCOUNT`, `AHASEND_HOOK`, `HOOK_KEY`, `RESEND_HOOK`, `MAIL_FROM2` (optional second sender, Mailjet and SMTP2GO),
-`GOOGLE_ID`, `GOOGLE_SECRET`, `MICROSOFT_ID`, `MICROSOFT_SECRET`, `DISCORD_ID`, `DISCORD_SECRET`, `GITHUB_ID`, `GITHUB_SECRET`.
+`GOOGLE_ID`, `GOOGLE_SECRET`, `MICROSOFT_ID`, `MICROSOFT_SECRET`, `DISCORD_ID`, `DISCORD_SECRET`.
+Apple: `APPLE_ID` (the Services ID), `APPLE_TEAM`, `APPLE_KEY_ID`, `APPLE_KEY` (the .p8 key, line breaks as `\n`). It needs
+the paid Apple Developer Program, and the sender of the sign-in mail registered there, or mail to hidden addresses is dropped.
 Return address to register with each service: `ORIGIN/auth/google/back` (same for the others).
 
 ## Delivery reports (webhooks), set up at each service

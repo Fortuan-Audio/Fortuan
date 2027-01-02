@@ -143,10 +143,17 @@ int editUntilKilled(const std::string& dir, bool saved) {
   }
   A->song()->endGesture();
   A->edited();
+  const bool slow = fs::exists(dir + "/slow");  // the last edit is made while a whole copy is being written beside the song
+  if (slow) {
+    r.app->beside().slowS = 1;
+    if (!r.app->keepBeside(*A->song())) return 10;
+  }
   A->song()->renameTrack(0, "Last name \xE2\x99\xAA");
   A->edited();
   if (!A->playing()) return 8;
   if (!r.app->fileServices().edits.settle(5)) return 9;
+  if (slow && (!r.app->beside().busy() || !r.until(8, [&] { return !r.app->beside().busy(); }) || !A->playing())) return 11;
+  if (slow) r.run(0.2);
   std::printf("     handing over an edit: %.0f us, at most %.0f us\n", sum / 200, worst);
   std::ofstream(dir + "/sound", std::ios::binary) << buf;
   std::ofstream(dir + "/song", std::ios::binary) << text(A->song()->value());
@@ -158,8 +165,9 @@ int editUntilKilled(const std::string& dir, bool saved) {
 void killed(const std::string& exe, const std::string& out, const std::string& kind) {
   const bool saved = kind != "new";
   const std::string dir = out + "/killed-" + kind;
-  const std::string what = kind == "saved" ? "A saved song: " : kind == "new" ? "A song that was never saved: " : kind == "torn" ? "The last entry half written: " : kind == "beside" ? "A copy that landed after the last edits: " : "Its file saved elsewhere since: ";
+  const std::string what = kind == "saved" ? "A saved song: " : kind == "new" ? "A song that was never saved: " : kind == "torn" ? "The last entry half written: " : kind == "slow" ? "An edit while a copy is written: " : kind == "beside" ? "A copy that landed after the last edits: " : "Its file saved elsewhere since: ";
   fs::create_directories(dir);
+  if (kind == "slow") std::ofstream(dir + "/slow") << "1";
   Other app;
 #ifndef _WIN32
   app.exe = exe;
@@ -173,7 +181,8 @@ void killed(const std::string& exe, const std::string& out, const std::string& k
   check(!dead && fs::exists(dir + "/now"), what + "it plays and is edited" + (dead ? " (it ended with " + std::to_string(code) + ")" : ""));
   if (dead) return;
   app.kill();
-  check(!fs::exists(dir + "/autosave"), what + "no autosave was made while it played");
+  if (kind == "slow") check(fs::exists(dir + "/autosave") && !fs::is_empty(dir + "/autosave"), what + "the copy reached its place after it");
+  else check(!fs::exists(dir + "/autosave"), what + "no autosave was made while it played");
   std::string log;
   for (auto& e : fs::recursive_directory_iterator(dir + "/edits")) if (e.path().filename() == "edits.log") log = e.path().string();
   check(!log.empty(), what + "its edits lie in the settings folder");
@@ -243,10 +252,14 @@ void killed(const std::string& exe, const std::string& out, const std::string& k
       s->undo();
       Value before;
       fm::json::read(bytesOf(dir + "/before"), before, err);
+      if (kind == "slow") {  // to the whole copy, and with the steps in that copy on to the file's own song
+        check(s->tracks[0].name == "First name" && s->tracks.size() >= 5, what + "to the song as the copy has it");
+        for (int i = 0; i < 20 && !fm::equal(s->value(), before) && !s->undoLabel().empty(); ++i) s->undo();
+      }
       const bool same = fm::equal(s->value(), before);
       check(same, what + "and gives the file's own song");
       if (!same) std::printf("     %s\n     %s\n", text(s->value()).c_str(), text(before).c_str());
-      s->redo();
+      while (!s->redoLabel().empty()) s->redo();
     }
     A->edited();
     check(s->save(dir + "/Kept.421", err), what + "it is saved " + err);
@@ -278,7 +291,7 @@ int main(int argc, char** argv) {
   out = fs::absolute(out).string();
   fs::remove_all(out);
   fs::create_directories(out);
-  for (const char* k : {"saved", "new", "torn", "elsewhere", "beside"}) killed(argv[0], out, k);
+  for (const char* k : {"saved", "new", "torn", "elsewhere", "beside", "slow"}) killed(argv[0], out, k);
   std::printf("%d failed\n", gFails);
   return gFails ? 1 : 0;
 }

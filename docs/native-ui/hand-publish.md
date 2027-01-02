@@ -12,3 +12,5 @@
 - Installers and packages not given are copied from the release before, so no download link breaks; they are then still the old version.
 - Nothing is deleted. Run the same command again after an interruption. One publisher at a time.
 - Tests: `python3 -B tools/native-app/test_hand_publish.py`.
+
+With `--linux <folder>`, the AppImage in it also goes into the list, so Linux copies update themselves.

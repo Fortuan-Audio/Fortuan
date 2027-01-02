@@ -28,6 +28,10 @@ unplugged card, recording files or any code that reads a file.
 - `audio.unplug`, "Go on silently until it is back" (the default): the engine's own clock calls the same `render()` into nothing
   (`parts/standin.inc`), from the moment of the last real call, so the song is where it would have been when the card is back.
 - A recording stops, because nothing comes in. What was recorded stays.
+- **While Live is on, the sound never moves to another output by itself** (`SoundPage::holdForShow`, engine command `hold`). When
+  the card in use goes, the chosen one or the one "System sound" leads to (`playsOn`, Fortuan OS), neither the system's default
+  nor the ranks take over: the song goes on silently, with a button to play elsewhere. It comes back with the card. "Keep playing
+  on default output" is the one setting that still moves.
 
 ## Recordings survive a power cut
 - A take is written into `<settings folder>/takes/<run>/<n>/` while it is recorded. `parts/recsync.inc` asks the disk every 2 s, on a
@@ -37,7 +41,8 @@ unplugged card, recording files or any code that reads a file.
 - A saved song has its recordings in it, so its takes are removed then.
 
 ## Every edit survives a crash (for 1.873)
-- The autosave writes a whole song, so it waits for Stop (`AppCore::songTick`). In between, also while the song plays, each edit goes to
+- The autosave writes a whole song every few minutes, beside the sound while it plays (`core/keep_beside.h`), after Stop when you
+  record. In between, each edit goes to
   the end of `<settings folder>/edits/<run>/<n>/edits.log` (`files/edit_safe.h`, format in `model/edit_log.h`).
 - `AppCore::noteEdits()` hands over the song's root, a pointer to something that never changes. A thread of its own, after everything
   else, works out what differs, writes it and asks the disk every 2 s to really keep it. It never touches the sound thread. Edits that
@@ -64,6 +69,10 @@ unplugged card, recording files or any code that reads a file.
 
 ## Songs that must not get lost (bug hunt, 31 Dec 2026)
 - The autosave asks for one call when its copy is due (`keepLater`, `core/song_keep.cpp`): nothing needs to move for it, and no frame is drawn.
+- While the song plays the copy is written beside the sound (`core/keep_beside.h`): the screen's thread takes hold of the song as it is
+  (values and recordings are shared, nothing is copied), a quiet thread packs it, writes it and puts it in its place. Plug-ins are not
+  asked for their newest settings then; the next copy after Stop does. Not while recording: takes are safe on their own (`files/take_safe.h`).
+  A Save or a newer copy meanwhile: the older one never reaches its place. Your own file is never written while the song plays.
 - A song counts as empty only with no tracks, no file and nothing in the archive (`Song::nothing()`).
 - Unsaved work that comes back while its file was saved elsewhere since becomes a song of its own (`AppCore::apartFromNewer`).
 - A version of the Time Machine names the settings inside the plug-ins by their hash (`plugStates`); each different one lies once in

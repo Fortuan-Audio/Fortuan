@@ -8,6 +8,8 @@ export const sha = async s => b64(await crypto.subtle.digest('SHA-256', typeof s
 export const str = (v, max) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '';
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const address = v => { const a = str(v, 255).toLowerCase(); return a.length < 255 && /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]{2,}$/.test(a) ? a : ''; };
+// OWNER_EMAIL may name several addresses, commas between. The first is the one the owner's sessions and warnings use.
+export const addresses = v => [...new Set(String(v || '').split(',').map(address).filter(Boolean))];
 
 export const sql = (env, q, ...v) => env.DB.prepare(q).bind(...v);
 

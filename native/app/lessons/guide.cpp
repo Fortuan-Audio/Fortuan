@@ -11,6 +11,9 @@
 #include "core/ui/face_button.h"
 #include "core/ui/menu_icons.h"
 #include "include/core/SkPathBuilder.h"
+#include "lessons/help_ways.h"
+#include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/pics.h"
 #include "tips/stage.h"
 #include "yoga/Yoga.h"
@@ -22,6 +25,7 @@ using namespace fn::ui;
 namespace {
 constexpr float kBox = 490, kMap = 148, kGap = 32;  // the gap holds the arrow
 constexpr float kLine = 1.9f, kRing = 4, kShort = 6;  // the line around box and arrow, the ring's distance, where the arrow stops before it
+constexpr double kPoint = 2.4;         // the pointing hand moves twice
 constexpr double kSlide = .4;           // seconds; a long way takes up to half as long again, and the arrow going first a quarter
 
 float ease(float p) { p = std::clamp(p, 0.f, 1.f); return p < .5f ? 4 * p * p * p : 1 - std::pow(2 - 2 * p, 3.f) / 2; }
@@ -307,6 +311,37 @@ class Bar : public View {
   bool fOk = false;
 };
 
+// "Map": the window in small, with a mark where the thing is
+class MapView : public View {
+ public:
+  MapView() { height(124); }
+  // `land`: what is known to the eye (the bar with Play, the track headers)
+  void set(const SkRect& at, SkSize window, std::vector<SkRect> land) { if (at == fAt && window == fWin && land == fLand) return; fAt = at; fWin = window; fLand = std::move(land); invalidate(); }
+  SkRect at() const { return fAt; }
+  bool hitSelf(SkPoint) const override { return false; }
+  void paint(SkCanvas* c, const Ctx& x) override {
+    const Theme& t = x.th;
+    if (fWin.width() < 1 || fWin.height() < 1) return;
+    const float k = std::min(bounds().width() / fWin.width(), bounds().height() / fWin.height());
+    const SkRect w = SkRect::MakeXYWH((bounds().width() - fWin.width() * k) / 2, (bounds().height() - fWin.height() * k) / 2, fWin.width() * k, fWin.height() * k);
+    c->drawRRect(SkRRect::MakeRectXY(w, 4, 4), fillOf(t.well));
+    auto small = [&](const SkRect& r) { return SkRect::MakeXYWH(w.left() + r.left() * k, w.top() + r.top() * k, std::max(2.f, r.width() * k), std::max(2.f, r.height() * k)); };
+    for (auto& r : fLand) c->drawRRect(SkRRect::MakeRectXY(small(r), 1.5f, 1.5f), fillOf(withAlpha(t.ink, .2f)));
+    c->drawRRect(SkRRect::MakeRectXY(w, 4, 4), lineOf(t.line, 1));
+    if (fAt.isEmpty()) return;
+    SkRect m = small(fAt);
+    m = SkRect::MakeXYWH(m.left(), m.top(), std::max(6.f, m.width()), std::max(6.f, m.height()));
+    c->drawRRect(SkRRect::MakeRectXY(m.makeOutset(4, 4), 5, 5), lineOf(withAlpha(t.accent, .3f), 6));
+    c->drawRRect(SkRRect::MakeRectXY(m, 2, 2), fillOf(t.accent));
+  }
+  std::string describe() const override { return "Map of window"; }
+
+ private:
+  SkRect fAt = SkRect::MakeEmpty();
+  SkSize fWin{0, 0};
+  std::vector<SkRect> fLand;
+};
+
 // step before, next step: the right one lights up when everything here is done
 class Arrow : public Button {
  public:
@@ -397,12 +432,41 @@ Guide::Guide(Runner& r) : R(r) {
   fTitle = t->add<Label>("", 4, Label::Ink, 600);
   fTitle->grow();
   fTitle->oneLine();
+  fWays = t->add<View>();  // the arrows between explanations: the same step, said another way. They never move it on
+  fWays->row().alignItems(1).gap(2);
+  fWays->shrink(0);
+  auto small = [&](bool on, Do a) {
+    Arrow* q = fWays->add<Arrow>(on, [this, a] { act(a); });
+    q->width(22).height(22);
+    YGNodeStyleSetMinHeight(q->node(), 22);
+    q->set(on ? "Explain another way" : "Way before", false);
+  };
+  small(false, WayBack);
+  fWay = fWays->add<Label>("", 1, Label::Mut, 600);
+  fWay->snug();
+  small(true, WayOn);
+  fLike = fWays->add<Button>("Like", [this] { act(Prefer); });  // teach mode: "explain it like this"
+  fLike->glows = false;
+  fLike->menuMark = false;
   t->add<Shut>([this] { act(Close); });
   fCards = m->add<View>();
   fCards->row().wrap().gap(9);
   YGNodeStyleSetMargin(fCards->node(), YGEdgeBottom, 2);
   fHow = m->add<Label>("", 2, Label::Lab);
   fHow->lines(3);
+  fBridge = m->add<Label>("", 2, Label::Mut);  // the term tied to what they know (path.h)
+  fBridge->lines(2);
+  fPoints = m->add<View>();
+  fPoints->gap(5);
+  for (int k = 0; k < 3; ++k) fPoint[k] = fPoints->add<Label>("", 2, Label::Ink);
+  fMapView = m->add<MapView>();
+  fWhere = m->add<Label>("", 2, Label::Lab);
+  fAsk = m->add<View>();  // "Still lost": the four ways to be lost, or the answer
+  fAsk->gap(5);
+  fSays = fAsk->add<Label>("", 2, Label::Ink);
+  fSays->lines(4);
+  fSay = m->add<TextField>("", "Say it in your own words", 320);  // teach mode, at the end
+  fSay->onChange = [this](const std::string& s) { sayBack(R, s); };
   fBar = m->add<Bar>();
   fLive = m->add<Label>("", 2, Label::Custom);
   fLive->colorFn = [this](const Theme& th) { return R.ok ? th.ok : th.accent; };
@@ -421,14 +485,25 @@ Guide::Guide(Runner& r) : R(r) {
   auto b = [&](const char* text, Do a, bool lit = false) { return as(fRow->add<Button>(text, [this, a] { act(a); }), lit); };
   fShow = as(fRow->add<HandButton>(FaceButton::Key, "select", "Show me", [this] { act(Show); }));
   fDoIt = as(fRow->add<FaceButton>(FaceButton::Key, "wand", "Do it for me", [this] { act(DoIt); }));
+  fLost = b("Still lost?", AskLost);
+  fHelp = b("Help", Help);
   fStop = b("Stop", Stop);
   fThen = fRow->add<Label>("", 2, Label::Custom);
   fThen->oneLine();
   fThen->colorFn = [](const Theme& th) { return th.ok; };
   fList = b("Tutorials", List);
+  fAlone = b("Try alone", Alone);
   fTake = b("Take away", Take);
   fKeep = b("Keep", Keep, true);
   fMore = b("", More, true);
+  auto q = [&](const char* text, Do a) { return as(fAsk->add<Button>(text, [this, a] { act(a); })); };
+  fAskFor[0] = q("Can't find it", AskFind);
+  fAskFor[1] = q("Can't hear it", AskHear);
+  fAskFor[2] = q("What's that word?", AskWord);
+  fAskFor[3] = q("Mine looks different", AskView);
+  fFix = q("", AskFix);
+  fFix->setOn(true);
+  fAskBack = q("Back to step", AskOff);
 }
 Guide::~Guide() {
   if (R.guide != this) return;
@@ -528,7 +603,8 @@ void Guide::words() {
   const int at = R.les->partAt(R.i), last = (int)parts.size() - 1;
   const PartDef& part = parts[(size_t)at];
   const bool through = R.partDone(at);
-  fName->setText(R.les->title);
+  const int round = roundOf(R.les->id);
+  fName->setText(round ? std::to_string(round) + " · " + R.les->title : std::string(R.les->title));
   for (int k = 0; k <= last; ++k) {
     const PartDef& p = parts[(size_t)k];
     const bool open = !end && k == at;
@@ -590,11 +666,88 @@ void Guide::words() {
   fList->setHidden(!end || ask);
   fMore->setHidden(!more);
   if (more) fMore->setText(std::string("Next: ") + more->title);
+  this->more();
+}
+void Guide::more() {
+  const bool end = R.ended, ask = end && !R.answered && (R.filmAdded() || !R.added().empty());
+  const Explain* e = end ? nullptr : explainOf(R);
+  const bool quiet = e && R.alone, asks = e && !quiet && R.lost != LostNone;
+  const int w = e && !quiet && !asks ? R.way : (int)Picture;
+  fWays->setHidden(!e || quiet || asks);
+  fWay->setText(wayName(w));
+  fPoints->setHidden(w != Steps);
+  fMapView->setHidden(w != Map && !(asks && R.lost == LostFind));
+  const bool map = !fMapView->hidden();
+  fWhere->setHidden(!map);
+  if (map) {
+    const SkSize W = window()->size();
+    std::vector<SkRect> land;
+    if (const SkRect p = barPlace(R, "transport.play").r; !p.isEmpty()) land.push_back(SkRect::MakeLTRB(6, p.top(), W.width() - 6, p.bottom()));
+    for (size_t k = 0; R.S() && k < R.S()->tracks.size(); ++k)
+      if (const SkRect h = headPlace(R, (int)k, -1).r; !h.isEmpty()) land.push_back(h);
+    fMapView->set(fPlace.r, W, land);
+    const SkRect& r = fPlace.r;
+    const char* v = r.centerY() < W.height() / 3 ? "top" : r.centerY() > W.height() * 2 / 3 ? "bottom" : "middle";
+    const char* h = r.centerX() < W.width() / 3 ? "left" : r.centerX() > W.width() * 2 / 3 ? "right" : "centre";
+    fWhere->setText(r.isEmpty() ? "" : std::string("Look: ") + v + " of window, " + h);
+    if (std::string(v) == "middle" && std::string(h) == "centre") fWhere->setText("Look: middle of window");
+  }
+  fAsk->setHidden(!asks);
+  fLost->setHidden(!e || quiet || asks || R.ok || R.hand.on);
+  const bool dim = !end && !asks && R.faded();
+  fHelp->setHidden(!(quiet && !R.ok) && !dim);
+  const int round = roundOf(R.les->id);
+  const bool teach = teaching(R);
+  fLike->setHidden(!teach);
+  fLike->setOn(teach && preferred(R));
+  fSay->setHidden(!(teach && end && R.finished && !ask));
+  fAlone->setHidden(!(end && R.finished && !ask && round >= 1 && std::string(R.les->goal) != "Mixing" && std::string(R.les->goal) != "Arranging" && std::string(R.les->id) != "lm.saveExport"));
+  const char* bridge = end || quiet || asks ? "" : bridgeFor(R.step().check, R.app.frame().prefs.text("you.knows"));
+  fBridge->setText(bridge);
+  fBridge->setHidden(!*bridge);
+  if (e && w == Steps) {
+    const char* lines[3] = {e->find, e->act, e->hear};
+    for (int k = 0; k < 3; ++k) fPoint[k]->setText(std::to_string(k + 1) + (k == 0 ? "  Find: " : k == 1 ? "  Do: " : "  Hear: ") + lines[k]);
+  }
+  if (e && w != Picture) { fCards->setHidden(true); fHow->setHidden(true); }
+  else fHow->setHidden(false);
+  if (e && w == Hand) {
+    fHow->setHidden(false);
+    fHow->setText(R.hand.on ? "Watch the hand. Then your turn." : "Hand showed it. Now you.");
+  }
+  if (asks) {
+    for (auto* l : {static_cast<View*>(fCards), static_cast<View*>(fHow), static_cast<View*>(fPoints), static_cast<View*>(fBar), static_cast<View*>(fLive)}) l->setHidden(true);
+    fShow->setHidden(true);
+    fDoIt->setHidden(true);
+    fTick->setHidden(true);
+    const bool which = R.lost == LostAsk;
+    fTitle->setText(which ? "What is wrong?" : "Still lost");
+    fWhere->setHidden(R.lost != LostFind);
+    for (auto* b : fAskFor) b->setHidden(!which);
+    fSays->setHidden(which);
+    fSays->setText(R.lostSays);
+    fFix->setHidden(which || R.lostButton.empty());
+    fFix->setText(R.lostButton);
+  }
+  if (quiet) {  // only what to do, and whether it is done
+    fTitle->setText(e->goal);
+    fCards->setHidden(true);
+    fHow->setText(R.ok ? "You did it." : "Help is hidden. Do it on your own.");
+    fShow->setHidden(true);
+    fDoIt->setHidden(true);
+    fBar->setHidden(true);
+    fLive->setHidden(true);
+  }
+  if (dim) {  // they did it twice before: the words stay, the pictures and marks wait
+    fCards->setHidden(true);
+    fLost->setHidden(true);
+  }
+  if (end && R.tried && R.finished && !ask) fHow->setText(R.helped ? "Done. Help was used " + std::to_string(R.helped) + (R.helped == 1 ? " time." : " times.") : "You did it all without help.");
 }
 
 // ---- where everything stands
 SkRect Guide::chipRect() const {
-  if (fChip.empty() || fPlace.r.isEmpty() || R.ok) return SkRect::MakeEmpty();
+  if (fChip.empty() || fPlace.r.isEmpty() || R.ok || R.alone || R.faded()) return SkRect::MakeEmpty();
   const float w = 6.6f * (float)fChip.size() + 16;
   const SkSize s = window()->size();
   float x = fPlace.r.right() + 9, y = fPlace.r.centerY() - 10;
@@ -620,7 +773,7 @@ void Guide::stand() {
   struct Spot { SkRect r; char side; };
   std::vector<Spot> L;
   auto put = [&](float x, float y, char s) { L.push_back({SkRect::MakeXYWH(std::round(x), std::round(y), w, h), s}); };
-  if (!fPlace.r.isEmpty()) {
+  if (!fPlace.r.isEmpty() && !R.alone) {
     const SkRect t = keep;
     const SkPoint grip = this->grip();
     const float ax = std::clamp(grip.x() - w / 2, 8.f, std::max(8.f, W.width() - w - 8)), ay = std::clamp(grip.y() - h / 2, 8.f, std::max(8.f, W.height() - h - 8));
@@ -634,7 +787,7 @@ void Guide::stand() {
       if (s == 'r') put(t.right() + gap, ay, s);
       if (s == 'l') put(t.left() - gap - w, ay, s);
     }
-  } else if (!fStands.isEmpty()) {
+  } else if (!fStands.isEmpty() && !R.alone) {
     put(fStands.left(), std::min(fStands.top(), W.height() - h - 8), 0);
   }
   put(W.width() - w - 14, W.height() - h - 60, 0);
@@ -653,7 +806,7 @@ void Guide::stand() {
     }
   }
   const bool shown = fBox->alpha > 0, moved = best->r != fStands || !shown, other = W != fWas;
-  fSide = best->side;
+  fSide = R.alone ? 0 : best->side;
   fWas = W;
   if (moved) {
     fStands = best->r;
@@ -692,8 +845,8 @@ SkPoint Guide::tipAt(const SkRect& b) const {
 void Guide::aim(bool jump) {
   Look to;
   to.box = fStands;
-  to.ring = fPlace.r;
-  to.tip = tipAt(fStands);
+  to.ring = R.alone || R.faded() ? SkRect::MakeEmpty() : fPlace.r;
+  to.tip = R.faded() ? SkPoint{fStands.centerX(), fStands.centerY()} : tipAt(fStands);  // inside the box = no arrow
   if (fSeen && to == fTo) return;
   auto way = [](SkPoint a, SkPoint b) { return SkPoint::Distance(a, b); };
   const float d = std::max(way({to.box.centerX(), to.box.centerY()}, {fTo.box.centerX(), fTo.box.centerY()}), way(to.tip, fTo.tip));
@@ -790,7 +943,11 @@ bool Guide::tick(double now) {
     return true;
   }
   if (!fHandWas.isEmpty()) { invalidate(fHandWas); fHandWas = SkRect::MakeEmpty(); }
-  if (now - fFresh >= .3) return more;
+  const bool shows = points() && now - R.since < .6 + kPoint;
+  const bool dim = R.faded();
+  if (shows || (fHandWas.isEmpty() && points())) invalidate(reach().makeOutset(48, 48));
+  if (dim != fDim) { fDim = dim; invalidate(); fFresh = now; }
+  if (now - fFresh >= .3) return more || shows;
   refresh();
   return true;
 }
@@ -815,6 +972,18 @@ void Guide::wake(double now) {
     case More:
       if (const LessonDef* l = nextOf(r.les->id)) { const std::string id = l->id; lessons::start(id, resumeAt(id)); return; }
       break;
+    case WayBack: lessons::setWay(lessons::way() - 1); break;
+    case WayOn: lessons::setWay(lessons::way() + 1); break;
+    case AskLost: lessons::lost(LostAsk); break;
+    case AskOff: lessons::lost(LostNone); break;
+    case AskFind: lessons::lost(LostFind); break;
+    case AskHear: lessons::lost(LostHear); break;
+    case AskWord: lessons::lost(LostWord); break;
+    case AskView: lessons::lost(LostView); break;
+    case AskFix: lessons::lostFix(); break;
+    case Alone: lessons::tryAlone(); return;
+    case Help: lessons::wantHelp(); break;
+    case Prefer: preferWay(r); break;
     case None: break;
   }
   if (!r.les || r.guide != this) return;
@@ -845,7 +1014,7 @@ void Guide::paint(SkCanvas* c, const Ctx& x) {
   // the ring fades over: out at the thing before, in at the next one
   auto faded = [&](const SkRect& around, float a) { const SkRect all = around.makeOutset(16, 16); c->saveLayerAlphaf(&all, a); };
   if (fSlides && old > 0 && !fFrom.ring.isEmpty()) { faded(fFrom.ring, old); ringAt(fFrom.ring, t.accent); c->restore(); }
-  if (!fPlace.r.isEmpty() && in > 0) {
+  if (!fPlace.r.isEmpty() && in > 0 && !R.alone && !R.faded()) {
     if (in < 1) faded(reach(), in);
     const SkColor col = R.ok ? t.ok : t.accent;
     for (auto& g : fPlace.ghost) {
@@ -891,7 +1060,20 @@ void Guide::paint(SkCanvas* c, const Ctx& x) {
   c->drawRRect(map, fillOf(t.light ? t.chrome : t.well));
   c->drawRect(SkRect::MakeXYWH(side.right() - 1, side.top(), 1, side.height()), fillOf(t.line));
 }
+// the first time somebody meets an action, a hand stands at the thing and shows the move (it does nothing)
+bool Guide::points() const {
+  return R.les && !R.ended && R.fade == 0 && !R.ok && !R.alone && !R.hand.on && !fSlides && !fPlace.r.isEmpty() && fPlace.first.empty() && roundOf(R.les->id);
+}
 void Guide::paintOver(SkCanvas* c, const Ctx& x) {
+  if (points()) {
+    const double t = std::max(0.0, x.now - R.since - .6);
+    const float k = t < kPoint ? (float)std::fabs(std::sin(t * 3.14159265 / 1.2)) : 0.f;
+    const SkPoint g = grip();
+    SkPoint at = g + SkPoint{6, 8} * (1 - k);
+    if (fPlace.act == Place::Drag && t < kPoint) at = g + SkPoint{fPlace.by.x() * k, fPlace.by.y() * k};
+    else if (k > .85f) c->drawCircle(g, 9, lineOf(withAlpha(x.th.accent, .8f), 2));
+    tips::drawHand(c, Cursor::Arrow, at, 1.2f, pixelScale());
+  }
   if (!R.hand.on) return;
   const Runner::Hand& h = R.hand;
   const double dt = x.now - h.downAt;

@@ -1,5 +1,7 @@
 # Tide Notes: a plain-language guide
 
+![Tide Notes in Fortuan](img/tide-notes.webp)
+
 Tide Notes is a **note effect** that lets two waters play your instrument. On the first water lie up to 16 floats: whenever a wave lifts one over the line, it plays a note. The second water, usually a slower one, says how high the note is. Everything lands on the notes of your song, so it is always in key.
 
 It stands before an instrument, in the effects browser under **MIDI**. The same bar always plays the same notes.

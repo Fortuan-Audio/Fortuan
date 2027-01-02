@@ -1,5 +1,7 @@
 # Timeless delay: a plain-language guide
 
+![Timeless delay in Fortuan](img/timeless-delay.webp)
+
 Timeless delay is a character-rich, tempo-synced tape and dub delay with built-in feedback-loop **Drive**, **Tape** warmth, **Wow** pitch wobble, stereo **Width**, progressive **Diffusion**, and automatic **Duck**ing. Use it for warm dotted-quarter tape echoes, gritty dub throws that darken and saturate on every repeat, wobbly lo-fi cassette trails, wide shoegaze clouds, or runaway self-oscillating feedback loops. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and sits under **Space & time** in the track **＋ Add effect** menu (and **Delay & space** in the Effects browser).
 
 *(Want a clean digital echo with true alternating left/right ping-pong? Use [Echo delay](echo-delay.md). Want multi-machine vintage tape models, swing, or a custom multi-tap rhythm grid in 421Thalamus? Use [Echo Tape](echo-tape.md).)*

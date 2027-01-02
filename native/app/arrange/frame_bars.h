@@ -50,7 +50,7 @@ bool drawWorn(SkCanvas* c, const BarLook& l, const SkRect& box, SkColor ink);  /
 
 // The transport bar's parts are all this high, and every word under a sign stands on one line: capitals exactly 6 points high and
 // whole points from the edge, so that no letter is blurred (Ilja's picks, 30 Dec 2026)
-constexpr float kBarTall = 32, kWordSize = 8.25f, kWordCap = 6;
+constexpr float kBarTall = 32, kWordSize = 11, kWordCap = 8;  // 11 points: 8.25 was too small to read (Ilja, 2 Jan 2027)
 inline float wordLine(const SkRect& b) { return std::round(b.centerY()) + kBarTall / 2 - 3; }  // the word's foot in a part whose middle is the bar's
 
 class WebButton : public Button {
@@ -71,7 +71,8 @@ class WebButton : public Button {
   // middle. A name the user gave stays in sight.
   static bool words;
   // The five buttons at the right end (Ilja's pick, 30 Dec 2026): always with their word, in one gray; open = the whole face is blue
-  bool captioned = false, wordLeft = false;  // wordLeft: a word that changes begins at the same place
+  bool captioned = false;
+  std::function<bool()> partOn;
   bool worded() const { return (words || named || captioned) && bounds().height() >= 24; }  // the top row has no room for words
   bool named = false;
   float signTall = 17;            // the picture's height without words
@@ -85,6 +86,7 @@ class WebButton : public Button {
   std::function<void(SkCanvas*, const Ctx&, const SkRect&)> extra;  // more drawing (the capture box, the logo)
   void paint(SkCanvas* c, const Ctx& x) override;
   std::string describe() const override { return fLabel->text().empty() ? tip : fLabel->text(); }
+  void speak(Spoken& s) const override { Button::speak(s); if (onFn) { s.on = onFn(); s.chosen = false; } }
   void drawPicture(SkCanvas* c, const Ctx& x, const SkRect& r, SkColor ink) const { picture(c, x, r, ink); }  // its picture somewhere else
   // takes part in the light engine: shines while on, catches the light of its neighbours. Off on the top bar, the tools over
   // the tracks and the bottom bar: flat faces only (Ilja, 22 and 23 Dec 2026)
@@ -116,6 +118,16 @@ class WebButton : public Button {
 // the face and the word of the five buttons at the right end of the transport bar; b = the whole face
 void openFace(SkCanvas* c, const Theme& th, const SkRect& b, bool on, bool hot, bool down);
 SkColor wordInk(const Ctx& x);
+
+// who is signed in: a small round avatar with their initial (Ilja's pick, 31 Dec 2026); a person while a sign-in is on its way
+class AccountButton : public WebButton {
+ public:
+  using WebButton::WebButton;
+  std::string initial;  // "" = nobody signed in yet
+
+ protected:
+  void picture(SkCanvas* c, const Ctx& x, const SkRect& r, SkColor ink) const override;
+};
 
 // the page's .cb button group: one rounded face, the buttons side by side with hairlines between
 class WebGroup : public View {
@@ -171,6 +183,7 @@ class LocatorLcd : public View {
   bool both() const { return fBoth; }
   void setNarrow(bool on) { if (fNarrow != on) { fNarrow = on; themeChanged(); invalidate(); } }  // a narrow window: a shorter song before it is put away
   SkPoint flagAt(bool end) const;  // the middle of an end's flag, local points
+  void speak(Spoken& s) const override;
   double beat() const;
   const song::Section* part() const;  // the part of the song (section) it lies in, null = none
   std::function<void(SkPoint)> onMenu;  // right-click
@@ -322,9 +335,14 @@ class CpuMeter : public Button {
   std::function<double()> read;
   void sample(bool playing);
   std::function<bool()> falls;                    // the engine goes to rest soon: read on until it does, for a while
-  void look() { if (window()) wakeAt(now()); }  // something changed that is not in a frame
+  void look() { fAsked = true; if (window()) wakeAt(now()); }  // something changed that is not in a frame
   std::function<bool()> playing;
-  void wake(double) override { sample(playing && playing()); }
+  void wake(double now) override {
+    if (fAt >= 0 && now - fAt < 0.95) {
+      if (fAsked || fLeft > 0) wakeAt(fAt + 1);  // look() came too soon after a reading: it waits, and the next one is not lost
+    }
+    else sample(playing && playing());
+  }
   void paint(SkCanvas* c, const Ctx& x) override;
   std::string describe() const override { return "CPU " + (fV < 0 ? std::string("-") : std::to_string(fV) + "%"); }
 
@@ -333,6 +351,7 @@ class CpuMeter : public Button {
   std::array<int, kPast> fPast{};
   int fNext = 0, fCount = 0;
   int fV = -1, fLeft = 0;
+  bool fAsked = false;  // look() was called after the last reading
   double fAt = -1;
 };
 

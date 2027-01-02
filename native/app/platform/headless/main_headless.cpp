@@ -30,6 +30,7 @@
 #include "include/core/SkSurface.h"
 #include "include/encode/SkPngEncoder.h"
 #include "platform/fontmgr.h"
+#include "platform/headless/sdk_shots.h"
 
 namespace {
 using namespace fn;
@@ -107,7 +108,7 @@ std::pair<double, int> diff(const SkPixmap& a, const SkPixmap& b, int tol) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string out = "nui-headless", golden;
+  std::string out = "nui-headless", golden, states, tokens;
   bool update = false;
   int w = 1280, h = 800, shapes = 2000;
   float scale = 2;
@@ -121,6 +122,8 @@ int main(int argc, char** argv) {
     else if (a == "--shapes") shapes = std::atoi(v.c_str());
     else if (a == "--fonts") setFontDir(v);  // WASM build in Node: the bundled fonts' folder
     else if (a == "--golden") golden = v;
+    else if (a == "--states") states = v;
+    else if (a == "--tokens") tokens = v;
     else if (a == "--frames") {}             // stage 3 option, ignored
   }
   std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -140,6 +143,49 @@ int main(int argc, char** argv) {
 
   auto surf = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(W, H, SkColorSpace::MakeSRGB()));
   if (!surf) return 1;
+
+  // for the design picker (sdk_shots.h): these write their files and end here
+  if (!tokens.empty()) return sdkshots::writeTokens(tokens) ? 0 : 1;
+  if (!states.empty()) {
+    std::filesystem::create_directories(states);
+    ui::Window own(host, win.text());  // a window of its own: the app's tree stays untouched
+    own.setTheme(ui::Theme::kDefault);
+    double t = 0;
+    int wrote = 0;
+    auto run = [&](double secs) {
+      for (double e = t + secs; t < e; t += 1 / 60.0)
+        if (own.needsFrame(t)) own.draw(surf->getCanvas(), W, H, scale, t);
+    };
+    for (const auto& c : sdkshots::controls())
+      for (std::string state : {"normal", "hover", "pressed", "on", "off", "long"}) {
+        if (state == "on" && !c.on) continue;
+        auto root = std::make_unique<View>();
+        root->padding(12).alignItems(0);
+        std::unique_ptr<View> one = c.make(state == "long" ? "Sidechain Filter Frequency" : "Sidechain");
+        if (state == "long") one->width(96);
+        View* v = root->addChild(std::move(one));
+        own.setRoot(std::move(root));
+        own.pointer({PointerEvent::Move, (float)W - 4, (float)H - 4});
+        run(0.3);
+        if (state == "on") c.on(v);
+        if (state == "off") v->setEnabled(false);
+        SkRect r = v->winRect();
+        const float z = own.zoom();
+        const float px = r.centerX() * z, py = r.centerY() * z;
+        if (state == "hover" || state == "pressed") own.pointer({PointerEvent::Move, px, py});
+        if (state == "pressed") own.pointer({PointerEvent::Down, px, py, 0, 1, 0});
+        run(0.6);
+        own.draw(surf->getCanvas(), W, H, scale, t, true);
+        r = v->winRect();
+        SkIRect cut = SkRect::MakeLTRB((r.left() - 8) * z * scale, (r.top() - 8) * z * scale, (r.right() + 8) * z * scale, (r.bottom() + 8) * z * scale).roundOut();
+        SkPixmap all, part;
+        surf->peekPixels(&all);
+        if (all.extractSubset(&part, cut) && writePng(part, states + "/" + c.id + "-" + state + ".png")) ++wrote;
+        if (state == "pressed") own.pointer({PointerEvent::Up, (float)W - 4, (float)H - 4, 0, 1, 0});
+      }
+    std::printf("%d pictures of the controls\n", wrote);
+    return wrote ? 0 : 1;
+  }
 
   using clk = std::chrono::steady_clock;
   double now = 0;

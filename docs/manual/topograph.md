@@ -1,5 +1,7 @@
 # Topograph: a plain-language guide
 
+![Topograph in Fortuan](img/topograph.webp)
+
 Topograph is a **wave-terrain and scanned-synthesis instrument** where sound is born from geography in motion. Imagine a miniature probe flying along an **orbit** over a seamless 2-D **landscape** of hills, ridges, craters, dunes, or fractals at the frequency of the note you play: as the probe rises over peaks and dips into valleys, the ground height beneath it becomes your audio waveform. On top of that terrain sits a live virtual **water surface** that **ripples** whenever you press a key (**Push**), hold or lean into a note (**Press**), or let random **Rain** drops fall — gently lifting and twisting the landscape so every note breathes and shimmers like a living instrument.
 
 Topograph runs identically (sample-for-sample) in both **421Thalamus** and the **web engine**, adds **zero latency** in **`Standard`** mode (under `0.5 ms` in **`Hi-Fi`**), and lives under **Physical** in the **Instruments** browser (Command Palette: **`Add a Topograph track (the physical instrument)`**).

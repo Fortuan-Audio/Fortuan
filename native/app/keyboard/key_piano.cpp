@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "mixer/cables.h"
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
 #include "arrange/frame_bars.h"
@@ -505,6 +506,7 @@ std::vector<std::string> KeyPiano::targets() const {
   std::vector<std::string> r;
   song::Song* S = fA->song();
   if (!S) return r;
+  if (auto pins = ui::TrackCableRail::playTargets(*fA, "computer-keys")) return *pins;  // cabled: there and nowhere else
   auto inst = [](const song::Track& t) { return !t.bus && !t.group && t.kind != "audio"; };
   for (auto& t : S->tracks) if (fA->armed(t.id) && inst(t)) r.push_back(t.id);
   if (r.empty()) {
@@ -518,8 +520,22 @@ std::vector<std::string> KeyPiano::targets() const {
   return r;
 }
 
+SkPoint KeyPiano::aKey() const {
+  const Body* b = static_cast<const Body*>(fBody);
+  const SkRect w = b->winRect();
+  SkPoint best{w.centerX(), w.centerY()};
+  float closest = 1e9f;
+  for (const Body::Hit& k : b->hits()) {
+    if (k.blk || k.off == Body::kUp || k.off == Body::kDown) continue;
+    const float d = std::hypot(k.r.centerX() - w.width() / 2, k.r.centerY() - w.height() / 2);
+    if (d < closest) closest = d, best = {w.left() + k.r.centerX(), w.top() + k.r.centerY()};
+  }
+  return best;
+}
+
 void KeyPiano::press(int id, int pitch, float vel, bool chord) {
   release(id);
+  ++presses;
   const song::PlayingFrom player(song::computerPlayer);
   Held h{id, {}, chord && keys() != 2 ? kp::chordNotes(cfg, std::clamp(pitch, 0, 127)) : std::vector<int>{std::clamp(pitch, 0, 127)}};
   PianoRoll* R = fA->pianoRoll();
@@ -530,7 +546,7 @@ void KeyPiano::press(int id, int pitch, float vel, bool chord) {
       if (R && R->isOpen() && R->trackId == t) R->notePlayed(p, vel, true);
       h.notes.push_back({t, p});
     }
-  if (h.notes.empty() && window()) window()->notify("Add an instrument track to play it with the keyboard.", 0);
+  if (h.notes.empty() && window()) window()->notify(ui::TrackCableRail::playTargets(*fA, "computer-keys") ? "Computer keys cable is off" : "Add an instrument track to play it with the keyboard.", 0);
   fHeld.push_back(std::move(h));
   fBody->invalidate();
 }
@@ -794,6 +810,33 @@ void KeyPiano::keyboardChanged(bool names) {
   fBody->invalidate();
 }
 
+namespace {
+std::string songName(const kp::ScaleDef& s) {  // "Minor blues" is the song's "blues"
+  if (std::string_view(s.id) == "blues") return "blues";
+  std::string n = s.name;
+  for (char& c : n) c = (char)std::tolower((unsigned char)c);
+  return n;
+}
+}  // namespace
+
+void KeyPiano::followKey(int root, const std::string& songScale) {
+  for (int i = 0; i < (int)kp::scales().size(); ++i)
+    if (songName(kp::scales()[(size_t)i]) == songScale) {
+      const int r = ((root % 12) + 12) % 12;
+      if (cfg.scale == i && cfg.root == r) return;
+      releaseAll();
+      cfg.scale = i;
+      cfg.root = r;
+      refresh();
+      save();
+      return;
+    }
+}
+
+void KeyPiano::keyPicked() {
+  if (onKey) onKey(cfg.root, songName(kp::scales()[(size_t)cfg.scale]));
+}
+
 void KeyPiano::changed() {
   if (!fHeld.empty()) releaseAll();
   refresh();
@@ -1003,8 +1046,8 @@ std::vector<MenuItem> KeyPiano::scaleMenu() {
   m.push_back(sep());
   MenuItem r = item("Root", nullptr), s = item("Scale", nullptr), k = item("Key rows", nullptr);
   static const int fifths[] = {0, 7, 2, 9, 4, 11, 5, 10, 3, 8, 1, 6};
-  for (int n : fifths) r.kids.push_back(tickd(kNN[n], cfg.root == n, [this, n] { cfg.root = n; cfg.lock = true; changed(); }));
-  for (int i = 0; i < (int)kp::scales().size(); ++i) s.kids.push_back(tickd(kp::scales()[i].name, cfg.scale == i, [this, i] { cfg.scale = i; cfg.lock = true; changed(); }));
+  for (int n : fifths) r.kids.push_back(tickd(kNN[n], cfg.root == n, [this, n] { cfg.root = n; cfg.lock = true; changed(); keyPicked(); }));
+  for (int i = 0; i < (int)kp::scales().size(); ++i) s.kids.push_back(tickd(kp::scales()[i].name, cfg.scale == i, [this, i] { cfg.scale = i; cfg.lock = true; changed(); keyPicked(); }));
   int& lay = keys() == 0 ? cfg.layPiano : cfg.layQwerty;
   for (int i = 0; i < kp::kLayouts; ++i) k.kids.push_back(tickd(kp::kLayoutNames[i], lay == i, [this, &lay, i] { lay = i; changed(); }));
   m.push_back(r); m.push_back(s); m.push_back(k);

@@ -29,6 +29,7 @@ struct SampleLine {
   double score = -1;  // how close it is, -1 = not asked
   float indent = 0;
   bool bySound = false;  // the search found it by its sound: a small wave before the name
+  const Twin* twin = nullptr;  // another shown sample has its name: the folder beside it, and whether it is the same sound
 };
 void drawSampleLine(SkCanvas* c, const ui::Ctx& x, const SkRect& row, const SampleLine& l);
 SkRect sampleSignBox(const SkRect& row, float indent);  // where the cassette of a heard sound turns

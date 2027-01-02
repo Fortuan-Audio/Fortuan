@@ -76,6 +76,7 @@ const Icon kUndo{16, {{"M5.5 4 2.5 7l3 3", 1.7f}, {"M3 7h6.5a3.5 3.5 0 0 1 0 7H8
 const Icon kRedo{16, {{"M10.5 4 13.5 7l-3 3", 1.7f}, {"M13 7H6.5a3.5 3.5 0 0 0 0 7H8", 1.7f}}};
 const Icon kWeb{16, {{"M14.2 8a6.2 6.2 0 1 1-12.4 0a6.2 6.2 0 1 1 12.4 0z", 1.4f}, {"M1.8 8h12.4M8 1.8c2.2 1.8 3.1 3.9 3.1 6.2s-.9 4.4-3.1 6.2c-2.2-1.8-3.1-3.9-3.1-6.2s.9-4.4 3.1-6.2z", 1.2f}}};
 const Icon kHelp{16, {{"M14.2 8a6.2 6.2 0 1 1-12.4 0a6.2 6.2 0 1 1 12.4 0z", 1.5f}, {"M6.1 6.3a1.9 1.9 0 1 1 2.7 1.7c-.5.3-.8.6-.8 1.2v.3M8 11.6v.1", 1.6f}}};
+const Icon kPerson{16, {{"M5.3 5.5a2.7 2.7 0 1 0 5.4 0a2.7 2.7 0 1 0 -5.4 0", 1.5f}, {"M3 13.5c.5-2.8 2.4-4 5-4s4.5 1.2 5 4", 1.5f}}};
 const Icon kFeedback{16, {{"M3.6 2.4h8.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.2L5 13.8V11H3.6A1.6 1.6 0 0 1 2 9.4V4a1.6 1.6 0 0 1 1.6-1.6z", 1.5f}, {"M5.2 5.4h5.6M5.2 8h3.4", 1.4f}}};  // a speech bubble with two lines
 // an automation line and an arrow back to it
 const Icon kBackAuto{16, {{"M2 13l3.5-4 3 2L14 5", 1.7f}, {"M9.5 2.5H4.5a2 2 0 0 0 0 4H6", 1.5f}, {"M7.8 .8 9.8 2.5 7.8 4.2", 1.5f}}};
@@ -611,15 +612,45 @@ void drawMouse(SkCanvas* c, const SkRect& r, int button, SkColor col) {
   else bar(-1.4f, button % 2 ? 7.6f : 4.2f, 1.7f, 2.9f);           // at its side: the lower one is the back button
 }
 
-void drawIcon(SkCanvas* c, const Icon& ic, const SkRect& r, SkColor col) {
-  c->save();
-  c->translate(r.left(), r.top());
-  const float k = std::min(r.width(), r.height()) / ic.box;
-  c->scale(k, k);
+// An icon is one shape. Its parts are painted solid and the see-through of the ink is put on all of them together, so that
+// where two parts lie over each other (an arrow's head on its line) nothing is brighter than the rest (Ilja, 2 Jan 2027).
+// Strokes of one width are one path, which Skia fills once: most icons need no layer for it.
+namespace {
+struct IconPass { SkPath path; float stroke, alpha; };
+struct IconPasses { std::vector<IconPart> of; std::vector<IconPass> passes; };
+// Kept by what the parts are, not by where the Icon stands: some icons are made on the stack for one picture.
+const std::vector<IconPass>& passes(const Icon& ic) {
+  static std::unordered_multimap<const char*, IconPasses> cache;  // UI thread only; by the first part's path
+  const char* first = ic.parts.empty() ? nullptr : ic.parts[0].d;
+  auto same = [](const IconPart& a, const IconPart& b) { return a.d == b.d && a.stroke == b.stroke && a.alpha == b.alpha; };
+  for (auto [it, end] = cache.equal_range(first); it != end; ++it)
+    if (std::equal(ic.parts.begin(), ic.parts.end(), it->second.of.begin(), it->second.of.end(), same)) return it->second.passes;
+  IconPasses made{ic.parts, {}};
   for (const IconPart& part : ic.parts) {
+    const SkPath& p = parsed(part.d);
+    if (part.stroke > 0 && !made.passes.empty() && made.passes.back().stroke == part.stroke && made.passes.back().alpha == part.alpha) {
+      SkPathBuilder b(made.passes.back().path);
+      b.addPath(p);
+      made.passes.back().path = b.detach();
+    } else made.passes.push_back({p, part.stroke, part.alpha});
+  }
+  return cache.emplace(first, std::move(made))->second.passes;
+}
+}  // namespace
+
+void drawIcon(SkCanvas* c, const Icon& ic, const SkRect& r, SkColor col) {
+  const std::vector<IconPass>& ps = passes(ic);
+  const float k = std::min(r.width(), r.height()) / ic.box;
+  const bool layer = ps.size() > 1 && SkColorGetA(col) < 255;  // see-through ink over several passes: blend them as one
+  const SkRect around = SkRect::MakeXYWH(r.left() - 2 * k, r.top() - 2 * k, (ic.box + 4) * k, (ic.box + 4) * k);
+  if (layer) c->saveLayerAlphaf(&around, SkColorGetA(col) / 255.f);
+  else c->save();
+  c->translate(r.left(), r.top());
+  c->scale(k, k);
+  for (const IconPass& part : ps) {
     SkPaint p;
     p.setAntiAlias(true);
-    p.setColor(col);
+    p.setColor(layer ? SkColorSetA(col, 255) : col);
     if (part.alpha < 1) p.setAlphaf(p.getAlphaf() * part.alpha);
     if (part.stroke > 0) {
       p.setStroke(true);
@@ -627,7 +658,7 @@ void drawIcon(SkCanvas* c, const Icon& ic, const SkRect& r, SkColor col) {
       p.setStrokeCap(SkPaint::kRound_Cap);
       p.setStrokeJoin(SkPaint::kRound_Join);
     }
-    c->drawPath(parsed(part.d), p);
+    c->drawPath(part.path, p);
   }
   c->restore();
 }
@@ -694,6 +725,10 @@ void WebButton::flatPaint(SkCanvas* c, const Theme& th, bool on) {
   SkRect b = bounds();
   if (style == Lcd) { drawLcd(c, b, 6); return; }
   const bool hot = hovered() && enabled(), down = fPressed && hovered(), alone = style == Plain && ground == Own;
+  if (partOn && partOn()) {  // the part's blue stands behind: only the pointer shows here
+    if (hot || down) c->drawRRect(SkRRect::MakeRectXY(b, ctlCorner(4), ctlCorner(4)), fillP(SkColorSetA(th.light ? SK_ColorBLACK : SK_ColorWHITE, down ? 40 : 18)));
+    return;
+  }
   if (captioned) {
     if (on || hot || down) openFace(c, th, b.makeOutset(1, 1), on, hot, down);
     return;
@@ -771,6 +806,14 @@ void WebButton::paint(SkCanvas* c, const Ctx& x) {
   content(c, x, on);
 }
 
+void AccountButton::picture(SkCanvas* c, const Ctx& x, const SkRect& r, SkColor ink) const {
+  if (initial.empty()) return WebButton::picture(c, x, r, ink);
+  const float rad = r.height() / 2 + 1;
+  c->drawCircle(r.centerX(), r.centerY(), rad, fillP(ink));
+  const SkFont f = x.text.inter(600, rad * 1.15f);
+  utf8::draw(c, initial, r.centerX() - utf8::width(f, initial) / 2, r.centerY() + rad * 0.41f, f, fillP(x.th.strip));
+}
+
 // its icon and words
 void WebButton::content(SkCanvas* c, const Ctx& x, bool on) {
   const SkRect b = bounds();
@@ -794,7 +837,7 @@ void WebButton::content(SkCanvas* c, const Ctx& x, bool on) {
       const SkFont tf = x.text.inter(600, kWordSize);
       SkColor tc = captioned ? wordInk(x) : on && (onInk || solid) ? onCol : flat ? x.th.lab : calmC(pageC(tinyInk));
       if (!enabled()) tc = withAlpha(tc, 0.4f);
-      utf8::draw(c, name, wordLeft ? 3 : std::round(cx - utf8::width(tf, name) / 2), base, tf, fillP(tc));
+      utf8::draw(c, name, std::round(cx - utf8::width(tf, name) / 2), base, tf, fillP(tc));
     }
     return;
   }
@@ -848,6 +891,10 @@ void WebGroup::paint(SkCanvas* c, const Ctx& x) {
 
 // ============================================================================================ read-outs
 
+void LocatorLcd::speak(Spoken& s) const {
+  s.role = Role::Text;
+  if (const song::Song* q = fS->song()) s.value = "bar " + q->sigs.barBeat(beat());
+}
 double LocatorLcd::beat() const {
   song::Song* S = fS->song();
   if (!S) return 0;
@@ -1071,6 +1118,7 @@ class BarBox : public View {
     return true;
   }
   std::string describe() const override { return "BAR box"; }
+  void speak(Spoken& s) const override { s.role = Role::Button; s.name = "Position"; s.value = fC->barText(); }
 
  private:
   ArrClock* fC;
@@ -1273,7 +1321,7 @@ void CpuMeter::paint(SkCanvas* c, const Ctx& x) {
     c->drawPath(p.detach(), q);
   }
   const std::string v = fV < 0 ? "\u2013" : std::to_string(fV) + "%";  // – = no sound engine to measure
-  const SkFont f = x.text.inter(600, kWordSize);  // capitals exactly 6 pixels high, like every word on the bar
+  const SkFont f = x.text.inter(600, kWordSize);  // capitals exactly kWordCap high, like every word on the bar
   const float gap = 3, room = utf8::digitsWidth(f, "00%"), at = std::round(box.centerX() - (utf8::width(f, "CPU") + gap + room) / 2);  // it stands still while the digits change
   utf8::draw(c, "CPU", at, base, f, fillP(flat ? x.th.lab : quiet));
   utf8::drawDigits(c, v, at + utf8::width(f, "CPU") + gap, base, f, fillP(col));
@@ -1355,6 +1403,7 @@ void LinkSign::paint(SkCanvas* c, const Ctx& x) {
 void CpuMeter::sample(bool playing) {
   if (!read || !window() || (fAt >= 0 && window()->now() - fAt < 0.95)) return;
   fAt = window()->now();
+  fAsked = false;
   set(read());
   keep();
   const bool more = falls && falls();
@@ -1378,7 +1427,27 @@ void topGround(SkCanvas* c, const Theme& th, const SkRect& b) {
 class TopBar : public View {
  public:
   TopBar() { movesWindow = true; row(); fit(1); alignItems(0); height(27); YGNodeStyleSetPadding(node(), YGEdgeLeft, 8); YGNodeStyleSetPadding(node(), YGEdgeRight, 10); gap(4); outset = 0; }
-  void paint(SkCanvas* c, const Ctx& x) override { topGround(c, x.th, bounds()); }
+  // thin lines that end a group of buttons (Ilja's pick GR 3, 2 Jan 2027): after each of `after`, before the first of `before` that is there, in
+  // the middle of the gap to its neighbour. They follow the buttons wherever Customise puts them
+  std::vector<View*> after, before;
+  void paint(SkCanvas* c, const Ctx& x) override {
+    topGround(c, x.th, bounds());
+    auto seen = [](const View* v) { return v && !v->hidden() && v->frame().width() > 0; };
+    auto rule = [&](float at) { c->drawRect(SkRect::MakeXYWH(std::round(at), 6, 1, bounds().height() - 12), fillP(shaded(x.th.flat ? x.th.line : pageC(0xff3d3f44)))); };
+    const auto& all = children();
+    for (size_t i = 0; i < all.size(); ++i) {
+      const View* v = all[i].get();
+      if (!seen(v)) continue;
+      if (std::count(after.begin(), after.end(), v))
+        for (size_t j = i + 1; j < all.size(); ++j) if (seen(all[j].get())) { rule((v->frame().right() + all[j]->frame().left()) / 2); break; }
+    }
+    for (const View* v : before) {  // before the first of them that is there
+      if (!seen(v)) continue;
+      const auto at = std::find_if(all.begin(), all.end(), [&](auto& q) { return q.get() == v; });
+      for (auto j = at; j != all.begin();) if (seen((--j)->get())) { rule((v->frame().left() + (*j)->frame().right()) / 2); break; }
+      break;
+    }
+  }
 };
 
 // The row the top bar stands in. The window has no title bar, so its own buttons have their room here (setWindowRoom),
@@ -1505,6 +1574,32 @@ void ArrangeScreen::buildTopBar() {
                                    {"Start me a loop", [this] { if (runCmd) runCmd("project.startLoop"); }}}),
              {r.left(), r.bottom() + 2});
   };
+  // undo, redo and Time Machine: history stands at the left, beside the song tabs (Ilja's pick LY 4 "Edit left", 2 Jan 2027)
+  WebGroup* gu = group(64);
+  auto* un = gu->add<WebButton>("", &kUndo, [this] { undo(); });
+  fUndoBtn = un;
+  un->cmd = "edit.undo";
+  un->first = true;
+  un->grow();
+  un->ink = 0xffcfd3db;
+  auto* re = gu->add<WebButton>("", &kRedo, [this] { redo(); });
+  fRedoBtn = re;
+  re->cmd = "edit.redo";
+  re->grow();
+  re->ink = 0xffcfd3db;
+  // right-click: the list of steps (the web app's Undo, Redo and Time Machine buttons)
+  auto steps = [this](WebButton* b, int dir) {
+    return [this, b, dir] { SkRect r = b->winRect(); if (onHistory) onHistory({r.left(), r.bottom() + 4}, dir); };
+  };
+  un->onRightClick = steps(un, -1);
+  re->onRightClick = steps(re, 1);
+  // Time Machine (lit, the page's .tmic)
+  WebGroup* gm = group(32);
+  auto* tm = fHistB = gm->add<HistoryButton>([this] { if (onTimeMachine) onTimeMachine(); });
+  tm->first = true;
+  tm->onRightClick = steps(tm, 0);
+  tm->grow();
+  tm->tip = "Time Machine: every saved version of this song on a timeline. Go back to any point, or fork from it";
   userBar = bar->add<View>();  // task NGP5: My toolbar (the Workshop's command buttons)
   userBar->row().alignItems(1).gap(4);
   userBar->height(24);
@@ -1532,32 +1627,6 @@ void ArrangeScreen::buildTopBar() {
   leaf->first = true;
   leaf->grow();
   leaf->onRightClick = [this] { leafMenu(); };
-  // undo / redo
-  WebGroup* gu = group(64);
-  auto* un = gu->add<WebButton>("", &kUndo, [this] { undo(); });
-  fUndoBtn = un;
-  un->cmd = "edit.undo";
-  un->first = true;
-  un->grow();
-  un->ink = 0xffcfd3db;
-  auto* re = gu->add<WebButton>("", &kRedo, [this] { redo(); });
-  fRedoBtn = re;
-  re->cmd = "edit.redo";
-  re->grow();
-  re->ink = 0xffcfd3db;
-  // right-click: the list of steps (the web app's Undo, Redo and Time Machine buttons)
-  auto steps = [this](WebButton* b, int dir) {
-    return [this, b, dir] { SkRect r = b->winRect(); if (onHistory) onHistory({r.left(), r.bottom() + 4}, dir); };
-  };
-  un->onRightClick = steps(un, -1);
-  re->onRightClick = steps(re, 1);
-  // Time Machine (lit, the page's .tmic)
-  WebGroup* gm = group(32);
-  auto* tm = fHistB = gm->add<HistoryButton>([this] { if (onTimeMachine) onTimeMachine(); });
-  tm->first = true;
-  tm->onRightClick = steps(tm, 0);
-  tm->grow();
-  tm->tip = "Time Machine: every saved version of this song on a timeline. Go back to any point, or fork from it";
   // Fortuan OS: the web, and how loud its video is while it is open (os/web.cpp)
   if (const char* own = std::getenv("FORTUAN_SYSTEM"); own && *own) {
     WebGroup* gw = group(32);
@@ -1576,6 +1645,16 @@ void ArrangeScreen::buildTopBar() {
     v->onChange = v->onDrag = [this](float x) { if (onWebVolume) onWebVolume(x); };
     barControl("top.web", "Web button", wb, 30, false, wb, true);
   }
+  // signing in (account/): who is in. There only while somebody is, or a sign-in is on its way (accountShows)
+  WebGroup* ga = group(32);
+  auto* ab = fAccountBtn = ga->add<AccountButton>("", &kPerson, [this] { if (onAccount) onAccount(); });
+  ab->first = true;
+  ab->grow();
+  ab->ground = WebButton::Ghost;
+  barControl("top.account", "Account sign", ab, 30, false, ab, true);
+  fBarControls.back().gone = true;
+  ab->setHidden(true);
+  ga->setHidden(true);
   // help and notices
   WebGroup* gh = group(36);
   auto* hp = gh->add<WebButton>("", &kHelp);
@@ -1620,6 +1699,14 @@ void ArrangeScreen::buildTopBar() {
   logo->lowLatency = [this] { return latency == 0 ? 0 : latencyActive() ? 2 : 1; };
   barControl("transport.logo", "Fortuan menu button", logo, SettingsMark::kWidth, true, logo);
   for (WebButton* b : std::initializer_list<WebButton*>{leaf, un, re, tm, hp, fb, bell}) b->ground = WebButton::Ghost;
+  // the mark of a menu of its own shows only under the pointer (Ilja's pick MK 2, 2 Jan 2027)
+  for (Button* b : std::initializer_list<Button*>{leaf, un, re, tm, hp, bell}) b->menuMarkOnHover = true;
+  // a thin line ends history, and one stands before who is signed in and the app's own button
+  YGNodeStyleSetMargin(gm->node(), YGEdgeRight, 5);
+  YGNodeStyleSetMargin(ga->node(), YGEdgeLeft, 5);
+  YGNodeStyleSetMargin(logo->node(), YGEdgeLeft, 4);
+  static_cast<TopBar*>(bar)->after = {gm};
+  static_cast<TopBar*>(bar)->before = {ga, logo};
   // what can be hidden, renamed and moved (bar_menus.cpp, controls.cpp)
   barControl("top.new", "New song button", plus, 22, false, plus);
   barControl("top.energy", "Energy saver sign", leaf, 30, false, leaf, true);
@@ -1631,6 +1718,9 @@ void ArrangeScreen::buildTopBar() {
   barControl("top.timeMachine", "Time Machine button", tm, 30, false, tm, true);
   barControl("top.help", "Help button", hp, 34, false, hp, true);
   barControl("top.feedback", "Feedback button", fb, 30, false, fb, true);
+  fBarControls.back().off = true;  // Send Feedback opens from Help's menus; its button comes back with Show again (Ilja's pick LY 4)
+  fb->setHidden(true);
+  gw->setHidden(true);
   barControl("top.notifications", "Notifications button", bell, 30, false, bell, true);
 }
 
@@ -1665,9 +1755,9 @@ class FloatTools : public View {
 };
 }  // namespace
 
-// Over the arrangement (Ilja, 23 Dec 2026). On the left, scrolling with the tracks and going over the time ruler: Arrange / Clips /
-// Live, which stand over the ruler from the start, and the header buttons and the archive on top of the first track. Always in reach at the
-// right end, under the ruler, while the tracks scroll beneath them: Grid, Overlap, the two tools and Follow. The view switch is a
+// Over the arrangement (Ilja, 23 Dec 2026). On the left: Arrange / Clips / Live, which stay on the ruler's left end, and the header
+// buttons and the archive on top of the first track, which scroll with it and go under the ruler (Ilja, 2 Jan 2027). Always in reach
+// at the right end, under the ruler, while the tracks scroll beneath them: Grid, Overlap, the two tools and Follow. The view switch is a
 // layer of its own over all three views, so it stands in the same place in each.
 void ArrangeScreen::buildFloats() {
   fHeadTools = fHeaders->parent()->add<FloatTools>();
@@ -1699,6 +1789,26 @@ void ArrangeScreen::buildFloats() {
     float w = utf8::width(f, n);
     utf8::draw(c, n, b.right() - 7 - w / 2, b.top() + 8, f, fillP(pageC(SK_ColorWHITE)));
   };
+  // the cables, beside the archive (Ilja, 2 Jan 2027: floating over the ruler it looked wrong). Two plugs and the cable between
+  WebGroup* cables = group(fHeadTools, 30);
+  fTrackCableButton = cables->add<WebButton>("", nullptr, [this] { showTrackCables(fTrackCables->hidden()); });
+  fTrackCableButton->grow();
+  fTrackCableButton->tip = "Cables: link keyboards and chords to tracks";
+  static_cast<WebButton*>(fTrackCableButton)->extra = [this](SkCanvas* c, const Ctx& x, const SkRect& r) {
+    const SkColor ink = !flatLook() ? pageC(0xffe6e8ec) : fTrackCableButton->on() ? pageTheme().onAccent : x.th.ink;
+    SkPaint p;
+    p.setAntiAlias(true);
+    p.setColor(ink);
+    const float cx = r.centerX(), cy = r.centerY();
+    c->drawCircle(cx - 7, cy + 3, 2.6f, p);
+    c->drawCircle(cx + 7, cy - 3, 2.6f, p);
+    p.setStroke(true);
+    p.setStrokeWidth(1.4f);
+    SkPath w;
+    w.moveTo(cx - 7, cy + 3);
+    w.cubicTo(cx, cy + 3, cx, cy - 3, cx + 7, cy - 3);
+    c->drawPath(w, p);
+  };
   // which view fills the window: exactly one of the three is on, in solid blue. A second click on Clips or Live goes back
   WebGroup* gv = group(fModeTools, kModesW);
   gv->ground = WebButton::Well;
@@ -1721,10 +1831,6 @@ void ArrangeScreen::buildFloats() {
   fModeBtn[1]->cmd = "view.clips";
   fModeBtn[2]->tip = "Live: one playhead loops a page of bars. Click again: back to the arrangement";
   gv->setHidden(!liveParts);  // the switch is put away with its views (core/live_parts.h)
-  auto* cables = group(fModeTools, 58);
-  fTrackCableButton = cables->add<WebButton>("Cables", nullptr, [this] { showTrackCables(fTrackCables->hidden()); });
-  fTrackCableButton->grow();
-  fTrackCableButton->tip = "Show Magnet and Play cables";
   // Grid (the one snap setting)
   WebGroup* gg = group(fTools, 81);
   auto* snapB = fMagnet = gg->add<MagnetButton>("Grid");
@@ -1797,6 +1903,7 @@ void ArrangeScreen::buildFloats() {
   fol->tip = "Follow: the view goes with the playhead. Move the view and it waits; click to bring it back. Right-click: how it follows";
   fol->onRightClick = [this, fol] { SkRect r = fol->winRect(); followMenu({r.left(), r.bottom() + 2}); };
   barControl("top.archive", "Archive button", arch, 40, false, arch, true);
+  barControl("top.cables", "Cables button", fTrackCableButton, 28, false, fTrackCableButton, true);
   if (liveParts) {
     barControl("view.arrange", "Arrange button", fModeBtn[0], 60, false, fModeBtn[0], true);
     barControl("view.clips", "Clips button", fModeBtn[1], 44, false, fModeBtn[1], true);
@@ -1841,7 +1948,7 @@ void ArrangeScreen::buildBottom() {
     const float s = bar->fitScale();
     const bool own = glassPart("bar");  // Settings > Look > Theme > Glass windows: the bar's own glass
     for (const SkRect& r : bar->isles())
-      panels.push_back({SkRect::MakeXYWH(f.left() + r.left() * s, f.top() + r.top() * s, r.width() * s, r.height() * s), BottomBar::kRadius * s, own ? 0 : pageC(0xff07080a), own ? 1 : 0.42f, !own, true});
+      panels.push_back({SkRect::MakeXYWH(f.left() + r.left() * s, f.top() + r.top() * s, r.width() * s, r.height() * s), BottomBar::kRadius * s, own ? 0 : pageC(0xff07080a), own ? 1 : 0.42f, !own, true, 0, 0, true});
   });
   h->keeps(bar);
   bar->setGlass("bar", true);
@@ -1854,7 +1961,7 @@ void ArrangeScreen::buildBottom() {
   };
   // The Browser (devices/dock.h: instruments, effects, presets, samples, favourites and tags): its books float on the bar, right
   // under the arrow that folds the devices
-  WebGroup* gb = group(42);
+  WebGroup* gb = group(54);
   auto* smp = fShelfB = gb->add<ShelfButton>("Browser", [this] { if (onSamples) onSamples(); });
   smp->onFn = smp->isOpen = [this] { return cmdOn && cmdOn("view.browser"); };
   smp->heard = [this] { return fEngine && fEngine->previewing(); };
@@ -1868,7 +1975,7 @@ void ArrangeScreen::buildBottom() {
   auto* ai = fAsk = bar->add<AskButton>([this] { if (runCmd) runCmd("help.assistant"); });
   ai->style = WebButton::Plain;
   ai->height(kBarTall);
-  ai->tip = "Ask Fen, the assistant. A second press closes it";
+  ai->tip = "Ask Axolotl, the assistant. A second press closes it";
   ai->onFn = [this] { return cmdOn && cmdOn("help.assistant"); };
   bar->gapL = bar->add<View>();
   bar->gapL->width(BottomBar::kTight);
@@ -1912,7 +2019,7 @@ void ArrangeScreen::buildBottom() {
   runs(kb->play, "keyboard.play", "Keys play notes: on / off");
   runs(kb->win, "view.keyboard", "Keyboard piano window");
   kb->play->setText("Qwerty");
-  kb->play->stacked = kb->play->captioned = kb->play->wordLeft = true;
+  kb->play->stacked = kb->play->captioned = true;
   fLocL = bar->add<LocatorLcd>(this, false);
   fLocR = bar->add<LocatorLcd>(this, true);
   fLocL->tip = "Loop start, and its song part. Drag up or down: whole bars. Right-click: loop a part of the song";
@@ -2232,8 +2339,8 @@ void ArrangeScreen::buildBottom() {
   bar->groups = {{gb, gx, gl}, {gk, gc}, {gt}, {ga}, {tbox, fClock}, {fLocL, fLocR}, {ai, fLinkSign, fMidiLights, mini, gs, fCpu}, {gv}};
   for (auto& k : bar->children()) fBarBuilt.push_back(k.get());
   // what can be hidden and renamed, by the old app's names (bar_menus.cpp)
-  barControl("top.samples", "Browser button", smp, 40, false, smp, true);
-  barControl("transport.assistant", "Assistant button", ai, AskButton::kW, false, ai);
+  barControl("top.samples", "Browser button", smp, 52, false, smp, true);
+  barControl("transport.assistant", "Engineers button", ai, AskButton::kW, false, ai);
   barControl("transport.locatorLeft", "left locator", fLocL, LocatorLcd::kFlatW);
   barControl("transport.locatorRight", "right locator", fLocR, LocatorLcd::kFlatW);
   barControl("transport.home", "Go to start button", home, 34, false, home, true);
@@ -2370,7 +2477,18 @@ void ArrangeScreen::mixerFadersSync() {
     const song::Track& k = fSong->tracks[(size_t)t];
     pos[i] = faderPos(live(t, mixValue("t:" + k.id + ":vol", k.vol)) * master);
   }
-  static_cast<MixerButton*>(fMixerBtn)->faders(pos);
+  auto* button = static_cast<MixerButton*>(fMixerBtn);
+  button->faders(pos);
+  // the Skyline's quiet faders, in the tracks' order
+  const int cols = std::min(n, MixerButton::kMarks);
+  std::vector<MixerButton::Mark> marks;
+  marks.reserve((size_t)cols);
+  for (int i = 0; i < cols; ++i) {
+    const int t = (i * n + cols - 1) / cols;
+    const song::Track& k = fSong->tracks[(size_t)t];
+    marks.push_back({faderPos(live(t, mixValue("t:" + k.id + ":vol", k.vol))), k.color});
+  }
+  button->marks(std::move(marks), faderPos(master));
 }
 
 void ArrangeScreen::captureChanged() {
@@ -2528,10 +2646,8 @@ void ArrangeScreen::setFoot(float h) {
   fFootH = h;
   for (auto& d : fDocks) mapUnder(*d);
   for (View* v : {(View*)this, fSideV, fLeftV->parent()->parent()->parent(), fLeftV->parent()->parent(), fLeftV->parent(), fLeftV, fMapSlot[0], fMapSlot[1], (View*)fClipsV, (View*)fClipsV->canvas(), (View*)fSongOv, fTools, fModeTools}) v->setUnder(h);
-  // scrolled up, the track headers and the buttons on them go over the ruler and its rows, up to the top bar (Ilja, 23 Dec 2026)
-  const float over = fMode == Mode::Live ? 0 : ArrRuler::kH + rowsAbove();
-  // The row holding the cable rail must also reach there, or a partial redraw can skip its headers.
-  for (View* v : {(View*)fHeaders, fHeaders->parent(), fTrackCables->parent(), fHeadTools}) v->setUnder(h, 0, 0, over);
+  // scrolled up, the track headers and the buttons on them stop at the ruler and its rows and go under them (Ilja, 2 Jan 2027)
+  for (View* v : {(View*)fHeaders, fHeaders->parent(), fTrackCables->parent(), fHeadTools}) v->setUnder(h);
   // sideways the arrangement goes on behind the tracks, to the window's edge
   const float w = fRightV->hidden() ? 0 : fLeftV->frame().width() + fLineV->frame().width() + (fClipDials->hidden() ? 0 : fClipDials->frame().width()), l = fHdrRight ? 0 : w, r = w - l;
   for (View* v : {fRightV, (View*)fTimeline, (View*)fRangeBox, fTimeline->parent(), fAutoHold}) if (v) v->setUnder(h, l, r);
@@ -2543,19 +2659,11 @@ void ArrangeScreen::setHeadersRight(bool on) {
   fHdrRight = on;
   View* body = fLeftV->parent();
   YGNodeStyleSetFlexDirection(body->node(), on ? YGFlexDirectionRow : YGFlexDirectionRowReverse);
-  YGNodeStyleSetPadding(fLeftV->node(), YGEdgeLeft, on ? 0 : kHeadEdge);
-  YGNodeStyleSetPadding(fLeftV->node(), YGEdgeRight, on ? kHeadEdge : 0);
+  placeHeads();
   fModeTools->justify(on ? 2 : 0);  // over the empty end of the ruler, not over bar 1
   fClipsV->modesRight(on);
   body->relayout();
   body->invalidate();
-}
-
-void ArrangeScreen::modesScroll() {
-  const float y = fMode == Mode::Arrangement ? -std::max(0.f, fV.y0) : 0;
-  if (y == fModeTools->scrollOff.fY) return;
-  fModeTools->scrollOff.fY = y;
-  fModeTools->invalidate();
 }
 
 void ArrangeScreen::frameStateChanged() {

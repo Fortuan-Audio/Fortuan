@@ -1,5 +1,7 @@
 # Voice: a plain-language guide
 
+![Voice in Fortuan](img/voice.webp)
+
 Voice is an all-in-one vocal workshop for singing and speech. It combines **live pitch correction** (from subtle polish to robotic hard tune), **character voices** (`Man`, `Woman`, `Child`, `Giant`, `Small creature`, `Robot`), a **stereo doubler and up to 8-voice harmony choir**, **Melodyne-style per-note pitch/drift/vibrato/formant/level editing** on clips, one-click **Pop vocal chains**, and local **AI voice conversion** (desktop app). It runs in both **421Thalamus** and the **web engine** with automatic delay compensation, and lives under **Pitch & voice** in the track **`＋ Add effect`** popup and under **Tone & colour** in the left **Effects** browser.
 
 *(Need only a lightweight auto-tuner with a clickable 12-note scale strip? Use [Pitch Correction](pitch-correction.md). Want simple polyphonic/audio pitch and formant shifting? Use [Pitch & Formant](pitch-and-formant.md). Want to hum or sing directly into a key-locked synth? Use [Sing Synth](sing-synth.md). Want classic synth-carrier robot vocals? Use [Vocoder](vocoder.md).)*
@@ -13,6 +15,8 @@ Voice is an all-in-one vocal workshop for singing and speech. It combines **live
 - **Stage** shows where every voice stands: left and right, the later ones further back. Drag the outer voice sideways for the width and up for how late they come, the number for how many, the ring for the **Doubler**.
 - **One note**: everything is sung on the one **Note** beside it, like a robot. Pitch still moves it, and the choir builds its chords on that note.
 - **Size**: with **Natural** the voice keeps its own size when the pitch moves. With **Tape speed** it grows and shrinks with the pitch, like a tape that runs slower or faster. (This was **Keep formant**, on and off.)
+- **Low delay** is on in a new Voice Effects: 4 ms, made for singing live. Songs you made before keep their own setting.
+- **Learns you** (on in a new one): while you sing live through it, it learns which note you go to after which. When you land between two notes, **Correct** then goes to the one you usually mean, and it jumps less inside a held note. It first listens whether this helps your voice, and until it does, or when it stops helping, **Correct** goes to the nearest note as without it. Expect that in the second or third take of a song, not at once. It never takes a clearly sung note away. After a recording it is kept in the song, so playback and export use what it knew at the end of the take. **Forget** clears it.
 - The rest of this guide was written for the old web app. Recording, note editing on the picture and AI voice are not in the native app's Voice.
 
 ## The idea in one minute

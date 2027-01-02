@@ -170,15 +170,37 @@ bool renameSoon(const fs::path& a, const fs::path& b, double seconds, std::error
 
 }  // namespace
 
+bool fromPackage(const std::string& app) {
+#if defined(__linux__)
+  std::error_code ec;
+  return (app.rfind("/usr/", 0) == 0 || app.rfind("/app/", 0) == 0) && fs::is_directory(P(app), ec);
+#else
+  (void)app;
+  return false;
+#endif
+}
+
+std::string linuxApp(const std::string& exe, const std::string& appImage, const std::string& appDir, bool snap) {
+  std::error_code ec;
+  if (snap || exe.empty()) return "";
+  if (!appImage.empty() && !appDir.empty() && exe.rfind(appDir + "/", 0) == 0) {
+    const fs::path file = fs::canonical(P(appImage), ec);  // a link to it stays a link, the file behind it is replaced
+    return !ec && fs::is_regular_file(file, ec) ? U(file) : "";
+  }
+  const std::string folder = U(P(exe).parent_path());
+  return fromPackage(folder) ? folder : "";
+}
+
 std::string whyNotReplaceable(const std::string& app) {
   std::error_code ec;
   if (app.empty() || !fs::exists(P(app), ec)) return "Fortuan cannot find its own files.";
+  if (fromPackage(app)) return "Installed as a package, so it cannot update itself. AppImage can.";
 #if defined(__APPLE__)
   if (app.find("/AppTranslocation/") != std::string::npos)
     return "macOS runs this copy from a protected place. Close Fortuan, move it to Applications in the Finder, then open it there.";
   const fs::path dir = P(app).parent_path();
 #else
-  const fs::path dir = P(app);
+  const fs::path dir = fs::is_regular_file(P(app), ec) ? P(app).parent_path() : P(app);
 #endif
   const fs::path probe = dir / (".fortuan-update-" + std::to_string(ownPid()));
   bool ok = false;
@@ -191,6 +213,17 @@ bool unpackUpdate(const std::string& zip, const std::string& dir, std::string* e
   std::error_code ec;
   fs::remove_all(P(dir), ec);
   fs::create_directories(P(dir), ec);
+#if defined(__linux__)
+  char magic[4] = {};
+  std::ifstream(P(zip), std::ios::binary).read(magic, 4);
+  if (std::string(magic, 4) == "\x7f" "ELF") {  // an AppImage is the program itself: nothing to unpack, only to allow to run
+    const fs::path to = P(dir) / "Fortuan.AppImage";
+    fs::rename(P(zip), to, ec);
+    if (!ec) fs::permissions(to, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec | fs::perms::others_read | fs::perms::others_exec, ec);
+    if (ec && err) *err = "The update could not be written. Is the disk full?";
+    return !ec;
+  }
+#endif
 #if defined(__APPLE__)
   const int c = run({"/usr/bin/ditto", "-x", "-k", zip, dir}, 300);
 #elif defined(_WIN32)
@@ -206,11 +239,14 @@ bool unpackUpdate(const std::string& zip, const std::string& dir, std::string* e
 
 std::string programIn(const std::string& payload) {
   const fs::path p = P(payload);
+  std::error_code ec;
+  if (fs::is_regular_file(p, ec)) return payload;  // an AppImage
   return U(p.extension() == ".app" ? p / "Contents" / "MacOS" / kProgram : p / kProgram);
 }
 
 std::string findPayload(const std::string& dir) {
   std::error_code ec;
+  if (const fs::path image = P(dir) / "Fortuan.AppImage"; fs::is_regular_file(image, ec)) return U(image);
   for (auto& e : fs::directory_iterator(P(dir), ec)) {
     std::error_code e2;
     if (e.is_directory(e2) && fs::exists(P(programIn(U(e.path()))), e2)) return U(e.path());
@@ -245,6 +281,7 @@ std::vector<SwapPair> swapList(const std::string& payload, const std::string& ap
   if (P(payload).extension() == ".app") return {{payload, app}};
   std::vector<SwapPair> r;
   std::error_code ec;
+  if (fs::is_regular_file(P(payload), ec)) return {{payload, app}};
   for (auto& e : fs::directory_iterator(P(payload), ec)) r.push_back({U(e.path()), U(P(app) / e.path().filename())});
   return r;
 }
@@ -377,7 +414,7 @@ void removeSwapLeftovers(const std::string& app) {
   std::vector<fs::path> gone;
   std::error_code ec;
   auto add = [&](const fs::path& p) { if (fs::exists(fs::symlink_status(p, ec))) gone.push_back(p); };
-  if (P(app).extension() == ".app") {
+  if (P(app).extension() == ".app" || fs::is_regular_file(P(app), ec)) {
     for (const char* e : {".update-new", ".update-old"}) add(P(app + e));
   } else {  // Windows: beside each of the package's own entries
     for (fs::directory_iterator it(P(app), ec), end; !ec && it != end; it.increment(ec)) {

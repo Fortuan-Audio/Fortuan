@@ -369,7 +369,10 @@ void SongModel::setKey(int root, const std::string& s) {
   fRoot = (root % 12 + 12) % 12;
   for (size_t i = 0; i < pr::scales().size(); ++i)
     if (low(pr::scales()[i].name) == s) fScale = (int)i;
-  if (ui::PianoRoll* r = fArr.pianoRoll()) r->setKey(fRoot, fScale);
+  if (ui::PianoRoll* r = fArr.pianoRoll()) {
+    r->setKey(fRoot, fScale);
+    r->keyPicked();  // the song's key too: before this the next edit of the song took the Push's choice back
+  }
 }
 
 bool SongModel::playing() { return fArr.playing(); }
@@ -497,7 +500,7 @@ struct Grp { std::string name; uint32_t rgb = 0; std::vector<const dev::DeviceDe
 std::vector<Grp> groupsOf(int kind) {
   std::vector<Grp> r;
   auto add = [&](bool inst) {
-    for (auto& g : dev::Catalog::get().groups(inst)) r.push_back({g.name, g.color & 0xffffff, g.items});
+    for (auto& g : dev::Catalog::get().groups(inst, false, false, true)) r.push_back({g.name, g.color & 0xffffff, g.items});
   };
   if (kind != 1) add(true);
   if (kind != 3) add(false);

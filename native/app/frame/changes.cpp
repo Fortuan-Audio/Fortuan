@@ -113,6 +113,11 @@ class KindMark : public View {
   NoteLine::Kind fKind;
 };
 
+// the name over a column (New, Better, Fixed); the scroller keeps it in view (SoftScroll::paintOver)
+struct KindHead : View {
+  std::string describe() const override { return "column head"; }
+};
+
 // a line that opens and closes what is under it; what is under it is made at its first opening
 class FoldLine : public View {
  public:
@@ -568,7 +573,7 @@ void fillChanges(View* c, std::vector<NoteLine> given) {
     View* b = columns->add<View>();
     b->grow().shrink(1).padding(4, 0);
     b->width(0);
-    View* head = b->add<View>();
+    View* head = b->add<KindHead>();
     head->padding(0, 6);
     YGNodeStyleSetPadding(head->node(), YGEdgeBottom, 4);
     Label* l = head->add<Label>(kindWord((*col)[0]->kind), 2, Label::Custom, 600);

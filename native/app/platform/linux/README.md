@@ -24,6 +24,7 @@ Without `FN_LINUX_APP` only the checks are built; they need none of these librar
 
 - The window is an X11 window, on a Wayland desktop through XWayland: VST3, CLAP and LV2 plug-ins on Linux only know how to draw into one. `FORTUAN_WAYLAND=1` gives a Wayland window without plug-in windows.
 - `main_thread.h`: work from other threads goes to the main thread with `onMain()`, which wakes the loop.
-- Missing: macro devices such as a Stream Deck (`decks/deck_io_none.cpp`), updates by the app itself (`Host::appPath()` is empty, so it never looks).
+- Updates: the AppImage replaces itself (the manifest's `linux` block; `frame/update_install.cpp`). A .deb, .rpm or Flatpak is only told that a new version is out. The Snap store updates the Snap.
+- Missing: macro devices such as a Stream Deck (`decks/deck_io_none.cpp`).
 - The Flatpak and the Snap keep plug-ins and folders behind their walls; the AppImage, the .deb and the .rpm see everything.
 - Flathub takes no packaging made with AI, so there is no Flathub entry in this repository. `tools/native-app/linux/flatpak.sh` makes a file to download.

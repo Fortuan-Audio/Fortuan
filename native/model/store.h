@@ -196,6 +196,8 @@ public:
 
     // marks the newest step closed: the next amend() starts a new step (call on gesture end)
     void closeStep() { amendable_ = false; }
+    // opens it again for something that belongs to it and came a moment later. Nothing when there is no step, or one was undone
+    void reopenStep() { amendable_ = !undo_.empty() && redo_.empty(); }
 
     // listeners run on the writing thread at the end of each commit, undo, redo and load
     // `fn` sees every edit just before it goes in and may add to it (the additions are part of the same step)

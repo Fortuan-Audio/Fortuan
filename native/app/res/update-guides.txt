@@ -2,6 +2,19 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== All 30 engineers
+click: Press Ask at the top
+click: Press All at the end of the row
+click: Pick an animal, or just ask
+show: help.assistant
+
+== Find where sound changed
+click: Put playhead there, or loop bars
+click: Open Time Machine
+click: Press Find where sound changed
+listen: It names the version and the change
+show: project.timeMachine
+
 == Snapshot library
 menu: Right-click a track, Freeze, Keep dials
 click: Pick a kind, then Record copy
@@ -72,8 +85,39 @@ click: Pick Double vocal
 listen: Play and set how loud
 show: clip.vocalDouble
 
+== Open Cubase and Logic songs
+click: Choose File, Import, Cubase or Logic
+click: Pick the song of the other program
+listen: Press play, what is missing is listed
+show: file.importCubase
+
 == Audio time code
 menu: Choose Transport > Audio Time Code
 click: Pick output, then Send time code
 click: Or pick input, then Follow
 show: ltc.sync
+
+== Screen readers read Fortuan
+play: Mac: Command + F5 starts VoiceOver
+play: Windows: Windows + Ctrl + Enter
+click: Tab goes from control to control
+click: Up and Down turn a dial
+
+== Unmix inside a clip
+click: Open an audio clip in Spectrum view
+click: Press Unmix, then Split
+add: Keep in clip as layers
+drag: Mark a sound, then Move to
+show: audio.spectral
+
+== Your playing moves the knobs
+menu: Right-click a knob > Modulate with
+click: Pick New Your playing
+play: Play, and turn the knob as you like it
+listen: Play that way again, it goes there
+
+== Spare computer
+settings: On spare, switch Take over on
+click: Here, give its address and code
+click: Switch Keep it as a spare on
+play: Press Play

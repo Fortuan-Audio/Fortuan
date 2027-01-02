@@ -1,5 +1,7 @@
 # Step FX: a plain-language guide
 
+![Step FX in Fortuan](img/step-fx.webp)
+
 Step FX is a **16-step, song-locked multi-effect sequencer** that lets you chop, repeat, flip backwards, or crush individual beats and 16th notes of a loop without cutting up audio clips. Each of the 16 steps either leaves the audio completely untouched (**None**) or fires one of four effects — **Stutter**, **Reverse**, **Gate**, or **Crush** — with the step's height controlling how intense it is. When all 16 steps are empty, your stereo audio passes **bit-for-bit unchanged**; active step transitions glide across a fast `~1 ms` (`48`-sample) crossfade so patterns stay punchy and click-free. It has **zero latency**, runs in both **421Thalamus** and the **web engine** (including across tempo maps, bounces, freezes, and exports), and lives under **Modulation** in the **Effects browser** (and under **More** in the Mixer's **＋ Add effect** grid).
 
 *(Want turntable slow-downs, half/double-speed switches, or live-held tape stops? Use [Tape Stop / Stutter](tape-stop.md). Want smooth drawn curves for Filter, Pan, Width, and Crush across a bar? Use [Multi Shaper](multi-shaper.md). Want a drawn volume/sidechain curve with MIDI-note or audio-hit triggering and multiband splitting? Use [Volume Shaper](volume-shaper.md). Want a continuous standalone bit/rate reducer? Use [Bitcrusher](bitcrusher.md).)*

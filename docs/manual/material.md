@@ -1,5 +1,7 @@
 # Material: a plain-language guide
 
+![Material in Fortuan](img/material.webp)
+
 Material makes any sound bigger or smaller, or as if it were made of wood, metal, glass, skin or tin. The pitch stays, and nothing is delayed, so you can play through it live.
 
 You find it in the effects browser, next to Chimera and Dune.

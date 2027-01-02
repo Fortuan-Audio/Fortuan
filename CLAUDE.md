@@ -25,6 +25,13 @@
 ## On-screen wording (Ilja, 26 Dec 2026)
 - Every text the app shows is short: no needless "the", no long sentences. Rules in docs/design/wording.md; check with tools/native-app/check_wording.py. Menus show Title Case: run tools/native-app/check_capitals.py --fix after adding or renaming a menu entry.
 
+## Before every merge (2 Jan 2027)
+- Run `python3 tools/checks/before_merge.py` and merge only when it says all passed. It takes seconds, needs Python alone and is the only check before a merge while GitHub's builders do not start. A new quick check joins its list.
+
+## Better, and proven (Ilja, 2 Jan 2027)
+- A change to the app carries one line in a commit message: `Better: <what>, <before> -> <after>` (measured or seen the same way both times), or `Same: <why nobody notices>`. Better somewhere and worse nowhere; a trade-off is a setting, off by default. tools/checks/check_better.py checks the line.
+- A check (a job that looks for trouble) gets no clock of its own: it is a line in CHECKS of tools/release-watch/conductor.py, which starts it when what it looks at changed, and notices when it went quiet.
+
 ## Clear controls (Ilja, 1 Jan 2027)
 - No control that can be misread and no vague error: rules in docs/design/clear-controls.md; check with tools/native-app/check_clear.py. Read them before adding a form, a tick box, a switch or an error message.
 
@@ -34,6 +41,21 @@
 
 ## CPU rules for every new feature (Ilja, 11 Dec 2026, task CPR)
 - Read docs/perf/cpu-rules.md before adding anything that draws, moves, lights up or measures. A new feature joins the shared engine for its kind of work (in the native app: the one frame and dirty rectangles of the view tree, `animate()` only while something moves, no own timers or threads for drawing). The app must stay fluid for live use in front of an audience. "CPU friendly" always also means GPU friendly.
+
+## Fewer things (Ilja, 31 Dec 2026)
+- A new command or setting replaces or joins an old one; say which in the pull request. Take nothing away without Ilja's pick. What is used often shows first (docs/design/fewer-things.md).
+- `native/README.md` is the one page about the inside. Change it with the code; `tools/native-app/check_guide.py` checks it at every build.
+
+## Bugs not to write again (Ilja, 31 Dec 2026; what each came from: docs/bugs/PREVENT.md)
+Read before changing notes, recording, saving, export, devices, threads or the engine. A repair carries a test that fails without it.
+1. What is started is ended where it was started (notes, pedal, pads): release goes to the owner, not to today's track or mode; it is never dropped; mode change, unplug, rebuild, lost input (queue or driver overflow) and panic all release.
+2. A new kind of thing joins every list: grep the siblings and follow them (save, undo, Time Machine, recovery, bounce/export, freeze, quit, panic, device change). A bounce or export sounds like playback: each offset once, same automation, pan law, mutes and sends.
+3. One rule lives in one function. After a repair, grep for the other paths that need it.
+4. Nothing stays frozen at the old sample rate, tempo, buffer or device: recompute, keep positions musical or in seconds, check that the device opened is the one asked for, settle once more after a cooldown. Never switch rate while recording.
+5. Every time says which clock it is on (input, output, delay-compensated) and its unit: seconds stay seconds when the tempo changes. No fixed allowance or silent cap; test with a large delay.
+6. The sound thread does not build, allocate, wait or drain without a limit. Prepare elsewhere, keep a fallback.
+7. A thread or callback has one owner: stop and join it, then free. No new detached threads. A late answer checks that its target is still the same one; flags reset on cancel.
+8. Check the ends: what is written can be read back (same limits), smallest and largest values, very fast changes. Check before replacing a good file.
 
 ## No button off the screen (Ilja, 31 Dec 2026)
 - A button that goes on, finishes or closes is always on the screen. Only the user's own drag may push it off. A window that grows ("More", devices arriving) moves up or scrolls its middle; its foot stays outside the scrolling part.

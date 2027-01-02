@@ -49,6 +49,7 @@ class ClipTabs;
 class PianoRoll : public View {
  public:
   explicit PianoRoll(ArrangeScreen* s);
+  std::string spokenNow() const override;  // spoken_notes.cpp
   // ---- host
   bool openClip(const std::string& clipId) { return openClips({clipId}); }  // false: not a MIDI clip
   bool openClips(const std::vector<std::string>& ids);  // the first one and, edited together with it, the others

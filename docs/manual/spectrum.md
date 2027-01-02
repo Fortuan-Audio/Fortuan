@@ -1,5 +1,7 @@
 # Spectrum: a plain-language guide
 
+![Spectrum in Fortuan](img/spectrum.webp)
+
 Spectrum is a real-time **bench-style frequency analyser** that shows how loud every pitch from `20 Hz` sub bass up to `22 kHz` air is in your sound. It lays out a clean `10 × 10` graticule with a live trace, a falling or frozen peak-hold trace, an orange reference snapshot for before/after comparisons, automatic `MKR1` and `ΔMKR2` peak readouts, a piano-key **Harmonic ruler** along the bottom that flags out-of-key and ringing notes, and **Alt+drag Band Listen** to solo any slice of frequencies by ear. Put Spectrum on any track, bus, or the **Master** chain to spot sub/kick clashes, muddy low-mids, harsh resonances, or tonal tilt. Spectrum has **zero latency**, passes your audio through **untouched bit-for-bit** in both **421Thalamus** and the **web engine**, and sits under **Utility** in the track **＋ Add effect** menu (and under **Analysis** in the Effects browser).
 
 *(Want to fix a harsh peak or muddy build-up you spot here? Place [Pro EQ](pro-eq.md) or [Resonance Suppressor](resonance-suppressor.md) right before Spectrum. Want LUFS loudness and true peak alongside your tonal balance? Pair Spectrum with [Loudness](loudness.md) or use **Meter**. Want a floating see-through spectrum over the whole app? Click the **Spectrum overlay** button in the top transport bar.)*

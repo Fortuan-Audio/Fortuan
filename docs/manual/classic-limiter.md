@@ -1,5 +1,7 @@
 # Classic Limiter: a plain-language guide
 
+![Classic Limiter in Fortuan](img/classic-limiter.webp)
+
 The Classic Limiter is the Limiter of older songs. Old songs keep it and sound as before. For new songs, use the [Limiter](limiter.md) on the Master and the [Simple Limiter](simple-limiter.md) on tracks. Where this page says Limiter, it means the Classic Limiter.
 
 ## The idea in one minute

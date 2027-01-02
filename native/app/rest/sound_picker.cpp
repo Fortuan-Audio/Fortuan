@@ -9,12 +9,14 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <random>
 #include <set>
 #include <sstream>
 
+#include "ai/mix.h"
 #include "arrange/draw_util.h"
 #include "core/sound_page.h"
 #include "devices/browser.h"
@@ -41,6 +43,7 @@ using ui::lineP;
 namespace {
 
 constexpr SkColor kA = 0xff4c8dff, kB = 0xffe8af56;  // colour: A and B as on the Mixer's chips, in every theme
+constexpr double kLevel = -20;  // LUFS: low enough that short hits reach it under full scale more often
 constexpr SkColor kOnFill = 0xff101112;  // colour: writing on the bright answer colours
 // Weak, Okay, Great, Amazing
 constexpr SkColor kRate[4] = {0xff8b8c8f, 0xffc9cacc, 0xff4fc878, 0xffffc83d};  // colour: the four answers mean the same in every theme
@@ -199,6 +202,16 @@ std::string writeMarks(const Marks& m) {
   return s;
 }
 
+// The presets of the newest release.
+const char* const kNewest[] = {
+#include "rest/newest_sounds.inc"
+};
+bool isNewest(const std::string& key) {
+  for (const char* k : kNewest)
+    if (key == k) return true;
+  return false;
+}
+
 using Pcm = std::shared_ptr<const std::vector<float>>;
 struct Audio {
   Pcm L, R;
@@ -212,7 +225,7 @@ Picker* gPicker = nullptr;
 
 class Picker : public ui::View {
  public:
-  explicit Picker(AppCore& app) : fApp(app), fRng(std::random_device{}()) {
+  Picker(AppCore& app, bool newest) : fApp(app), fRng(std::random_device{}()), fNewest(newest) {
     gPicker = this;
     movable = false;
     auto& p = app.frame().prefs;
@@ -660,6 +673,7 @@ class Picker : public ui::View {
     const auto& all = allSounds();
     std::vector<int> fresh, loved;
     for (int i = 0; i < (int)all.size(); ++i) {
+      if (fNewest && !isNewest(all[i].key)) continue;
       auto m = fMarks.find(all[i].key);
       if (m == fMarks.end()) fresh.push_back(i);
       else if (m->second == "g" || m->second == "a") loved.push_back(i);
@@ -857,8 +871,14 @@ class Picker : public ui::View {
       for (auto* ch : {&a.L, &a.R}) for (float v : *ch) top = std::max(top, std::fabs(v));
       Audio au;
       au.sr = a.sr; au.beat = beatSec;
-      au.gain = top > 0.9f ? 0.8f * 0.9f / top : 0.8f;  // never louder than full scale
       if (a.R.empty()) a.R = a.L;
+      // every sound at the same loudness, so none wins by being louder
+      ai::Audio heard;
+      heard.sr = a.sr;
+      heard.ch = {a.L, a.R};
+      const double lufs = ai::integratedLufs(heard);
+      au.gain = lufs > -60 ? (float)std::pow(10.0, (kLevel - lufs) / 20.0) : 0.8f;
+      if (top > 0) au.gain = std::min(au.gain, 0.98f / top);  // never over full scale
       au.L = std::make_shared<const std::vector<float>>(std::move(a.L));
       au.R = std::make_shared<const std::vector<float>>(std::move(a.R));
       fCache[ck] = au;
@@ -1167,6 +1187,7 @@ class Picker : public ui::View {
 
   AppCore& fApp;
   std::mt19937 fRng;
+  bool fNewest = false;  // a round of the newest presets only
   labs::LabFolder fLab{fApp.host().settingsDir(), "sound"};
   std::set<int> fBad;
   std::vector<int> fRecent;  // the melodies heard, in order
@@ -1193,10 +1214,18 @@ class Picker : public ui::View {
 
 PickerState pickerState() { return gPicker ? gPicker->state() : PickerState{}; }
 
-void openPicker(AppCore& app) {
+int soundsLeft(const frame::Prefs& p, bool newest) {
+  const Marks m = readMarks(p.text("picker.marks"));
+  int n = 0;
+  for (const Sound& s : allSounds())
+    if ((!newest || isNewest(s.key)) && !m.count(s.key)) ++n;
+  return n;
+}
+
+void openPicker(AppCore& app, bool newest) {
   if (gPicker && gPicker->window()) return;
   if (!songOf(app) && !(app.arrangement() && app.arrangement()->song())) { needSong(app); return; }
-  auto v = std::make_unique<Picker>(app);
+  auto v = std::make_unique<Picker>(app, newest);
   Picker* p = v.get();
   if (auto& labs = app.frame().labs) labs->note("sound lab", "opened");
   v->fitTo(app.ui().size());

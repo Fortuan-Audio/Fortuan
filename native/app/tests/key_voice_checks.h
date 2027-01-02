@@ -50,6 +50,35 @@ std::string places(song::Song* S) {
 }
 std::string all(int p) { std::string o; for (int i = 0; i < 11; ++i) o += std::to_string(p) + " "; return o; }
 
+// one key: the note editor, the computer keyboard piano and the Push write and read the song's own
+void testOneKey(Rig& R) {
+  keySong(R);
+  song::Song*& S = R.S;
+  ui::KeyPiano* K = R.app->keyPiano();
+  ui::PianoRoll* P = R.A->pianoRoll();
+  auto key = [&] { const Value k = S->value().get("prKey"); return std::to_string((int)k.get("root").num()) + " " + std::string(k.get("scale").str()); };
+  auto piano = [&] { return std::to_string(K->cfg.root) + " " + ui::kp::scales()[(size_t)K->cfg.scale].id; };
+  check(piano() == "2 minor", "the keyboard piano takes the key of the song that opens: " + piano());
+  {
+    ctl::SongModel m(*R.A);
+    m.setKey(4, "dorian");
+    R.settle();
+    check(key() == "4 dorian", "a key picked on the Push is the song's: " + key());
+    check(piano() == "4 dorian", "and the keyboard piano has it: " + piano());
+    R.A->edited(true);
+    R.settle();
+    check(P->root == 4 && P->scaleKey() == "dorian", "the next edit of the song does not take it back");
+  }
+  K->onKey(7, "major");
+  R.settle();
+  check(key() == "7 major" && P->root == 7, "a key picked on the keyboard piano is the song's: " + key());
+  K->onKey(1, "hirajoshi");
+  R.settle();
+  check(key() == "7 major", "a scale only the keyboard has leaves the song's key alone");
+  K->followKey(0, "blues");
+  check(piano() == "0 blues", "the song's blues is the keyboard's minor blues: " + piano());
+}
+
 void testKey(Rig& R) {
   keySong(R);
   song::Song*& S = R.S;

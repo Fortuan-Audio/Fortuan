@@ -63,6 +63,11 @@ namespace fn::ui {
 // ============================================================================================ screen
 
 namespace {
+// the clips' side of the arrangement: a screen reader reads the tracks before it
+class ClipSide : public View {
+ public:
+  bool spokenLast() const override { return true; }
+};
 // the track headers' column, and a place with something floating in it: only what stands in there takes the pointer and covers
 // the arrangement behind it
 class SeeThrough : public Box {
@@ -132,7 +137,7 @@ ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::
   YGNodeStyleSetFlexDirection(body->node(), YGFlexDirectionRowReverse);
   fClipsV = body->add<ClipsView>(this);
   fClipsV->setHidden(true);
-  View* right = body->add<View>();
+  View* right = body->add<ClipSide>();
   fRightV = right;
   right->grow();
   fLiveRow = right->add<LiveRow>(this);  // Live: the parts of the song, over the ruler (live_row.h)
@@ -1191,7 +1196,6 @@ void ArrangeScreen::viewChanged() {
   fHeaders->viewMoved();
   fHeadTools->scrollOff.fY = -fV.y0;
   if (fAutoHold) fAutoHold->scrollOff.fY = -fV.y0;
-  modesScroll();
   // no layout: the timeline and the headers under them are drawn again below
   fRoamX0 = std::min(0.0, fV.x0);
   fTimeline->invalidate();
@@ -1368,16 +1372,26 @@ void ArrangeScreen::setHeadWidth(float w) {
   w = std::round(std::clamp(w, TrackLook::kNarrow, TrackLook::kWide));
   if (w == fHeadW) return;
   fHeadW = w;
-  fLeftV->width(w + kHeadEdge + (fTrackCables->hidden() ? 0 : TrackCableRail::kWidth));
+  placeHeads();
   fLeftV->parent()->relayout();
   setFoot(fFootH);  // the arrangement goes on behind the tracks: as far as they reach now
   invalidate();
 }
 
+// The headers' column and the space beside it. With the headers on the left the cables go to the screen's edge: no gap of
+// ground left of them (Ilja, 2 Jan 2027)
+void ArrangeScreen::placeHeads() {
+  const bool cables = !fTrackCables->hidden();
+  const float edge = !fHdrRight && cables ? 0 : kHeadEdge;
+  YGNodeStyleSetPadding(fLeftV->node(), YGEdgeLeft, fHdrRight ? 0 : edge);
+  YGNodeStyleSetPadding(fLeftV->node(), YGEdgeRight, fHdrRight ? kHeadEdge : 0);
+  fLeftV->width(fHeadW + edge + (cables ? TrackCableRail::kWidth : 0));
+}
+
 void ArrangeScreen::showTrackCables(bool on) {
   fTrackCables->setHidden(!on);
   fTrackCableButton->setOn(on);
-  fLeftV->width(fHeadW + kHeadEdge + (on ? TrackCableRail::kWidth : 0));
+  placeHeads();
   fLeftV->parent()->relayout();
   if (on) fTrackCables->refresh();
   setFoot(fFootH);
@@ -1485,7 +1499,7 @@ void ArrangeScreen::pressPlay() {
 }
 void ArrangeScreen::stop() {
   crash::step("stop");
-  if (!playing()) fEngine->send("{\"cmd\":\"stop\",\"hush\":true}", nullptr);  // Stop again ends every tail and held note (Ilja 14 Dec 2026)
+  if (!playing()) fEngine->hush();  // Stop again ends every tail and held note (Ilja 14 Dec 2026)
   fEngine->stop();
   finishAutoTrim();
   fStarting = false;
@@ -2004,7 +2018,7 @@ bool ArrangeScreen::tick(double now) {
     else if (changed || fHeaders->metersBehind) fHeaders->metersChanged();
     if (onMeters) onMeters(fBeat, pl, lines && !m.empty() ? &m : nullptr);  // task NGP: clip log, idle listening
   }
-  const bool hands = (!fPartTurns.empty() || !fKnobTurns.empty()) && stepPartTurns(now), turning = (!fTurns.empty() && stepTurns(now)) || hands;
+  const bool hands = (!fPartTurns.empty() || !fKnobTurns.empty()) && stepPartTurns(now), turning = (!fTurns.empty() && stepTurns(now)) | handsStep() || hands;
   if (pl != fWasPlaying) phKick();  // the song started or ended by itself: the playhead's look follows
   fWasPlaying = pl;
   const bool quick = quickTick(now);
@@ -2504,11 +2518,12 @@ void ArrTimeline::rowGround(SkCanvas* c, const Theme& th, int i, float y, float 
 void ArrTimeline::groupBars(SkCanvas* c, const Theme& th, int i, float y, float h, double b0, double b1) {
   const song::Song* S = fS->fSong.get();
   const song::Track& t = S->tracks[(size_t)i];
-  // task WLP2: a group's row shows every track inside it as thin bars in that track's colour (the web's group lane)
+  // task WLP2: a group's row shows every track inside it as bars in that track's colour (the web's group lane)
   std::vector<size_t> kids;
   for (size_t j = (size_t)i + 1; j < S->tracks.size() && S->tracks[j].depth > t.depth; ++j) if (!S->tracks[j].bus) kids.push_back(j);
   if (!kids.empty()) {
-    const float step = std::min(8.f, (h - 8) / kids.size()), bh = std::max(2.f, step - 2);
+    // the bars fill the lane, 2 apart, however tall it is (Ilja's pick "Fill the lane", Desktop SDK)
+    const float step = (h - 8) / kids.size(), bh = std::max(2.f, step - 2);
     for (size_t q = 0; q < kids.size(); ++q) {
       const song::Track& k = S->tracks[kids[q]];
       const float by = y + 4 + q * step;
@@ -3078,8 +3093,9 @@ void ArrHeaders::knobSpots(std::vector<KnobSpot>& out) const {
   for (int t = 0; t < (int)s->tracks.size() && t < (int)fS->fRowY.size(); ++t) {
     const SkRect v = volRect(t), p = panRect(t);
     if (v.bottom() < area().top() || v.top() > area().bottom()) continue;
-    out.push_back({"t:" + s->tracks[t].id + ":vol", v});
-    out.push_back({"t:" + s->tracks[t].id + ":pan", p});
+    // one that is not in the row (Live's own rows have no level) is no spot: the strip below has it
+    if (v.right() > 0) out.push_back({"t:" + s->tracks[t].id + ":vol", v});
+    if (p.right() > 0) out.push_back({"t:" + s->tracks[t].id + ":pan", p});
   }
   out.push_back({"ms", masterRect(1)});
 }

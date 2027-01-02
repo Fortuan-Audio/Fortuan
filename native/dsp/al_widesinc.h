@@ -28,7 +28,7 @@ struct WideKernel {
     static const WideKernel& get() { static const WideKernel k; return k; }   // ask for it off the audio thread first
     // the sample `d` before the newest (ring[w]; mask = size - 1), d >= 16
     float read(const float* ring, int mask, int w, double d) const {
-        const double rp = (double)w - d + (mask + 1); const int i0 = (int)rp; const double pf = (rp - i0) * PH; const int p = (int)pf; const float u = (float)(pf - p);
+        const double rp = (double)w - d + (mask + 1); const int i0 = (int)std::floor(rp); const double pf = (rp - i0) * PH; const int p = (int)pf; const float u = (float)(pf - p);
         const float *a = &t[p * TAPS], *b = a + TAPS, *x; float tmp[TAPS]; const int s = (i0 - (HALF - 1)) & mask;
         if (s + TAPS <= mask + 1) x = ring + s; else { const int c = mask + 1 - s; std::memcpy(tmp, ring + s, sizeof(float) * (size_t)c); std::memcpy(tmp + c, ring, sizeof(float) * (size_t)(TAPS - c)); x = tmp; }
         typedef float F4 __attribute__((vector_size(16))); F4 acc{}; const F4 uu = {u, u, u, u};

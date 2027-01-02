@@ -677,8 +677,8 @@ struct VoiceBox {
   static constexpr int kN = 120;
   static constexpr double kLen = .6, kTurn = .25;  // seconds shown, and when the second note starts
   static constexpr double kLate = 80;              // ms: as late as a voice can come
-  float L = 10, R, T = 26, B = 116, bT = 142, bB, fR, sL;
-  double corr, speed, pitch, fm, nv, spr, wd, dbl, charPitch = 0, charFm = 0, size = 0, bot, top;  // size: how far the throat goes along with the notes (Tape speed)
+  float L = 10, side = 0, R, T = 26, B = 116, bT = 142, bB, fR, sL;
+  double corr, speed, pitch, fm, nv, spr, wd, dbl, amt = 1, charPitch = 0, charFm = 0, size = 0, bot, top;  // size: how far the throat goes along with the notes (Tape speed)
   bool one = false;  // One note
   std::string ch;
   ScaleNotes notes;
@@ -686,7 +686,7 @@ struct VoiceBox {
   std::vector<VoxOne> all;  // the lead first
   VoiceBox(const DeviceDef& d, const DeviceState& s, SkSize z) {
     V v{d, s};
-    R = z.width() - 10; bB = z.height() - 10; fR = L + (R - L) * .5f - 6; sL = fR + 12;
+    R = z.width() - 10; bB = z.height() - 10; side = std::max(40.f, std::min(bB - T, z.width() * .34f)); L = 10 + side + 10; fR = L + (R - L) * .5f - 6; sL = fR + 12;
     corr = clampd(v("corr", 0), 0, 100) / 100; speed = std::max(0., v("spd", 40)); pitch = v("pitch", 0); fm = v("fm", 0);
     nv = clampd(std::round(v("nv", 1)), 1, 8); spr = clampd(v("spr", 0), 0, kLate); wd = clampd(v("wd", 80), 0, 100) / 100; dbl = clampd(v("dbl", 0), 0, 100) / 100;
     ch = v.text("ch", "none");
@@ -706,6 +706,8 @@ struct VoiceBox {
     else if (ch == "bright") charFm = 2.5;
     else if (ch == "giant") { charPitch = -12; charFm = -5; }
     else if (ch == "small") { charPitch = 12; charFm = 6; }
+    amt = clampd(v("amt", 100), 0, 100) / 100;
+    charPitch = amt >= .5 ? charPitch : 0; charFm *= amt;
     // the lead, in the small steps the engine takes
     const double tune = v("tune", 0) / 100, dt = kLen / kN * 1000;
     double shift = 0;
@@ -758,13 +760,15 @@ struct VoiceBox {
   static int at(double t) { return (int)std::lround(clampd(t, 0, kLen) / kLen * kN); }
   // the throat
   double moved() const { return fm + charFm + size; }
+  // the voice pad, the left column: tuning across, new voice up
+  SkRect pad() const { return SkRect::MakeXYWH(10, bB - side, side, side); }
   float fx(double hz) const { return L + (fR - L) * (float)(std::log(clampd(hz, 150, 9000) / 150) / std::log(60.)); }
   double hz(float px) const { return 150 * std::pow(60., clampd((px - L) / (fR - L), 0, 1)); }
   float fy(double lv) const { return bB - (bB - bT) * .92f * (float)lv; }
   // the stage: the front is at the foot
   float sx(double pan) const { return (sL + R) / 2 + (R - sL - 22) / 2 * (float)pan; }
   float sy(double late) const { return bB - 9 - (bB - bT - 18) * (float)(late / kLate); }
-  SkRect word(int i) const { return i ? SkRect::MakeLTRB(L + 92, 1, L + 190, 18) : SkRect::MakeLTRB(L, 1, L + 90, 18); }
+  SkRect word(int i) const { return i ? SkRect::MakeLTRB(102, 1, 200, 18) : SkRect::MakeLTRB(10, 1, 100, 18); }
   SkRect count() const { return SkRect::MakeLTRB(R - 70, bT - 15, R, bT - 1); }
 };
 std::string voxSays(const DeviceDef& d, const DeviceState& s, const char* k) {  // what the choice says now
@@ -778,7 +782,7 @@ std::string voxSays(const DeviceDef& d, const DeviceState& s, const char* k) {  
 
 void voxPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   const VoiceBox M(a.d, a.s, z);
-  text(c, a, voxSays(a.d, a.s, "ch"), M.L, 13, a.col, 9.5f, 0, true);
+  text(c, a, voxSays(a.d, a.s, "ch"), M.word(0).left(), 13, a.col, 9.5f, 0, true);
   text(c, a, M.one ? "On " + noteName((int)std::lround(V{a.d, a.s}("note", 48))) + " only" : voxSays(a.d, a.s, "key") + " " + voxSays(a.d, a.s, "scaleN"), M.word(1).left(), 13, withAlpha(kSoft, .95f), 9.5f);
   // ---- the notes
   const bool close = M.top - M.bot < 16;
@@ -804,6 +808,14 @@ void voxPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   line(M.lead, M.all[0].step, 0, stroke(a.col, 2.2f));
   // ---- the throat
   auto card = [&](const SkRect& r) { c->drawRRect(cornered(r, 4), fill(white(.035f))); };
+  const SkRect P = M.pad();
+  card(P);
+  text(c, a, "Voice pad", P.left() + 4, P.top() + 11, a.col, 9.5f, 0, true);
+  const float px = P.left() + P.width() * (float)M.corr, py = P.bottom() - P.height() * (float)M.amt;
+  vline(c, px, P.top(), P.bottom(), stroke(withAlpha(a.col, .35f), 1));
+  hline(c, py, P.left(), P.right(), stroke(withAlpha(a.col, .35f), 1));
+  text(c, a, "tuning \xE2\x86\x92", P.right() - 3, P.bottom() - 4, white(.4f), 8, 2);
+  text(c, a, M.ch == "none" ? "pick voice" : "new voice \xE2\x86\x91", P.left() + 4, P.top() + 23, white(.4f), 8);
   card(SkRect::MakeLTRB(M.L, M.bT, M.fR, M.bB));
   float w = text(c, a, "Throat", M.L, M.bT - 5, kTone, 9.5f, 0, true);
   text(c, a, std::fabs(M.moved()) < .05 ? "as it is" : M.moved() < 0 ? fmt("larger by %.3g st", -M.moved()) : fmt("smaller by %.3g st", M.moved()), M.L + w + 6, M.bT - 5, white(.5f), 9);
@@ -856,6 +868,16 @@ void voxHandles(const DeviceDef& d, const DeviceState& s, SkSize z, const PicUi&
                          [M](DeviceState& s, SkPoint p, SkPoint) { s.v["spd"] = clampd(std::round((M.secs(p.x()) - VoiceBox::kTurn - .03) * 1000), 0, 400); }));
     }
   }
+  // ---- the voice pad: one point, two values
+  {
+    const SkRect P = M.pad();
+    PicHandle h = handle("pad", P.left() + P.width() * (float)M.corr, P.bottom() - P.height() * (float)M.amt, d.color,
+                         "Tuning " + pct(M.corr * 100) + ", new voice " + pct(M.amt * 100), {"corr", "amt"}, [P](DeviceState& s, SkPoint p, SkPoint) {
+                           s.v["corr"] = std::round(clampd((p.x() - P.left()) / P.width(), 0, 1) * 100);
+                           s.v["amt"] = std::round(clampd((P.bottom() - p.y()) / P.height(), 0, 1) * 100);
+                         });
+    o.push_back(std::move(h));
+  }
   // ---- the throat
   const double peak = 620 * std::pow(2., M.moved() / 12);
   o.push_back(handle("fm", M.fx(peak), M.fy(throat(620)), kTone, fmt("Formant %+.3g st", M.fm), {"fm"}, [M](DeviceState& s, SkPoint p, SkPoint) {
@@ -889,7 +911,7 @@ bool voxTap(const DeviceDef& d, DeviceState& s, SkSize z, SkPoint p, std::vector
   for (int i = 0; i < 2; ++i)
     if (M.word(i).contains(p.x(), p.y()) && !(i && M.one)) { keys.push_back(i ? "menu:scaleN" : "menu:ch"); return true; }
   for (int n = (int)std::ceil(M.bot); n <= (int)std::floor(M.top); ++n)  // a note's name becomes the key
-    if (p.x() < M.L + 15 && std::fabs(p.y() - M.y(n)) < std::min(5., .5 / M.perPoint())) { s.s["key"] = std::to_string(((n % 12) + 12) % 12); keys.push_back("c:key"); return true; }
+    if (p.x() > M.L - 3 && p.x() < M.L + 15 && std::fabs(p.y() - M.y(n)) < std::min(5., .5 / M.perPoint())) { s.s["key"] = std::to_string(((n % 12) + 12) % 12); keys.push_back("c:key"); return true; }
   return false;
 }
 }  // namespace
@@ -908,7 +930,7 @@ void lastFxPics(std::map<std::string, InstPic>& o) {
   vec.tap = vecTap;
   vec.twice = vecTwice;
   o["vdelay"] = vec;
-  InstPic vox{300, voxPaint, voxHandles};
+  InstPic vox{440, voxPaint, voxHandles};
   vox.tap = voxTap;
   o["voice"] = vox;
 }

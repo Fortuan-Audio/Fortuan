@@ -114,6 +114,12 @@ struct Query {
   size_t limit = 500;
 };
 
+// Several shown samples with one name (Ilja's pick, 2 Jan 2027): what each row says beside the name, by its place in the
+// list given. where: the folder that tells it apart ("" = its name is the only one); same: the same sound (size, length,
+// waveform and fingerprint) is also in another folder, so this is one sample kept twice.
+struct Twin { std::string where; bool same = false; };
+std::vector<Twin> twins(const std::vector<const Sample*>& list);
+
 class Library {
  public:
   explicit Library(std::string indexPath = "");  // "" = not saved (tests)

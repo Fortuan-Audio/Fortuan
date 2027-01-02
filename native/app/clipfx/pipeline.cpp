@@ -47,7 +47,7 @@ std::vector<StageInfo> stages() {
 }
 
 bool needsRender(const ClipJob& j) {
-  if (builtinActive(j)) return true;
+  if (builtinActive(j) || layersOn(j)) return true;
   std::lock_guard<std::mutex> g(gM);
   for (auto& [o, s] : reg())
     if (!s.builtin && s.run && (!s.active || s.active(j.clip))) return true;
@@ -66,7 +66,10 @@ double gainLineAt(const std::vector<GainPt>& p, double b) {
   return p.back().v;
 }
 
-Buf renderClip(const ClipJob& j, const Buf& rec) {
+Buf renderClip(const ClipJob& j, const Buf& recording) {
+  Buf layered;
+  if (layersOn(j)) renderLayers(j, layered = recording);
+  const Buf& rec = layered.ch.empty() ? recording : layered;
   // 10: stretch first (the whole recording on the clip's beats), then cut the used part
   const bool sings = !j.pl.empty();  // a pitch line is sung in one go with the stretching
   Buf whole = !j.warp.on ? rec : sings ? sungWarp(rec, j) : warpRender(rec, j);

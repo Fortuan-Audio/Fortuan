@@ -16,6 +16,7 @@ struct T1Options {
   std::string darkFile;         // while this file exists the computer's screen is dark (fortuan-awake writes it)
   std::string sys = "/sys/class";  // where Linux says how bright the screen and the keys are
   std::string leave;            // the command that makes the program leave that has the Touch Bar now, "" = wait for it
+  double sweepAfter = 3;        // seconds after the start until the glass is timed once, < 0 = never
 };
 std::unique_ptr<Strip> makeT1Strip(const T1Options& o);
 }  // namespace fn::tbar

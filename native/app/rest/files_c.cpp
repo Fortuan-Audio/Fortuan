@@ -380,6 +380,20 @@ void installC(AppCore& app, Reg& C) {
       openOtherApp(*ap, paths[0]);
     });
   });
+  C("file.importCubase", "Open Cubase project…", "File", "cubase nuendo project cpr import open other app daw", [ap] {
+    ap->host().openFileDialog([ap](std::vector<std::string> paths) {
+      if (paths.empty()) return;
+      if (imports::foreignApp(paths[0]) != "Cubase") { ap->ui().notify("Not a Cubase project (.cpr)", 2); return; }
+      openOtherApp(*ap, paths[0]);
+    });
+  });
+  C("file.importLogic", "Open Logic Pro project…", "File", "logic pro project logicx import open other app daw apple", [ap] {
+    ap->host().openFileDialog([ap](std::vector<std::string> paths) {
+      if (paths.empty()) return;
+      if (imports::foreignApp(paths[0]) != "Logic") { ap->ui().notify("Not a Logic Pro project (.logicx)", 2); return; }
+      openOtherApp(*ap, paths[0]);
+    });
+  });
   C("file.importFlStudio", "Open FL Studio project…", "File", "fl studio fruity loops project flp import open other app daw", [ap] {
     ap->host().openFileDialog([ap](std::vector<std::string> paths) {
       if (paths.empty()) return;

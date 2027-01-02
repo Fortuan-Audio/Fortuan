@@ -6,6 +6,7 @@
 #include "scene.h"
 #include "core/ui/face_button.h"
 #include "core/ui/materials.h"
+#include "core/ui/menu_icons.h"
 #include "devices/pic_controls.h"
 #include "devices/note_lengths.h"
 #include "devices/panel.h"
@@ -431,6 +432,7 @@ void PictureView::paint(SkCanvas* c, const Ctx& x) {
       fInst->paint(c, z, args, fUi);
       ++fPaints;
     }
+    if (fInst->point && hovered() && !fDrag && fUi.at.x() >= 0) fInst->point(c, z, args, fUi);
     paintHandles(c, z, args, handles(), fHot, fDrag);
     c->restore();
     if (!x.th.flat) {
@@ -663,7 +665,7 @@ bool PictureView::handlePointer(const PointerEvent& e, SkPoint p) {
     return true;
   }
   if (e.kind == PointerEvent::Move) {
-    if (fInst->live && fUi.at != p) { fUi.at = p; View::invalidate(); }  // the reading under the pointer
+    if ((fInst->live || fInst->point) && fUi.at != p) { fUi.at = p; View::invalidate(); }  // the reading under the pointer
     if (fPaper) { if (sheetStroke(fS, z, p, 1, e.mods & kShift, keys)) sent(keys); else invalidate(); return true; }
     if (fPen) { if (penMove(fD, fS, fUi, z, p, keys)) sent(keys); return true; }
     if (fHeard) return true;
@@ -1027,9 +1029,10 @@ namespace {
 class GroupTitle : public View {
  public:
   static constexpr float kNumber = 15;  // the room of a step's number
-  GroupTitle(std::string name, SkColor col, int step = 0) : fName(std::move(name)), fCol(col), fStep(step) {
+  static constexpr float kIcon = 14;    // and of its picture
+  GroupTitle(std::string name, SkColor col, int step = 0, const std::string& icon = {}) : fName(std::move(name)), fCol(col), fStep(step), fIcon(icon.empty() ? ui::Glyph{} : ui::glyphNamed(icon)), fKind(kindOf(icon)) {
     if (!fName.empty() && fName[0] >= 'a' && fName[0] <= 'z') fName[0] = (char)(fName[0] - 'a' + 'A');
-    height(11).width(8 + 6.6f * (float)fName.size() + (step ? kNumber : 0)).shrink(0);
+    height(11).width(8 + 6.6f * (float)fName.size() + (step ? kNumber : 0) + (fIcon ? kIcon : 0)).shrink(0);
     if (step) alignSelf(YGAlignStretch);
   }
   void paint(SkCanvas* c, const Ctx& x) override {
@@ -1038,7 +1041,7 @@ class GroupTitle : public View {
     p.setColor(withAlpha(pageC(fCol), 0.9f));
     if (!x.th.flat) c->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(1, 2.5f, 3, 6), 1.5f, 1.5f), p);  // the flat look: the name alone
     SkFont f = x.text.inter(600, x.th.fs1);
-    const float left = fStep ? kNumber : 0;
+    const float left = (fStep ? kNumber : 0) + (fIcon ? kIcon : 0);
     if (const float w = utf8::width(f, fName), room = bounds().width() - 8 - left; w > room && w > 0) f.setSize(std::max(8.f, x.th.fs1 * room / w));  // a long name in a narrow group
     SkPaint t;
     t.setAntiAlias(true);
@@ -1056,16 +1059,23 @@ class GroupTitle : public View {
       t.setColor(ui::inkOn(x.th.lab));
       utf8::draw(c, n, q.centerX() - utf8::width(nf, n) / 2, q.centerY() + 3.1f, nf, t);
     }
-    t.setColor(fStep ? x.th.ink : x.th.lab);
+    if (fIcon) ui::drawGlyph(c, fIcon, {left - kIcon + 6, 5.5f}, fKind == ui::ValueKind::None ? pageC(fCol) : ui::kindColor(x.th, fKind), 12);
+    t.setColor(fStep || fIcon ? x.th.ink : x.th.lab);
     utf8::draw(c, fName, left + (x.th.flat ? 1 : 8), 9.5f, f, t);
   }
   bool hitSelf(SkPoint) const override { return false; }
   std::string describe() const override { return "group " + fName; }
 
  private:
+  // the colour says what the group sets, as on the dials under it: times, frequencies, levels; all else has the device's
+  static ui::ValueKind kindOf(const std::string& icon) {
+    return icon == "clock" ? ui::ValueKind::Time : icon == "band" ? ui::ValueKind::Freq : icon == "level" ? ui::ValueKind::Level : ui::ValueKind::None;
+  }
   std::string fName;
   SkColor fCol;
   int fStep;
+  ui::Glyph fIcon;
+  ui::ValueKind fKind;
 };
 
 // A designed group: what belongs together stands in one thin grey outline, or on a slightly lighter ground (Section::field)
@@ -1640,10 +1650,42 @@ static float choiceRoom(const ChoiceDef& ch) {
   return 18 + 6.8f * (float)(ch.label.size() + (ch.opts.empty() ? 0 : 2 + longest));
 }
 
+// A table (design.h, "#Name"): the row's name, then a bar with its number for each column. What is the same setting of eight
+// heads, or of three bands, is read along a line.
+void DevicePanel::buildTable(View* sec, const Section& s) {
+  constexpr float kCell = 52, kH = 18;
+  float nameW = 0;
+  for (auto& col : s.cols) for (auto& row : col) if (row[0].job == 4) nameW = std::max(nameW, Slider::nameRoom(row[0].k));
+  for (auto& col : s.cols)
+    for (auto& row : col) {
+      View* line = sec->add<View>();
+      line->row().gap(3).alignItems(1).shrink(0);
+      const bool heads = std::all_of(row.begin(), row.end(), [](const Cell& c) { return c.job == 4; });
+      for (size_t i = 0; i < row.size(); ++i) {
+        const Cell& cell = row[i];
+        if (cell.choice) { if (const ChoiceDef* ch = fD.choice(cell.k)) addChoice(line, ch, ch->tick()); continue; }
+        if (cell.job == 4) {
+          auto* l = line->add<Label>(cell.k == " " ? "" : cell.k, 1, heads ? Label::Mut : Label::Lab, heads ? 600 : 400);
+          l->oneLine();
+          if (i) l->center();
+          l->width(i ? kCell : nameW).shrink(0);
+          continue;
+        }
+        const ParamDef* q = fD.param(cell.k);
+        if (!q) continue;
+        auto* sl = line->add<Slider>(kCell);
+        wireSlider(sl, q);
+        sl->setLook(Slider::Text);
+        sl->height(kH);
+      }
+    }
+}
+
 View* DevicePanel::buildGroup(View* page, const Section& s, bool title) {
   View* sec = page->add<GroupBox>(s.field);
   sec->gap(2).shrink(0);
-  if (title && !s.name.empty()) sec->add<GroupTitle>(s.name, fD.color, s.step);
+  if (title && !s.name.empty()) sec->add<GroupTitle>(s.name, fD.color, s.step, s.icon);
+  if (s.table) { buildTable(sec, s); return sec; }
   // one sunk-in screen for all the group's dials: columns side by side, each a stack; choices stand over or under it
   View* body = sec->add<View>();
   body->gap(4).alignItems(0);
@@ -1829,7 +1871,8 @@ void DevicePanel::buildFoot(View* side, const Section& s) {
     } else if (echoCell(cell.k)) addEchoCell(foot, cell.k);
     else if (cell.k == kCompareCell) {
       if (fHost && fHost->fair && fS.pad < 0 && (!fHost->fairHere || fHost->fairHere(fS.id)))
-        fCompare = button("power", "Compare", "Compare: the song without this effect, at the same loudness. Again: with it", [this] { fHost->fair(fS.id); });
+        fCompare = button("power", "Compare", "Compare: the song without this effect, at the same loudness. Again: with it. Right-click: blind test", [this] { fHost->fair(fS.id); });
+      if (fCompare && fHost->blind) fCompare->onRightClick = [this] { fHost->blind(fS.id); };
     } else if (cell.k == kDiffCell) {
       if (!fDiffBtn) continue;
       fDiffFoot = button("difference", "Delta", "Delta: hear only what this effect adds and takes away. Click again for the song. Never saved or exported",
@@ -1857,7 +1900,7 @@ void DevicePanel::buildFoot(View* side, const Section& s) {
 static float cornerRoom(const DeviceDef& d, int tab) {
   static const struct { const char* type; bool inst; int tab; float room; } k[] = {
       {"crush", false, 0, 86}, {"pshift", false, 0, 90}, {"prism", false, 0, 70}, {"tala", false, 0, 70}, {"sdly", false, 0, 94},
-      {"pcorr", false, 0, 18}, {"spec", false, 0, 38}, {"ftrack", false, 0, 57}, {"bball", true, 1, 64},
+      {"pcorr", false, 0, 18}, {"etape", false, 0, 116}, {"spec", false, 0, 38}, {"ftrack", false, 0, 57}, {"bball", true, 1, 64},
       {"acen", true, 7, 108}, {"meldo", true, 1, 62}, {"meldo", true, 2, 62}};
   for (auto& q : k) if (d.type == q.type && d.inst == q.inst && tab == q.tab) return q.room;
   return 0;
@@ -2389,7 +2432,8 @@ void DevicePanel::build() {
       if (at >= 8) return;
       bool sometimes = false;  // a control that shows only while a setting is on is no first choice
       for (auto& w : fWhen) if (w.when[0] != '!') for (const View* v = c; v && v != this; v = v->parent()) sometimes = sometimes || v == w.group;
-      if (!sometimes) fRcFirst[0].s[at++] = k;
+      if ((k == mainDials(fD).a || k == mainDials(fD).b) && !parted(c)) sometimes = false;  // but the two main dials are, where they show now
+      if (!sometimes && std::find(fRcFirst[0].s.begin(), fRcFirst[0].s.end(), k) == fRcFirst[0].s.end()) fRcFirst[0].s[at++] = k;
     };
     const MainDials& top = mainDials(fD);  // the two that change the sound the most stand in front
     for (const std::string& m : {top.a, top.b}) {
@@ -2577,6 +2621,12 @@ void DevicePanel::pickCast(const ChoiceDef* ch, const std::string& number) {
 void DevicePanel::syncCasts() {
   for (auto& [k, st] : fCastStrips) st->setValue(holds(k) ? "1" : "0");
   for (auto& w : fWhen) w.group->setHidden(!holds(w.when));
+  for (size_t i = 0; i < fTabBtns.size() && i < fD.tabs.size(); ++i) {
+    if (fD.tabs[i].when.empty()) continue;
+    const bool there = tabShown((int)i);
+    fTabBtns[i]->setHidden(!there);
+    if (!there && fTab == (int)i) selectTab(0);
+  }
   for (View* s : fStacks) {  // a column with nothing in it takes no room
     bool any = false;
     for (auto& c : s->children()) any = any || !c->hidden();
@@ -2923,6 +2973,25 @@ void DevicePanel::act(const ChoiceDef& ch) {
     sync();
     fPic->invalidate();
     emit("c:swap");
+  } else if (what == "@learn" || what == "@forget") {  // Voice Effects: sing it once
+    std::string notes;
+    if (what == "@learn") {
+      if (!fHost || !fHost->learnPart) return;
+      notes = fHost->learnPart();
+      if (notes.empty()) return;
+    }
+    fS.s["part"] = notes;
+    if (what == "@forget") {
+      fS.s["mem"].clear();
+      if (fHost && fHost->forgetNotes) fHost->forgetNotes(fS.id);
+    }
+    const bool tuneToo = !notes.empty() && fS.get(fD, "corr") <= 0;  // without correction the part would do nothing
+    if (tuneToo) { fS.v["corr"] = 100; fS.v["spd"] = 25; }
+    fS.preset.clear();
+    sync();
+    emit("c:part");
+    if (what == "@forget") emit("c:mem");
+    if (tuneToo) { emit("corr"); emit("spd"); }
   } else if (what == "@vocal") {  // the Vocal window
     if (fHost && fHost->vocal) fHost->vocal();
   } else if (what == "@bpm") {  // Gaia: the song's tempo, not its own
@@ -3743,6 +3812,8 @@ void DevicePanel::applyPreset(int i) {
   emit("preset");
 }
 
+bool DevicePanel::tabShown(int i) const { return i >= 0 && i < (int)fD.tabs.size() && (fD.tabs[(size_t)i].when.empty() || holds(fD.tabs[(size_t)i].when)); }
+
 void DevicePanel::selectTab(int i) {
   fTab = std::clamp(i, 0, (int)fPages.size() - 1);
   for (int k = 0; k < (int)fPages.size(); ++k) fPages[k]->setHidden(k != fTab);
@@ -3874,6 +3945,7 @@ Dial* DevicePanel::dial(const std::string& k) const {
 }
 
 Slider* DevicePanel::slider(const std::string& k) const {
+  for (auto& [kk, s] : fSliders) if (kk == k && !parted(s)) return s;  // as with the dials
   for (auto& [kk, s] : fSliders) if (kk == k) return s;
   return nullptr;
 }
@@ -4405,6 +4477,7 @@ FloatWindow::FloatWindow(const DeviceDef& d, DeviceState s, DeviceHost* host, st
   un->lit = d.color;
   addWinTab(this, head, d.name, [host, id] { host->unfloat(id); },
             [host, id] { return std::vector<ui::MenuItem>{{"Put it back in device panel", [host, id] { host->unfloat(id); }}}; });
+  if (WinTab* t = winTabOf(this)) t->setPicture(d.family == Family::Plugin ? "plug" : "knob");
   setGlass(d.family == Family::Plugin ? "plugin" : "device");
   fPanel = add<DevicePanel>(d, std::move(s), host);
 }

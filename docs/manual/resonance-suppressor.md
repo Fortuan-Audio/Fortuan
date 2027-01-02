@@ -1,5 +1,7 @@
 # Resonance Suppressor: a plain-language guide
 
+![Resonance Suppressor in Fortuan](img/resonance-suppressor.webp)
+
 Resonance Suppressor is an **automatic dynamic spectral smoother** that listens across a chosen frequency range and pulls down harsh, ringing, or muddy spikes only at the moments they poke out — leaving the rest of your sound untouched. Unlike a static [Pro EQ](pro-eq.md) notch that cuts one fixed frequency all song long, it follows moving resonances across notes, vocal phrases, sweeping synth filters, and ringing cymbals in real time. It runs in both 421Thalamus and the web engine using a 2048-sample (`4×` overlapping) spectral frame, adding a fixed **2048 samples of latency** (about **46 ms** at 44.1 kHz / **43 ms** at 48 kHz, automatically delay-compensated by the mixer), and sits in the **Dynamics** group of both the Effects browser and the track Add Effect menu.
 
 *(Want to focus narrowly on vocal "S" and "T" sibilance with zero latency and a `Listen to detector` button? Use [De-Esser](de-esser.md). Want manual control over specific dynamic frequency bands or external sidechain EQ ducking? Use [Pro EQ](pro-eq.md) in Dynamic mode. Want broad three-band or Mid/Side dynamics glue? Use [Multiband Dynamics](multiband-dynamics.md) or [Compressor](compressor.md).)*

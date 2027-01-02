@@ -1,5 +1,7 @@
 # Black Hole: a plain-language guide
 
+![Black Hole in Fortuan](img/black-hole.webp)
+
 Black Hole is an effect that makes long sounds short. A pad or a long reverb tail does not just get cut off: it falls into the hole. It gets quieter, sinks in pitch and darkens, but keeps its texture while it goes. It works only in 421Thalamus, the engine of the app, and sits in the group "Space & time".
 
 (Source of every number below: docs/black-hole-device.md, the contract. The recipes are starting points to tune by ear, not final presets.)

@@ -52,6 +52,11 @@ wave). The language changes how things are drawn, never what they do.
     The animations stay (Ilja: "I still want a lot of animations"): short, eased, and each with a reason, such as
     something opened, moved or changed. They run through `animate()` and stop when nothing moves
     (docs/perf/cpu-rules.md).
+13. **An icon is one shape.** It is blended as a whole: a see-through ink (a button that is off) never makes a place
+    where two strokes or fills cross brighter, such as an arrow's point. `drawIcon` (arrange/frame_bars.cpp) does this; a
+    picture drawn by hand puts its shapes in one path, or draws them solid in one `saveLayerAlphaf` when the ink is
+    see-through, never a layer for a solid ink. A deliberately fainter fill under a line is shading and stays.
+    tests/bar_test.cpp checks it.
 
 ## Colours
 
@@ -282,6 +287,12 @@ As in the drawing Ilja picked from. Everything below is `Theme::flat` only; ever
 
 ## The top row, the ruler, the transport bar and the Map in the flat theme
 
+**Order of the top row (Ilja's picks in the Desktop SDK, 2 Jan 2027: LY 4, GR 3, MK 2).** Left, beside the song tabs and ＋: Undo, Redo,
+Time Machine, ended by a thin line. Right: Help, Notifications, a thin line, Account (while signed in) and the Fortuan button. Send
+Feedback has no button as it comes (`top.feedback` is `off`; Help's right-click menu and Help in the menu bar open it; Show again
+brings the button back). The lines are painted by `TopBar` after and before the views it is given, so they follow Customise. The
+corner mark of a button's own right-click menu shows only under the pointer (`Button::menuMarkOnHover`).
+
 Built 24 December from the drawing on the review page. Other themes keep their shapes. Nothing was taken away.
 
 - **Song tabs** (`SongTab`, arrange/frame_bars.cpp): as high as the row and square. The song that shows is a piece of
@@ -409,6 +420,9 @@ draws them and holds their short moves (`MovingButton`), `arrange/live_moves.cpp
 - While Low latency mode acts, everything that only decorates stands still (`MovingButton::calm`). With Fewer animations all
   of it does; keys, moon and the open book still show.
 - `notify(text, ui::kMustSee)` is for the very few errors that cost work if nobody sees them. An error is kind 3.
+- Where a notice stands (Ilja, 2 Jan 2027): at the top right under the bell, the newest first, going down. The bottom right
+  corner, more in the face, is only for `kMustSee` (it stays until clicked) and for a question that waits for an answer.
+- The same thing switched again ("… on", then "… off") takes the place of its notice; it never stacks a second one.
 
 ### The picture on a button
 

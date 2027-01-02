@@ -354,7 +354,7 @@ void ArrangeScreen::rangeMenu(SkPoint at) {
   items.push_back({"-"});
   add("Loop this range", [this, a, b] { loopRange(a, b); });
   add("Play from here", [this, a] { play(a); });
-  if (!rangeSel().tracks.empty() && more.empty()) {
+  if (const song::RangeSel sel = rangeSel(); (!sel.tracks.empty() || !sel.pids.empty()) && more.empty()) {
     // wishes on the song (song/carry.h)
     auto carry = [this](bool rise) {
       const song::RangeSel r = rangeSel();

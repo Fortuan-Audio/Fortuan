@@ -522,6 +522,10 @@ std::string paramsEntry(const std::string& trackId, int sceneFx, const DeviceSta
     // a drum pad's dials and its Kick designer's: the kit's "p3.tune", "p3.k.start"
     std::string knob;
     double value;
+    if (s.inst && gridNumber(s, key, knob, value) && fm::scene::Builder::notesInside(s.nest.at("g"))) {  // its note steps listen too
+      const std::string to = jstr(trackId), p = ",\"p\":{" + jstr(knob) + ":" + num(value) + "}}";
+      return "{\"n\":" + to + ",\"k\":\"inst\"" + p + ",{\"n\":" + to + ",\"k\":\"fx\",\"d\":" + jstr(fm::scene::kNotesFx) + p;
+    }
     if ((s.inst && gridNumber(s, key, knob, value)) || melts::liveNumber(s, key, knob, value)) return "{\"n\":" + jstr(trackId) + ",\"k\":\"inst\",\"p\":{" + jstr(knob) + ":" + num(value) + "}}";
     if (key == "c:abd" && liveText(s, key)) return "{\"n\":" + jstr(trackId) + ",\"k\":\"inst\",\"p\":{\"abd\":" + (s.s.count("abd") && s.s.at("abd") == "1" ? "1" : "0") + "}}";
     if (!s.inst && gridNumber(s, key, knob, value))   // a Grid FX knob: the effect's own entry

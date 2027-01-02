@@ -16,14 +16,13 @@ namespace {
 // kept while the app runs: how far, and what is locked in each kind of instrument
 float& howFar() { static float f = 0.35f; return f; }
 std::map<std::string, std::set<std::string>>& allLocks() { static std::map<std::string, std::set<std::string>> m; return m; }
-const char* farSays(float f) { return f < 0.25f ? "A close cousin" : f < 0.55f ? "A relative" : f < 0.85f ? "Hardly the same family" : "A stranger"; }
 }  // namespace
 
 std::set<std::string>& DiceWindow::locks() { return allLocks()[fD ? fD->type : std::string()]; }
 
 DiceWindow::DiceWindow() : Box(Box::Panel, 6, true) {
   width(320).padding(10).gap(8);
-  addFloatPill(this, "Dice", [this] { if (onClose) onClose(); }, [this] {
+  addFloatPill(this, "Randomize", [this] { if (onClose) onClose(); }, [this] {
     std::vector<ui::MenuItem> m = {{"Lock all groups", [this] { for (auto& g : fGroups) locks().insert(g.first); sync(); }}, {"Unlock all groups", [this] { locks().clear(); sync(); }}};
     for (ui::MenuItem& i : m) i.disabled = fGroups.empty();
     return m;
@@ -35,15 +34,15 @@ DiceWindow::DiceWindow() : Box(Box::Panel, 6, true) {
   row->row();
   fFar = row->add<Slider>(150);
   fFar->grow();
-  fFar->setLook(Slider::Text, "How far");
-  fFar->tip = "How far a roll goes. Left: a few dials move a little. Right: a completely different sound";
+  fFar->setLook(Slider::Text, "Amount");
+  fFar->tip = "How much changes. Left: a few dials move a little. Right: a completely different sound";
   fFar->onChange = [this](float v) { howFar() = v; sync(); };
   fSays = add<Label>("", 1, Label::Mut);
   fLocks = add<View>();
   fLocks->row().wrap().gap(4);
-  fRoll = add<Button>("Roll", [this] { if (onRoll) onRoll(howFar(), locks()); });
+  fRoll = add<Button>("Randomize", [this] { if (onRoll) onRoll(howFar(), locks()); });
   fRoll->height(30);
-  fRoll->tip = "Throw the dice. One undo brings the sound back";
+  fRoll->tip = "New values for this instrument's dials. One undo brings the sound back";
   sync();
 }
 
@@ -70,11 +69,11 @@ void DiceWindow::sync() {
     const bool on = locks().count(n) > 0;
     held += on;
     b->setOn(on);
-    b->tip = on ? n + " is locked: a roll leaves it as it is. Click to unlock it" : "Lock " + n + ": a roll leaves it as it is";
+    b->tip = on ? n + " is locked and stays as it is. Click to unlock it" : "Lock " + n + ": it stays as it is";
   }
-  fSays->setText(fGroups.empty() ? (fD ? "This instrument has no dice." : "Pick a track with an instrument.")
+  fSays->setText(fGroups.empty() ? (fD ? "Nothing to randomize in this instrument." : "Pick a track with an instrument.")
                  : held == fGroups.size() ? "Everything is locked."
-                 : std::string(farSays(f)) + ". Click a group to lock it:");
+                 : std::string("Locked groups stay as they are:"));
   fFar->setEnabled(!fGroups.empty());
   fRoll->setEnabled(held < fGroups.size());
   invalidate();

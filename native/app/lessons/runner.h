@@ -114,6 +114,19 @@ class Runner {
   bool ended = false;       // over: the box asks what to do with the added tracks
   bool finished = false, answered = false, kept = false;  // to its end; the question has its answer, and which
   std::set<int> did;        // the steps that were right once
+  int way = -1;             // how steps are explained (help_ways.h); -1 = not read from the settings yet
+  LostAt lost = LostNone;   // "Still lost": what is asked, and its answer
+  std::string lostSays, lostButton;
+  std::function<void(Runner&)> lostFix;
+  bool alone = false, nextAlone = false, aloneLater = false, tried = false;  // "Try alone": help hidden; tried = this run was one
+  int helped = 0;
+  int fade = 0;             // 0 ring and hand, 1 ring, 2 nothing until they wait or ask (path.h)
+  double since = 0;         // when the action began
+  bool asked = false, byHand = false;  // help was asked for; the hand did it
+  double touched = 0;       // the last press or key (report.h: long pauses)
+  unsigned seen = 0;        // the ways of explaining seen at this action, a bit each
+  std::string seenWays() const;
+  bool faded() const { return fade >= 2 && !asked && !ok && !alone && !hand.on && app.ui().now() - since < 8; }
   std::set<ui::View*> stood, opened;  // the windows that were open when it began; those that came since (only compared, never used)
   std::set<ui::View*> windows() const {
     std::set<ui::View*> L;
@@ -804,7 +817,7 @@ class Runner {
 
   // ---- the hand: "Show me" (it does the step and puts it back) and "Do it for me" (hand.cpp)
   struct Look {  // what no undo step holds
-    bool play = false, mixer = false, devices = false, browser = false, chords = false, count = false, stems = false, diff = false, exporting = false;
+    bool play = false, mixer = false, devices = false, browser = false, chords = false, click = false, count = false, stems = false, diff = false, exporting = false;
     int write = 0;
     std::string clip, preset;
     std::vector<std::string> armed;

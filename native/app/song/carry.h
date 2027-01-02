@@ -15,6 +15,7 @@ struct CarryDone {
   double from = 0, until = 0;  // song beats that were written (from < the range's end when a gap before it was closed)
   int tracks = 0, lanes = 0;   // tracks carried on, knobs held
   bool gap = false;            // there was a silence before the end and it was filled
+  int left = 0;                // tracks left as they are: an effect drawn over its note's length
   double unit = 0;             // the longest stretch that repeats, beats
   std::string why;             // nothing done: why
 };

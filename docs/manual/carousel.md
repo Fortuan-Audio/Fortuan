@@ -1,5 +1,7 @@
 # Carousel: a plain-language guide
 
+![Carousel in Fortuan](img/carousel.webp)
+
 Carousel is a **turning drum with pins** inside a ring of things that ring: strings, steel teeth, bells, bars of wood, skins or glasses. Hold a
 key or a chord and the ring is tuned to it. The pins turn and pluck what they pass. Every pin has its own speed and passes its own number of
 places, so two or three of them play for minutes without repeating.

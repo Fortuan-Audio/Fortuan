@@ -6,6 +6,7 @@
 //   course   the first four by hand and with "Do it for me", the arrows, the list of steps, progress, keep or take away at the end
 //   flow     inside a step it goes on by itself, at the end of one it waits for the arrow; the pictures move and rest
 //   pics     every picture at five moments, on a sheet
+//   help     round 1: the ways of explaining, "Still lost", "Try alone"
 //   alone0 .. alone5   "Show me" then "Do it for me" on every step of every tutorial in one of six songs: shown and put back,
 //            done, as one undo step
 //   mouse    real presses where the ring and the green places are: they do the step
@@ -24,6 +25,7 @@
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
 #include "files/files.h"
+#include "keyboard/key_piano.h"
 #include "frame/frame.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkStream.h"
@@ -32,7 +34,10 @@
 #include "json.h"
 #include "lessons/find.h"
 #include "lessons/guide.h"
+#include "lessons/help_ways.h"
 #include "lessons/lessons.h"
+#include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/pics.h"
 #include "lessons/runner.h"
 #include "mixer/mixer.h"
@@ -295,7 +300,7 @@ int main(int argc, char** argv) {
       ok = ok && seen == (int)l.steps.size() && l.parts.size() >= 2 && l.parts.size() <= 5;
       check(ok, std::string(l.title) + ": its own id, few steps, short words, a place and a picture for every action");
     }
-    check(lessons::all().size() == 17 && lessons::ordered().size() == 17, "seventeen tutorials, each under a goal");
+    check(lessons::all().size() == 21 && lessons::ordered().size() == 21, "twenty-one tutorials, each under a goal");
     clean(lessonSong());
     // ---- the search reads what is meant
     auto is = [](const char* typed, const char* text, bool loose = false) { return lessons::matches(lessons::readQuery(typed), text, loose); };
@@ -514,6 +519,145 @@ int main(int argc, char** argv) {
     check(A->song()->tracks[0].fx.back().on, "closing the tutorial leaves the pump on");
     A->stop();
     lessons::quick = false;
+  }
+
+  // round 1: the arrows between explanations, "Still lost" and "Try alone"
+  if (part("help")) {
+    lessons::quick = true;
+    lessons::goesOn = false;
+    clean(lessonSong());
+    check(lessons::start("lm.firstSound"), "round 1 starts");
+    settle(1);
+    shot("help-picture");
+    check(lessons::way() == 0, "a step is explained by its picture first");
+    check(button("Explain another way") && lessons::way() == 1 && lessons::stepIndex() == 0, "the arrow says it another way and stays at the step");
+    shot("help-steps");
+    check(button("Explain another way") && lessons::way() == 2 && lessons::stepIndex() == 0 && !lessons::stepOk(), "the hand shows it and puts it back");
+    shot("help-hand");
+    check(button("Explain another way") && lessons::way() == 3, "a map of the window");
+    shot("help-map");
+    check(button("Explain another way") && lessons::way() == 0, "and round to the picture");
+    check(button("Still lost?") && lessons::lostAt() == lessons::LostAsk, "Still lost asks what is wrong");
+    shot("help-lost");
+    check(button("Can't hear it") && lessons::lostSays() == "Song is stopped.", "it cannot be heard: " + lessons::lostSays());
+    shot("help-hear");
+    check(button("Play") && A->playing() && lessons::lostAt() == lessons::LostNone, "its button puts that right");
+    A->stop();
+    lessons::jump(0);
+    settle(.5);
+    button("Still lost?");
+    check(button("What's that word?") && lessons::lostSays().find("Track") == 0, "a word is explained");
+    shot("help-word");
+    check(button("Back to step") && lessons::lostAt() == lessons::LostNone, "and back");
+    button("Still lost?");
+    A->toggleMixer();
+    settle(.5);
+    check(button("Mine looks different") && A->mixer()->hidden(), "what was opened on top is closed: " + lessons::lostSays());
+    lessons::jump(0);
+    settle(.5);
+    button("Still lost?");
+    check(button("Can't find it") && lessons::way() == 3 && !lessons::lostSays().empty(), "it cannot be found: the map");
+    settle(1);
+    check(R->guide && !R->guide->marks().r.isEmpty() && !SkRect::Intersects(R->guide->boxRect(), R->guide->marks().r), "the box keeps off the thing, with its map too");
+    shot("help-find");
+    lessons::setWay(0);
+    for (int i = 0; i < 4; ++i) { lessons::jump(i); lessons::doIt(); settle(.5); check(lessons::stepOk(), "round 1 action " + std::to_string(i + 1)); }
+    lessons::next();
+    settle(.8);
+    if (!R->added().empty()) { lessons::keep(true); settle(.5); }
+    shot("help-end");
+    check(button("Try alone") && lessons::alone() && lessons::stepIndex() == 0 && !lessons::stepOk(), "Try alone begins again with nothing done");
+    settle(.8);
+    shot("help-alone");
+    ui::View* box = layer("tutorial");
+    check(box && !find(box, "Show me") && !find(box, "Still lost?") && find(box, "Help"), "help is hidden");
+    check(button("Help") && !lessons::alone() && lessons::helped() == 1, "Help brings it back");
+    lessons::doIt();
+    settle(.5);
+    lessons::next();
+    settle(.8);
+    check(lessons::alone(), "the next one is tried alone again");
+    for (int i = 1; i < 4; ++i) {
+      check(!lessons::stepOk(), "alone action " + std::to_string(i + 1) + " is not done yet");
+      if (i == 1) app->keyPiano()->press(8999, 60, .8f, false), app->keyPiano()->release(8999);
+      else A->toggleTrack(R->trackOf(A->song()->tracks[0].id), "mute");
+      settle(.5);
+      if (!lessons::stepOk()) { lessons::doIt(); settle(.5); }
+      lessons::next();
+      settle(.5);
+    }
+    check(lessons::atEnd() && lessons::helped() == 1, "at the end it knows how often help was wanted");
+    if (!R->added().empty()) { lessons::keep(true); settle(.5); }
+    shot("help-alone-end");
+    lessons::end();
+    lessons::quick = false;
+  }
+
+  // the first rounds (path.h): order by what they know, every action can be done and is explained, help fades
+  if (part("rounds")) {
+    lessons::quick = true;
+    lessons::goesOn = false;
+    check(lessons::rounds("").size() == 8 && lessons::rounds("")[1] == "lm.firstBeat", "eight rounds");
+    check(lessons::rounds("play")[1] == "lm.bassLine" && lessons::rounds("tech")[2] == "lm.ownSound" && lessons::rounds("dj").size() == 7, "the order follows what they know");
+    check(*lessons::bridgeFor("os.attack", "play tech") && !*lessons::bridgeFor("os.attack", "dj"), "a term is tied to what they know");
+    for (const std::string& id : lessons::rounds("")) {
+      clean(lessonSong());
+      app->frame().prefs.set("lessons.done", frame::Json("{}"));
+      check(lessons::start(id), id + " starts");
+      const lessons::LessonDef& l = *lessons::find(id);
+      for (int i = 0; i < (int)l.steps.size(); ++i) {
+        lessons::jump(i);
+        settle(.6);
+        check(lessons::explainOf(*R) != nullptr, id + " " + l.steps[(size_t)i].check + " is explained in more ways");
+        if (!lessons::stepOk()) { lessons::doIt(); settle(.8); }
+        check(lessons::stepOk(), id + " " + l.steps[(size_t)i].check + " can be done (" + lessons::liveLine() + ")");
+        shot("round-" + id.substr(3) + "-" + std::to_string(i + 1));
+      }
+      lessons::end();
+    }
+    // done twice by themselves: the marks wait until they are asked for or a while has passed
+    clean(lessonSong());
+    app->frame().prefs.set("lessons.done", frame::Json("{\"playing\":2}"));
+    check(lessons::start("lm.firstSound"), "round 1 again");
+    settle(1);
+    check(lessons::faded(), "the third time nothing points at it");
+    shot("rounds-faded");
+    check(button("Help") && !lessons::faded(), "Help brings the marks");
+    lessons::end();
+    lessons::start("lm.firstSound");
+    settle(9);
+    check(!lessons::faded(), "and they come by themselves after a wait");
+    lessons::end();
+    app->frame().prefs.set("lessons.done", frame::Json("{}"));
+    lessons::quick = false;
+  }
+
+  // the friend-test report and teach mode (report.h)
+  if (part("rounds")) {
+    lessons::clearReport(*app);
+    app->frame().prefs.set("lessons.done", frame::Json("{}"));
+    app->frame().prefs.set("developer.teach", frame::Json(true));
+    clean(lessonSong());
+    check(lessons::reportText(*app) == "Nothing noted yet.", "an empty report says so");
+    check(lessons::start("lm.firstSound"), "round 1 for the report");
+    settle(1);
+    press({700, 40});
+    settle(.2);
+    check(button("Explain another way") && button("Like"), "teach mode: a way can be marked");
+    lessons::setWay(0);
+    button("Close tutorial");
+    settle(.3);
+    const std::string r = lessons::reportText(*app);
+    check(r.find("wrong press") != std::string::npos && r.find("gave up") != std::string::npos && r.find("liked Steps") != std::string::npos, "the report has the wrong press, the giving up and the mark: " + r);
+    app->frame().cmds.run("help.lessons");
+    lessons::openReport(*app);
+    settle(.4);
+    check(layer("help.report") != nullptr, "the report opens");
+    shot("report");
+    if (ui::View* l = layer("help.report")) app->ui().closeLayer(l);
+    if (ui::View* l = layer("help.lessons")) app->ui().closeLayer(l);
+    app->frame().prefs.set("developer.teach", frame::Json(false));
+    lessons::end();
   }
 
   // going on: inside a step by itself, at its end only by the arrow, never while the mouse is down

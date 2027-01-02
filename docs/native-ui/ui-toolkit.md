@@ -70,6 +70,12 @@ One design language for every window, Fortuan's own. The Mac's round buttons of 
 did not want every window to look like a Mac window. Put back my normal Windows system, and let's actually improve it, make it
 a little bit easier to use. And easier to look at, because now with the parts sticking out, it's actually hard to look at"). Only
 the web window of Fortuan OS has them (own-system-web.md). `core/ui/win_tab.h`.
+- **As Ilja picked it** (28 Dec 2026, page "Window tops": TH2 CO1 LN4 CL1 NM4 BT1 IN2 MR2 SG1): every top is 28 points high and a
+  little lighter than the window (`WinTab::lay`, the window's first child), a small picture stands before the name, buttons have a
+  grey box, information stands beside the name, and nothing hides behind a menu that has room in the top. A first row is made
+  thin by `WinTab::thin`, whatever room the window keeps around its content; what stands in it is at most 20 points high, so
+  a text of two lines belongs under it. The picture goes by the window's name (`pictureOf` in win_tab.cpp: add a new
+  window there) or is set with `WinTab::setPicture`. The gear stays the app's filled one (`gearSign`, core/ui/gear_sign.h).
 - **One line inside the window:** the name at the left; at the right the window's own buttons, the gear, full size and the X:
   quiet grey signs that light up under the pointer, each a place of 22 x 18 points and 3 more around it. Nothing stands out
   above a window's edge, nothing fades or hides.
@@ -84,10 +90,11 @@ the web window of Fortuan OS has them (own-system-web.md). `core/ui/win_tab.h`.
 - Inside, where the window's first row has room: `addWinTab(window, firstRow, name, close, ownMenuItems)`. The name is the first
   thing in that row (`WinTab::lead`); the signs stand at its right end, and the row keeps their room free. The window's own buttons (`WinTab::addTool`) stand before the gear.
 - A bar, where there is no such row: `addFloatPill(window, name, close, ownMenuItems)` (the name is from the time of the
-  pills). It is 28 points high, on the window's own ground, and moves the content down by itself. `addSideTool` puts a
-  button beside the name, `addEndTool` one after the gear.
+  pills). It is 28 points high, and moves the content down by itself. `addSideTool` puts a
+  button beside the name, `addEndTool` one just before the gear.
   The name and the X are in line with the content under them.
-- While on, a word has an accent line under it, a sign a filled accent square with the theme's control corner.
+- While on, a button is filled with the accent; a place out of several (`TabTool::tab`: Console, Focus, Stage) has no box and an
+  accent line under it.
 - Every window has the same corner on all four sides: the theme's `radiusW` (4 in the flat look), read with `windowCorner()` or
   `WinTab::corner()`. Both calls set it: a Box given `kWindowCorner` follows the theme by itself; a
   window drawn by hand asks `windowCorner()` when it paints, never the constant.

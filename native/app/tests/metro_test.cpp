@@ -97,12 +97,12 @@ int count(const std::string& s, const std::string& what) {
   for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + what.size())) ++n;
   return n;
 }
-// the clicks of a line: "at":"..." alone
-std::string ats(const std::string& line) {
-  const size_t a = line.find("\"at\":\"");
-  if (a == std::string::npos) return {};
-  const size_t e = line.find('"', a + 6);
-  return line.substr(a + 6, e - a - 6);
+// the clicks as text, to compare: "beat:level,beat:level"
+std::string ats(const song::Engine::Clicks& c) {
+  std::string r;
+  char b[40];
+  for (size_t i = 0; i < c.at.size(); ++i) { std::snprintf(b, sizeof b, "%s%.6g:%d", i ? "," : "", c.at[i], (int)c.level[i]); r += b; }
+  return r;
 }
 }  // namespace
 
@@ -120,29 +120,30 @@ int main(int argc, char** argv) {
   {
     using cmds::Metro;
     Metro m;
-    const std::string plain = cmds::clickLine(8, 0.5);
-    check(ats(plain) == "0:2,1:1,2:1,3:1,4:2,5:1,6:1,7:1" && plain.find("\"s3\"") == std::string::npos && plain.find("\"s4\"") == std::string::npos,
+    const song::Engine::Clicks plain = cmds::clicksOf(8, 0.5);
+    check(ats(plain) == "0:2,1:1,2:1,3:1,4:2,5:1,6:1,7:1" && !plain.sound[0].empty() && !plain.sound[1].empty() && plain.sound[2].empty() && plain.sound[3].empty(),
           "as it comes: an accent on the first beat, a click on the others, two sounds as before");
-    check(cmds::clickLine(8, 0.5, nullptr, nullptr, &m) == plain, "the default settings give the same line");
+    const song::Engine::Clicks same = cmds::clicksOf(8, 0.5, nullptr, nullptr, &m);
+    check(ats(same) == ats(plain) && same.sound[0] == plain.sound[0] && same.sound[1] == plain.sound[1], "the default settings give the same clicks");
     m.rhythm = "8";
-    std::string l = cmds::clickLine(4, 0.5, nullptr, nullptr, &m);
-    check(count(ats(l), ":4") == 4 && l.find("\"s4\"") != std::string::npos && ats(l).find("0.500000:4") != std::string::npos, "eighths: a softer click between the beats, with its own sound (" + ats(l) + ")");
+    song::Engine::Clicks l = cmds::clicksOf(4, 0.5, nullptr, nullptr, &m);
+    check(count(ats(l), ":4") == 4 && !l.sound[3].empty() && ats(l).find("0.5:4") != std::string::npos, "eighths: a softer click between the beats, with its own sound (" + ats(l) + ")");
     m.rhythm = "16";
-    check(count(ats(cmds::clickLine(4, 0.5, nullptr, nullptr, &m)), ":4") == 12, "sixteenths: three between every two beats");
+    check(count(ats(cmds::clicksOf(4, 0.5, nullptr, nullptr, &m)), ":4") == 12, "sixteenths: three between every two beats");
     m.rhythm = "8t";
-    check(count(ats(cmds::clickLine(4, 0.5, nullptr, nullptr, &m)), ":4") == 8, "triplets: two between every two beats");
+    check(count(ats(cmds::clicksOf(4, 0.5, nullptr, nullptr, &m)), ":4") == 8, "triplets: two between every two beats");
     m.rhythm = "beat";
     check(Metro::usual(4, 4) == "2111" && Metro::usual(3, 4) == "211" && Metro::usual(6, 8) == "233133" && Metro::usual(12, 8) == "233133133133", "the usual accents: 4/4, 3/4, and 6/8 and 12/8 in threes");
     m.pattern = m.withLevels(4, 4, "2031");
     check(m.levels(4, 4) == "2031" && m.levels(3, 4) == "211", "accents set by hand belong to their time signature");
-    l = cmds::clickLine(4, 0.5, nullptr, nullptr, &m);
-    check(ats(l) == "0:2,2:3,3:1" && l.find("\"s3\"") != std::string::npos, "a silent beat is left out, a soft one has its own sound (" + ats(l) + ")");
+    l = cmds::clicksOf(4, 0.5, nullptr, nullptr, &m);
+    check(ats(l) == "0:2,2:3,3:1" && !l.sound[2].empty(), "a silent beat is left out, a soft one has its own sound (" + ats(l) + ")");
     m.pattern = m.withLevels(4, 4, "");
     check(m.pattern.empty() && m.levels(4, 4) == "2111", "and the usual ones come back");
     m.mute = 1;
     m.every = 2;
-    l = ats(cmds::clickLine(16, 0.5, nullptr, nullptr, &m));
-    check(l == "0:2,1:1,2:1,3:1,4:2,5:1,6:1,7:1,12:2,13:1,14:1,15:1", "practice: two bars of clicks, one silent bar, and again (" + l + ")");
+    l = cmds::clicksOf(16, 0.5, nullptr, nullptr, &m);
+    check(ats(l) == "0:2,1:1,2:1,3:1,4:2,5:1,6:1,7:1,12:2,13:1,14:1,15:1", "practice: two bars of clicks, one silent bar, and again (" + ats(l) + ")");
     m = Metro();
     for (const char* s : {"click", "wood", "beep", "sticks", "bell"}) {
       m.sound = s;
@@ -157,10 +158,9 @@ int main(int argc, char** argv) {
     for (float v : m.click(2)) p0 = std::max(p0, std::fabs(v));
     check(p0 == 0, "a level of 0 is silent");
     m = Metro();
-    const cmds::CountIn c = cmds::countInLine(m, 2, 3, 4, 120, true);
-    check(std::fabs(c.ms - 3000) < 1 && count(c.line, ":2") == 2, "count-in: two bars of 3/4 at 120 are three seconds, each bar with its accent");
-    check(cmds::countInLine(m, 1, 4, 4, 120, false).line.find("\"at\":\"\"") != std::string::npos || cmds::countInLine(m, 1, 4, 4, 120, false).line.empty() || count(cmds::countInLine(m, 1, 4, 4, 120, false).line, ":1") == 0,
-          "count-in without clicks counts in silence");
+    const cmds::CountIn c = cmds::countInOf(m, 2, 3, 4, 120, true);
+    check(std::fabs(c.ms - 3000) < 1 && count(ats(c.clicks), ":2") == 2 && c.clicks.at.front() == 3, "count-in: two bars of 3/4 at 120 are three seconds, each bar with its accent");
+    check(cmds::countInOf(m, 1, 4, 4, 120, false).clicks.at.empty(), "count-in without clicks counts in silence");
     cmds::TapTempo t;
     check(t.tap(10.0, true) == 0, "tap tempo: the first tap sets nothing");
     check(t.tap(10.5, true) == 120 && t.tap(11.01, true) == 119 && t.tap(11.5, true) == 120, "taps half a second apart: 120 BPM, whole numbers");
@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
     r.press({b.right() - 40, b.centerY()});
     check(P.number("midi.clickVolume") > 70 && P.number("midi.clickVolume") <= 100, "Volume: a press on its bar sets it (" + std::to_string(P.number("midi.clickVolume")) + ")");
     check(A->engine().previewsPlayed > heard0, "and the click is heard once at that level");
-    check(A->engine().lastClick.find("\"gain\"") != std::string::npos && A->engine().lastClick.size() < 80, "the engine gets the level alone, no new set of clicks");
+    check(!A->engine().lastClickNew && A->engine().lastClick.gain > 0, "the engine gets the level alone, no new set of clicks");
     P.set("midi.clickVolume", frame::Json(40.0));
     r.frames(4);
     check(std::fabs(static_cast<ui::Slider*>(v)->value() - 0.4f) < 0.01f, "a change made elsewhere (Settings) shows in the open menu");
@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
     const SkRect b = v->winRect();
     r.press({b.right() - 12, b.centerY()});
     check(P.text("midi.clickSound") == "bell", "Sound: the last block is the bell (" + P.text("midi.clickSound") + ")");
-    check(A->engine().lastClick.find("\"hi\"") != std::string::npos, "the engine gets the new sounds");
+    check(A->engine().lastClickNew && !A->engine().lastClick.sound[0].empty(), "the engine gets the new sounds");
     P.reset("midi.clickSound");
   }
   {  // the count-in: off or its bars
@@ -331,7 +331,7 @@ int main(int argc, char** argv) {
     const SkRect b = static_cast<ui::Slider*>(v)->bar().makeOffset(v->winRect().left(), v->winRect().top());
     r.press({b.left() + b.width() * 0.375f, b.centerY()});
     check(P.text("midi.clickRhythm") == "8", "Between: 1/8 (" + P.text("midi.clickRhythm") + ")");
-    check(ats(A->engine().lastClick).rfind("0:2,0.500000:4,1:1", 0) == 0 || ats(A->engine().lastClick).rfind("0.000000:2,0.500000:4", 0) == 0, "the engine clicks between the beats (" + ats(A->engine().lastClick).substr(0, 30) + ")");
+    check(ats(A->engine().lastClick).rfind("0:2,0.5:4,1:1", 0) == 0, "the engine clicks between the beats (" + ats(A->engine().lastClick).substr(0, 30) + ")");
     P.reset("midi.clickRhythm");
     ui::View* mute = part("Mute");
     ui::View* every = part("Every");
@@ -391,6 +391,7 @@ int main(int argc, char** argv) {
     r.press(mid(T), 1);
     check(r.app->ui().layers().size() == layers0 + 1, "a right-click on the tempo opens its menu");
     if (r.app->ui().layers().size() == layers0 + 1) {
+      r.frames(2);
       ui::View* menu = r.app->ui().layers().back();
       const SkRect mr = menu->winRect();
       const SkPoint row{mr.left() + 60, mr.top() + 109};  // under the "Tempo shows" pictures
@@ -398,7 +399,7 @@ int main(int argc, char** argv) {
       r.frames(20);
       r.png(out + "/5-tempo-menu.png", SkRect::MakeLTRB(mr.left() - 200, mr.top() - 10, mr.right() + 200, A->transportRow()->winRect().bottom()));
       const double tapped = taps(row, 4, 500);
-      check(std::fabs(S->bpm - tapped) < 8 && S->bpm == std::round(S->bpm), "its first row is Tap tempo: four clicks half a second apart set about 120 BPM (" + std::to_string(S->bpm) + ", tapped " + std::to_string(tapped) + ")");
+      check(std::fabs(S->bpm - tapped) < 8 && S->bpm == std::round(S->bpm), "Tap tempo: four clicks half a second apart set about 120 BPM (" + std::to_string(S->bpm) + ", tapped " + std::to_string(tapped) + ")");
       check(std::fabs(A->tempoField()->value() - S->bpm) < 1e-6, "the number in the bar shows the tapped tempo at once (" + std::to_string(A->tempoField()->value()) + ")");
       { const auto ls = r.app->ui().layers(); check(std::find(ls.begin(), ls.end(), menu) != ls.end(), "and the menu stays open for the next tap"); }
       r.png(out + "/6-tempo-menu-tapped.png", SkRect::MakeLTRB(mr.left() - 200, mr.top() - 60, mr.right() + 200, A->transportRow()->winRect().bottom() + 4));

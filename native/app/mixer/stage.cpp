@@ -299,26 +299,32 @@ void StagePane::project() {
   // seen and caught (roast r3-stage)
   std::vector<SkPoint> off(fBalls.size(), {0, 0}), at(fBalls.size());
   std::vector<float> rads(fBalls.size(), 0);
+  float flat = 1;  // without Space the sounds are discs on the floor, seen from the side: lower than wide
   for (size_t i = 0; i < fBalls.size(); ++i) {
     const Item& b = fBalls[i];
     float depth;
-    if (b.in && fCam.at(b.at, at[i], &depth)) rads[i] = std::clamp(fCam.size(Ks * (.24f + b.wide * .26f), depth), kBallLo, kBallHi);
+    if (!fCam.at(b.at, at[i], &depth)) continue;
+    if (b.in) rads[i] = std::clamp(fCam.size(Ks * (.24f + b.wide * .26f), depth), kBallLo, kBallHi);
+    else if (const SkRect d = bounds(b.at, .38f * K); d.width() > 1) rads[i] = d.width() / 2, flat = std::clamp(d.height() / d.width(), .2f, 1.f);
   }
-  for (int turn = 0; turn < 12; ++turn)
+  for (int turn = 0; turn < 60; ++turn)
     for (size_t i = 0; i < fBalls.size(); ++i)
       for (size_t j = i + 1; j < fBalls.size(); ++j) {
         if (rads[i] <= 0 || rads[j] <= 0) continue;
         SkPoint d = (at[j] + off[j]) - (at[i] + off[i]);
+        const float low = fBalls[i].in || fBalls[j].in ? 1 : flat;
+        d.fY /= low;
         const float reach = (rads[i] + rads[j]) * .9f, len = d.length();
         if (len >= reach) continue;
         if (len < .5f) d = {std::cos((float)j * 2.4f), std::sin((float)j * 2.4f)};  // on one spot: each its own way
         else d.scale(1 / len);
         d.scale((reach - len) * .5f);
+        d.fY *= low;
         off[i] -= d;
         off[j] += d;
       }
   for (size_t i = 0; i < off.size(); ++i)
-    if (const float l = off[i].length(), most = rads[i] * 2.5f; l > most) off[i].scale(most / l);
+    if (const float l = off[i].length(), most = rads[i] * 4; l > most) off[i].scale(most / l);
   struct Lab { int i; float x, y, alt, w; int first; float dist; bool you; int singer = -1; };
   std::vector<Lab> labs;
   for (int i = 0; i < (int)fBalls.size(); ++i) {
@@ -330,12 +336,12 @@ void StagePane::project() {
     b.box = b.disc = SkRect::MakeEmpty();
     b.seen = fCam.at(b.at, b.q, &b.depth);
     if (b.seen) {
-      b.q += off[(size_t)i];
+      b.q += b.off = off[(size_t)i];
       b.footSeen = fCam.at({b.at.x, 0, b.at.z}, b.foot);
       if (!b.in) {
         b.rad = std::clamp(fCam.size(K * .34f, b.depth), kBallLo, kBallHi);
-        b.disc = bounds(b.at, .48f * K).makeOutset(1.5f, 1.5f);
-        b.box = bounds(b.at, .64f * K).makeOutset(2, 2);
+        b.disc = bounds(b.at, .48f * K).makeOutset(1.5f, 1.5f).makeOffset(b.off.x(), b.off.y());
+        b.box = bounds(b.at, .64f * K).makeOutset(2, 2).makeOffset(b.off.x(), b.off.y());
       } else {
         b.rad = std::clamp(fCam.size(Ks * (.24f + b.wide * .26f), b.depth), kBallLo, kBallHi);
         b.disc = around(b.q, b.rad * 1.75f + 1.5f);
@@ -793,6 +799,8 @@ void StagePane::drawBall(SkCanvas* c, const Ctx& x, const Item& b) const {
   const float K = k(), al = (b.dim ? .28f : 1.f) * (faded(b) ? .3f : 1.f), lv = b.dim || faded(b) ? 0 : b.shown;
   const bool picked = b.track == fPicked;
   if (!b.in) {
+    SkAutoCanvasRestore keep(c, true);
+    c->translate(b.off.x(), b.off.y());
     SkPath p;
     if (fCam.face(p, RoomCam::ring(b.at, (.34f + lv * .14f) * K, 32))) {
       c->drawPath(p, fillP(withAlpha(b.col, (.3f + .6f * lv) * al)));

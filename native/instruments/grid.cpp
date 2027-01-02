@@ -57,7 +57,7 @@ namespace inst {
 namespace {
 enum MT { NOTE, VEL, KEY, OSC, SUB, WT, PULSE, SUPER, NOISE, FILT, LADDER, COMB, FMT, FOLD, DRIVE, CRUSH, RING, ADSR, AD, LFO, SH,
           VCA, MIX, ATTEN, SLEW, DELAY, CHORUS, PAN, VERB, OUT,
-          SOUND, SOUND_LAST = SOUND + 10, MORPH, IN, FOLLOW, FORM, SAMP, DEV, NTYPES };   // SOUND on: Rosetta's sound engines (engine/core/macro_osc.h), one module each
+          SOUND, SOUND_LAST = SOUND + 10, MORPH, IN, FOLLOW, FORM, SAMP, DICE, DEV, NTYPES };   // SOUND on: Rosetta's sound engines (engine/core/macro_osc.h), one module each
 const int kSound[] = {MacroOsc::Swarm, MacroOsc::Bend, MacroOsc::Arcade, MacroOsc::Endless, MacroOsc::KickStorm, MacroOsc::DustLoop, MacroOsc::Modem, MacroOsc::Rain, MacroOsc::ChordKey, MacroOsc::Reed, MacroOsc::Papel};
 const float kSoundGain[] = {2.0f, 1.6f, 1.9f, 1.9f, 1.9f, 1.3f, 1.9f, 4.0f, 2.0f, 2.7f, 2.2f};   // beside a saw of the Oscillator (tools/native-lab/grid_sounds_check.cpp)
 inline bool isSound(int t) { return t >= SOUND && t <= SOUND_LAST; }
@@ -107,6 +107,7 @@ const TDef kT[NTYPES] = {
     {"form", "Formula", 2, {0, 1}, {{"a", 0, 10, 2}, {"b", 0, 10, 1}, {nullptr, 0, 0, 0}}},
     // the producer's own sound: a file of the song, played from Start; what comes in at Trigger starts it again
     {"samp", "Sample", 1, {1, 0}, {{"start", 0, 100, 0}, {"semi", -24, 24, 0}, {"lvl", 0, 100, 80}, {nullptr, 0, 0, 0}}},
+    {"ndice", "Dice", 0, {0, 0}, {{nullptr, 0, 0, 0}}},   // a number of its own for every note, -1..1, as in the note effects
     {"fx:", "Device", 1, {0, 0}, {{nullptr, 0, 0, 0}}}};   // its dials are the device's own, and "omx": how much of it is heard
 #undef AL_SOUND
 int typeOf(const std::string& s) { if (s.compare(0, 3, "fx:") == 0) return DEV; for (int t = 0; t < NTYPES; t++) if (s == kT[t].name) return t; return -1; }
@@ -459,7 +460,7 @@ protected:
                 }
             }
             // a module that only modulates (no sound comes in on any way to it): behind the voices it follows the newest note
-            auto moves = [](int t) { return t == NOTE || t == VEL || t == KEY || t == ADSR || t == AD || t == LFO || t == SH; };
+            auto moves = [](int t) { return t == NOTE || t == VEL || t == KEY || t == ADSR || t == AD || t == LFO || t == SH || t == DICE; };
             for (const C& c : cab) had[c.b] = 1;
             for (int j = 0; j < nm; j++) ctl[j] = moves(M[j].t) || (had[j] && M[j].t != DEV && M[j].t != OSC && M[j].t != WT && M[j].t != PULSE && M[j].t != SAMP && !isSound(M[j].t));
             for (bool ch = true; ch;) { ch = false; for (const C& c : cab) if (ctl[c.b] && !ctl[c.a]) { ctl[c.b] = 0; ch = true; } }
@@ -756,6 +757,7 @@ protected:
         for (int j : voiceOrder_) {
             MS& s = v.st[j]; clearState(s);
             s.rng.seed(0x51A7u + 2654435761u * (uint32_t)age_ + 40503u * (uint32_t)j);
+            if (M_[j].t == DICE) s.hold = s.rng.next();
             if (M_[j].t == SUPER) for (int k = 0; k < 5; k++) s.ph5[k] = wrap1(.137 + .618034 * k + .31 * (s.rng.next() + 1));
             if (s.sound) s.sound->start(vr_, s.rng.s);
             if (M_[j].t == SH) { s.seed = pitch * 7.13; s.sph = 1; }   // the app's own random sequence, a new value at once
@@ -846,6 +848,7 @@ protected:
                 yl = yr = s.e; return;
             }
             case VEL: yl = yr = v->vel; return;
+            case DICE: yl = yr = s.hold; return;
             case KEY: yl = yr = (v->pitch - 60) / 48.0 * P[0] * 2; return;
             case OSC: case PULSE: case WT: {
                 const int fmK = m.t == OSC ? 1 : 2;

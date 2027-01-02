@@ -75,10 +75,17 @@ void installC(AppCore& app, Reg& C);      // files_c.cpp: DAWproject, bundle, si
 void installRefs(AppCore& app, Reg& C);   // references.cpp: reference tracks
 void refsPlaced(AppCore& app);            // the playhead was moved, started or stopped
 void installOsc(AppCore& app, Reg& C);    // osc_window.cpp: phones, tablets, lights and visuals over OSC
+void installWorkshop(AppCore& app, Reg& C);  // device_workshop.cpp: build your own instrument, effect or note effect
+void installHelper(AppCore& app, Reg& C);  // helper_window.cpp: a second computer runs heavy plug-ins
+bool helperFellBack(AppCore& app, const std::string& file);  // "path|uid" runs here after all; true: its maker's all come back
 void installPhone(AppCore& app, Reg& C);  // phone_window.cpp: a phone as a controller, and the mouse that walks over to it
 void installLimiter(AppCore& app, Reg& C);  // limiter_scan.cpp: the whole song in the Limiter's picture, Learn and Fix
 void installMatchTone(AppCore& app);     // match_tone.cpp: the Pro EQ takes over the tone of a song
 void installFair(AppCore& app, Reg& C);   // fair.cpp: a bypass with the level matched
+void blindCompare(AppCore& app, int track, const std::string& fx);  // blind_fx.cpp
+void openBlind(AppCore& app, int track, const std::string& fx, const std::string& name, double db);  // the measured test itself
+// how much louder an effect makes its track (fair.cpp)
+bool addedLevel(AppCore& app, int track, const std::string& fx, std::function<void(bool ok, bool sounds, double db)> done);
 void installMix(AppCore& app, Reg& C);    // mixcheck.cpp: the Mix check window (task W1-E)
 void installInstWindows(AppCore& app);    // inst_windows.cpp
 void installCasts(AppCore& app);          // casts.cpp

@@ -1,5 +1,7 @@
 # Phase Rotate: a plain-language guide
 
+![Phase Rotate in Fortuan](img/phase-rotate.webp)
+
 Phase Rotate shifts the **phase** (wave alignment angle) of a track at one target frequency **without changing its volume or EQ balance**. Its main job is lining a bassline up with a kick drum so the low end adds together with solid punch instead of cancelling out and sounding thin or hollow — and it pairs directly with Fortuan's **Kick and bass lab**, which can measure the clash and dial in the best angle in one click. You can also use it to tame lopsided waveforms (brass, saw basses, vocals, kicks) so peaks sit lower before a [Clipper](clipper.md), [Compressor](compressor.md), or [Limiter](limiter.md).
 
 Phase Rotate runs identically in both **421Thalamus** and the **web engine** (a single zero-latency stereo all-pass filter), lives under **Stereo & utility** in the left **Effects** browser, and appears in the Mixer's effects rack as **`PhsRot`**.

@@ -26,6 +26,7 @@ class World:
         self.zips = {n: {'size': 5, 'digest': 'sha256:aa'} for n in ZIPS}
         self.version = '1.871'
         self.history, self.job_list, self.models, self.changed, self.queued = {}, [], True, False, 0
+        self.own = {}
         self.notes = []
 
     def latest(self):
@@ -37,6 +38,7 @@ class World:
         return {'version': '1.871', 'build': 9, **entry(ZIPS[0]), 'win': entry(ZIPS[1])}
 
     def older(self): return self.zips
+    def lists(self): return self.own
     def reachable(self, url): return True
     def runs(self, workflow): return self.history.get(workflow, [])
     def jobs(self, run_id): return self.job_list
@@ -77,6 +79,41 @@ class Tests(unittest.TestCase):
         w.published = datetime(2026, 12, 31, 0, 50, tzinfo=timezone.utc)
         w.queued = 3
         self.assertTrue(watch.look(w).problems[-1].startswith('No update today'))
+
+    def test_a_systems_own_list_names_a_missing_file(self):
+        w = World()
+        w.own = {'fortuan-native-manifest-mac.json': {'url': 'https://x/' + ZIPS[0], 'size': 5, 'sha256': 'aa'}}
+        self.assertEqual(watch.look(w).problems, [])
+        w.own['fortuan-native-manifest-mac.json']['url'] = 'https://x/gone.zip'
+        self.assertIn('gets no update', watch.look(w).problems[0])
+
+    def test_the_linux_list_and_a_replaced_list(self):
+        w = World()
+        w.own = {'fortuan-native-manifest-linux.json': {'linux': {'url': 'https://x/' + ZIPS[0], 'size': 5, 'sha256': 'aa'}},
+                 'previous-1-fortuan-native-manifest-mac.json': {'url': 'https://x/gone.zip'}}
+        self.assertEqual(watch.look(w).problems, [])
+
+    def test_a_release_out_for_mac_only(self):
+        w = World()
+        both = w.manifest(None)
+        del both['win']
+        w.manifest = lambda asset: both
+        self.assertEqual(watch.look(w).problems, [])
+
+    def test_systems_published_one_by_one_carry_the_lowest_build(self):
+        w = World()
+        man = w.manifest(None)
+        man['build'] = 8
+        w.manifest = lambda asset: man
+        self.assertEqual(watch.look(w).problems, [])
+        man['build'] = 10
+        self.assertIn('build 10', watch.look(w).problems[0])
+
+    def test_a_red_linux_suite_is_reported(self):
+        w = World()
+        w.history['native-ui.yml'] = [run()]
+        w.job_list = [{'name': 'linux', 'conclusion': 'failure', 'steps': [{}]}]
+        self.assertIn('Linux test suite is red', watch.look(w).problems[0])
 
     def test_billing_lock_is_not_retried(self):
         w = World()

@@ -1,5 +1,7 @@
 # Glue Compressor: a plain-language guide
 
+![Glue Compressor in Fortuan](img/glue-compressor.webp)
+
 Glue Compressor is a **classic console-style bus compressor** built to make a group of tracks — drums, synths, vocals, or an entire mix — feel cohesive and played together. It pairs the classic stepped **`2:1` / `4:1` / `10:1`** ratios and **`0.1–30 ms`** attacks with a dual-stage **`Auto` release**, a **`Detector HPF`** so sub-bass does not pump the highs, a **`Range`** ceiling so gain reduction never goes too far, a **`Mix`** dial for instant parallel crush, and an output **`Soft clip`**. It has **zero latency** (no look-ahead), runs identically in both **421Thalamus** and the **web engine** (including exports, freezes, and bounces), and appears under **Dynamics** in the **Effects browser** and the **＋ Add effect** menus (short mixer name: **`Glue`**).
 
 *(Need an external **Sidechain** key, RMS/peak detector blend, adjustable knee, or 6 ms look-ahead? Use [Compressor](compressor.md). Want all-in-one drum drive, crunch, transients, and tuned sub boom? Use [Drum Bus](drum-bus.md). Want audio-rate kick-triggered ducking? Use [Ducker](ducker.md). Want band-by-band glue? Use [Multiband Dynamics](multiband-dynamics.md). Want standalone oversampled peak clipping or true-peak limiting after Glue Compressor? Use [Clipper](clipper.md) or [Limiter](limiter.md).)*

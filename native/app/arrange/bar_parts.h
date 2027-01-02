@@ -171,7 +171,8 @@ class KeysPart : public WebGroup {
  public:
   KeysPart();
   SkRect face() const override { return bounds().makeOutset(1, 1); }  // as high as a group of the bar
-  static constexpr float kMain = 45, kArrow = 15;
+  static constexpr float kMain = 60, kArrow = 15;  // "Keyboard" at 11 points
+  void paint(SkCanvas* c, const Ctx& x) override;  // on: one blue face and edge round the button and its arrow
   KeysButton* play;
   WebButton* win;
   SkRect windowPlace() const { return win->winRect(); }  // window points
@@ -214,7 +215,7 @@ class AskButton : public WebButton {
   void hoverChanged() override;
   bool tick(double now) override;
   void stilled() override { fHover.end(); fMove = fDrawn = -1; fMoves = false; }
-  // the main animal (a fennec) moves its ears while the assistant thinks, and only then (Ilja's pick, 31 Dec 2026)
+  // the main animal (the axolotl) moves its gills while the assistant thinks, and only then (Ilja's pick, 31 Dec 2026)
   void think(bool on);
   bool stirs() const { return fMoves; }
   std::string describe() const override { return "Ask assistant"; }

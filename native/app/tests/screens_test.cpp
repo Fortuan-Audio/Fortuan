@@ -14,6 +14,7 @@
 
 #include "core/app_core.h"
 #include "core/screen_find.h"
+#include "core/ui/dot_filter.h"
 #include "core/ui/sharp.h"
 #include "frame/frame.h"
 #include "include/core/SkCanvas.h"
@@ -98,6 +99,19 @@ void reading() {
   e[60] ^= 1;
   s.edid = e;
   check(!readEdid(e).ok && screenKind(s).sure == Sure::No, "a damaged readout is not used");
+  e = bytes(kQd);
+  auto sealed = [](std::vector<uint8_t> b) { b[127] = 0; uint8_t n = 0; for (uint8_t v : b) n = uint8_t(n + v); b[127] = uint8_t(-n); return b; };
+  e[21] = 70; e[22] = 39; e[66] = 0x21; e[67] = 21; e[68] = 0x10;  // 289 x 21 mm, as one laptop said
+  Readout odd = readEdid(sealed(e));
+  check(odd.ok && odd.mmW == 700 && odd.mmH == 390, "a size that cannot be: the coarse one instead");
+  e[21] = 16; e[22] = 9;
+  ScreenInfo t;
+  t.edid = sealed(e); t.high = 2160; t.pxPerMm = 2.83;
+  check(readEdid(t.edid).mmW == 0 && density(t) == 0, "both wrong: no size, and a guessed one is not believed");
+  t.edid = bytes(kQd);
+  check(std::fabs(density(t) - 2160 / 392.0) < 0.05, "a good size from the screen is taken over a guess: " + std::to_string(density(t)));
+  t.pxPerMm = 5.47;
+  check(density(t) == 5.47, "where both agree the system's stays");
   s.edid.resize(60);
   check(!readEdid(s.edid).ok, "nor a short one");
   check(knownScreens() > 18000, "the list holds " + std::to_string(knownScreens()) + " models");
@@ -217,7 +231,9 @@ void inTheApp(const std::string& out) {
     check(alike(r.zoom(), 1.25), "and the MacBook kept the one picked there");
     ScreenInfo s = book();
     s.resampled = true;
+    s.sharp = "1440 x 900";
     r.go(s);
+    check(r.app->frame().screens.line().find("sharpest at 1440 x 900") != std::string::npos, "rescaled: it says which resolution is sharp");
     check(!ui::screenProfile.verified, "a picture the computer rescales is never called verified");
   }
   {
@@ -268,6 +284,55 @@ void inTheApp(const std::string& out) {
   }
 }
 
+// Ilja, 2 Jan 2027: a filter for the QD-OLED's green and purple edges that never switches itself on
+void fringes(const std::string& out) {
+  fs::remove_all(out + "/fringe");
+  Rig r(out + "/fringe", desk());
+  auto& P = r.app->frame().prefs;
+  check(P.text("screen.fringe") == "off" && ui::fringeNow() == 0, "a QD-OLED is found, and the fringe filter stays off");
+  const int W = 1200, H = 800;
+  auto picture = [&](const std::string& name) {
+    auto s = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(W, H, SkColorSpace::MakeSRGB()));
+    r.app->draw(s->getCanvas(), W, H, 1, 5.0, true);
+    SkPixmap pm;
+    s->peekPixels(&pm);
+    SkFILEWStream f((out + "/fringe-" + name + ".png").c_str());
+    SkPngEncoder::Encode(&f, pm, {});
+    std::vector<SkColor> v;
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) v.push_back(pm.getColor(x, y));
+    return v;
+  };
+  const auto plain = picture("off");
+  auto differs = [&](const std::vector<SkColor>& v, size_t& down, size_t& up, size_t& flat) {
+    down = up = flat = 0;
+    for (int y = 1; y + 1 < H; ++y)
+      for (int x = 0; x < W; ++x) {
+        const size_t i = (size_t)y * W + (size_t)x;
+        int most = 0, least = 0;
+        for (int k = 0; k < 24; k += 8) {
+          const int d = int((v[i] >> k) & 255) - int((plain[i] >> k) & 255);
+          most = std::max(most, d);
+          least = std::min(least, d);
+        }
+        down += least < -2;
+        up += most > 2;
+        flat += plain[i] == plain[i - (size_t)W] && plain[i] == plain[i + (size_t)W] && (most > 1 || least < -1);
+      }
+  };
+  size_t down, up, flat;
+  P.set("screen.fringe", frame::Json("strong"));
+  differs(picture("strong"), down, up, flat);
+  check(down > 200 && up == 0 && flat == 0, "switched on: edges lose a colour, nothing gets brighter, flat areas stay (" + std::to_string(down) + " " + std::to_string(up) + " " + std::to_string(flat) + ")");
+  P.set("screen.fringe", frame::Json("off"));
+  differs(picture("off-again"), down, up, flat);
+  check(down == 0 && up == 0, "off again: the picture is as before (" + std::to_string(down) + " " + std::to_string(up) + ")");
+  P.set("screen.fringe", frame::Json("medium"));
+  r.go(book());
+  check(ui::fringeNow() == 0, "on the MacBook's LCD it does nothing");
+  r.go(desk());
+  check(ui::fringeNow() > 0, "and works again back on the QD-OLED");
+}
+
 void all(const std::string& file) {  // not in CI: the whole collection
   std::ifstream f(file, std::ios::binary);
   std::map<std::string, int> n;
@@ -277,6 +342,7 @@ void all(const std::string& file) {  // not in CI: the whole collection
     s.edid.resize(size_t(h[0] | h[1] << 8 | h[2] << 16));
     f.read((char*)s.edid.data(), (std::streamsize)s.edid.size());
     const ScreenKind k = screenKind(s);
+    if (const Readout q = readEdid(s.edid); q.ok && q.mmW <= 0) ++n["no size that can be believed"];
     const char* w[] = {"unknown", "stripe", "triangle", "white", "diamond"};
     ++n[!readEdid(s.edid).ok ? "damaged" : std::string(w[(int)k.dots]) + (k.sure == Sure::Likely ? " likely" : "")];
   }
@@ -293,6 +359,7 @@ int main(int argc, char** argv) {
   lines();
   inTheApp(out);
   neverTiny(out);
+  fringes(out);
   labRecord(out);
   std::printf("%d failed\n", gFails);
   return gFails ? 1 : 0;

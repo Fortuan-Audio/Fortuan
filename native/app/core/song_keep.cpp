@@ -104,6 +104,56 @@ std::string AppCore::giveKeepId(song::Song& s) {
   return s.keepId;
 }
 
+// asof: when the song was taken hold of. Edits that were handed over later are not in this copy (files/edit_safe.cpp)
+std::string AppCore::keptText(const song::Song& song, double asof) const {
+  const song::Song* s = &song;
+  Json j = Json::object();
+  j.set("name", s->name);
+  j.set("path", s->path);
+  int clips = 0;
+  for (auto& t : s->tracks) clips += (int)t.clips.size();
+  char info[80];
+  std::snprintf(info, sizeof info, "%.0f BPM, %d track%s, %d clip%s", s->bpm, (int)s->tracks.size(), s->tracks.size() == 1 ? "" : "s", clips, clips == 1 ? "" : "s");
+  j.set("info", std::string(info));
+  j.set("asof", asof);
+  return j.dump(true);
+}
+
+// While the song plays: the song as it is now goes to a thread of its own, the screen and the sound go on. Its plug-ins are not asked
+// anything (they would have to stop for it); what they said last is in the song.
+bool AppCore::keepBeside(song::Song& s) {
+  if (s.nothing() || !s.dirty() || fBeside.busy()) return false;
+  std::error_code ec;
+  const fs::path dir = u8(fHost.settingsDir()) / "autosave";
+  fs::create_directories(dir, ec);
+  giveKeepId(s);
+  const double asof = wall();
+  fBeside.start(s.copyJob(), s.keepId, s.keepMark(), str(dir / u8(s.keepId + ".421")), str(dir / u8(s.keepId + ".json")), keptText(s, asof), [this] { fHost.wakeFromThread(); });
+  return true;
+}
+
+void AppCore::besidePump() {
+  KeepBeside::Done d;
+  if (!fBeside.take(d)) return;
+  song::Song* s = fArr->song();
+  if (!s || s->keepId != d.id) {
+    s = nullptr;
+    for (auto& t : fTabs) if (t.song && t.song->keepId == d.id) s = t.song.get();
+  }
+  if (!d.ok) {
+    fUi.notify("Your unsaved work could not be kept: " + d.err + ". Save the song yourself first (Ctrl or Cmd + S).", ui::kMustSee);
+    return;
+  }
+  if (!s) return;
+  s->keepSeq = d.mark;
+  if (d.mark == s->keepMark() && fFiles2) {  // no edit since: its edits, and the files of its recordings, are not needed any more
+    if (!fFiles2->taking()) fFiles2->safe.onDisk(*s);
+    fFiles2->edits.done(*s);
+  }
+  fSessionLive = true;
+  noteSession();
+}
+
 bool AppCore::keepSong(song::Song& song) {
   song::Song* s = &song;
   if (s == fArr->song()) settlePlugs();
@@ -120,6 +170,7 @@ bool AppCore::keepSong(song::Song& song) {
     noteSession();
     return held();
   }
+  fBeside.drop();  // one that is still being written is older than this
   std::string err;
   const double asof = wall();
   const fs::path file = dir / u8(s->keepId + ".421");
@@ -127,18 +178,9 @@ bool AppCore::keepSong(song::Song& song) {
     fUi.notify("Your unsaved work could not be kept: " + err + ". Save the song yourself first (Ctrl or Cmd + S).", ui::kMustSee);
     return false;
   }
-  Json j = Json::object();
-  j.set("name", s->name);
-  j.set("path", s->path);
-  int clips = 0;
-  for (auto& t : s->tracks) clips += (int)t.clips.size();
-  char info[80];
-  std::snprintf(info, sizeof info, "%.0f BPM, %d track%s, %d clip%s", s->bpm, (int)s->tracks.size(), s->tracks.size() == 1 ? "" : "s", clips, clips == 1 ? "" : "s");
-  j.set("info", std::string(info));
-  j.set("asof", asof);  // edits that were handed over later are not in it (files/edit_safe.cpp)
   fs::path side = file;
   side.replace_extension(".json");
-  frame::writeFileAtomic(str(side), j.dump(true));
+  frame::writeFileAtomic(str(side), keptText(*s, asof));
   s->keepSeq = seq;
   fSessionLive = true;
   sweepKept();
@@ -229,6 +271,7 @@ void AppCore::dropKept(const song::Song& s) {
   if (fFiles2 && !fFiles2->taking()) fFiles2->safe.onDisk(s);
   if (fFiles2) fFiles2->edits.done(s);
   if (!fArr->song() || &s != fArr->song()) return;
+  fBeside.drop();
   if (!s.keepId.empty()) removeKept(u8(fHost.settingsDir()) / "autosave" / u8(s.keepId + ".421"));
   fArr->song()->keepId.clear();
   noteSession();
@@ -456,7 +499,7 @@ void AppCore::stampKept(const std::string& id, bool closed) {
   frame::writeFileAtomic(side, j.dump(true));
 }
 
-void AppCore::forgetKept(const std::string& file) { removeKept(u8(file)); }
+void AppCore::forgetKept(const std::string& file) { fBeside.drop(); removeKept(u8(file)); }
 
 void AppCore::sweepKept() {
   if (fReading || !fSessionLive) return;  // the tabs of the last session are not known yet
@@ -552,16 +595,16 @@ void AppCore::songTick(bool leaving) {
   const uint64_t seq = s->keepMark();
   if (fAutosaveT < 0) fAutosaveT = t;
   if (!s->dirty()) return;
-  // looked at again when the copy is due, and while it plays or records soon after
+  // looked at again when the copy is due; while it records, or a copy is still being written, soon after
   const bool wants = p.flag("project.autosave") && seq != s->keepSeq;
   const double due = fAutosaveT + 60 * p.number("project.autosaveMin") - t;
-  const bool busy = fArr->playing() || fFiles2->taking();
+  const bool plays = fArr->playing(), taking = fFiles2->taking(), busy = taking || (plays && fBeside.busy());
   if (wants && !leaving && (busy || due > 0)) keepLater(std::max(due, busy ? 5.0 : 0.0) + 0.05);
-  if (busy) return;  // never while it plays: writing a big song takes a moment
-  if (wants && (leaving || due <= 0)) {
-    keepSong(*s);
-    fAutosaveT = t;
+  if (wants && !busy && (leaving || due <= 0)) {
+    if (!plays) keepSong(*s), fAutosaveT = t;
+    else if (keepBeside(*s)) fAutosaveT = t;
   }
+  if (plays || taking) return;  // your own file is never written while it plays: a big song takes a moment
   if (fFileSaveT < 0) fFileSaveT = t;
   if (p.flag("project.saveFile") && !s->path.empty() && t - fFileSaveT >= 600) {
     std::string err;

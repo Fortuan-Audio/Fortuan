@@ -1,5 +1,7 @@
 # Detail
 
+![Detail in Fortuan](img/detail.webp)
+
 Detail adds detail that the recording does not have: tones lifted out of the noise around them, sharper attacks, new harmonics above the top of the recording. It uses the same algorithms as **File > Export > Upsample File**, inside the song, on a track or on the Master.
 
 You find it in the effects browser under **Tone & colour**, and as **Insert > Add Detail to selected track**.

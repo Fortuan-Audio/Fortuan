@@ -1,5 +1,7 @@
 # Echo Tape: a plain-language guide
 
+![Echo Tape in Fortuan](img/echo-tape.webp)
+
 Echo Tape is a tape and analogue echo effect. Instead of repeating a sound cleanly until it fades away, each repeat passes through a chosen machine: it can warm up, soften in the highs, drift slightly in pitch, and melt into a soft haze as it recedes into the mix. It works only in 421Thalamus (the desktop app's engine; in the web engine the sound passes through untouched), and sits in the "Space & time" / "Delay & space" group.
 
 (Source of every name and range below: the Echo Tape panel in `index.html`, the engine in `native/engine/core/dev_echotape.h`, and `docs/research-echo-tape.md`. The recipes are starting points to tune by ear.)
@@ -11,7 +13,10 @@ Echo Tape is a tape and analogue echo effect. Instead of repeating a sound clean
 - In **Pattern** the picture is the pattern: drag an echo sideways and up or down, double-click an empty place for a new one, double-click an echo to take it away (up to 16). The dashed line is where the pattern starts again: sideways it is the **Length**, up and down the **Feedback**. The preset group **Patterns** has six to start from.
 - In **Eight heads** the line in the middle is one loop of tape with eight heads on it. Drag a head sideways for its place and up or down for its level; double-click it to lift it off the tape or put it back. The small ring at a head is its tone (up is thinner, down is darker) and its side (left, right). **Loop length** says how long the loop is, up to 8 beats. **Comes round** says what is recorded again: the whole loop, or only what the heads play. The preset group **Eight heads** has six to start from.
 - **Empty the loop** silences what is still going round, useful when Repeats stands above 100 %.
-- The tab **Colour** has three bands. **Low, Mid, High** set the tone of every echo; **per trip** is what each trip round the loop adds, so the echoes get thinner, darker or brighter one after the other. The thin curve in the picture (the fourth echo) shows it. A band that would grow for ever is held: the other two go down instead.
+- **Main** has the settings you use most, in the order the sound goes: **Machine**, **Time**, **Repeats**, **Tape**, **Tone**, **Space**, **Output**. **More** has what you set once. The sign before each name has the colour of its dials: turquoise for times, violet for frequencies, amber for levels.
+- The five small pictures under **Mode** show how the echoes come back: over the line left, under it right. **Time** changes with the mode and shows only what that mode uses.
+- In **Eight heads** there is a third tab, **Heads**: all eight in one table, with place, level, tone and pan.
+- **Tone by band**, under **More**, has three bands. **Low, Mid, High** set the tone of every echo; **per trip** is what each trip round the loop adds, so the echoes get thinner, darker or brighter one after the other. The thin curve in the picture (the fourth echo) shows it. A band that would grow for ever is held: the other two go down instead.
 - **Lean** has two ways (**Lean moves**). **Each further**: every echo leans further than the one before, as it always did. **All alike**: the whole row of echoes moves by the same time, however long it is.
 - Controls of the other modes are pale: they do nothing in this one.
 - The rest of this guide was written for the old web app; what it says about the panel can look different here.
@@ -76,7 +81,7 @@ Tip: pick a Machine first, dial in **Time**, **Feedback** and **Blend**, then ad
 - **Time right** and **Note right**: independent right-channel time for **Two** and **Bounce** modes.
 - **Cross feed**: in **Two** mode, feeds each side's echoes into the opposite side (0 to 100 %).
 - **Cross bias**: in **Two** mode, leans the cross-feedback toward left (-100 %) or right (+100 %).
-- **Unlock**: switch. Nudges left and right times by tiny irregular amounts so echoes do not stack on top of each other and ring.
+- **Loose timing** (was Unlock): switch. Nudges left and right times by tiny irregular amounts so echoes do not stack on top of each other and ring.
 
 **More: tone, space and movement**
 - **Fade**: how much darker each repeat gets compared to the one before it, 0 to 100 % (default 30 %). Lets echoes sink into the background instead of just getting quieter.

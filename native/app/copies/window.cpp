@@ -94,6 +94,7 @@ class KeepSheet : public Sheet {
       fNow->tip = "Track plays copy from now on";
       fRest = u->add<ui::FaceButton>(ui::FaceButton::Choice, "", "Only where " + fP.name + " is missing", [this] { fP.spare = true; show(); });
       fRest->tip = "The copy goes along with the song and plays on a computer without this plug-in";
+    body->add<Label>("Before sharing song, check plug-in licence allows recordings.", 2, Label::Mut);
     }
     fPurpose = fP.whole ? 1 : 0;  // notes there: this song; an empty track: an instrument
     show();
@@ -352,6 +353,7 @@ class CarrySheet : public Sheet {
   explicit CarrySheet(AppCore& app) : Sheet("Copies for missing plug-ins", 480), fA(app) {
     body->gap(8);
     body->add<Label>("A copy goes along with the song and plays where its plug-in is missing. Its main dials still turn. Back here, the plug-in plays again with the dials as they were left.", 3, Label::Mut);
+    body->add<Label>("Before sharing song, check plug-in licence allows recordings.", 2, Label::Mut);
     fRows = body->add<View>();
     fRows->gap(4);
     View* act = body->add<View>();
