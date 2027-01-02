@@ -2,11 +2,15 @@
 // Put it behind HTTPS. Secrets come from the environment, under the same names.
 // It listens on this machine only (HOST names another address). A proxy elsewhere: PROXY=its address (commas for more).
 import { createServer } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import worker from './src/worker.js';
 import { open } from './src/sqlite.js';
+import { folder } from './src/files.js';
 import { random, sha } from './src/util.js';
 
-const env = { ...process.env, DB: open(process.env.DB || 'login.db') };
+const db = process.env.DB || 'login.db';
+// Shared files go beside the database unless FILES names a folder.
+const env = { ...process.env, DB: open(db), FILES: folder(process.env.FILES || db + '.files') };
 if (!env.ORIGIN) throw new Error('Set ORIGIN');
 
 // The caller's address: the proxy's own entry at the end of X-Forwarded-For, and only from the proxy.
@@ -30,7 +34,9 @@ env.LIMIT = { limit: async ({ key }) => {
 createServer(async (q, r) => {
   try {
     const parts = []; let size = 0;
-    for await (const c of q) { if ((size += c.length) > 200000) { r.writeHead(413).end(); return; } parts.push(c); }
+    // Only a signed-in browser or app may send a file; everything else stays small.
+    const most = /^(\/api)?\/community\/share$/.test(q.url) && /__Host-fs=|^Bearer /.test(q.headers.cookie || q.headers.authorization || '') ? 3.5e6 : 200000;
+    for await (const c of q) { if ((size += c.length) > most) { r.writeHead(413).end(); return; } parts.push(c); }
     const headers = new Headers(Object.entries(q.headers).filter(([, v]) => typeof v === 'string'));
     // Never trust what a caller says its address is.
     const url = new URL(q.url, env.ORIGIN);
@@ -38,7 +44,12 @@ createServer(async (q, r) => {
     else headers.set('cf-connecting-ip', caller(q));
     const res = await worker.fetch(new Request(url, { method: q.method, headers, body: size ? Buffer.concat(parts) : undefined }), env);
     const out = Object.fromEntries(res.headers); if (res.headers.has('set-cookie')) out['set-cookie'] = res.headers.getSetCookie();
-    r.writeHead(res.status, out).end(Buffer.from(await res.arrayBuffer()));
+    let body = Buffer.from(await res.arrayBuffer());
+    // Pages and answers travel packed; sound is already what it is.
+    if (body.length > 1000 && /^(text\/html|application\/json)/.test(out['content-type'] || '') && /\bgzip\b/.test(q.headers['accept-encoding'] || '')) {
+      body = gzipSync(body); out['content-encoding'] = 'gzip'; out.vary = 'accept-encoding'; delete out['content-length'];
+    }
+    r.writeHead(res.status, out).end(body);
   } catch (e) { console.error(e); r.writeHead(500).end(); }
 }).listen(+(process.env.PORT || 8787), process.env.HOST || '127.0.0.1');
 setInterval(() => worker.scheduled(null, env).catch(e => console.error(e)), 864e5);

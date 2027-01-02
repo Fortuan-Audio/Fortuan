@@ -8,6 +8,8 @@ import { SERVICES, keys, ready, identify } from './services.js';
 import * as passkey from './passkey.js';
 import { countRun, details, newsOut, newsToggle, noteDetails, saveNews } from './account-data.js';
 import { users, PRIVATE } from './users.js';
+import { web, webIn, ours, go } from './web.js';
+import * as community from './community.js';
 
 const LIFE = 15 * MIN, YEAR = 365 * DAY;
 // Above this share of the day's mail, the page also points to the other ways in; above RESERVE,
@@ -147,16 +149,23 @@ async function sendLink(env, req, id, to) {
 async function signInMail(env, req, r, to, how) {
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
   await sql(env, "INSERT OR REPLACE INTO tickets (key, request, kind, subject, email, until) VALUES (?,?,'code',?,?,?)", await sha(`code:${r.id}:${code}`), r.id, to, to, Date.now() + LIFE).run();
-  const link = r.port ? `${origin(env, req)}/o/${await ticket(env, r.id, 'open', to, to)}` : '';
+  const link = r.port || r.web ? `${origin(env, req)}/o/${await ticket(env, r.id, 'open', to, to)}` : '';
   await sql(env, `INSERT INTO signin_mail (request, email, at) VALUES (?,?,?)
     ON CONFLICT(request) DO UPDATE SET email = excluded.email, at = excluded.at`, r.id, to, Date.now()).run();
-  return mail.send(env, { to, request: r.id, ...letter(code, r.computer, link, origin(env, req)) }, how);
+  return mail.send(env, { to, request: r.id, ...letter(code, r.computer, link, origin(env, req), !!r.web) }, how);
 }
 
 // Opening the button's page changes nothing, so a mail scanner cannot use it up.
 async function openApp(env, req, t) {
   const k = await find(env, t, 'open'); if (!k) return gone();
-  const r = await sql(env, 'SELECT port, computer, ip, polled FROM requests WHERE id = ? AND until > ? AND approved IS NULL', k.request, Date.now()).first(); if (!r?.port) return gone();
+  const r = await sql(env, 'SELECT * FROM requests WHERE id = ? AND until > ? AND approved IS NULL', k.request, Date.now()).first(); if (!r?.port && !r?.web) return gone();
+  if (r.web) {
+    // Only the browser that asked is signed in, so a scanner or another computer changes nothing.
+    if (!await ours(env, req, r)) return page('Use the code', '<p>Type the code from the mail on the page where you started.</p>');
+    if (!await spend(env, k.key)) return gone();
+    if (!await account(env, { kind: 'mail', subject: k.email, email: k.email }, r)) return page('Already in use', '<p>That address belongs to another account.</p>', { status: 409 });
+    return await webIn(env, req, r.id, tell) || gone();
+  }
   const app = `http://127.0.0.1:${r.port}/signin?t=${t}`, on = esc(r.computer), say = `<p>Type the code from the mail in Fortuan on ${on}.</p>`;
   if (/Android|iPhone|iPad|Mobile/i.test(req.headers.get('user-agent') || '')) return page('Use the code', say);
   // Sent on blindly, another computer or a closed app would show the browser's own error page. Only the same kind of
@@ -234,12 +243,18 @@ async function chooser(env, id, typed = '') {
   const other = ready(env).map(p => `<a class="b" href="/auth/${p}?r=${q}">${SERVICES[p].name}</a>`).join('') + (r.adding ? '' : `<button id="pk" data-t="${esc(id)}">Passkey</button>`);
   // After two mails, the ways that need none come first.
   const { n } = await sql(env, 'SELECT COUNT(*) AS n FROM sends WHERE request = ?', r.id).first();
-  const body = `<p class="q">${r.adding ? 'Add a way in' : 'On ' + esc(r.computer)}</p>${n >= 2 ? other + email : email + other}<p id="said" class="q"></p>`;
+  const body = `<p class="q">${r.adding ? 'Add a way in' : r.web ? 'One account for Fortuan and the website' : 'On ' + esc(r.computer)}</p>${n >= 2 ? other + email : email + other}<p id="said" class="q"></p>`;
   return page('Sign in', body, { script: r.adding ? '' : passkey.SCRIPT });
 }
 
+// A sign-in started on the website is finished only by the browser that started it: a link to it, sent to
+// somebody else, must never sign the sender in as them.
+const foreign = async (env, req, r) => !!r?.web && !await ours(env, req, r);
+const elsewhere = () => page('Start here', '<p>Open your account in this browser and sign in there.</p><a class="b" href="/account">Your account</a>', { status: 403 });
+
 async function away(env, req, p, id) {
   const r = await open(env, id); if (!r) return gone();
+  if (await foreign(env, req, r)) return elsewhere();
   const state = random(), verifier = random(), redirect = `${origin(env, req)}/auth/${p}/back`;
   await sql(env, 'INSERT INTO tickets (key, request, kind, subject, email, until) VALUES (?,?,?,?,?,?)', await sha(state), r.id, 'state', p, verifier, Date.now() + LIFE).run();
   const u = new URL(SERVICES[p].auth);
@@ -257,13 +272,16 @@ async function back(env, req, p, url) {
   let who; try { who = await identify(env, p, code, s.email, `${origin(env, req)}/auth/${p}/back`); }
   catch (e) { console.warn(e.message); return page('Not signed in', `<p>${SERVICES[p].name} did not answer. Start again in Fortuan or use another way.</p>`, { status: 502 }); }
   const t = await ticket(env, s.request, p, who.subject, who.email, LIFE, who.name || null);
+  // On the website the same browser left and came back, so there is no number to compare.
+  if (await ours(env, req, await sql(env, 'SELECT * FROM requests WHERE id = ?', s.request).first())) return approve(env, req, t);
   return new Response(null, { status: 303, headers: { location: '/l/' + t, 'cache-control': 'no-store' } });
 }
 
 // Opening the link only shows this page: mail scanners open links by themselves.
-async function confirm(env, t) {
+async function confirm(env, req, t) {
   const k = await find(env, t); if (!k) return gone();
   const r = await sql(env, 'SELECT * FROM requests WHERE id = ? AND until > ? AND approved IS NULL', k.request, Date.now()).first(); if (!r) return gone();
+  if (await ours(env, req, r)) return approve(env, req, t);
   const into = r.adding && (await sql(env, 'SELECT email FROM accounts WHERE id = ?', r.adding).first())?.email;
   return page(r.adding ? 'Add way in?' : 'Sign in?', `<p>${r.adding ? `To account ${esc(into || 'of ' + r.computer)}` : 'On ' + esc(r.computer)}</p>
 <p class="n">${r.number.slice(0, 3)} ${r.number.slice(3)}</p><p class="q">Press only if Fortuan shows this number.</p>
@@ -297,16 +315,18 @@ async function account(env, k, r) {
   return approval.results[0]?.approved;
 }
 
-async function approve(env, t) {
+async function approve(env, req, t) {
   const seen = await find(env, t), k = seen && await spend(env, seen.key); if (!k) return gone();
   const r = await sql(env, 'SELECT * FROM requests WHERE id = ? AND until > ? AND approved IS NULL', k.request, Date.now()).first(); if (!r) return gone();
   const id = await account(env, k, r);
   if (!id) return page('Already in use', '<p>That way in belongs to another account.</p>', { status: 409 });
-  return done(env, r.id, id, !r.adding);
+  return done(env, req, r.id, id, !r.adding);
 }
 
 // Signed in. A passkey is an extra, offered and never needed.
-async function done(env, request, account_, offerNews) {
+async function done(env, req, request, account_, offerNews) {
+  const inBrowser = await webIn(env, req, request, tell);
+  if (inBrowser) return inBrowser;
   const e = await ticket(env, request, 'enrol', account_, null);
   const a = offerNews && await sql(env, 'SELECT email, news_at FROM accounts WHERE id = ?', account_).first();
   const choice = a?.email ? newsToggle(!!a.news_at, await ticket(env, request, 'news-choice', account_, null)) : '';
@@ -344,6 +364,7 @@ async function addPasskey(env, req) {
 
 async function usePasskey(env, req) {
   const b = await input(req), r = await open(env, str(b.t, 60)); if (!r || r.adding) return json({ error: 'Sign-in expired' }, 410);
+  if (await foreign(env, req, r)) return json({ error: 'Start on your own account page' }, 403);
   const c = await spend(env, await sha('c:' + r.id)), k = await sql(env, 'SELECT * FROM passkeys WHERE id = ?', str(b.id, 400)).first();
   try { if (!c || !k) throw 0; await passkey.used(b, k, c.subject, origin(env, req)); } catch { return json({ error: 'Passkey not known' }, 400); }
   await sql(env, 'INSERT INTO ways (provider, subject, account, at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING', 'passkey', k.id, k.account, Date.now()).run();
@@ -356,7 +377,7 @@ async function usePasskey(env, req) {
 async function letIn(env, req, s) {
   const b = await input(req), number = String(b.number || '').replace(/\s/g, '');
   if (!await allow(env, 'letin:' + s.account, 10, HOUR)) return json({ error: 'Too many tries. Wait an hour.' }, 429);
-  const { results } = await sql(env, 'SELECT * FROM requests WHERE number = ? AND until > ? AND approved IS NULL AND adding IS NULL LIMIT 2', number, Date.now()).all();
+  const { results } = await sql(env, 'SELECT * FROM requests WHERE number = ? AND until > ? AND approved IS NULL AND adding IS NULL AND web IS NULL LIMIT 2', number, Date.now()).all();
   if (results.length !== 1) return json({ error: 'No computer shows that number.' }, 404);
   if (b.yes !== true) return json({ computer: results[0].computer });
   const approval = await sql(env, `UPDATE requests SET approved = ?1, method = 'computer'
@@ -376,8 +397,8 @@ async function me(env, s) {
 }
 
 // Anyone may use any name; reserving one makes it theirs alone. Spacing, case and punctuation do not make another name.
-async function reserve(env, req, s) {
-  const b = await input(req), name = str(b.name, 60).replace(/\s+/g, ' ');
+async function reserve(env, s, b) {
+  const name = str(b.name, 60).replace(/\s+/g, ' ');
   const key = name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
   if (name && (name.length > 40 || [...key].length < 2)) return json({ error: 'Name needs 2 to 40 characters' }, 400);
   if (!await allow(env, 'artist:' + s.account, 10, DAY)) return json({ error: 'Too many changes. Try tomorrow' }, 429);
@@ -398,6 +419,7 @@ async function signOutAll(env, id, audit) {
 }
 
 async function remove(env, id, audit) {
+  const files = await community.filesOf(env, id);
   await env.DB.batch([
     ...(audit ? [audit] : []),
     sql(env, 'UPDATE owner_actions SET target = NULL WHERE target = ?', id),
@@ -411,9 +433,11 @@ async function remove(env, id, audit) {
     sql(env, 'DELETE FROM signin_mail WHERE email = (SELECT email FROM accounts WHERE id = ?)', id),
     sql(env, 'DELETE FROM owner_sessions WHERE email = (SELECT email FROM accounts WHERE id = ?)', id),
     sql(env, 'DELETE FROM owner_proofs WHERE email = (SELECT email FROM accounts WHERE id = ?)', id),
+    ...community.forgetting(env, id),
     ...['ways', 'passkeys', 'sessions', 'signins'].map(t => sql(env, `DELETE FROM ${t} WHERE account = ?`, id)),
     sql(env, 'DELETE FROM accounts WHERE id = ?', id)
   ]);
+  await community.dropFiles(env, files);
   return json({ gone: true });
 }
 
@@ -431,6 +455,11 @@ async function route(req, env) {
   if (path === '/api/daily-run' && m === 'POST') return countRun(env, req);
   if (path === '/users' || path.startsWith('/users/'))
     return users(env, req, url, { input, remove, signOutAll, resend, origin: origin(env, req) });
+  if (path === '/' && m === 'GET') return go('/account');
+  if (path === '/account' || path.startsWith('/account/'))
+    return web(env, req, url, { input, chooser, reserve, remove, signOutAll, origin: origin(env, req) });
+  if (path === '/community' || path.startsWith('/community/') || path.startsWith('/api/community'))
+    return community.route(env, req, url, { input, session, limit: () => !env.LIMIT || m === 'GET' ? true : env.LIMIT.limit({ key: req.headers.get('cf-connecting-ip') || 'local' }).then(x => x.success), origin: origin(env, req) });
   // Delivery reports come first: a service sends many from one address.
   const report = /^\/hook\/(ses|resend|mailjet|smtp2go|brevo|ahasend)(?:\/([\w-]+))?$/.exec(path);
   if (report && m === 'POST') {
@@ -462,11 +491,13 @@ async function route(req, env) {
   if (path === '/in' && m === 'POST') {
     const b = await input(req), a = await sendLink(env, req, str(b.r, 60), address(b.email));
     if (a.error) return page('Not sent', `<p>${a.error}</p><a class="b" href="/in?r=${encodeURIComponent(str(b.r, 60))}&e=${encodeURIComponent(str(b.email, 255))}">Back</a>`, { status: a.status });
-    return codePage(str(b.r, 60), a.busy ? 'Mail is busy today. Nothing after 2 minutes? Use another way in.' : 'Mail sent. Press its button on your computer, or type its code here.');
+    return codePage(str(b.r, 60), a.busy ? 'Mail is busy today. Nothing after 2 minutes? Use another way in.' : 'Mail sent. Press its button in this browser, or type its code here.');
   }
   if (path === '/in/code' && m === 'POST') {
-    const b = await input(req), id = str(b.r, 60), a = await typed(env, id, b.code);
-    if (a.ok) return done(env, a.request, a.account, !a.adding);
+    const b = await input(req), id = str(b.r, 60);
+    if (await foreign(env, req, await open(env, id))) return elsewhere();
+    const a = await typed(env, id, b.code);
+    if (a.ok) return done(env, req, a.request, a.account, !a.adding);
     return a.status === 410 ? gone() : codePage(id, a.error, a.status);
   }
   if (path === '/api/open' && m === 'POST') return pressed(env, req);
@@ -479,8 +510,8 @@ async function route(req, env) {
   const auth = /^\/auth\/(google|microsoft|discord|apple)(\/back)?$/.exec(path);
   if (auth && m === (auth[2] && SERVICES[auth[1]].post ? 'POST' : 'GET') && ready(env).includes(auth[1])) return auth[2] ? back(env, req, auth[1], url) : away(env, req, auth[1], url.searchParams.get('r') || '');
   const link = /^\/l\/([\w-]{43})$/.exec(path);
-  if (link && m === 'GET') return confirm(env, link[1]);
-  if (link && m === 'POST') return approve(env, link[1]);
+  if (link && m === 'GET') return confirm(env, req, link[1]);
+  if (link && m === 'POST') return approve(env, req, link[1]);
   const bye = /^\/out\/([\w-]{43})$/.exec(path);
   if (bye && (m === 'GET' || m === 'POST')) return out(env, bye[1], m === 'POST');
   if (path === '/passkey/challenge' && m === 'POST') return challenge(env, req);
@@ -504,7 +535,7 @@ async function route(req, env) {
       return await saveNews(env, s.account, b.news) ? json({ ok: true }) : json({ error: 'Sign in with an email address first' }, 409);
     }
     if (path === '/api/me' && m === 'GET') return me(env, s);
-    if (path === '/api/artist' && m === 'POST') return reserve(env, req, s);
+    if (path === '/api/artist' && m === 'POST') return reserve(env, s, await input(req));
     if (path === '/api/letin' && m === 'POST') return letIn(env, req, s);
     if (path === '/api/signout' && m === 'POST') { await sql(env, 'DELETE FROM sessions WHERE key = ?', s.key).run(); return json({ ok: true }); }
     if (path === '/api/signout-all' && m === 'POST') return signOutAll(env, s.account);
