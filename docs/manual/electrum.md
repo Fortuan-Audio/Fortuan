@@ -1,5 +1,7 @@
 # Electrum: a plain-language guide
 
+![Electrum in Fortuan](img/electrum.webp)
+
 Electrum holds **two whole instruments** and melts them into each other. Any of the app's own instruments can stand in A and in B, with all its dials. It is named after the metal of the first coins, gold and silver melted together.
 
 ## In a minute

@@ -3,10 +3,41 @@ v1.874 [new Sound] Compare two filters blind. Your own song, equally loud. It te
 v1.874 [new Sound] Listening level. Save it once under Output volume: a mark on the slider, and one click brings you back.
 v1.874 [new Sound] Crossfeed for headphones. A little of each side in the other ear, as with speakers. Hear without compares fairly.
 v1.874 [better Sound] References in full quality. A reference, a stem or a new voice at another rate is converted once, by the best converter.
+v1.874 [new Plug-ins] One computer for Native Instruments. With a helper computer, all its plug-ins run there or all here, as its licence asks.
+v1.874 [better Look] Clearer transport bar. Mixer button shows your faders in silence, words are bigger, the bar stands out.
+v1.874 [new Browser] Same name, two folders. Search results say each folder, and mark the same sample kept twice.
+v1.874 [fixed Tracks] Cables stay when let go. Drop one on a track or beside it in the cable strip.
+v1.874 [fixed Controllers] Play cables play. A keyboard or the computer keys now play the track they are cabled to.
+v1.874 [better Tracks] Clearer cable strip. It has a key for both colours, full keyboard names and a close button.
+v1.874 [better Tracks] Buttons over tracks. Clearer signs, names on hover, and Cables sits beside the archive.
+v1.874 [better Tracks] Group lanes use their height. In a tall group, each track's bar grows to fill the lane.
+v1.874 [better Export] Stems carry the song's name. Each file is named by song, number and track, like Fractals 1 Kick.
+v1.874 [new Look] QD-OLED fringe filter. Settings, Look: less green above and purple below edges. Off until you switch it on.
+v1.874 [better Map] Darker view box. What you see is darker in the box. Six other fills under Settings, Arrange, Map box fill.
+v1.874 [fixed Look] Loop and metronome edges. Their straight edges sit on whole pixels.
+v1.874 [fixed Notes] One song key. Sample search, Ask and Start me a loop now use the key you set, and Save for Live writes it.
+v1.874 [new Look] Reserve your artist name. Yours alone, under Settings, Account.
+v1.874 [new Look] Account in Settings. Sign in with one button in a mail. Never needed to make music.
+v1.874 [new Instruments] Device Workshop. Build your own instrument, sound effect or note effect in one window: Window, Device Workshop.
+v1.874 [new Instruments] Own instruments can change notes too. Add a chord, chance or repeat step before the sound, in the same device.
+v1.874 [new Instruments] My Devices. Keep what you build and use it in every song. Drop a .421d file on Fortuan to open it.
+v1.874 [fixed Tracks] Scrolled tracks. Track headers now go under the time bar and the rows below it, not over them.
+v1.874 [better Updates] Taller What is new. Drag its bottom edge to set height. Column names stay in view while you scroll.
+v1.874 [fixed Mouse and keys] Qwerty button. On, it lights as one with its arrow, and its word is centred.
+v1.874 [better Help] Dial tips, the last instruments. Every dial now says what you hear when you turn it up.
+v1.874 [better Help] Dial tips, basses and synths. Sub, Psy Bass, Ballistic, Bounce, Sing Synth and more say what each dial does.
+v1.874 [better Help] Dial tips, six instruments. Growl, Emit, Vector Grain, Vector FM, Orbit and FM6 say what each dial does.
+v1.874 [better Help] Dial tips, odd effects. Black Hole, Strip, Move, Material, Cortex and more say what each dial does.
+v1.874 [better Help] Dial tips, note devices. Sequencers, note makers, Vector Delay, Fractal and Voice say what each dial does.
+v1.874 [better Help] Dial tips, drums and more. Drum designers, dynamics, pitch and more effects say what each dial does.
+v1.874 [better Help] Dial tips, more effects. Delays, filters, reverbs, note effects and more now say what each dial does.
+v1.874 [fixed Notes] Key Magnet. Tracks no longer show through its row.
 v1.874 [better Help] Dial tips, first batch. Point at a dial to read what turning it up does: the common effects and synths.
 v1.874 [better Sound] Edits never hold up the sound. While a song plays, the new version takes over between two blocks, so nothing waits.
 v1.874 [better Speed] What you use often comes first. In the command list, and on a new page in Settings, Often used.
 v1.874 [better Playing] Metronome and count-in go straight to the sound. No text in between, also for clips, the test tone and what you listen to.
+v1.874 [better Map] Song wave stays while playing. It stands along the foot, and what comes next shows grey. Right-click the wave to change that.
+v1.874 [better Map] Heat line. The scrolling wave starts in this look now.
 v1.874 [new Files] Terminal. Open Help and type terminal. Run commands, or paste a fix and read it before it runs.
 v1.874 [better Sound] Headphone lavalier measuring. One sweep on headphones and one on speakers, for each ear.
 v1.874 [new Sound] Headphone correction without a microphone. Pick your model, then match noises by ear. It is under Transport, Headphone Correction.
@@ -43,6 +74,8 @@ v1.874 [better Mixer] Stage moves sounds apart. Without Space too, sounds on one
 v1.874 [fixed Clips] Groove shows whole rows from the start. The last row was cut when the window opened.
 v1.874 [new! Files] Open Cubase and Logic songs. File, Import: tracks, clips, notes and mixer come along; plug-ins of those programs do not.
 v1.874 [new Plug-ins] Modulators per note in CLAP. Each note gets its own envelope or LFO, and the plug-in's knob stays where you left it.
+v1.874 [better Sound] Cleaner repitched sound. Less noise when a sound plays at a changed speed.
+v1.874 [fixed Sound] Safety limiter holds in every listening mode. Small speaker and others could pass it.
 v1.873 [new Help] Picks in one place. Settings > Developer shows every open pick, and with a key they send themselves.
 v1.873 [better Controllers] Fix a wrong speed in Shapeshift. Half, Double and 4 or 8 Bars stand beside the song's waveform.
 v1.873 [fixed Plug-ins] A plug-in that refuses its settings stays off. After a crash it comes back only with your settings, and says so when it cannot.

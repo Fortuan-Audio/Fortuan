@@ -1,5 +1,7 @@
 # FM6: a plain-language guide
 
+![FM6 in Fortuan](img/fm6.webp)
+
 FM6 is Fortuan's **six-operator FM synthesizer** for glassy electric pianos, shimmering bells, punchy FM bass, brass swells, drawbar organs, metallic hits, wide detuned pads, and biting psytrance leads. Inside every note, **six pure sine-wave oscillators ("operators")** bend each other's pitch at audio rate across **8 selectable arrangements ("Algorithms")** — turning simple sine waves into rich, expressive timbres that shift smoothly from bright and metallic on the attack to warm and pure as they ring out. It supports **16-voice polyphony**, runs in both **421Thalamus** (always 2× oversampled, `16`-sample latency, click-free knob glides and algorithm crossfades) and the **web engine**, and lives under **Synths** in the **Instruments** browser.
 
 *(For an orbital physics FM synth with crackle, transits, and interactive throwing, see [Orbit](orbit.md); for a warmer hybrid subtractive synth with built-in chorus/reverb, see [Plant](plant.md); for scanning wavetables, see [Wavetable](wavetable.md); for patching your own modular FM and subtractive voices with cables, see [Grid](grid.md); for acoustic physical bells and mallets, see [Percussion](percussion.md) and [Resonant Matter](resonant-matter.md); for adding chorus, stereo space, or tape echo after FM6, see [Chorus / Flanger](chorus.md), [Space reverb](space-reverb.md), and [Timeless delay](timeless-delay.md).)*

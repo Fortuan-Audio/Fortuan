@@ -1,5 +1,7 @@
 # Echo Tape: a plain-language guide
 
+![Echo Tape in Fortuan](img/echo-tape.webp)
+
 Echo Tape is a tape and analogue echo effect. Instead of repeating a sound cleanly until it fades away, each repeat passes through a chosen machine: it can warm up, soften in the highs, drift slightly in pitch, and melt into a soft haze as it recedes into the mix. It works only in 421Thalamus (the desktop app's engine; in the web engine the sound passes through untouched), and sits in the "Space & time" / "Delay & space" group.
 
 (Source of every name and range below: the Echo Tape panel in `index.html`, the engine in `native/engine/core/dev_echotape.h`, and `docs/research-echo-tape.md`. The recipes are starting points to tune by ear.)

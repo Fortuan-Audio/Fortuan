@@ -67,6 +67,7 @@ AppFrame::AppFrame(Host& host, Window& win, FrameInfo i)
   Screens::define(prefs);
   prefs.define("updates.later", Json(""));   // the version the user said Later to, and when
   prefs.define("updates.laterAt", Json(0));
+  prefs.define("updates.windowHeight", Json(0));
   prefs.define("updates.olderStayed", Json(""));  // the older copies of the app that could not go to the Trash
   prefs.define("updates.refused", Json(""));  // a version that could not be put in place: Automatic updates leaves it to a click
   prefs.define("updates.checked", Json(0));  // when the update page last answered
@@ -169,6 +170,8 @@ void AppFrame::begin() {
     fOffer = !offerUpdate();  // something is open or playing: a line now, the window when the user comes back to the app
     if (fOffer) notices.post("Fortuan " + v + " is out. Help > Check for Updates installs it.", 0, updateBusy && updateBusy() ? Notices::Once : Notices::Loud);
   };
+  updater.windowHeight = [this] { return (float)prefs.number("updates.windowHeight"); };
+  updater.keepWindowHeight = [this](float h) { prefs.set("updates.windowHeight", Json((double)h)); };
   updater.onLater = [this] {
     prefs.set("updates.later", Json(updater.manifest().label()));
     prefs.set("updates.laterAt", Json(unixNow()));

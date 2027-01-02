@@ -1,5 +1,7 @@
 # Hall: a plain-language guide
 
+![Hall in Fortuan](img/hall.webp)
+
 Hall is a smooth algorithmic reverb that places any sound inside a warm room, a grand concert hall, a dense metal plate, or a vast glowing ambience. It includes built-in **Shimmer** (an octave-up glow inside the tail), **Freeze** (locks the ringing tail into an endless pad), and **Duck** (gently steps the reverb aside while the dry sound plays). It runs in both 421Thalamus and the web engine with zero extra latency, and sits in **Space & time** (in the track Add Effect menu) and **Delay & space** (in the Effects browser).
 
 *(Want a reverb whose tail keeps only the notes of your song key, chord lane, or another MIDI track so huge decays never clash? See [Keystone](keystone.md). Want fast convolution rooms with tempo-synced pre-delay? See [Space reverb](space-reverb.md).)*

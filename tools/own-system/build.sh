@@ -3,7 +3,7 @@
 #   sudo [DRIVERS=drivers.tar.zst] tools/own-system/build.sh <out folder> [Fortuan's .deb]
 # DRIVERS: what drivers/make.sh made (the MacBook's sound and Touch Bar); without it those two stay silent and dark.
 # Without the .deb a stand-in program takes Fortuan's place. Writes fortuan-system.img. Never writes to a disk.
-# Needs (Ubuntu 24.04 or newer): mmdebstrap ubuntu-keyring squashfs-tools dosfstools mtools gdisk e2fsprogs gcc librsvg2-bin
+# Needs (Ubuntu 24.04 or newer): zstd mmdebstrap ubuntu-keyring squashfs-tools dosfstools mtools gdisk e2fsprogs gcc librsvg2-bin
 #   imagemagick python3
 #   libx11-dev libxext-dev libxss-dev libasound2-dev libcairo2-dev pkg-config libfuse3-dev libfsapfs-dev libbfio-dev
 set -euo pipefail

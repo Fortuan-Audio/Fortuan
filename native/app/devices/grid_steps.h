@@ -19,7 +19,12 @@ namespace grid {
 
 struct Side { int mod = -1; bool moves = false; };          // moves: on a control input, else mixed in
 struct Step { int mod = -1; std::vector<Side> sides; std::vector<std::string> also; };  // also: what comes in from another card
-struct StepList { std::vector<Step> steps; int loose = 0; };  // from the first to the Output; loose: modules nothing here hears
+struct StepList {
+  std::vector<Step> steps;
+  int loose = 0;
+  std::vector<Step> notes;                                  // an instrument's note steps, from Notes In to Notes Out; they come before its sound
+  const std::vector<Step>& chainOf(int mod) const;          // the row that module is a step of (steps, if none)
+};  // from the first to the Output; loose: modules nothing here hears
 StepList readSteps(const Patch& p);
 
 bool passes(const Kind& k);                                  // sound or notes go through it: it can stand between two steps
@@ -27,6 +32,8 @@ bool passes(const Kind& k);                                  // sound or notes g
 std::string stepBefore(Patch& p, const std::string& id, const std::string& type);
 bool stepSwap(Patch& p, const std::string& a, const std::string& b);  // a, then b: now b, then a
 void stepRemove(Patch& p, const std::string& id);            // the cable goes on past it; what only moved it goes with it
+// an instrument's note step: before its Notes Out, with Notes In and Notes Out when they are not there yet. "" = it does not fit
+std::string noteStep(Patch& p, const std::string& type);
 std::string stepMover(Patch& p, const std::string& id, const std::string& type);  // an LFO, a Dice... on its free control input
 bool canMove(const Patch& p, const std::string& id);         // it has a control input that is free
 
@@ -50,6 +57,8 @@ class StepsView : public ui::View {
   void change(const std::function<bool(grid::Patch&)>& f, const std::string& key = "g");
   void stepMenu(const std::string& id, SkPoint at);
   void addMenu(const std::string& before, bool source, SkPoint at);
+  void noteMenu(SkPoint at);                // the first note step of an instrument
+  void row(const grid::Patch& p, const std::vector<grid::Step>& steps);
   std::shared_ptr<int> fAlive = std::make_shared<int>(0);  // menus outlive the view
   GridHost fHost;
   bool fBig;

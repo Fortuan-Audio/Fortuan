@@ -50,7 +50,7 @@ bool drawWorn(SkCanvas* c, const BarLook& l, const SkRect& box, SkColor ink);  /
 
 // The transport bar's parts are all this high, and every word under a sign stands on one line: capitals exactly 6 points high and
 // whole points from the edge, so that no letter is blurred (Ilja's picks, 30 Dec 2026)
-constexpr float kBarTall = 32, kWordSize = 8.25f, kWordCap = 6;
+constexpr float kBarTall = 32, kWordSize = 11, kWordCap = 8;  // 11 points: 8.25 was too small to read (Ilja, 2 Jan 2027)
 inline float wordLine(const SkRect& b) { return std::round(b.centerY()) + kBarTall / 2 - 3; }  // the word's foot in a part whose middle is the bar's
 
 class WebButton : public Button {
@@ -71,7 +71,8 @@ class WebButton : public Button {
   // middle. A name the user gave stays in sight.
   static bool words;
   // The five buttons at the right end (Ilja's pick, 30 Dec 2026): always with their word, in one gray; open = the whole face is blue
-  bool captioned = false, wordLeft = false;  // wordLeft: a word that changes begins at the same place
+  bool captioned = false;
+  std::function<bool()> partOn;
   bool worded() const { return (words || named || captioned) && bounds().height() >= 24; }  // the top row has no room for words
   bool named = false;
   float signTall = 17;            // the picture's height without words
@@ -117,6 +118,16 @@ class WebButton : public Button {
 // the face and the word of the five buttons at the right end of the transport bar; b = the whole face
 void openFace(SkCanvas* c, const Theme& th, const SkRect& b, bool on, bool hot, bool down);
 SkColor wordInk(const Ctx& x);
+
+// who is signed in: a small round avatar with their initial (Ilja's pick, 31 Dec 2026); a person while a sign-in is on its way
+class AccountButton : public WebButton {
+ public:
+  using WebButton::WebButton;
+  std::string initial;  // "" = nobody signed in yet
+
+ protected:
+  void picture(SkCanvas* c, const Ctx& x, const SkRect& r, SkColor ink) const override;
+};
 
 // the page's .cb button group: one rounded face, the buttons side by side with hairlines between
 class WebGroup : public View {

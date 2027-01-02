@@ -1,8 +1,9 @@
 // One way in for everything: the app asks, the person signs in in the browser, the app collects its key.
-import { MIN, HOUR, DAY, address, allow, b64, bytes, esc, json, page, random, sha, sql, str } from './util.js';
+import { MIN, HOUR, DAY, address, allow, b64, bytes, esc, json, page, random, sha, sql, str, unb64 } from './util.js';
 import * as mail from './mail.js';
 import { hooked, hook } from './hooks.js';
 import { letter } from './letter.js';
+import { LOGO } from './logo.js';
 import { SERVICES, keys, ready, identify } from './services.js';
 import * as passkey from './passkey.js';
 import { countRun, details, newsOut, newsToggle, noteDetails, saveNews } from './account-data.js';
@@ -149,7 +150,7 @@ async function signInMail(env, req, r, to, how) {
   const link = r.port ? `${origin(env, req)}/o/${await ticket(env, r.id, 'open', to, to)}` : '';
   await sql(env, `INSERT INTO signin_mail (request, email, at) VALUES (?,?,?)
     ON CONFLICT(request) DO UPDATE SET email = excluded.email, at = excluded.at`, r.id, to, Date.now()).run();
-  return mail.send(env, { to, request: r.id, ...letter(code, r.computer, link) }, how);
+  return mail.send(env, { to, request: r.id, ...letter(code, r.computer, link, origin(env, req)) }, how);
 }
 
 // Opening the button's page changes nothing, so a mail scanner cannot use it up.
@@ -364,12 +365,23 @@ async function letIn(env, req, s) {
 
 async function me(env, s) {
   const [a, w, c, p] = await env.DB.batch([
-    sql(env, 'SELECT email, at, news_at FROM accounts WHERE id = ?', s.account),
+    sql(env, 'SELECT email, at, news_at, artist FROM accounts WHERE id = ?', s.account),
     sql(env, 'SELECT provider, at FROM ways WHERE account = ?', s.account),
     sql(env, 'SELECT computer, at, seen FROM sessions WHERE account = ? ORDER BY seen DESC', s.account),
     sql(env, 'SELECT at FROM passkeys WHERE account = ?', s.account)
   ]);
-  return json({ pass: await pass(env, s.account, a.results[0]?.email || '', s.computer), email: a.results[0]?.email || '', since: a.results[0]?.at, ways: w.results, computers: c.results, passkeys: p.results, news: !!a.results[0]?.news_at });
+  return json({ pass: await pass(env, s.account, a.results[0]?.email || '', s.computer), email: a.results[0]?.email || '', artist: a.results[0]?.artist || '', since: a.results[0]?.at, ways: w.results, computers: c.results, passkeys: p.results, news: !!a.results[0]?.news_at });
+}
+
+// Anyone may use any name; reserving one makes it theirs alone. Spacing, case and punctuation do not make another name.
+async function reserve(env, req, s) {
+  const b = await input(req), name = str(b.name, 60).replace(/\s+/g, ' ');
+  const key = name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+  if (name && (name.length > 40 || [...key].length < 2)) return json({ error: 'Name needs 2 to 40 characters' }, 400);
+  if (!await allow(env, 'artist:' + s.account, 10, DAY)) return json({ error: 'Too many changes. Try tomorrow' }, 429);
+  try { await sql(env, 'UPDATE accounts SET artist = ?, artist_key = ? WHERE id = ?', name || null, name ? key : null, s.account).run(); }
+  catch (e) { if (/unique/i.test(e.message)) return json({ error: 'Name is taken' }, 409); throw e; }
+  return json({ artist: name });
 }
 
 async function signOutAll(env, id, audit) {
@@ -413,6 +425,7 @@ async function resend(env, req, email, request) {
 
 async function route(req, env) {
   const url = new URL(req.url), path = url.pathname, m = req.method;
+  if (path === '/logo.png' && m === 'GET') return new Response(unb64(LOGO), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
   if (path === '/api/daily-run' && m === 'POST') return countRun(env, req);
   if (path === '/users' || path.startsWith('/users/'))
     return users(env, req, url, { input, remove, signOutAll, resend, origin: origin(env, req) });
@@ -461,7 +474,7 @@ async function route(req, env) {
     const b = await input(req), a = await typed(env, str(b.id, 60), b.code);
     return json(a.ok ? { ok: true } : { error: a.error }, a.status || 200);
   }
-  const auth = /^\/auth\/(google|microsoft|discord|github)(\/back)?$/.exec(path);
+  const auth = /^\/auth\/(google|microsoft|discord)(\/back)?$/.exec(path);
   if (auth && m === 'GET' && ready(env).includes(auth[1])) return auth[2] ? back(env, req, auth[1], url) : away(env, req, auth[1], url.searchParams.get('r') || '');
   const link = /^\/l\/([\w-]{43})$/.exec(path);
   if (link && m === 'GET') return confirm(env, link[1]);
@@ -489,6 +502,7 @@ async function route(req, env) {
       return await saveNews(env, s.account, b.news) ? json({ ok: true }) : json({ error: 'Sign in with an email address first' }, 409);
     }
     if (path === '/api/me' && m === 'GET') return me(env, s);
+    if (path === '/api/artist' && m === 'POST') return reserve(env, req, s);
     if (path === '/api/letin' && m === 'POST') return letIn(env, req, s);
     if (path === '/api/signout' && m === 'POST') { await sql(env, 'DELETE FROM sessions WHERE key = ?', s.key).run(); return json({ ok: true }); }
     if (path === '/api/signout-all' && m === 'POST') return signOutAll(env, s.account);

@@ -1,5 +1,7 @@
 # Rosetta: a plain-language guide
 
+![Rosetta in Fortuan](img/rosetta.webp)
+
 Rosetta holds **two whole sounds in one note**. They are called A and B. One dial, **Melt**, turns one into the other, and on the way they can do things to each other.
 
 ## In a minute

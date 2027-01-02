@@ -122,6 +122,7 @@ std::vector<SettingTab> build() {
     A("theme.fromPicture", "Theme from a picture…", "Its lightness, its greys and its strongest colour become a theme. A picture dropped on the Theme page does the same", "Choose…", "image photo cover art colours"),
     H("Screen"),
     C("screen.kind", "Kind of screen", "auto", {"auto|Found by itself", "lcd|LCD", "qdoled|QD-OLED", "lgoled|LG OLED", "other|Something else"}, "How its red, green and blue dots stand. Every screen keeps its own", "monitor display oled lcd pixel subpixel sharp"),
+    C("screen.fringe", "QD-OLED colour fringe filter", "off", {"off|Off", "soft|Soft", "medium|Medium", "strong|Strong"}, "Advanced. Less green above and purple below edges. Works on QD-OLED only", "advanced samsung odyssey green purple magenta fringing subpixel text edges filter"),
     H("Glass windows"),  // one switch a window: put in below, from glassGroups()
     H("Clips"),
     C("look.clipFill", "Clip colour", "pure", {"pure|Pure light", "head|Strong header", "full|Full colour"}, "How much of its track's colour a clip has", "clips pure light strong header solid fill track"),
@@ -532,6 +533,8 @@ std::vector<SettingTab> build() {
   if (const char* on = std::getenv("FORTUAN_SYSTEM"); on && *on)
     t.back().rows.push_back(A("help.heatTest", "Heat test, 4 minutes…", "Silent. Which chip gets hot, and how loud the fans have to be", "", "fans hot watts benchmark temperature"));
   // task VMN: Ilja's Chord sets page (14 Dec 2026). The sets themselves are drawn under these rows by midiwin (settingsExtra)
+  // drawn by account/page.cpp: who is signed in, or the way in
+  t.push_back({"account", "Account", {}});
   t.push_back({"chords", "Chord sets", {
     C("cmb.padPage", "Hold Note on Push shows", "groups", {"groups|Groups", "grid|Everything at once"},
       "Groups: one pad row of groups, with the open group's sets below", "push pads presets chord match"),
@@ -643,7 +646,7 @@ std::vector<SettingTab> build() {
   t.push_back(std::move(live));
   // The tabs in the order of the list (Ilja, 24 Dec 2026: rearranged so that things are found): how the app looks, the
   // song's two views, sound in and out, files, the machine. The blocks above stay where they are in this file.
-  static const char* const order[] = {"general", "system", "look", "layout", "keys", "arrange", "mixer", "audio", "midi", "chords", "plugins", "live", "project", "export", "performance", "developer"};
+  static const char* const order[] = {"general", "account", "system", "look", "layout", "keys", "arrange", "mixer", "audio", "midi", "chords", "plugins", "live", "project", "export", "performance", "developer"};
   auto place = [](const std::string& id) {
     int n = 0;
     for (const char* o : order) { if (id == o) return n; ++n; }

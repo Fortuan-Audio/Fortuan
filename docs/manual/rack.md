@@ -1,5 +1,7 @@
 # Rack: a plain-language guide
 
+![Rack in Fortuan](img/rack.webp)
+
 Rack splits a track's audio into **parallel chains** inside a single device slot. Each chain runs its own effects in order, has its own **Level**, **Pan**, **Mute**, and **Solo**, and all active chains are summed back together into one **Output** knob. Four built-in **Macro** knobs let you sweep any number of parameters across different chains with one turn — and you can save any finished Rack as a reusable preset.
 
 Rack lives under **Stereo & utility** in the left **Effects** browser, and you can also build or recall one straight from the Command Palette (**`Put the track’s effects in a rack`** or **`Add a saved rack`**). It works in both **421Thalamus** and the **web engine**.

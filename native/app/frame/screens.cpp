@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/ui/dot_filter.h"
 #include "core/ui/screen_profile.h"
 #include "core/ui/view.h"
 #include "frame/notices.h"
@@ -110,6 +111,8 @@ void Screens::changed(const std::string& id) {
   } else if (id == "screen.kind") {
     keep("kind", Json(fPrefs.text("screen.kind")));
     apply();
+  } else if (id == "screen.fringe") {
+    apply();
   }
 }
 
@@ -149,8 +152,10 @@ void Screens::apply() {
   p.resampled = fInfo.resampled;
   p.dots = kind != "auto" ? dotsOf(kind) : fFound.sure == Sure::Yes ? fFound.dots : ScreenDots::Unknown;
   p.verified = p.dots != ScreenDots::Unknown && !p.resampled;
-  if (!(p == ui::screenProfile)) {
+  const float cut = ui::fringeCutOf(fPrefs.text("screen.fringe"));  // the user's own switch; finding a QD-OLED turns nothing on
+  if (!(p == ui::screenProfile) || cut != ui::fringeCut) {
     ui::screenProfile = p;
+    ui::fringeCut = cut;
     fWin.invalidateAll();
   }
   const std::string now = kind + (p.resampled ? "/rescaled" : p.verified ? "/verified" : "/unknown");

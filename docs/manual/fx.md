@@ -1,5 +1,7 @@
 # FX: a plain-language guide
 
+![FX in Fortuan](img/fx.webp)
+
 FX is Fortuan's **curve-driven transitions and sound-effects synthesizer**: **25 built-in sound kinds** across **6 colour-coded families** (**Risers**, **Downers**, **Sweeps**, **Lasers**, **Impacts**, and **Percussion**), plus a **Multi** keyboard mode that puts 12 essential transitions on one octave. Every sound is shaped by two live draggable curves (**pitch/filter** and **amp**), **5 straightforward knobs**, and **67 ready-to-use presets**. It runs identically in both **421Thalamus** and the **web engine**, and lives under **FX & risers** in the **Instruments** browser.
 
 *(For sci-fi alien lasers and talking transmissions, see [Proxima Centauri](proxima-centauri.md); for black-hole booms, chirps, and drones, see [Quasar](quasar.md); for rhythmic noise gates and chops, see [Fractal](fractal.md).)*

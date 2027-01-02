@@ -1,5 +1,7 @@
 # Lattice: a plain-language guide
 
+![Lattice in Fortuan](img/lattice.webp)
+
 Lattice is a **physical mass-spring synthesizer and resonator** built from a live grid of tiny virtual weights connected by springs. Instead of playing samples or static oscillators, it simulates a real vibrating **drum skin**, **metal plate**, **hanging sheet**, or **1D string** sample by sample — complete with physical **collisions** where parts of the surface slam into **snare wires**, a **loose plate**, a **sitar bridge**, or a **rattling chain** whenever they swing past a chosen **Gap**. Because the rattle comes straight out of the moving surface itself, every hit responds naturally to velocity, strike point, and pitch.
 
 Lattice adds **zero latency**, and lives under **Physical** in both the **Instruments** browser (Command Palette: **`Add a Lattice track (the physical instrument)`**) and the **Effects** browser / **`＋ Add effect`** menu (Command Palette: **`Add Lattice to the selected track`**).

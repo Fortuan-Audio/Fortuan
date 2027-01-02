@@ -1,0 +1,9 @@
+// node preview.mjs [port]: runs the real worker code on this computer, without Cloudflare
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { registerHooks } from 'node:module';
+registerHooks({ load: (u, c, n) => u.endsWith('.json') ? { format: 'json', source: fs.readFileSync(new URL(u)), shortCircuit: true } : n(u, c), resolve: (s, c, n) => s.endsWith('.json') ? { url: new URL(s, c.parentURL).href, format: 'json', importAttributes: { type: 'json' }, shortCircuit: true } : n(s, c) });
+const worker = (await import('./src/worker.js')).default, type = { html: 'text/html', css: 'text/css', js: 'text/javascript', webp: 'image/webp', jpg: 'image/jpeg', svg: 'image/svg+xml', woff2: 'font/woff2', txt: 'text/plain', xml: 'text/xml' };
+const kv = new Map(), root = new URL('./public/', import.meta.url).pathname;
+export const env = { STATE: { get: async k => kv.get(k) ?? null, put: async (k, v) => void kv.set(k, v) }, ASSETS: { fetch: async r => { let p = new URL(r.url || r).pathname; if (p == '/shell') p = '/shell.html'; const f = path.join(root, path.normalize(p)); return f.startsWith(root) && fs.existsSync(f) && fs.statSync(f).isFile() ? new Response(fs.readFileSync(f), { headers: { 'content-type': type[f.split('.').pop()] || 'application/octet-stream' } }) : new Response('Not found', { status: 404 }); } } };
+export { worker };
+export const serve = port => new Promise(ok => { const s = http.createServer(async (q, a) => { const r = await worker.fetch(new Request('http://localhost:' + port + q.url), env); a.writeHead(r.status, Object.fromEntries(r.headers)); a.end(Buffer.from(await r.arrayBuffer())); }).listen(port, () => ok(s)); });
+if (process.argv[1] === new URL(import.meta.url).pathname) { const port = Number(process.argv[2] || 8421); await serve(port); console.log('http://localhost:' + port); }

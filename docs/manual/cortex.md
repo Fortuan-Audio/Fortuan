@@ -1,5 +1,7 @@
 # Cortex: a plain-language guide
 
+![Cortex in Fortuan](img/cortex.webp)
+
 Cortex is Fortuan's **neural timbre instrument and effect** (built on DDSP — Differentiable Digital Signal Processing). Instead of asking you to program dozens of oscillator and filter envelopes by hand, Cortex uses a **small trained network** that steers ordinary real-time synth parts — a **64-harmonic additive bank**, **64-band filtered noise**, a **16-wave learned wavetable**, and a **learned waveshaper** — **250 times a second**, responding only to *pitch* and *loudness*. Sing, hum, or play an instrument into your microphone and Cortex reshapes your phrasing into a violin, flute, brass, voice, [Proxima Centauri](proxima-centauri.md), [Psy Bass](psy-bass.md), or a model you trained from your own recordings — or play it polyphonically from **MIDI notes** with a trained **Performer** network that adds natural vibrato, scoops, swells, and legato phrasing. You can blend up to **4 models** on an interactive 2-D **Map**, excite a built-in physical **Body** (`String`, `Bar`, `Bell`, `Glass`, `Plate`), and add each model's learned **Room** convolution reverb.
 
 Cortex runs **only in 421Thalamus** (the desktop app, **View › Play Through 421Thalamus**; the browser web preview stays silent while keeping your panel and settings saved). It lives under **Voice** in the **Instruments** browser (Command Palette: **`Add a Cortex track (the physical instrument)`**) and is also listed under **Pitch & voice** in the **Effects** browser.

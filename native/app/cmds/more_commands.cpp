@@ -204,20 +204,20 @@ int addInstrumentTrack(AppCore& app, const std::string& type, const Value& inst)
   return addInstrumentTrack(app, type, "Add an instrument track", [&](Value& t) { t = fm::objWith(t, fm::key("inst"), inst); });
 }
 
-bool addEffect(AppCore& app, int track, const std::string& type) {
+bool addEffect(AppCore& app, int track, const std::string& type, const Value* set) {
   const dev::DeviceDef* d = dev::Catalog::get().fx(type);
   song::Song* S = songOf(app);
   if (d && d->offered && S && app.arrangement()->masterSelected() && track == app.arrangement()->selTrack) {  // the Master is the one selected
     const Value F = S->value().get("mfx");
     std::vector<Value> xs;
     for (size_t i = 0; i < F.size(); ++i) xs.push_back(F.at(i));
-    xs.push_back(dev::newFx(*d, "fx" + fm::edits::newId()));
+    xs.push_back(set ? *set : dev::newFx(*d, "fx" + fm::edits::newId()));
     if (!S->setTrackDevices(-1, "fx", fm::makeArr(std::move(xs)), false)) return false;
     app.arrangement()->edited(true);
     return true;
   }
   if (!d || !d->offered || !S || track < 0 || track >= (int)S->tracks.size()) return false;
-  Value fx = dev::newFx(*d, "fx" + fm::edits::newId());
+  Value fx = set ? *set : dev::newFx(*d, "fx" + fm::edits::newId());
   bool ok = S->editTrack(track, "Add effect", [&](Value& t) {
     std::vector<Value> xs;
     Value F = t.get("fx");

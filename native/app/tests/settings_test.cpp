@@ -1969,6 +1969,38 @@ void testHowItWorks(const std::string& out) {
       check(r.findAny("Words on transport bar") != nullptr, "What is new: Show me opens the Settings page of the change");
   }
   r.closeAll();
+  {  // as tall as its lines, its foot dragged, the column names in view while the list scrolls (Ilja, 2 Jan 2027)
+    r.fr().cmds.run("help.whatsNew");
+    r.settle(0.4);
+    r.click(r.findAny("All changes \xE2\x80\xBA"));
+    r.settle(0.4);
+    View* w = r.findAny("updates");
+    const float tall = w->winRect().height();
+    check(tall > 590 * r.win().zoom() && tall <= 761 * r.win().zoom(), "What is new: a long list opens taller (" + std::to_string((int)tall) + ")");
+    auto at = [&](PointerEvent::Kind k, float x, float y) { r.app->pointer({k, x * r.win().zoom(), y * r.win().zoom(), 0, 1, 0}); };
+    const SkRect b = w->winRect();
+    at(PointerEvent::Move, b.centerX(), b.bottom() - 5);
+    at(PointerEvent::Down, b.centerX(), b.bottom() - 5);
+    at(PointerEvent::Move, b.centerX(), b.bottom() - 205);
+    at(PointerEvent::Up, b.centerX(), b.bottom() - 205);
+    r.settle(0.4);
+    check(std::abs(w->winRect().height() - (tall - 200)) < 3 && std::abs(w->winRect().top() - b.top()) < 2,
+          "What is new: its bottom edge is dragged, the top stays (" + std::to_string((int)w->winRect().height()) + ")");
+    check(r.fr().prefs.number("updates.windowHeight") > 300, "What is new: the height is kept");
+    ui::ScrollView* list = nullptr;
+    std::function<void(View*)> find = [&](View* v) {
+      if (v->hidden()) return;
+      if (!list && v->describe() == "scroll") list = static_cast<ui::ScrollView*>(v);
+      for (auto& k : v->children()) find(k.get());
+    };
+    find(w);
+    if (list) list->scrollTo(200);
+    r.settle(0.4);
+    check(list && list->offset() > 100, "What is new: the shorter window scrolls its list");
+    r.shot("what-is-new-scrolled");
+    r.closeAll();
+    r.fr().prefs.set("updates.windowHeight", Json(0));
+  }
   r.fr().shutdown();
 }
 

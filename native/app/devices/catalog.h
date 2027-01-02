@@ -178,6 +178,7 @@ class Catalog {
   // others: not offered (the CLAP of a plug-in that is there as VST3), but found by type: a list by format can add them.
   static void setPlugins(std::vector<DeviceDef> list, std::vector<DeviceDef> others = {});
   static size_t plugins(bool inst);
+  int builtIn(bool inst) const;  // how many the Browser offers of our own: what About and the front page count
   static std::vector<const DeviceDef*> installed();  // every plug-in of this computer, the offered ones first
   static uint64_t pluginsVersion();  // grows with every setPlugins
   // the note names in its lists, after "Middle C is called" changed (core/note_name.h)

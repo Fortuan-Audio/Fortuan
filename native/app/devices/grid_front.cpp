@@ -28,9 +28,10 @@ int colorOf(const Value& front) {
   return c.isNum() ? std::clamp((int)c.num(), 0, 5) : 0;
 }
 // the ids of the modules whose signal reaches an Output
-std::set<std::string> heard(const Patch& p) {
+// (an instrument has both kinds: with sound its note steps alone are not enough)
+std::set<std::string> heard(const Patch& p, bool sound = false) {
   std::set<std::string> s;
-  for (auto& m : p.mods) if (m.type == "out" || m.type == "nout") s.insert(m.id);
+  for (auto& m : p.mods) if (m.type == "out" || (!sound && m.type == "nout")) s.insert(m.id);
   for (bool more = true; more;) {
     more = false;
     for (auto& k : p.cables) if (s.count(k.b) && s.insert(k.a).second) more = true;
@@ -42,8 +43,8 @@ bool wired(const Patch& p, const std::string& type) {
   return std::any_of(p.mods.begin(), p.mods.end(), [&](const Mod& m) { return m.type == type && s.count(m.id); });
 }
 // anything but the Output feeds the Output
-bool feeds(const Patch& p) {
-  const std::set<std::string> s = heard(p);
+bool feeds(const Patch& p, bool sound = false) {
+  const std::set<std::string> s = heard(p, sound);
   return std::any_of(p.mods.begin(), p.mods.end(), [&](const Mod& m) { return m.type != "out" && m.type != "nout" && s.count(m.id); });
 }
 }  // namespace
@@ -51,7 +52,7 @@ bool feeds(const Patch& p) {
 std::vector<std::string> deviceProblems(const Value& g, Make make) {
   const Patch p = Patch::read(g);
   std::vector<std::string> out;
-  if (!feeds(p)) out.push_back(make == Make::Notes ? "Nothing reaches Notes Out" : "Nothing reaches Output");
+  if (!feeds(p, make == Make::Instrument)) out.push_back(make == Make::Notes ? "Nothing reaches Notes Out" : "Nothing reaches Output");
   else if (make == Make::Effect && !wired(p, "in")) out.push_back("Track's sound is not used");
   else if (make == Make::Notes && !wired(p, "nin")) out.push_back("Track's notes are not used");
   for (auto& m : p.mods) if (m.type == "samp" && m.raw.get("p").get("buf").str().empty()) { out.push_back("Sample has no sound"); break; }
@@ -113,6 +114,14 @@ std::string deviceText(const Value& song, Make make, const SoundText& soundOut, 
     if (!in.empty()) o.set(fm::key("sounds"), all.build());
   }
   return fm::json::toText(o.build());
+}
+
+std::optional<Make> deviceKind(const std::string& text) {
+  Value j;
+  std::string err;
+  if (text.size() > kDeviceBytes || !fm::json::read(text, j, err) || j.get("fortuan").str() != "device") return {};
+  const std::string_view is = j.get("kind").str();
+  return is == "notes" ? Make::Notes : is == "effect" ? Make::Effect : Make::Instrument;
 }
 
 Value deviceFrom(const std::string& text, Make make, std::string* why, const SoundText& soundIn) {
@@ -324,10 +333,15 @@ void FrontView::fileMenu(SkPoint at) {
     if (window()) openShare(*window(), fHost, w, [this] { refresh(); if (onEdited) onEdited(); });
   }});
   if (fHost.saveFile) items.push_back({"Save Device as File\xE2\x80\xA6", [this] { save(); }});
+  if (deviceMaker().keep) items.push_back({"Keep in My Devices", [this] {
+    const Value g = fHost.patch();
+    deviceMaker().keep(std::string(g.get("front").get("name").str()), deviceText(g, fHost.make, fHost.soundOut));
+  }});
   if (fHost.openFile) items.push_back({"Open Device File\xE2\x80\xA6", [this, w = std::weak_ptr<int>(fAlive)] {
     fHost.openFile([this, w](const std::string& text) {
       if (w.expired()) return;
       std::string why;
+      if (const auto is = deviceKind(text); is && *is != fHost.make && deviceMaker().open) { deviceMaker().open(text); return; }  // another kind goes where it belongs
       const Value g = deviceFrom(text, fHost.make, &why, fHost.soundIn);
       if (g.isObj()) { if (fHost.edit) fHost.edit(g, "g"); refresh(); }
       else if (window()) ui::openDialog(*window(), "Can't open device", why, {"OK"}, [](int) {});

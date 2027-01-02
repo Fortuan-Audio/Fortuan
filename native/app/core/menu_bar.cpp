@@ -683,6 +683,7 @@ const BarLine kBar[] = {
     item("Phone as Controller…", "phone.panel"),
     item("Helper Computer…", "helper.panel"),
     item("OSC Remote Control…", "osc.panel"),
+    item("Device Workshop…", "device.workshop"),
     line(),
     item("Notifications…", "view.notifications"),
     item("Workshop: Commands, Macros and My Toolbar", "view.commandsTab"),

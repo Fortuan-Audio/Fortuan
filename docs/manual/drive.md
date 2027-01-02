@@ -1,5 +1,7 @@
 # Drive: a plain-language guide
 
+![Drive in Fortuan](img/drive.webp)
+
 Drive is a fast, single-band saturation and distortion effect with **ten distinct waveshaping curves**. Use it whenever you want to warm up a thin synth or bass, thicken a kick drum, add crunchy harmonic glue to a drum bus, push an acid line into gritty overdrive, or smash a sound with fuzz or wavefolding — all from one compact panel.
 
 Drive runs on the exact same zero-latency saturation core as [Saturate](saturate.md) in both **421Thalamus** and the **web engine** (processing the full signal in one band instead of splitting into three), sits under **Colour & distortion** in the `＋ Add effect` popup and **Tone & colour** in the left **Effects** browser, and appears in the Mixer's effects rack as **`Drive`**.

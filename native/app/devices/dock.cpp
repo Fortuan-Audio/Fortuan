@@ -70,6 +70,24 @@ class MagnetHold : public FaceButton {
   std::function<void(bool)> fHold;
 };
 
+// Key Magnet's row over the devices. The panel is see-through between its cards, so the row is a card of its own, as wide as its
+// controls: the tracks go on behind the panel and never show through the names and buttons (Ilja, 2 Jan 2027)
+class MagnetRow : public View {
+ public:
+  MagnetRow() { card = 10; }
+  void paint(SkCanvas* c, const Ctx&) override {
+    const float rad = cardCorner(card);
+    SkPaint p;
+    p.setAntiAlias(true);
+    p.setColor(cardBody(pageC(0xff111217)));
+    c->drawRRect(SkRRect::MakeRectXY(bounds(), rad, rad), p);
+    p.setStyle(SkPaint::kStroke_Style);
+    p.setStrokeWidth(1);
+    p.setColor(cardEdge(withAlpha(pageC(SK_ColorWHITE), 0.09f)));
+    c->drawRRect(SkRRect::MakeRectXY(bounds().makeInset(0.5f, 0.5f), rad, rad), p);
+  }
+};
+
 // the row over the panel: only its button (and the Clip | Track switch) lie over the arrangement, the rest lets it through
 class OverBar : public View {
  public:
@@ -476,8 +494,9 @@ DevicesDock::DevicesDock() {
   fMods->askName = [this](const std::string& t, const std::string& a, std::function<void(const std::string&)> f) { if (askName) askName(t, a, std::move(f)); };
   fMods->knobMenu = fHost.modMenu;
 
-  fMagnetRow = add<View>();
-  fMagnetRow->row().alignItems(1).padding(6, 0).gap(4).height(52).shrink(0);
+  fMagnetRow = add<MagnetRow>();
+  fMagnetRow->row().alignItems(1).padding(0, 8).gap(4).height(52).shrink(0).alignSelf(0);
+  YGNodeStyleSetMargin(fMagnetRow->node(), YGEdgeBottom, 3);  // apart from the devices under it
   fMagnetOn = fMagnetRow->add<FaceButton>(FaceButton::Tick, "", "Key Magnet", [this] {
     magnetSet("on", fm::Value::boolean(!trackValue().get("kmag").get("on").boolean()));
   });
@@ -510,7 +529,7 @@ DevicesDock::DevicesDock() {
     if (magnetFeedback) magnetFeedback(trackId(), true);
   });
   auto* report = fMagnetRow->add<View>();
-  report->grow(1).shrink(1).minWidth(0);
+  report->width(200).shrink(1).minWidth(0);  // a fixed width: the card does not change size with every note
   fMagnetPlayer = report->add<Label>("", 1, Label::Mut);
   fMagnetPlayer->oneLine();
   fMagnetNotes = report->add<Label>("", 1);
@@ -577,7 +596,7 @@ DevicesDock::DevicesDock() {
 // everything but the rows of devices keeps free of the window's edges, like the transport bar; those rows run to the edges and
 // begin and end at the same distance (DeviceChain::kSide)
 void DevicesDock::sideRoom() {
-  for (View* v : {(View*)fBar, (View*)fBrowser, (View*)fDrawerBox, (View*)fMods}) YGNodeStyleSetMargin(v->node(), YGEdgeHorizontal, v == fBrowser && fBrowser->parent() != this ? 0 : DeviceChain::kSide);
+  for (View* v : {(View*)fBar, (View*)fBrowser, (View*)fDrawerBox, (View*)fMods, fMagnetRow}) YGNodeStyleSetMargin(v->node(), YGEdgeHorizontal, v == fBrowser && fBrowser->parent() != this ? 0 : DeviceChain::kSide);
 }
 
 static float kPanelR() { return windowCorner(); }  // an open browser's or drawer's corners
@@ -1794,6 +1813,7 @@ void DevicesDock::syncMagnet() {
   if (!on || id != fMagnetTrack) fMagnetNotes->setText("");
   fMagnetTrack = id;
   fMagnetRow->setHidden(!show);
+  fMagnetNotes->parent()->setHidden(!on);  // off: nothing to report, and the card ends after Strength
   fMagnetOn->setOn(on);
   fMagnetBypass->setEnabled(on);
   refreshMagnetLearning();

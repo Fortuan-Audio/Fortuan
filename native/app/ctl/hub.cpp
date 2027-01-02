@@ -291,9 +291,18 @@ std::vector<std::string> Hub::keyboards() const {
   for (auto& d : fDevs) if (d->s && std::string(d->s->profile()) == "generic") r.push_back(d->box);
   return r;
 }
-std::vector<int> Hub::keyboardPlays(const std::string& box) { return fKeys.of(box, keyboards(), fModel.tracks(), fModel.selectedTrack(), eachItsOwn()); }
+std::vector<int> Hub::keyboardPlays(const std::string& box) {
+  if (cablePins) if (const auto pins = cablePins(box)) {  // a Play cable says where this keyboard goes
+    std::vector<int> r;
+    const auto ts = fModel.tracks();
+    for (int i = 0; i < (int)ts.size(); ++i)
+      if (ts[(size_t)i].inst && std::find(pins->begin(), pins->end(), ts[(size_t)i].id) != pins->end()) r.push_back(i);
+    return r;
+  }
+  return fKeys.of(box, keyboards(), fModel.tracks(), fModel.selectedTrack(), eachItsOwn());
+}
 std::optional<std::vector<std::string>> Hub::pushTargets(const Surface& push) const {
-  if (pushPins) for (const auto& d : fDevs) if (d->s.get() == &push) return pushPins(d->box);
+  if (cablePins) for (const auto& d : fDevs) if (d->s.get() == &push) return cablePins(d->box);
   return std::nullopt;
 }
 std::string Hub::pushHarmonySource(const Surface& push) const {

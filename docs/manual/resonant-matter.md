@@ -1,5 +1,7 @@
 # Resonant Matter: a plain-language guide
 
+![Resonant Matter in Fortuan](img/resonant-matter.webp)
+
 Resonant Matter is a **physical modal synthesizer and resonator** built from the real vibrating frequencies (**modes**) of struck, plucked, or bowed objects — wood bars, bronze plates, church bells, singing glass bowls, drum skins, open tubes, or your own custom overtone ratios. Unlike a sample player, every strike position, listening position, velocity, material, and **Bloom** swell is calculated live from up to **64 ringing resonators per voice**. It has **zero latency**, runs in **421Thalamus** (the Fortuan desktop app's native engine), and lives under **Physical** in both the **Instruments** browser (short mixer name: **`ResMattr`**; Command Palette: **`Add a Resonant Matter track (the physical instrument)`**) and the **Effects** browser / **`＋ Add effect`** menu (short mixer name: **`ResMatr`**; Command Palette: **`Add Resonant Matter to the selected track`**).
 
 *(For a lighter 7-body struck modal instrument, see [Percussion](percussion.md); for a dual modal-plus-waveguide modelling synth, see [Monolith](monolith.md); for mass-spring drum skins, metal sheets, and rattling snare wires/chains, see [Lattice](lattice.md); for waveguide strings, sympathetic sitars, and reed/flute tubes, see [Filament](filament.md); for dispersive laser chirps and all-pass smears, see [Prism](prism.md); for simple delay-line tuned comb and chord resonances, see [Comb and Resonator](comb.md).)*

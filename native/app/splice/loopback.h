@@ -16,8 +16,10 @@ class Loopback {
   Loopback(const Loopback&) = delete;
   Loopback& operator=(const Loopback&) = delete;
   int port() const { return fPort; }  // 0 = no port could be opened
-  // waits for GET /callback?...; returns what stands behind the "?", "" = given up (stop, or the time is over)
-  std::string wait(double seconds, const std::function<bool()>& stop);
+  // waits for GET <path>?...; returns what stands behind the "?", "" = given up (stop, or the time is over). `say`: the
+  // sentence the browser's page shows for that query (it may take its time: the page waits); without it, Splice's words
+  std::string wait(double seconds, const std::function<bool()>& stop, const std::string& path = "/callback",
+                   const std::function<std::string(const std::string& query)>& say = {});
 
  private:
   long long fSock = -1;

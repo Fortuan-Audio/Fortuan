@@ -612,6 +612,12 @@ void Catalog::setPlugins(std::vector<DeviceDef> list, std::vector<DeviceDef> oth
     P.others.push_back(P.all.back().get());
   }
 }
+int Catalog::builtIn(bool inst) const {
+  int n = 0;
+  for (auto& d : inst ? fInst : fFx)
+    if (d.offered && d.type != "vst3" && (inst || (d.type != "spec" && d.type != "loud"))) ++n;  // as groups() lists them
+  return n;
+}
 size_t Catalog::plugins(bool inst) {
   return (size_t)std::count_if(plugs().now.begin(), plugs().now.end(), [inst](const DeviceDef* d) { return d->inst == inst; });
 }

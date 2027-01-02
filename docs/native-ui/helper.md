@@ -24,6 +24,13 @@ cable or Wi-Fi it is **not measured yet**.
 - Helper lost while playing: the plug-in is silent and grey, as after a crash; nobody is counted as crashed. Set it to Here to play it here.
 - A plug-in that crashes over there counts as a crash, as here.
 
+## One computer at a time
+Native Instruments lets its plug-ins be installed on two or three computers but "It is not allowed to use your installations
+simultaneously" ([their page](https://support.native-instruments.com/support/solutions/articles/69000879152-on-how-many-computers-can-i-activate-my-native-instruments-product-),
+read 2 Jan 2027). So all of them in a song run on the helper, or all here (`app/rest/one_place.h`): moving one moves the others,
+new ones follow, and if one cannot run over there they all run here. Other makers' licences are not checked by Fortuan. What the
+helper computer plays on its own, outside this, is yours to keep to one place.
+
 ## Not built yet
 Both computers need the plug-in installed (same id), the same Fortuan version, and each its own licence. One plug-in at a time, not a whole
 track: each in a chain makes its own trip. The plug-in's window opens on the helper's screen (Mac and Windows), not on this one. The

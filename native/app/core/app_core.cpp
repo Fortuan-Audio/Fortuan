@@ -991,9 +991,8 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     }
     const double sr = fFrame->prefs.text("audio.sampleRate") == "auto" ? 0 : std::atof(fFrame->prefs.text("audio.sampleRate").c_str());
     if (sr > 0) { char k[24]; std::snprintf(k, sizeof k, " · %g kHz", sr / 1000); a.engine += k; }
-    a.instruments = (int)dev::Catalog::get().instruments().size();
-    a.effects = 0;
-    for (const auto& d : dev::Catalog::get().effects()) a.effects += d.offered ? 1 : 0;
+    a.instruments = dev::Catalog::get().builtIn(true);
+    a.effects = dev::Catalog::get().builtIn(false);
     if (!fPlug->list().empty()) a.plugins = (int)fPlug->list().plugins.size();
   };
   fPlug->setAraClips(fFrame->prefs.flag("audio.araClips"));
@@ -1022,7 +1021,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fCtl = std::make_unique<ctl::Controllers>(*fFrame, fUi, *fCtlModel, startup ? rest::dawMidi(ctl::makePlatformMidi(), *this) : nullptr,
                                              [this] { fHost.wakeFromThread(); });
   auto* cableRail = fArr->trackCables();
-  fCtl->hub().pushPins = [this](const std::string& box) { return ui::TrackCableRail::playTargets(*fArr, box); };
+  fCtl->hub().cablePins = [this](const std::string& box) { return ui::TrackCableRail::playTargets(*fArr, box); };
   cableRail->keyboards = [this] {
     std::vector<ui::CableKeyboard> inputs;
     auto& hub = fCtl->hub();
@@ -1108,6 +1107,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   browserSounds();
   browserFiles();
   browserSplice();
+  wireAccount();
   browserStash();
   fArr->onOpenFile = [this] { fFrame->cmds.run("file.open"); };
   fFiles2 = std::make_unique<files::FileServices>(host, fUi, *fFrame, fArr);
@@ -2037,6 +2037,7 @@ AppCore::~AppCore() {
   dropTogether();
   dropCloud();
   dropBrowserSplice();
+  dropAccount();
   dropBrowserFiles();
   fDevices->browser()->dropSamplesView();
   dev::setPicSample({});
@@ -2458,6 +2459,7 @@ void AppCore::engineReady() {
   if (fSamples) fSamples->sound.pump();  // the words of a search were read
   placesPump();  // a folder is read, a song's tracks are known
   splicePump();  // Splice answered
+  accountPump();  // the sign-in server answered
   if (fRoom) fRoom->pump();  // a phone as microphone
   cloudPump();   // a song was sent, or one came
   togetherPump();  // what the others sent, or a drag that was refused
@@ -2814,6 +2816,7 @@ void AppCore::filesDropped(const std::vector<std::string>& paths, float x, float
   if (fDevices && !paths.empty() && (sound(paths[0]) || dev::canvasPhotoFile(paths[0])) && fDevices->canvasDrop(SkPoint::Make(x / fUi.zoom(), y / fUi.zoom()), paths[0])) return;
   if (fDevices && !paths.empty() && sound(paths[0]) && fDevices->castDrop(SkPoint::Make(x / fUi.zoom(), y / fUi.zoom()), paths[0])) return;  // Ballistic's picture: a cast
   if (paths.size() == 1 && std::filesystem::path(paths[0]).extension() == ".scl") { rest::openTuning(*this, paths[0]); return; }  // a Scala scale
+  if (paths.size() == 1 && std::filesystem::u8path(paths[0]).extension() == ".421d") { rest::openDeviceFile(*this, paths[0]); return; }  // an own device
   if (!paths.empty() && loops::isSampled(paths[0]) && fArr && fArr->song()) {  // SoundFont, SFZ: a Sampler on a new track
     midiwin::Hub::DropSpot d;
     if (midiwin::hub().dropAt) d = midiwin::hub().dropAt(SkPoint::Make(x / fUi.zoom(), y / fUi.zoom()));

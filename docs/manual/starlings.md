@@ -1,5 +1,7 @@
 # Starlings: a plain-language guide
 
+![Starlings in Fortuan](img/starlings.webp)
+
 Starlings is a **flock of up to 64 tones**. Each bird is a whole voice: how high it flies is its pitch, left and right is its place in the
 stereo picture, how far away it is makes it quieter, darker and more in the room. Hold a chord and the cloud of tones glides onto it, bird
 by bird, and settles there like a string section. The next chord turns the flock in the air.

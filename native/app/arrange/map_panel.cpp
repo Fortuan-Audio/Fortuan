@@ -775,6 +775,9 @@ void ArrMapPanel::waveMenu(SkPoint at) {
   std::vector<MenuItem> v;
   v.push_back(pick("Look", w->style, MapWave::kStyles, MapWave::styleName, [this](int i) { fWaveV->style = (MapWave::Style)i; sync(true); }));
   withSubs(v.back(), MapWave::styleSub);
+  v.push_back(pick("Whole Song", w->whole, MapWave::kWholes, MapWave::wholeName, [this](int i) { fWaveV->whole = (MapWave::Whole)i; sync(true); }));
+  if (w->whole != MapWave::Ahead)
+    v.push_back(pick("Played Part", w->played, MapWave::kPlayed, MapWave::playedName, [this](int i) { fWaveV->played = (MapWave::Played)i; sync(true); }));
   static const char* places[4] = {"Near the end: most of it is what just played", "In middle", "Near beginning", "Hidden"};
   v.push_back(pick("Playhead", w->place, 4, [](int i) { return places[i]; }, [this](int i) { fWaveV->place = (MapWave::Place)i; sync(true); }));
   v.push_back({"-"});
@@ -847,7 +850,7 @@ std::string ArrMapPanel::state() const {
     << bits({a.clipsOn, a.soundOn, a.autoOn, a.partsOn, a.nextOn, a.loopOn, a.loudOn, a.selOn, a.minutesOn, a.recentOn}) << " wave:" << (int)w.style << ',' << (int)w.place << ','
     << bits({w.barLines, w.beatLines, w.clipMarks, w.follow});
   std::snprintf(z, sizeof z, " zoom:%.4f", w.zoom);
-  o << z << " spec:" << (int)f.style << ',' << bits({f.grid, f.hold, f.keys, trackSpec}) << " stereo:" << (int)fStereo->style << ',' << bits({fStereo->grid, fStereo->agree}) << " levels:" << (int)fLevels->style
+  o << z << " whole:" << (int)w.whole << ',' << (int)w.played << " spec:" << (int)f.style << ',' << bits({f.grid, f.hold, f.keys, trackSpec}) << " stereo:" << (int)fStereo->style << ',' << bits({fStereo->grid, fStereo->agree}) << " levels:" << (int)fLevels->style
     << " ref:" << (refLine ? 1 : 0);
   return o.str();
 }
@@ -875,6 +878,8 @@ void ArrMapPanel::applyState(const std::string& s) {
   // the order that was the normal one until 26 Dec 2026, kept before a Map could stand beside the tracks: the new normal one
   const bool before = s.find(" tall:") == std::string::npos;
   std::istringstream in(s.substr(2));
+  // kept before 2 Jan 2027: the double heat wave was the standard then, so it becomes the new standard, the heat line
+  const bool old = s.find(" whole:") == std::string::npos;
   for (std::string t; in >> t;) {
     const size_t c = t.find(':');
     if (c == std::string::npos) continue;
@@ -899,8 +904,12 @@ void ArrMapPanel::applyState(const std::string& s) {
       if (!a.clipsOn && !a.soundOn) a.clipsOn = true;
     } else if (k == "wave") {
       w.style = (MapWave::Style)whole(0, MapWave::kStyles);
+      if (old && w.style == MapWave::Double) w.style = MapWave::Line;
       w.place = (MapWave::Place)whole(1, 4);
       bits(num(2), {&w.barLines, &w.beatLines, &w.clipMarks, &w.follow});
+    } else if (k == "whole") {
+      w.whole = (MapWave::Whole)whole(0, MapWave::kWholes);
+      w.played = (MapWave::Played)whole(1, MapWave::kPlayed);
     } else if (k == "zoom") zoomed(std::atof(v.c_str()));
     else if (k == "spec") { f.style = (MapSpectrum::Style)whole(0, MapSpectrum::kStyles); bits(num(1), {&f.grid, &f.hold, &f.keys, &trackSpec}); }
     else if (k == "stereo") { fStereo->style = (MapStereo::Style)whole(0, MapStereo::kStyles); bits(num(1), {&fStereo->grid, &fStereo->agree}); }

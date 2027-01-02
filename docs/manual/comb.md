@@ -1,5 +1,7 @@
 # Comb and Resonator: a plain-language guide
 
+![Comb and Resonator in Fortuan](img/comb.webp)
+
 Comb and Resonator runs up to **four tuned stereo delay lines** per channel so any incoming sound — drums, noise, vocals, percussion, or synth hits — rings out like a plucked string, metal pipe, hollow tube, or full four-note chord, or gets carved with deep flanger-like notches. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and lives under **EQ & filter** in both the track **`＋ Add effect`** popup and the left **Effects** browser.
 
 *(Want a comb inside a synth-style LFO/envelope filter? Use [Auto Filter](auto-filter.md) or [Filter](filter.md). Want up to 16 orbiting multi-tap delay lines with metallic comb presets? Use [Vector Delay](vector-delay.md). Want to remove unwanted ringing peaks instead of creating them? Use [Resonance Suppressor](resonance-suppressor.md).)*

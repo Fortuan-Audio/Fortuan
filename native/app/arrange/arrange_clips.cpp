@@ -29,7 +29,6 @@ void ArrangeScreen::layoutMode() {
   fClipsV->setHidden(!grid);
   fLive->setHidden(fMode != Mode::Live);
   fLiveSpacer->setHidden(fMode != Mode::Live);
-  modesScroll();
   fModeTools->invalidate();
   for (int i = 0; i < 3; ++i) fModeBtn[i]->setOn((int)fMode == i);
   lowLatencyShows();

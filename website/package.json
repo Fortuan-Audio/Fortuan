@@ -1,0 +1,5 @@
+{
+  "name": "fortuan-website", "private": true, "type": "module",
+  "scripts": { "test": "node --test", "downloads": "node refresh.mjs", "preview": "node preview.mjs", "dev": "wrangler dev", "deploy": "node --test && wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

@@ -72,6 +72,7 @@ if grep -q 'fortuan.check=update' /proc/cmdline; then
     1) from same; $U look > /dev/null; say same "$?"
        from good; $U look | while IFS= read -r l; do out "LOG look: $l"; done
        from huge; get; say huge "$?"
+       from stale; get; say stale "$?"
        from wrong; get; say wrong "$?"; say wrong-lines "$(lines)"
        $U back > /dev/null; say back-none "$?"
        from good; next 2; said; get & g=$!     # the power goes while the new system file is being written

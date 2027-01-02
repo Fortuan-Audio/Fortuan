@@ -1,0 +1,76 @@
+{
+ "site": {},
+ "downloads": {
+  "at": "2027-01-02T09:17:07.431Z",
+  "win": {
+   "exe": "1.871",
+   "store": "1.871"
+  },
+  "mac": {
+   "pkg": "1.873"
+  },
+  "linux": {
+   "deb": "1.873",
+   "rpm": "1.873",
+   "appimage": "1.873",
+   "snap": "1.873"
+  },
+  "newsver": "1.873",
+  "news": [
+   [
+    "Gaia, the Earth",
+    "Instrument and effect on a turning globe, and a dial that retunes the song from 440 to a tone of the Earth."
+   ],
+   [
+    "Ceremony in Gaia",
+    "A cathedral, temple, cave or desert around your sound, with drones, bells, counted rounds, a drum and voices."
+   ],
+   [
+    "Real planets in Gaia",
+    "The globe can be the Moon, the Sun, any planet, Pluto or ʻOumuamua, each with its tone."
+   ],
+   [
+    "Build your own effect",
+    "Add Grid FX, patch it, drag dials to its front."
+   ],
+   [
+    "Your own front for Grid",
+    "Name, colour and up to 8 dials, checked and saved as a file."
+   ],
+   [
+    "Fortuan inside other DAWs",
+    "Add the Fortuan Bridge plug-in there: sound and MIDI both ways, on its beat."
+   ],
+   [
+    "Assistant animals, one per job",
+    "Mix, master, arrange, write and sound. It picks who answers, or press one to hold it."
+   ],
+   [
+    "Other programs see Fortuan",
+    "Pick the MIDI port Fortuan in another DAW, with nothing to set up."
+   ],
+   [
+    "Machine Control",
+    "Play, Stop and Locate go to and from Pro Tools or a recorder, under MIDI clock and time code."
+   ],
+   [
+    "Build your own note effect",
+    "Grid Notes has chance, repeats, chords, steps and more to patch."
+   ],
+   [
+    "Steps or Cables",
+    "See your own device as a row of steps, or with every cable."
+   ],
+   [
+    "Formula in Grid",
+    "Shape sound or modulation with a line of maths, like tanh(x*a)."
+   ]
+  ],
+  "fresh": {
+   "github": false,
+   "store": true,
+   "snap": true,
+   "notes": true
+  }
+ }
+}

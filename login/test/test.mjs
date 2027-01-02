@@ -37,7 +37,7 @@ const FETCH = async (url, init) => {
 };
 const HOOK = 'whsec_' + Buffer.from('resend-secret').toString('base64');
 const ENV = { DB, FETCH, SES_KEY_ID: 'AKID', SES_SECRET: 's', HOOK_KEY: 'hk', RESEND_HOOK: HOOK, AHASEND_HOOK: 'aha-whsec-s', AHASEND_KEY: 'k', AHASEND_ACCOUNT: 'acc', ORIGIN: 'https://id.test', MAIL_FROM: 'Fortuan <signin@id.test>', OWNER_KEY: 'o', RESEND_KEY: 'k', MAILJET_KEY: 'k', MAILJET_SECRET: 's', SMTP2GO_KEY: 'k', BREVO_KEY: 'k',
-  ...Object.fromEntries(['GOOGLE', 'MICROSOFT', 'DISCORD', 'GITHUB'].flatMap(p => [[p + '_ID', 'cid'], [p + '_SECRET', 's']])) };
+  ...Object.fromEntries(['GOOGLE', 'MICROSOFT', 'DISCORD'].flatMap(p => [[p + '_ID', 'cid'], [p + '_SECRET', 's']])) };
 beforeEach(async () => { mails = []; down = {}; for (const t of ['accounts', 'ways', 'passkeys', 'sessions', 'requests', 'tickets', 'hits', 'mail', 'sends', 'signin_mail', 'signins', 'owner_proofs', 'owner_sessions', 'owner_actions', 'daily_runs']) await q('DELETE FROM ' + t).run(); });
 
 const call = (method, path, body, headers = {}) => worker.fetch(new Request('https://id.test' + path, { method, body: body && JSON.stringify(body), headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers } }), ENV);
@@ -59,7 +59,7 @@ test('the code signs in once, with nothing to press in the mail', async () => {
   const r = await start(); await ask(r, 'A@B.co');
   const m = mails.at(-1), code = codeIn(m);
   // No port given: no button to press, only the code.
-  assert(!m.body.includes('https://'));
+  assert(!m.body.includes('/o/') && !m.body.includes('<a '));  // only the logo is fetched
   assert.equal((await wait(r)).state, 'waiting');
   assert.equal((await enter(r, `${code.slice(0, 3)} ${code.slice(3)}`)).status, 200);
   assert.equal((await enter(r)).status, 410);
@@ -131,11 +131,11 @@ test('a service\'s verified address joins the same account; unverified and Micro
   jwtFor('m1', { iss: 'https://login.microsoftonline.com/x/v2.0', email: 'victim@b.co', email_verified: true });
   r = await start(); await oauth('microsoft', r); assert.equal((await wait(r)).email, ''); assert.equal(await accounts(), 2);
   people = { user: { id: 7, verified: false, email: 'victim@b.co' }, emails: [{ email: 'victim@b.co', primary: true, verified: false }] };
-  for (const p of ['discord', 'github']) { r = await start(); await oauth(p, r); assert.equal((await wait(r)).email, ''); }
-  assert.equal(await accounts(), 4);
+  r = await start(); await oauth('discord', r); assert.equal((await wait(r)).email, '');
+  assert.equal(await accounts(), 3);
   // From a signed-in computer a way can be added, but not one that belongs to somebody else.
   people = { user: { id: 8 } };
-  r = await start(mine.key); await oauth('discord', r); assert.equal((await wait(r)).state, 'added'); assert.equal(await accounts(), 4);
+  r = await start(mine.key); await oauth('discord', r); assert.equal((await wait(r)).state, 'added'); assert.equal(await accounts(), 3);
   r = await start(mine.key); assert.equal((await oauth('microsoft', r)).status, 409);
 });
 test('a service sign-in cannot be finished in another browser', async () => {
@@ -196,6 +196,25 @@ test('sign out here, everywhere, and delete the account', async () => {
   const c = await signIn(); await call('POST', '/api/signout-all', null, bearer(c.key)); assert.equal(await me(b.key), 401);
   const d = await signIn(); await call('DELETE', '/api/account', null, bearer(d.key));
   for (const t of ['accounts', 'ways', 'sessions']) assert.equal((await q('SELECT COUNT(*) AS n FROM ' + t).first()).n, 0);
+});
+test('a reserved artist name is one account\'s alone', async () => {
+  const a = await signIn('a@b.co'), b = await signIn('c@d.co');
+  const claim = (k, name) => call('POST', '/api/artist', { name }, bearer(k.key));
+  assert.equal((await claim(a, '  Night   Owl ')).status, 200);
+  assert.equal((await (await call('GET', '/api/me', null, bearer(a.key))).json()).artist, 'Night Owl');
+  assert.equal((await claim(b, 'night-owl')).status, 409);
+  assert.equal((await claim(b, '!')).status, 400);
+  assert.equal((await claim(a, '')).status, 200);
+  assert.equal((await claim(b, 'night-owl')).status, 200);
+  await call('DELETE', '/api/account', null, bearer(b.key));
+  assert.equal((await claim(a, 'Night Owl')).status, 200);
+});
+test('the mail shows the logo this server serves', async () => {
+  const r = await start(); await ask(r, 'a@b.co');
+  assert(mails.at(-1).body.includes('https://id.test/logo.png'));
+  const p = await call('GET', '/logo.png');
+  assert.equal(p.headers.get('content-type'), 'image/png');
+  assert.equal(new Uint8Array(await p.arrayBuffer())[1], 'P'.charCodeAt(0));
 });
 test('a mail problem or a broken server never signs anyone out', async () => {
   const a = await signIn();
@@ -313,7 +332,7 @@ test('the button leads to the app on the same computer and signs it in, once', a
   const r = await startAt(51234); await ask(r, 'a@b.co');
   const t = button(), body = mails.at(-1).body;
   const html = JSON.parse(body).Content.Simple.Body.Html.Data;
-  assert(html.indexOf('Sign in to Fortuan</a>') < html.indexOf('Button not working? Type this code in Fortuan'));
+  assert(html.indexOf('Sign in to Fortuan</a>') < html.indexOf('Button not working?<br>Type this code in Fortuan'));
   // A scanner may open it as often as it likes.
   for (let i = 0; i < 3; i++) assert.equal((await call('GET', '/o/' + t)).headers.get('location'), 'http://127.0.0.1:51234/signin?t=' + t);
   assert.equal((await wait(r)).state, 'waiting');

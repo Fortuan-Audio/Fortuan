@@ -36,3 +36,10 @@ Run over the whole collection (143,283 readouts), 92 % get a kind, 8 % stay unkn
 Simulated (S-CIELAB, geometry assumed): on QD-OLED, separate places for red, green and blue halve the colour fringe of white text and
 take three quarters off white rings. On LG's OLED white text gets worse, on an LCD there is nothing to gain. So only QD-OLED will get
 it, after its real dot places are read from a close-up photo. Until then everything is drawn plainly on every screen.
+
+## The fringe filter (Ilja, 2 Jan 2027)
+Settings > Look > Screen > QD-OLED colour fringe filter: Off (always the start), Soft, Medium, Strong. Finding a QD-OLED never
+switches it on. It works on the finished picture (`Window::present`, `core/ui/dot_filter.h`): green is dimmed where the pixel
+above is darker, red and blue where the pixel below is darker. Flat areas are untouched and nothing gets brighter. It does
+nothing on other screens, on a rescaled picture or in HDR. It costs one small shader pass a presented frame while on; not yet
+timed on a Mac or seen on a real QD-OLED.

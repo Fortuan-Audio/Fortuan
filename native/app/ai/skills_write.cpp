@@ -21,6 +21,7 @@
 #include "pianoroll/note_ops.h"
 #include "scene.h"
 #include "song/song.h"
+#include "song/song_key.h"
 
 namespace fn::ai {
 namespace {
@@ -424,12 +425,16 @@ std::vector<GNote> tuned(const Edit& e) {  // every note of the song that has a 
 std::string writeChords(Studio& st, Memory& mem, ChordAsk q) {
   song::Song* s = st.song();
   if (!s) return "Open a song first.";
-  if (q.root < 0)  // no key asked for: the song's own, once it has enough notes to tell
-    if (const auto all = tuned(Edit(s->value())); all.size() >= 8) {
+  if (q.root < 0) {  // no key asked for: the song's chosen one, else what its notes tell
+    if (const song::ChosenKey c = song::chosenKey(s->value()); c.root >= 0) {
+      q.root = c.root;
+      if (q.minor < 0) q.minor = c.minor;
+    } else if (const auto all = tuned(Edit(s->value())); all.size() >= 8) {
       const MusicKey own = matchKey(all);
       q.root = own.root;
       if (q.minor < 0) q.minor = own.minor;
     }
+  }
   int k = q.set.empty() ? -1 : findSet(q.set);
   if (k < 0) {  // no set named: one in scale order in the mode asked for, so "1 5 6 4" are the degrees
     const bool minor = q.minor == 1;
@@ -530,6 +535,7 @@ std::string writeMelody(Studio& st, Memory& mem, MelAsk q) {
   if (!under)
     for (auto& t : e.tracks) if (!isKit(t) && !isDrumRole(roleOf(t)) && roleOf(t) != "fx") for (auto& c : listOf(t.get("clips"))) if (textOf(c.get("id")) != T.at.clip) for (auto& n : notesOf(c)) heard.push_back({n.s, n.l, n.p, n.v});
   if (heard.size() >= 8) o.key = matchKey(heard);
+  if (const song::ChosenKey c = song::chosenKey(st.song()->value()); c.root >= 0) o.key.root = c.root, o.key.minor = c.minor;
   if (q.root >= 0) { o.key.root = q.root; if (q.minor >= 0) o.key.minor = q.minor == 1; }
   for (int k = 0; under && k < o.bars; ++k) {
     Chord c{o.key.root, o.key.minor ? "min" : "maj"};
@@ -677,6 +683,12 @@ std::string rule(Studio& st, Memory& mem, const std::string& text) {
   if (rx(s, "\\b(what|which)\\s+key\\b") && !rx(s, "chords?\\b")) {
     const std::vector<GNote> all = tuned(Edit(st.song()->value()));
     const size_t n = st.song()->chords().size();
+    if (const song::ChosenKey c = song::chosenKey(st.song()->value()); c.root >= 0) {
+      MusicKey k{c.root, c.minor};
+      std::string name = k.name();
+      name = name.substr(0, name.find(' ')) + " " + c.scale;
+      return "Song key is " + name + "." + (n ? " The chord lane has " + std::to_string(n) + (n == 1 ? " chord." : " chords.") : "");
+    }
     if (all.size() < 8) return "There are too few notes to tell a key yet.";
     return "Notes of song fit " + matchKey(all).name() + " best." + (n ? " The chord lane has " + std::to_string(n) + (n == 1 ? " chord." : " chords.") : "");
   }

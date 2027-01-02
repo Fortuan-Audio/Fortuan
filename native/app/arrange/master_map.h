@@ -43,6 +43,8 @@ class MasterMap {
   int cells() const { return (int)fShow.size(); }
   float lufs(int cell) const { return cell >= 0 && cell < (int)fLu.size() ? fLu[cell] : -120; }  // before the master's gain
   const Cell& cell(int i) const { return fShow[i]; }
+  float planned(int i) const { return i >= 0 && i < (int)fEst.size() ? fEst[i].mx : 0.f; }  // from the clips alone: playing never changes it
+  unsigned made() const { return fMade; }  // another number: the clips' picture is another one
   State state(int i) const { return (State)fSt[i]; }
   int count(State s) const;
 
@@ -59,6 +61,8 @@ class MasterMap {
   std::vector<float> fAmp, fAmpGot, fLu;  // the estimate's level now, and when the cell was measured
   std::vector<uint8_t> fSt;
   uint64_t fSig = 0;
+  unsigned fMade = 0;
+  bool fBuilt = false;
   double fBpm = 0;
   int fLast = -1;                        // the cell heard last
 };

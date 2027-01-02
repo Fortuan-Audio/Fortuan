@@ -14,6 +14,7 @@
 
 #include "core/app_core.h"
 #include "core/screen_find.h"
+#include "core/ui/dot_filter.h"
 #include "core/ui/sharp.h"
 #include "frame/frame.h"
 #include "include/core/SkCanvas.h"
@@ -268,6 +269,55 @@ void inTheApp(const std::string& out) {
   }
 }
 
+// Ilja, 2 Jan 2027: a filter for the QD-OLED's green and purple edges that never switches itself on
+void fringes(const std::string& out) {
+  fs::remove_all(out + "/fringe");
+  Rig r(out + "/fringe", desk());
+  auto& P = r.app->frame().prefs;
+  check(P.text("screen.fringe") == "off" && ui::fringeNow() == 0, "a QD-OLED is found, and the fringe filter stays off");
+  const int W = 1200, H = 800;
+  auto picture = [&](const std::string& name) {
+    auto s = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(W, H, SkColorSpace::MakeSRGB()));
+    r.app->draw(s->getCanvas(), W, H, 1, 5.0, true);
+    SkPixmap pm;
+    s->peekPixels(&pm);
+    SkFILEWStream f((out + "/fringe-" + name + ".png").c_str());
+    SkPngEncoder::Encode(&f, pm, {});
+    std::vector<SkColor> v;
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) v.push_back(pm.getColor(x, y));
+    return v;
+  };
+  const auto plain = picture("off");
+  auto differs = [&](const std::vector<SkColor>& v, size_t& down, size_t& up, size_t& flat) {
+    down = up = flat = 0;
+    for (int y = 1; y + 1 < H; ++y)
+      for (int x = 0; x < W; ++x) {
+        const size_t i = (size_t)y * W + (size_t)x;
+        int most = 0, least = 0;
+        for (int k = 0; k < 24; k += 8) {
+          const int d = int((v[i] >> k) & 255) - int((plain[i] >> k) & 255);
+          most = std::max(most, d);
+          least = std::min(least, d);
+        }
+        down += least < -2;
+        up += most > 2;
+        flat += plain[i] == plain[i - (size_t)W] && plain[i] == plain[i + (size_t)W] && (most > 1 || least < -1);
+      }
+  };
+  size_t down, up, flat;
+  P.set("screen.fringe", frame::Json("strong"));
+  differs(picture("strong"), down, up, flat);
+  check(down > 200 && up == 0 && flat == 0, "switched on: edges lose a colour, nothing gets brighter, flat areas stay (" + std::to_string(down) + " " + std::to_string(up) + " " + std::to_string(flat) + ")");
+  P.set("screen.fringe", frame::Json("off"));
+  differs(picture("off-again"), down, up, flat);
+  check(down == 0 && up == 0, "off again: the picture is as before (" + std::to_string(down) + " " + std::to_string(up) + ")");
+  P.set("screen.fringe", frame::Json("medium"));
+  r.go(book());
+  check(ui::fringeNow() == 0, "on the MacBook's LCD it does nothing");
+  r.go(desk());
+  check(ui::fringeNow() > 0, "and works again back on the QD-OLED");
+}
+
 void all(const std::string& file) {  // not in CI: the whole collection
   std::ifstream f(file, std::ios::binary);
   std::map<std::string, int> n;
@@ -293,6 +343,7 @@ int main(int argc, char** argv) {
   lines();
   inTheApp(out);
   neverTiny(out);
+  fringes(out);
   labRecord(out);
   std::printf("%d failed\n", gFails);
   return gFails ? 1 : 0;

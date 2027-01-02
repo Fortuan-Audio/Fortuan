@@ -137,6 +137,7 @@ class SampleBrowser : public ui::View {
   ui::View* fSoundBox = nullptr;       // at the right end of the foot; hidden when there is nothing to say
   ui::Button* fSoundBtn = nullptr;
   std::vector<SampleRow*> fRows;
+  void markTwins();  // rows with one name say which folder each is in (library.h twins)
   void otherViews();
   void showViews();
   void showPath();

@@ -1,5 +1,7 @@
 # Simple Limiter: a plain-language guide
 
+![Simple Limiter in Fortuan](img/simple-limiter.webp)
+
 The Simple Limiter is a light limiter for tracks. It makes a track louder or catches stray peaks and never goes above the ceiling. Use it on drums, bass, voices and pads. For the Master, use the [Limiter](limiter.md).
 
 The Limiter of older songs is a device of its own, the [Classic Limiter](classic-limiter.md).

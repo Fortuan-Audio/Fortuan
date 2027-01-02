@@ -57,6 +57,7 @@ namespace plug { class PicKeeper; class PresetKeeper; }
 namespace picker { class System; }
 namespace places { struct Drag; class FilesPage; class Scanner; }
 namespace splice { class SplicePage; class Client; }
+namespace account { class Client; }
 namespace cloud { class Cloud; }
 namespace together { class Together; }
 namespace dev { class DragMark; }
@@ -217,6 +218,11 @@ class AppCore {
   // the Browser's Stash tab (core/app_stash.cpp): clips kept out of the song
   struct StashTab;
   std::shared_ptr<StashTab> fStash;
+  // signing in (core/app_account.cpp): Settings > Account and the sign in the top bar
+  std::shared_ptr<account::Client> fAccount;
+  void wireAccount();
+  void dropAccount();
+  void accountPump();
   // the Browser's Splice tab (core/app_splice.cpp)
   struct SpliceTab;
   std::shared_ptr<SpliceTab> fSplice;

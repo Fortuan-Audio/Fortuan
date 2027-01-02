@@ -101,7 +101,7 @@ struct CableKeyboard {
 class TrackCableRail : public View {
  public:
   explicit TrackCableRail(ArrangeScreen* screen);
-  static constexpr float kWidth = 146;
+  static constexpr float kWidth = 196;
   std::function<std::vector<CableKeyboard>()> keyboards;
   void refresh();
   void moved();
@@ -157,6 +157,9 @@ class TrackCableRail : public View {
   Paths& bendsFor(const Link& link);
   int sourceAt(SkPoint p) const;
   int cableAt(SkPoint p) const;
+  // the track a cable let go here would connect, -2 = none; row: that track's row, in window coordinates
+  int dropTrack(SkPoint win, SkRect& row) const;
+  void legend(SkCanvas* c, const Ctx& x, float top) const;
   void inspect(const Link& link, SkPoint win);
   void options(SkPoint win);
   bool change(const TrackCable& cable, std::optional<bool> on, bool create = false, const char* source = nullptr);
@@ -171,6 +174,7 @@ class TrackCableRail : public View {
   std::optional<CablePress> fCablePress;
   std::optional<Source> fPencil;
   std::vector<SkPoint> fStroke;
+  SkPoint fDropAt{0, 0};  // the pointer while a new cable is drawn, in window coordinates
   Bends fManual;
   Lanes fLanes;
   std::future<Lanes> fTidy;

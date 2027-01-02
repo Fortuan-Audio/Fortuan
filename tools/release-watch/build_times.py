@@ -10,7 +10,7 @@ the lines "== name" a job prints (.gitlab-ci.yml). Needs no key: the project is 
 import json, re, statistics, sys, urllib.request
 from datetime import datetime
 
-GITLAB = 'https://gitlab.com/api/v4/projects/fortuan%2Ffortuan-app'
+GITLAB = 'https://gitlab.com/api/v4/projects/90964595'   # the number: the name with %2F answers 404
 LOGS = 'https://gitlab.com/fortuan/fortuan-app/-/jobs/{}/raw'
 LIMIT = {'windows': 95, 'windows-part': 95, 'windows-fast': 95}   # minutes its script may take; the others have 3 hours
 NEAR, SETUP, SLOWER = .8, .4, 1.5

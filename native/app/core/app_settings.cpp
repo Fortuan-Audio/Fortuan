@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "devices/gaia_time.h"
+#include "arrange/box_fill.h"
 #include "arrange/frame_bars.h"
 #include "arrange/loudness.h"
 #include "arrange/measure.h"
@@ -557,6 +558,7 @@ void AppCore::wireSettings() {
     w.pinchFlip = p.flag("arrange.pinchFlip");
     w.atPlayhead = p.text("arrange.zoomAround") == "playhead";
     w.picture = p.text("arrange.zoomStyle") != "wide";
+    if (const ui::BoxFill fill = ui::boxFillOf(p.text("arrange.boxFill")); fill != ui::boxFill) { ui::boxFill = fill; fUi.invalidateAll(); }
     fArr->wheel = w;
     fArr->songOverview()->byZoom = p.flag("arrange.overview");
     fArr->setGridAfter(p.text("arrange.gridAfter"));

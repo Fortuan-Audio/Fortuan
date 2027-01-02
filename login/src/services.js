@@ -1,4 +1,4 @@
-// Google, Microsoft, Discord, GitHub: OAuth with state and PKCE. Their tokens are never kept.
+// Google, Microsoft, Discord: OAuth with state and PKCE. Their tokens are never kept.
 import { address, str, unb64 } from './util.js';
 
 const claims = t => JSON.parse(new TextDecoder().decode(unb64(t.split('.')[1])));
@@ -18,14 +18,6 @@ export const SERVICES = {
   discord: {
     name: 'Discord', auth: 'https://discord.com/oauth2/authorize', token: 'https://discord.com/api/oauth2/token', scope: 'identify email',
     async who(t, id, get) { const u = await get('https://discord.com/api/users/@me', t.access_token); if (!u.id) throw new Error('no user'); return { subject: String(u.id), email: u.verified === true ? address(u.email) : '', name: str(u.global_name, 80) }; }
-  },
-  github: {
-    name: 'GitHub', auth: 'https://github.com/login/oauth/authorize', token: 'https://github.com/login/oauth/access_token', scope: 'user:email',
-    async who(t, id, get) {
-      const u = await get('https://api.github.com/user', t.access_token), m = await get('https://api.github.com/user/emails', t.access_token);
-      if (!u.id) throw new Error('no user');
-      return { subject: String(u.id), email: address((Array.isArray(m) ? m : []).find(x => x.primary && x.verified)?.email), name: str(u.name, 80) };
-    }
   }
 };
 export const keys = (env, p) => [env[p.toUpperCase() + '_ID'], env[p.toUpperCase() + '_SECRET']];

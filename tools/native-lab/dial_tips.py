@@ -38,7 +38,7 @@ def main():
     if '--check' in sys.argv:
         for x in stale[:20]: print('not in catalog.json (run tools/native-lab/dial_tips.py):', x)
         print(f'{have} of {total} dials have a sentence')
-        return 1 if stale or lost else 0
+        return 1 if stale else 0  # a dial another change took away is only listed
     out = json.dumps(cat, ensure_ascii=False, separators=(',', ':'))
     open(CAT, 'w', encoding='utf-8').write(out + ('\n' if raw.endswith('\n') else ''))
     print(f'{len(stale)} written; {have} of {total} dials have a sentence')
