@@ -4,6 +4,10 @@ Open [New pipeline](https://gitlab.com/fortuan/fortuan-app/-/pipelines/new) and 
 Leave `SYSTEM=all` or select `mac`, `windows` or `linux`. The pipelines API and schedules
 can set the same variable. Pushes and merge requests start nothing.
 
+Releases start by themselves: a schedule on main (every half hour) runs the job `release-start`. When the version on
+main has news lines and is not out, it starts the full build and numbers main for the next version
+(tools/release-watch/release_start.py). A commit whose build failed is not built again; the next commit is.
+
 GitLab hosts all three jobs. They fetch dependencies directly and need neither GitHub Actions
 nor the Mac mini. Each job sets `GITHUB_RUN_NUMBER` to `2000 + CI_PIPELINE_IID`.
 Use one pipeline for a release so every package has the same build number.

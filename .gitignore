@@ -6,6 +6,7 @@ __pycache__/
 /.deps/
 # check outputs of tools/native-lab/ci_local.sh at the root (15116b0 committed them by accident; untracked by task NB, 5 Dec)
 /out-*/
+/imports-out/
 /chk-*.txt
 /app-check*.txt
 /cmake.txt

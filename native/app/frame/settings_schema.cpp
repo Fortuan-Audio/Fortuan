@@ -72,6 +72,7 @@ std::vector<SettingTab> build() {
     H("Size and motion"),
     S("look.zoom", "Interface size", 1.0, 0.5, 3.0, 0.05, " ×", "How big everything is"),
     C("look.density", "Density", "dense", {"dense|Dense", "today|Medium", "roomy|Roomy"}, "How tall the tracks are. Tracks you made taller or lower yourself keep their height", "track height compact spacing"),
+    T("look.depth", "3D look", false, "Buttons, dials and faders stand out, fields lie deeper. Nothing moves or works differently", "depth shadow relief raised three dimensional"),
     T("look.reduceMotion", "Fewer animations", false, "Fades and slides become instant", "motion accessibility"),
     C("look.hdr", "HDR light", "on", {"off|Off", "soft|Soft", "on|Normal", "strong|Strong"}, "On HDR screens playhead and loud peaks shine brighter than white. All else stays as it is", "hdr edr oled brightness glow"),
     T("look.systemMotion", "Follow the computer's Reduce motion and Dim flashing lights", true, "Accessibility settings of the Mac, animation effects on Windows. Off: Fortuan always moves and flashes", "accessibility animation photosensitive"),
@@ -228,6 +229,7 @@ std::vector<SettingTab> build() {
     C("audio.skipSlow", "Skip slow effects while you play", "off", {"off|Off", "3|Over 3 ms", "6|Over 6 ms", "12|Over 12 ms"}, "The track you play or sing on leaves them out, so you hear yourself sooner. Exports and other tracks keep them", "low latency monitoring record plugin delay compensation constrain bypass"),
     A("audio.refresh", "Look for devices again", "New sound cards show up by themselves. This looks again", "", "refresh find"),
     T("audio.checkDevice", "Check output device", true, "Tells you once when sound goes through Bluetooth, a program like eqMac or BlackHole, or a headset in call mode, and offers a better output"),
+    A("audio.speakers", "Speakers…", "Every speaker, where it stands, what it plays and what to move", "Open…", "speaker setup room map placement surround subwoofer channels wattage angle"),
     A("audio.cards", "Several sound cards…", "Plays through more than one at once, in step", "Open…", "multiple outputs interfaces speakers sync together"),
     H("Details"),  // folded on the page (settings_visual.cpp)
     C("audio.directHow", "Straight to DAC works on", "dac", {"dac|DACs", "any|Any device", "mixed|Any, system makes numbers"}, "No sound, but the tick is there? Choose the third one", "exclusive hog integer interface force fallback"),

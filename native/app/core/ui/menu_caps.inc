@@ -376,7 +376,6 @@
     {"Move to fit", "Move to Fit"},
     {"Move to trash", "Move to Trash"},
     {"Mute / unmute selection", "Mute / Unmute Selection"},
-    {"Mute and solo", "Mute and Solo"},
     {"My own", "My Own"},
     {"My presets", "My Presets"},
     {"Name, knobs and ranges…", "Name, Knobs and Ranges…"},

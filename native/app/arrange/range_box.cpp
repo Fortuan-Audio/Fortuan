@@ -908,7 +908,7 @@ void RangeBox::draw(SkCanvas* c, const Ctx& x, bool knobsOnly) {
       if (pa == S->pauto.end()) continue;
       const float top = fS->laneTop(w.track, w.lane) - fS->view().y0;
       for (int i : it->second)
-        if (i < (int)pa->second.size()) c->drawCircle(float((pa->second[(size_t)i].b - fS->view().x0) * fS->view().ppb), LaneHand::yOf(pa->second[(size_t)i].v, top, fS->view().laneH, true), 4.5f, lit);
+        if (i < (int)pa->second.size()) c->drawCircle(float((pa->second[(size_t)i].b - fS->view().x0) * fS->view().ppb), LaneHand::yOf(pa->second[(size_t)i].v, top, fS->laneHeight(w.track, w.lane), true), 4.5f, lit);
     }
   }
   auto half = [](SkPoint a, SkPoint b) { return SkPoint{(a.x() + b.x()) / 2, (a.y() + b.y()) / 2}; };

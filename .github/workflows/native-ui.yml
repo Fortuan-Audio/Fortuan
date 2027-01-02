@@ -294,7 +294,9 @@ jobs:
           { echo "### Linux benchmark B1 (test clock)"; echo; echo '```'; grep -E '^(ok|FAIL|PASS)' bench.txt | tail -12; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: The song slides while it scrolls - the same pictures as drawing all of it
         run: |
+          build/fortuan_native_relief_test
           build/fortuan_native_slide_test --out nui-out/slide | tee slide.txt
+          build/fortuan_native_slide_test --out nui-out/slide-depth --depth 1 | tee -a slide.txt
           { echo "### Linux sliding song"; echo; echo '```'; cat slide.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: After Stop - what still falls and scrolls moves as smoothly as while the song plays (421Thalamus, wall clock)
         run: |
@@ -570,6 +572,7 @@ jobs:
           build/fortuan_native_set_list_test --out nui-out/set-list-orbit --theme orbit | tee -a set-list.txt
           build/fortuan_native_set_list_test --out nui-out/set-list-sound --engine 1 | tee -a set-list.txt
           build/fortuan_native_room_test --out nui-out/room | tee room.txt
+          build/fortuan_native_speaker_advice_test | tee -a room.txt
           build/fortuan_native_live_stage_test --out nui-out/live-stage | tee live-stage.txt
           build/fortuan_native_live_stage_test --out nui-out/live-stage-orbit --theme orbit | tee -a live-stage.txt
           build/fortuan_native_live_stage_test --out nui-out/live-stage-sound --engine 1 | tee -a live-stage.txt
@@ -584,6 +587,11 @@ jobs:
           set -o pipefail
           build/fortuan_native_splice_test --out nui-out/splice | tee splice.txt
           { echo "### Linux Splice tab"; echo; echo '```'; grep -v '^ok' splice.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The Community window (with a stand-in for the server)
+        run: |
+          set -o pipefail
+          build/fortuan_native_community_test --out nui-out/community | tee community.txt
+          { echo "### Linux Community"; echo; echo '```'; grep -v '^ok' community.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Similar sounds (swap a pad, a kit, a preset, a sample or a clip for one that sounds alike)
         run: |
           set -o pipefail
