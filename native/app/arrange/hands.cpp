@@ -297,6 +297,7 @@ bool ArrHeaders::sizeDown(SkPoint p) {
   fSizeSide = edgeAt(p, &fSizeTrack, &fSizeLane);
   if (!fSizeSide) return false;
   const bool lane = fSizeLane >= 0;
+  if (lane) fS->setLaneThin(fSizeTrack, fSizeLane, false);
   if (!lane && fS->collapsed) {  // dragging a thin row opens the rows again, from the height they have now
     fS->collapsed = false;
     fS->fV.scale = fS->minTrackScale();

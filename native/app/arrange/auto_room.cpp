@@ -30,6 +30,7 @@ class LaneHolder : public View {
     for (auto& k : children()) if (!k->hidden()) k->covers(out);
   }
 };
+constexpr float kThin = 18;  // a lane with little in it
 constexpr float kLeast = 90, kMost = 460, kLow = 32;  // the lane's own height; and in a very low window (with the strip of the sections over it)
 // where there is no room under the lane the box goes up over it, as far as it has to
 void liftBox(AutoEditor* e, float needs, float lane) {
@@ -37,29 +38,73 @@ void liftBox(AutoEditor* e, float needs, float lane) {
 }
 }  // namespace
 
+// A lane that moves in less than a quarter of the song opens as a thin line. Only opening the lanes decides that and only a
+// click changes it, so no row ever moves by itself (roast r15-lanes; Ilja, 2 Jan 2027: nothing moves by appearing)
+bool ArrangeScreen::laneThin(int t, int l) const {
+  if (fThinLanes.empty() || !fSong || t < 0 || t >= (int)fSong->tracks.size()) return false;
+  const song::Track& T = fSong->tracks[(size_t)t];
+  return l >= 0 && l < (int)T.lanes.size() && fThinLanes.count(T.id + "|" + T.lanes[(size_t)l].key) > 0;
+}
+void ArrangeScreen::setLaneThin(int t, int l, bool thin) {
+  if (laneThin(t, l) == thin || !fSong || t < 0 || t >= (int)fSong->tracks.size() || l < 0 || l >= (int)fSong->tracks[(size_t)t].lanes.size()) return;
+  const song::Track& T = fSong->tracks[(size_t)t];
+  const std::string id = T.id + "|" + T.lanes[(size_t)l].key;
+  if (thin) fThinLanes.insert(id); else fThinLanes.erase(id);
+  updateRows();
+  viewChanged();
+}
+void ArrangeScreen::lanesOpened(int only) {  // just shown: which of them are thin
+  if (!fSong) return;
+  double end = 0;
+  for (const song::Track& t : fSong->tracks) for (const song::Clip& k : t.clips) end = std::max(end, k.start + k.len);
+  for (size_t i = 0; i < fSong->tracks.size(); ++i) {
+    if (only >= 0 && (int)i != only) continue;
+    const song::Track& t = fSong->tracks[i];
+    for (const song::Lane& L : t.lanes) {
+      const std::string id = t.id + "|" + L.key;
+      fThinLanes.erase(id);
+      if (L.take >= 0 || L.liveOnly || end < 32) continue;
+      double moves = 0;
+      if (L.param) {
+        const auto it = fSong->pauto.find(L.key.substr(2));
+        if (it == fSong->pauto.end()) continue;
+        for (size_t j = 0; j + 1 < it->second.size(); ++j) {
+          const song::Pt &a = it->second[j], &b = it->second[j + 1];
+          if (std::fabs(a.v - b.v) > 1e-4 || !a.s.empty() || a.r > 0) moves += std::min(end, b.b) - std::min(end, a.b);
+        }
+      } else if (const auto it = t.envP.find(L.key); it != t.envP.end())
+        for (const song::EnvPiece& p : it->second) moves += p.ae - p.as;
+      if (moves > 0 && moves < end / 4) fThinLanes.insert(id);
+    }
+  }
+}
+float ArrangeScreen::laneBase(int t, int l, float full) const { return laneThin(t, l) ? std::min(full, kThin) : full; }
+float ArrangeScreen::lanesBase(int t, float full) const {
+  float h = 0;
+  for (size_t l = 0, n = lanesShown(t); l < n; ++l) h += laneBase(t, (int)l, full);
+  return h;
+}
 float ArrangeScreen::laneHeight(int t, int l) const {
-  return autoLane(t, l) ? std::round(fV.laneH + (fAutoRoom.curve - fV.laneH) * fAutoRoom.k) : fV.laneH;
+  const float h = laneBase(t, l, fV.laneH);
+  return autoLane(t, l) ? std::round(h + (fAutoRoom.curve - h) * fAutoRoom.k) : h;
 }
 float ArrangeScreen::laneSlot(int t, int l) const {
-  return autoLane(t, l) ? laneHeight(t, l) + std::round((fAutoRoom.over + fAutoRoom.under) * fAutoRoom.k) : fV.laneH;
+  return laneHeight(t, l) + (autoLane(t, l) ? std::round((fAutoRoom.over + fAutoRoom.under) * fAutoRoom.k) : 0);
 }
 float ArrangeScreen::lanesHeight(int t) const {
-  const size_t n = lanesShown(t);
-  return (float)n * fV.laneH + (n && t == fAutoT ? laneSlot(t, fAutoL) - fV.laneH : 0);
+  float h = 0;
+  for (size_t l = 0, n = lanesShown(t); l < n; ++l) h += laneSlot(t, (int)l);
+  return h;
 }
 float ArrangeScreen::laneTop(int t, int lane) const {
-  const float y = fRowY[t] + rowHeight(t) + lane * fV.laneH;
-  if (t != fAutoT || lane < fAutoL) return y;
-  return y + (lane == fAutoL ? std::round(fAutoRoom.over * fAutoRoom.k) : laneSlot(t, fAutoL) - fV.laneH);
+  float y = fRowY[t] + rowHeight(t);
+  for (int l = 0; l < lane; ++l) y += laneSlot(t, l);
+  return y + (t == fAutoT && lane == fAutoL ? std::round(fAutoRoom.over * fAutoRoom.k) : 0);
 }
 int ArrangeScreen::laneAt(int t, float in) const {  // `in` from under the track's own row
   const int n = (int)fSong->tracks[(size_t)t].lanes.size();
-  if (t == fAutoT) {
-    const float top = fAutoL * fV.laneH, slot = laneSlot(t, fAutoL);
-    if (in >= top + slot) return std::min(n - 1, fAutoL + 1 + int((in - top - slot) / fV.laneH));
-    if (in >= top) return fAutoL;
-  }
-  return std::min(n - 1, int(in / fV.laneH));
+  for (int l = 0; l < n - 1; ++l) if ((in -= laneSlot(t, l)) < 0) return l;
+  return n - 1;
 }
 SkRect ArrangeScreen::autoSlot() const {
   if (fAutoT < 0 || fAutoRoom.k <= 0) return SkRect::MakeEmpty();
@@ -91,7 +136,7 @@ void ArrangeScreen::autoFit() {
     room = autoEd->space;
   }
   // the clips of the track stay in sight over the lane, where the window is high enough
-  const float row = fAutoT >= 0 ? rowHeight(fAutoT) + fAutoL * fV.laneH : 0;
+  const float row = fAutoT >= 0 ? laneTop(fAutoT, fAutoL) - fRowY[(size_t)fAutoT] - std::round(fAutoRoom.over * fAutoRoom.k) : 0;
   fAutoRoom.peek = room - row >= 200 ? row : room - 40 >= 160 ? std::min(row, 40.f) : 0;
   // a very low window: the box lies over the Bend band, and the lane is as low as it has to be
   const float least = std::clamp(room + fAutoRoom.under, kLow, kLeast);

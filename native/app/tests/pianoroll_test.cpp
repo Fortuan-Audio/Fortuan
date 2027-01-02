@@ -1438,6 +1438,30 @@ int main(int argc, char** argv) {
   ui::PrCanvas* C = R->canvas();
   check(C->notesDrawn > 0, "notes are drawn (" + std::to_string(C->notesDrawn) + ")");
   shot("pianoroll-open");
+  {  // no note hides (roast r15-low), and the box of the selected notes stands still (r15-none)
+    check(!C->notesHidden(true) && !C->notesHidden(false), "a clip opens with all its notes in view");
+    ui::NoteBoxes* B = R->boxes();
+    const SkRect at = B->winRect(), pitch = B->field(ui::NoteField::Pitch)->winRect();
+    R->selectAll(false); R->refreshBoxes(true); settle(0.1);
+    check(B->notesTitle() == "All \xC2\xB7 " + std::to_string(n0) + " notes" && !B->field(ui::NoteField::Pitch)->value().empty() && !B->field(ui::NoteField::Pitch)->enabled(),
+          "nothing selected: the box tells about all notes (" + B->notesTitle() + ", " + B->field(ui::NoteField::Pitch)->value() + ")");
+    R->selectAll(true); R->refreshBoxes(true); settle(0.1);
+    check(B->field(ui::NoteField::Pitch)->enabled() && B->winRect() == at && B->field(ui::NoteField::Pitch)->winRect() == pitch, "a selection changes the words, not the places");
+    R->selectAll(false); R->refreshBoxes(true);
+    const float vel = C->velH, y = C->y0, row = C->rowH;
+    C->velH = vel + 12; C->invalidate(); settle(0.1);
+    check(!C->notesHidden(true) && !C->notesHidden(false), "a taller velocity lane: the notes still all stand in view");
+    C->velH = vel; C->invalidate(); settle(0.1);
+    C->rowH = 30; C->y0 = 0; C->invalidate(); settle(0.1);
+    const SkRect tab = C->hiddenTab(false);
+    check(!tab.isEmpty() && C->notesHidden(false) > 0, "scrolled away: the edge says how many hide (" + std::to_string(C->notesHidden(false)) + ")");
+    shot("pianoroll-hidden-notes");
+    const SkRect w = C->winRect();
+    for (auto k : {PointerEvent::Down, PointerEvent::Up}) app.pointer({k, w.left() + tab.centerX(), w.top() + tab.centerY(), 0, 1, 0});
+    settle(0.2);
+    check(!C->notesHidden(true) && !C->notesHidden(false), "a click shows them all");
+    C->y0 = y; C->rowH = row; C->fit(); settle(0.1);
+  }
   auto cw = [&]() { return C->winRect(); };
   auto at = [&](double beat, int pitch) { SkRect w = cw(); return SkPoint{w.left() + C->xOf(beat) + 3, w.top() + C->yOf(pitch) + C->rowH / 2}; };
   // a clean place to edit: two octaves above the clip's notes, in view
