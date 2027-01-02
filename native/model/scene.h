@@ -13,6 +13,7 @@
 #include "vocals.h"
 #include "../common/note_devices.h"
 #include "../engine/core/effect_harmony.h"
+#include "../engine/core/inner_types.h"
 #include "../dsp/al_stage_room.h"   // the Stage's rooms and walls by name (numbers only, no sound code)
 #include <algorithm>
 #include <cmath>
@@ -769,6 +770,8 @@ private:
         // Master and one in a Rack alike. An older song wrote it at each effect ("q", 'clean' or 'classic'): that one goes first.
         // The devices read it as p._sq. A saved p._sq wins.
         if (const std::string q(f.get("q").isStr() && !f.get("q").str().empty() ? f.get("q").str() : finest() ? "clean" : ""); !q.empty() && p.get("_sq").isNull()) p = objWith(p, key("_sq"), Value::str(q));
+        // Inner rate: the song's own "irt" ("4x") holds where the device says nothing ("1x" is a device that stays as it is)
+        if (const Value r = S_.get("irt"); r.isStr() && !r.str().empty() && p.get("irt").str().empty() && al::inner::takes(f.get("type").str())) p = objWith(p, key("irt"), r);
         if (const std::string_view ty = f.get("type").str(); (ty == "ftrack" || ty == "serp") && p.get("ch").isArr()) {
             std::vector<Value> chains; const Value C = p.get("ch");
             for (size_t i = 0; i < C.size(); i++) {

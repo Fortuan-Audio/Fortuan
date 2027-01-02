@@ -12,6 +12,30 @@ Ilja's request of 29 December 2026. Render, upsampling and detail are all off un
 
 Whole-song rendering changes how some sounds come out: the engine has not been made rate-independent. Noise is quieter at higher rates, and the linear-phase Pro EQ has a fixed 3,841 taps, so it loses low-end accuracy. Scaling those with the rate is not done.
 
+## Inner rate (distorting effects at 2×, 4× or 8×)
+
+A curve that bends a sound makes overtones without end. Those above half the sample rate fold back as tones that fit no note, loudest with bright sounds. Inner rate works the whole effect out at a multiple of the song's rate and filters before coming back (`native/engine/core/inner_rate.h`, list in `inner_types.h`).
+
+- **One effect**: right-click the Gain or Mix number in the device's corner, Inner rate: As song, 1×, 2×, 4×, 8× (text `irt` in the effect's settings). Starts as the song has it.
+- **Whole song**: Sound Quality > Inner Rate 4× in This Song (`sq.innerRate`, song key `irt`, off by default). An effect's own choice goes first. It joins High quality, which uses the devices' own, smaller oversampling and does not reach Distort, Auto Filter, Filter and Echo Tape.
+- **Takes it**: Drive, Distort, Saturate, the drum bus strip, Auto Filter, Filter, Comb, Timeless Delay, Echo Rack, Echo Tape. Left out: effects that fold on purpose (Bitcrusher, Bad Signal, Black Hole), the Clipper (has its own up to 8×), compressors (folded tones already 67 dB down or more).
+- **Later** by 83, 92 or 95 samples; delay compensation takes it out. Never above 400 kHz: an export at 8× gets no second 8×.
+
+Folded tones of a loud 4,988 Hz sine at 48 kHz, in dB against the sound, worst dial (`python3 tools/native-lab/alias_bench.py BUILD`):
+
+| Effect | as it was | 4× |
+|---|---|---|
+| Auto Filter, drive | -14 | -100 |
+| Drum bus strip, hard | -33 | -109 |
+| Comb | -43 | -142 |
+| Drive, Fold | -4 | -66 |
+| Saturate, fold | -23 | -57 |
+| Filter | -17 | -47 |
+| Distort, hardest curves | -14 | -30 (clean at 8×) |
+| Echo Tape | -35 | -53 |
+
+CPU of these effects: about three times as much at 4×, six to seven times at 8×. Measured on Linux only; not judged by ear.
+
 ## Dither and noise shaping
 
 `export.dither`: tpdf (default), shaped (gentle), strong, off. Shaping is used only at 16 bit and below, never for 24 bit, float or MP3. The CD preset picks gentle shaping. The shaping filters are our own, computed for the file's rate (`al_noiseshape.h`); no published coefficient tables are copied. Measured at 16 bit: gentle is 10 to 16 dB and strong 16 to 29 dB quieter than TPDF when weighted with the hearing threshold the design uses. On the independent ITU-468 weighting the gain at 44.1 and 48 kHz is only 4 to 5 dB. Do not promise the large numbers in the interface.
@@ -28,7 +52,7 @@ The "extreme" filter has 65,536 taps per source sample: it reaches a million tap
 
 ## Tests
 
-`alhqsrccheck`, `alnoisecheck`, `aldetailcheck`, `alliveratecheck` (native/tests, run by native-ci.yml). The file and export paths are in `app/tests/files_test.cpp`, the live path in `app/tests/sound_test.cpp`.
+`alhqsrccheck`, `alnoisecheck`, `aldetailcheck`, `alliveratecheck`, `aldevicecheck` (Inner rate) (native/tests, run by native-ci.yml). The file and export paths are in `app/tests/files_test.cpp`, the live path in `app/tests/sound_test.cpp`.
 
 Not tested: a real DAC, Windows and Linux sound cards, listening.
 

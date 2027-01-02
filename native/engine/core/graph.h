@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "device.h"
+#include "inner_rate.h"
 #include "difference.h"
 #include "fx_defaults.h"
 #if defined(__x86_64__) || defined(_M_X64)
@@ -289,7 +290,9 @@ public:
         auto it = deviceRegistry().find(type);
         if (it == deviceRegistry().end()) { err = "no native port of device '" + type + "' yet"; return false; }
         ChainSlot s; s.type = type; s.params = withDefaults(type, params);
-        s.dev.reset(new WorkletShell(it->second(ctx_), ctx_, jumps(type)));
+        const int fine = inner::takes(type) ? inner::times(s.params, ctx_.sampleRate) : 1;   // its own higher rate (inner_rate.h)
+        std::unique_ptr<Processor> made = fine > 1 ? std::unique_ptr<Processor>(new inner::InnerRate(ctx_, fine, it->second)) : it->second(ctx_);
+        s.dev.reset(new WorkletShell(std::move(made), ctx_, jumps(type)));
         // processorOptions.p: the settings the worklet is created with
         if (s.params.t == JValue::Object) s.dev->proc().init(s.params);
         s.dev->proc().ready();   // task NB FX run 47

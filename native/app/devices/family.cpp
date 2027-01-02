@@ -11,6 +11,7 @@
 #include "devices/inst_pics.h"
 #include "devices/song_link.h"
 #include "devices/track_pick.h"
+#include "engine/core/inner_types.h"
 
 namespace fn::dev {
 
@@ -201,6 +202,8 @@ fm::Value inMode(const fm::Value& old, const DeviceFamily& f, int mode, const fm
   for (auto [k, rest] : kCommonRest)
     if (auto x = o.v.find(k); x != o.v.end()) s.v[k] = x->second;
     else if (s.v.count(k)) s.v[k] = rest;
+  if (auto x = o.s.find("irt"); x != o.s.end() && al::inner::takes(m.type)) s.s["irt"] = x->second;
+  else s.s.erase("irt");
   if (hasSidechain(o.type) && hasSidechain(m.type)) { s.keySrc = o.keySrc; s.keyPre = o.keyPre; }
   const DeviceDef* od = Catalog::get().find(o.type, false);
   const auto moves = knobMoves(o.type, m.type, false);

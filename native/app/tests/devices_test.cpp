@@ -25,6 +25,7 @@
 #include "core/ui/widgets.h"
 #include "devices/add_sketch.h"
 #include "devices/browser.h"
+#include "devices/choice_strip.h"
 #include "devices/design.h"
 #include "devices/emblems.h"
 #include "devices/fx_cards.h"
@@ -40,6 +41,7 @@
 #include "devices/song_link.h"
 #include "json.h"
 #include "../../engine/core/earth.h"
+#include "../../engine/core/inner_types.h"
 #include "devices/catalog.h"
 #include "devices/panel.h"
 #include "devices/track_pick.h"
@@ -1026,6 +1028,42 @@ static void cornersClear() {
   check(bad.empty(), "the numbers in the corner cover no control in any tab" + bad);
 }
 
+// Inner rate in the card over a device's corner: there for the effects that take it, a press is in the song and comes back from it
+static void innerCard(const std::string& out) {
+  int with = 0;
+  for (auto& d : Catalog::get().effects()) {
+    if (d.midi || d.type == "vst3") continue;
+    const bool takes = al::inner::takes(d.type);
+    if (!takes && d.type != "reverb" && d.type != "filter") continue;
+    Rig r(1900, 700);
+    DeviceHost dev;
+    DevicePanel* p = nullptr;
+    std::string told;
+    dev.panelOf = [&](const std::string&) { return p; };
+    dev.changed = [&](const DeviceState&, const std::string& k) { told = k; };
+    p = r.root->add<DevicePanel>(d, DeviceState::fresh(d, "d1"), &dev);
+    r.settle();
+    const std::string name = p->state().preset;
+    CornerCard* c = CornerCard::open(*p, &dev, SkRect::MakeXYWH(500, 600, 80, 20));
+    r.settle();
+    check((c->inner() != nullptr) == takes, d.type + ": Inner rate stands in the card of an effect that takes it, and only there");
+    if (!c->inner()) continue;
+    ++with;
+    check(c->inner()->value().empty(), d.type + ": it starts as the song has it");
+    r.click(c->inner()->placeOf("4x"));
+    c->sync();
+    const fm::Value fx = fxValue(newFx(d, "d1"), p->state());
+    check(c->inner()->value() == "4x" && told == "c:irt" && fx.get("p").get("irt").str() == "4x" && p->state().preset == name, d.type + ": a press on 4x is in the song, the preset keeps its name");
+    DeviceState back = DeviceState::fresh(d, "d1");
+    back.read(d, fx.get("p"));
+    check(back.s["irt"] == "4x", d.type + ": and comes back from it");
+    if (d.type == "drive") r.png(out + "/inner-rate-card.png");
+    p->cornerBack();
+    check(p->state().s.at("irt").empty(), d.type + ": Set back puts it back");
+  }
+  check(with == 10, "ten effects take it (" + std::to_string(with) + ")");
+}
+
 // which drawing a track gets (add_sketch.h): it fits, it varies, it stays
 void sketchChecks(const std::string&) {
   using fm::Value;
@@ -1510,6 +1548,7 @@ int main(int argc, char** argv) {
     return gFails ? 1 : 0;
   }
   if (argc > 1 && std::string(argv[argc - 1]) == "--corner") {
+    innerCard(out);
     cornersClear();
     std::printf("%d checks, %d failed\n", gChecks, gFails);
     return gFails ? 1 : 0;
@@ -1540,6 +1579,7 @@ int main(int argc, char** argv) {
       }
     return 0;
   }
+  innerCard(out);
   cornersClear();
   const Catalog& cat = Catalog::get();
   check(cat.effects().size() >= 60, "catalog has the page's effects (" + std::to_string(cat.effects().size()) + ")");

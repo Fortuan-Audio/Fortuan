@@ -271,6 +271,35 @@ int main(int argc, char** argv) {
   A->undo();
   check(quality().first == 0 && S->value().get("sq").isNull(), "one undo puts it back");
 
+  // ---- Inner rate for the whole song: only effects that take it, one undo step; a device's own choice goes first
+  {
+    auto K = [](const char* k) { return fm::key(k); };
+    auto fx = [&](const char* id, const char* type, const char* irt) {
+      fm::ObjBuilder p, o;
+      if (*irt) p.set(K("irt"), Value::str(irt));
+      o.set(K("id"), Value::str(id)); o.set(K("type"), Value::str(type)); o.set(K("on"), Value::boolean(true)); o.set(K("p"), p.build());
+      return o.build();
+    };
+    auto rates = [&](const char* song) {   // what each effect of a made-up Master is told, one after the other
+      Value v = fm::objWith(S->value(), K("mfx"), fm::makeArr({fx("a", "drive", ""), fx("b", "drive", "1x"), fx("c", "sat", "8x"), fx("d", "reverb", "")}));
+      v = *song ? fm::objWith(v, K("irt"), Value::str(song)) : fm::objWithout(v, K("irt"));
+      const Value F = fm::scene::Builder(v, {}).build().get("masterFx");
+      std::string t;
+      for (size_t i = 0; i < F.size(); ++i) if (const std::string id(F.at(i).get("id").str()); id.size() == 1) t += id + "=" + std::string(F.at(i).get("p").get("irt").str()) + " ";
+      return t;
+    };
+    check(rates("") == "a= b=1x c=8x d= ", "Inner rate off: only what a device chose itself (" + rates("") + ")");
+    check(rates("4x") == "a=4x b=1x c=8x d= ", "Inner rate 4x in the song: where the device says nothing and takes it (" + rates("4x") + ")");
+    const size_t u1 = S->history().undoSteps().size();
+    R.run("sq.innerRate");
+    check(S->value().get("irt").str() == "4x" && S->history().undoSteps().size() == u1 + 1, "the command turns it on in one undo step");
+    R.run("sq.innerRate");
+    check(S->value().get("irt").isNull(), "and off again");
+    A->undo();
+    A->undo();
+    check(S->value().get("irt").isNull() && S->history().undoSteps().size() == u1, "two undos: as it was");
+  }
+
   // ---- timing nudge
   int at = -1;
   for (int t = 0; t < (int)S->tracks.size(); ++t) if (S->tracks[t].kind != "group" && S->tracks[t].kind != "return") { at = t; break; }

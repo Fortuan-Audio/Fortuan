@@ -624,7 +624,7 @@ void installClips(AppCore& app, Reg& C) {
 const std::vector<std::string>& ids() {
   static const std::vector<std::string> v = {
     "xlt.toggle", "bma.half", "midi.pressure", "midi.mpe", "view.midiio", "rec.midiTakes", "mx.dualPath", "view.autozoom", "view.cpuPer",
-    "sq.cleanAll", "sq.classicAll", "lt.nudgeEarly", "lt.nudgeLate", "lt.nudgeReset", "inst.acen.setB", "inst.acen.ab", "inst.quasar.setB",
+    "sq.cleanAll", "sq.classicAll", "sq.innerRate", "lt.nudgeEarly", "lt.nudgeLate", "lt.nudgeReset", "inst.acen.setB", "inst.acen.ab", "inst.quasar.setB",
     "inst.quasar.ab", "fx.blackHole.setB", "fx.blackHole.ab", "inst.acen.abduct", "inst.acen.loadSample", "inst.fila.render",
     "inst.rmat.render", "inst.latt.render", "inst.mlth.render", "inst.topo.render", "inst.acen.render", "inst.cortex.render",
     "export.groupStems", "clip.linkedDup", "clip.unique", "clip.tie", "clip.lock", "clip.rotateLater", "clip.rotateEarlier", "auto.stay", "clip.dragCopy", "clip.marquee", "edit.bounce", "edit.pasteAudio", "note.chance", "note.expr",
