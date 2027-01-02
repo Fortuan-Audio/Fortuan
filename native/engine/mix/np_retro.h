@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 #include "np_gate.h"
@@ -35,6 +36,9 @@ struct Retro {
     std::atomic<int> inPush{0};
     std::atomic<int> from{0};                       // 0 = what the project plays, 1 = the audio input
     int gen = 0;                                    // a new ring: a reader starts over
+    // the command thread and the thread that reopens a lost device both swap the ring; never taken by a device's thread
+    mutable std::recursive_mutex m;
+    std::vector<std::unique_ptr<Buf>> retired;      // rings a callback might still hold
 
     // device's thread, once per callback (src 4 only)
     void push(const float* l, const float* r, int frames) {
@@ -63,11 +67,13 @@ struct Retro {
     }
     // command thread: listen to the other source, with an empty ring of the same length
     bool listen(int who, int sec, double rate) {
+        std::lock_guard<std::recursive_mutex> g(m);
         if (from.load() != who) { set(0, rate); from.store(who, std::memory_order_seq_cst); }
         return set(sec, rate);
     }
     // command thread: sec 0 = off; the same sec and rate keep what is there
     bool set(int sec, double rate) {
+        std::lock_guard<std::recursive_mutex> g(m);
         sec = std::max(0, std::min(600, sec));
         Buf* b = cur.load();
         if (sec > 0 && b && b->sec == sec && std::fabs(b->rate - rate) < 0.5) return true;
@@ -81,13 +87,15 @@ struct Retro {
         // the old ring goes once the device's thread is surely past it (a callback is short; 200 ms at most)
         for (int i = 0; i < 100 && inPush.load(std::memory_order_seq_cst); i++) std::this_thread::sleep_for(std::chrono::milliseconds(2));
         std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        if (inPush.load(std::memory_order_seq_cst)) retired.push_back(std::move(own)); else retired.clear();
         own = std::move(nb);
         return true;
     }
-    int sec() const { Buf* b = cur.load(); return b ? b->sec : 0; }
-    double fill() const { Buf* b = cur.load(); return b && b->n ? std::min(1.0, (double)b->w.load() / (double)b->n) : 0.0; }
+    int sec() const { std::lock_guard<std::recursive_mutex> g(m); Buf* b = cur.load(); return b ? b->sec : 0; }
+    double fill() const { std::lock_guard<std::recursive_mutex> g(m); Buf* b = cur.load(); return b && b->n ? std::min(1.0, (double)b->w.load() / (double)b->n) : 0.0; }
     // B peaks, oldest to newest over the whole ring (0 where nothing was written yet), as the web worklet's
     std::vector<float> peaks(int B) const {
+        std::lock_guard<std::recursive_mutex> g(m);
         std::vector<float> out((size_t)std::max(0, B), 0.f); Buf* b = cur.load(std::memory_order_acquire);
         if (!b || !b->n || B <= 0) return out;
         const uint64_t w = b->w.load(std::memory_order_acquire); const size_t np = b->P.size();
@@ -99,16 +107,18 @@ struct Retro {
         }
         return out;
     }
-    uint64_t written() const { Buf* b = cur.load(); return b ? b->w.load() : 0; }
+    uint64_t written() const { std::lock_guard<std::recursive_mutex> g(m); Buf* b = cur.load(); return b ? b->w.load() : 0; }
     // the position and the song's beat there, as one pair
     uint64_t at(double& beat) const {
+        std::lock_guard<std::recursive_mutex> g(m);
         beat = NAN; Buf* b = cur.load(); if (!b) return 0;
         for (int i = 0; i < 20; i++) { const uint64_t w = b->w.load(); beat = b->beat.load(); std::this_thread::sleep_for(std::chrono::microseconds(50)); if (b->w.load() == w && (b->beat.load() == beat || (std::isnan(beat) && std::isnan(b->beat.load())))) return w; }
         return b->w.load();
     }
-    bool live() const { Buf* b = cur.load(); return b && b->live.load(); }
+    bool live() const { std::lock_guard<std::recursive_mutex> g(m); Buf* b = cur.load(); return b && b->live.load(); }
     // whole blocks written so far, and the peaks from block `first` on, `per` blocks to a value; first moves up to what the ring still has
     std::vector<float> since(uint64_t& first, int per) const {
+        std::lock_guard<std::recursive_mutex> g(m);
         std::vector<float> out; Buf* b = cur.load(std::memory_order_acquire); if (!b || !b->n || per < 1) return out;
         const uint64_t np = b->P.size(), wb = b->w.load(std::memory_order_acquire) / 128, p = (uint64_t)per;
         const uint64_t old = wb > np ? wb - np : 0; first = std::max(first, (old + p - 1) / p);
@@ -117,6 +127,7 @@ struct Retro {
     }
     // the last n frames (fewer when the ring holds fewer), interleaved stereo; end = the position they stop at (now)
     size_t last(size_t n, std::vector<float>& st, double& rate, uint64_t end = ~0ull) const {
+        std::lock_guard<std::recursive_mutex> g(m);
         st.clear(); Buf* b = cur.load(std::memory_order_acquire); if (!b || !b->n) return 0;
         rate = b->rate;
         const uint64_t w = b->w.load(std::memory_order_acquire);

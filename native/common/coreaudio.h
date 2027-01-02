@@ -14,6 +14,7 @@ namespace al {
 struct DeviceInfo {
     uint32_t id = 0;
     std::string name, uid, transport, manufacturer;
+    std::string playsOn;   // Linux "default": the uid of the card its output goes to ("" = no one card)
     int outChannels = 0, inChannels = 0;
     double rate = 0;
     std::vector<double> rates;          // every rate the device offers (ranges are written as lo, hi pairs in rateRanges)

@@ -10,6 +10,9 @@
 #include "../engine/core/canvas_sound.h"
 #include "../engine/jobs/ajob.h"
 #include "../dsp/al_sat.h"
+#include "../dsp/al_roomsolve.h"
+#include "../dsp/al_widesinc.h"
+#include "../engine/mix/np_retro.h"
 #include "../model/pf421.h"
 #include <cmath>
 #include <cstdio>
@@ -157,11 +160,58 @@ static void takeNames() {
     ok(freshWav(stem) == stem + "_3.wav", "nor one whose note of recovery is there");
 }
 
+// a delay longer than the ring wraps round it: the kernel table is never read before its start
+static void wideLongDelay() {
+    std::vector<float> ring(512); for (size_t i = 0; i < ring.size(); i++) ring[i] = std::sin((float)i * .7f);
+    const auto& k = dsp::WideKernel::get();
+    ok(k.read(ring.data(), 511, 10, 1500.25) == k.read(ring.data(), 511, 10, 1500.25 - 1024), "a read further back than the ring is long wraps round");
+}
+
+static void wavNoRate() {
+    const std::string p = dir + "/norate.wav";
+    std::string b = "RIFF"; put(b, 36 + 16, 4); b += "WAVEfmt "; put(b, 16, 4); put(b, 3, 2); put(b, 1, 2); put(b, 0, 4); put(b, 0, 4); put(b, 4, 2); put(b, 32, 2); b += "data"; put(b, 16, 4); b.append(16, '\0');
+    std::ofstream(p, std::ios::binary) << b;
+    Wav w; std::string err;
+    ok(!wavRead(p, w, err), "a WAV that says 0 samples a second is refused: " + err);
+}
+
+static void bellsNoRoom() {
+    std::vector<double> want(room::kPoints, 6.0), weight(room::kPoints, 1.0);
+    ok(room::detail::bellsFor(want, weight, 4, 300, 200, 6, 12, .5).empty(), "no bell is placed when the lowest place is above the highest");
+}
+
+static void bendTooClose() {
+    const double map[] = {0, 0, 0, 48000}; std::vector<double> snaps;
+    auto m = wsh::bend(map, 2, {}, 48000, snaps);
+    ok(m.n() >= 2, "warp markers on one spot still give a map with two ends");
+}
+
+static void followerSamePath() {
+    const std::string p = dir + "/follow.json";
+    std::ofstream(p) << R"({"sr":48000,"bpm":120,"frames":0,"quantum":128,"nodes":[{"id":"a","kind":"audio","fx":[]},{"id":"b","kind":"audio","fx":[],"inst":{"ksrc":"MIDI track","ksrcT":"a"}}],"inputs":{"@master":[{"from":"a"},{"from":"b"}]}})";
+    BusGraph g; size_t fr = 0; std::string err; SceneOpts o; o.quantum = 128; o.lenient = true;
+    if (!loadScene(p, g, fr, {}, err, o)) { ok(false, "load: " + err); return; }
+    for (int wanted = 0; wanted < 2; wanted++) {
+        std::vector<uint8_t> want(g.nodes.size(), 0), live(g.nodes.size(), 0); want[(size_t)wanted] = 1;
+        g.liveClosure(want.data(), live.data());
+        ok(live[0] && live[1], std::string(wanted ? "a playing follower" : "a played source") + " brings the other onto the live path");
+    }
+}
+
+// the Capture ring is set from the command thread and from the thread that reopens a lost device
+static void retroTwoThreads() {
+    auto r = std::make_unique<np::Retro>();
+    auto turn = [&](int first) { for (int i = 0; i < 600; i++) r->set(1 + (first + i) % 2, 8000); };
+    std::thread a(turn, 0), b(turn, 1); a.join(); b.join();
+    ok(r->sec() > 0, "two threads set the Capture ring at once");
+}
+
 int main(int argc, char** argv) {
     dir = (std::filesystem::temp_directory_path() / ("alclaim-" + std::to_string((long)time(nullptr)) + (argc > 1 ? argv[1] : ""))).string();
     std::filesystem::create_directories(dir);
     const std::pair<const char*, void (*)()> all[] = {{"zip", zipFarPart}, {"lost", lostTrackKept}, {"wavfmt", wavHugeFormat}, {"listen", listenShort}, {"canvas", canvasHits},
-        {"roomfade", roomGoneMidFade}, {"roomphase", roomShortPhase}, {"rack", rackStaleMacros}, {"nan", adaaNotANumber}, {"release", releaseKept}, {"takes", takeNames}, {"sidechain", rackSidechainEdit}};
+        {"roomfade", roomGoneMidFade}, {"roomphase", roomShortPhase}, {"rack", rackStaleMacros}, {"nan", adaaNotANumber}, {"release", releaseKept}, {"takes", takeNames}, {"sidechain", rackSidechainEdit},
+        {"wide", wideLongDelay}, {"wavrate", wavNoRate}, {"bells", bellsNoRoom}, {"bend", bendTooClose}, {"follow", followerSamePath}, {"retro", retroTwoThreads}};
     for (auto& t : all) {
         bool want = argc < 2; for (int i = 1; i < argc; i++) want = want || std::string(argv[i]) == t.first;
         if (want) t.second();

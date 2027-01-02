@@ -43,7 +43,7 @@
   </dict></array>
   <!-- a server at home (File > Cloud) has no certificate: http is allowed there and nowhere else (cloud/place.cpp checks it too) -->
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-  <key>NSLocalNetworkUsageDescription</key><string>Fortuan uses your network for what you switch on: your own cloud at home, music apps with Ableton Link, and phones, tablets and lights with OSC.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Fortuan uses your network for what you switch on: your own cloud at home, music apps with Ableton Link, phones, tablets and lights with OSC, and a helper computer that runs plug-ins.</string>
   <key>NSMicrophoneUsageDescription</key><string>Fortuan plays instruments such as Cortex with your voice and records from your audio inputs.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Fortuan writes down what you say when you press a microphone button.</string>
   <key>NSAudioCaptureUsageDescription</key><string>Fortuan records what your computer plays when you choose Record computer audio.</string>

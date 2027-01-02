@@ -1,5 +1,7 @@
 # Saturate: a plain-language guide
 
+![Saturate in Fortuan](img/saturate.webp)
+
 Saturate is a three-band saturation and distortion effect with ten distinct waveshaping curves. Instead of distorting your whole sound the same way, it splits the audio into **Low**, **Mid**, and **High** bands so you can fatten a bass without fuzzing the hi-hats, add gritty crunch to the midrange while keeping the sub tight, or fold only the high end for metallic sparkle. It runs in both 421Thalamus and the web engine with zero extra latency, and sits in the **Colour & distortion** group.
 
 (Source of every name, range, and default below: the Saturate panel, presets, display, and `al-snd-sat` core in `index.html`, and the native engine in `native/engine/core/dev_sat.h`. The recipes are starting points to tune by ear.)

@@ -1,5 +1,7 @@
 # Pro EQ: a plain-language guide
 
+![Pro EQ in Fortuan](img/pro-eq.webp)
+
 Pro EQ is a visual parametric equaliser for shaping the tone of any track, clearing muddy low end, taming harsh frequencies, carving space between competing sounds (such as kick and bass or vocal and synths), and polishing a master. A fresh Pro EQ opens with 7 ready bands and lets you expand up to 12 bands, with per-band **Dynamic EQ** (including external **Sidechain** triggering), **Mid/Side** placement, an optional **Linear phase** mode, **Auto gain**, and a live **Pre/Post spectrum analyser**. Under the hood, every band uses analog-matched filters (so high boosts near 12–20 kHz stay full and open instead of drooping) and true Butterworth cuts. It runs in both 421Thalamus and the web engine, and sits in the **Tone & colour** group of the Effects browser.
 
 (Source of every name, range, and default below: the Pro EQ panel and filter core in `index.html`, and the native engine in `native/engine/core/dev_eq.h`. The recipes are starting points to tune by ear.)

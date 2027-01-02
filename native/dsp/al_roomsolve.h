@@ -18,7 +18,7 @@
 namespace al {
 namespace room {
 
-struct Bell { double hz, db, q; };
+struct Bell { double hz, db, q; int type = 0; };   // type: 0 bell, 1 low shelf, 2 high shelf (a headphone's curve)
 constexpr int kMostBells = 24;
 constexpr double kPhaseMs = 20;                                                // the timing filter's own delay
 constexpr int kPhasePoints = 145;                                              // it ends at pointHz(144), about 1.2 kHz
@@ -73,6 +73,7 @@ template <class F> double middle(F value, double a, double b) { std::vector<doub
 inline std::vector<Bell> bellsFor(const std::vector<double>& want, const std::vector<double>& weight, int most, double low, double high, double boost, double cut, double stop) {
     const size_t N = kPoints; std::vector<Bell> bells; std::vector<std::vector<double>> part; std::vector<double> have(N, 0), c(N);
     std::vector<double> hz(N); for (size_t k = 0; k < N; k++) hz[k] = pointHz((int)k);
+    if (low > high) return bells;   // a calibration that covers only a narrow low band leaves no room for a bell here
     const auto curve = [&](const Bell& b, std::vector<double>& o) { for (size_t k = 0; k < N; k++) o[k] = bellDb(b, hz[k]); };
     const auto cost = [&](size_t i, const std::vector<double>& mine) { double s = 0; for (size_t k = 0; k < N; k++) { const double d = want[k] - (have[k] - part[i][k] + mine[k]); s += weight[k] * d * d; } return s; };
     const auto improve = [&](size_t i, double step) {

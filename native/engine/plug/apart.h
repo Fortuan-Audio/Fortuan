@@ -13,6 +13,7 @@
 //  - ARA plug-ins (Melodyne) too: all of one kind in one room, since they share a document (ara_link.h, apart_ara.inc).
 #pragma once
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -29,6 +30,16 @@ void apartSet(bool on);      // for plug-ins loaded from now on
 // rooms are mixed as said above, before it they go by maker. Only for plug-ins loaded from now on: nothing moves while it plays
 void apartRooms(std::set<std::string> alone, std::set<std::string> proven);
 void apartByMaker();         // as before any call (tests)
+// ---- the helper computer (docs/native-ui/helper.md). Main computer: which plug-ins (path|uid) run there, for those loaded from now on
+struct HelperUse { std::string host, key; int port = 4213; std::set<std::string> files; };
+void helperUse(const HelperUse& u);
+bool apartHelped(const PluginInfo& info);
+std::vector<std::string> helperFind(int port);   // "name\taddress" of every computer that helps now (waits 0.4 s)
+std::string helperNewKey();
+// The helper: lets a computer that knows the code run plug-ins here. here: uid\npath -> path of this computer's own plug-ins,
+// the only ones that are ever loaded
+bool helperServe(int port, const std::string& key, std::map<std::string, std::string> here, std::string& err);
+void helperStop();
 // The Mac: the sound card's workgroup goes to the processes, so that their sound threads are planned together with it. Often, off the
 // audio thread: only looks while nothing changed. Returns how many threads are in it (0 elsewhere)
 int apartGroup(uint32_t device);

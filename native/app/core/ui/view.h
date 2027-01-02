@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "core/text.h"
+#include "core/ui/spoken.h"
 #include "core/ui/theme.h"
 #include "include/core/SkColorFilter.h"
 #include "include/core/SkMatrix.h"
@@ -265,7 +266,13 @@ class View {
   // (picker/control_at.h). id: "track:<solo mute arm>:@<track id>", or a name of the view's own, which is pressed where it stands
   struct ActionSpot { std::string id, name; SkRect r; };
   virtual void actionSpots(std::vector<ActionSpot>& out) const {}
-  virtual std::string describe() const { return {}; }  // for tests and accessibility later
+  virtual std::string describe() const { return {}; }  // for tests and screen readers
+  // ---- screen readers (core/ui/reader.h): asked only while one listens
+  virtual void speak(Spoken& s) const {}                         // role, name, value; what is left empty is found from describe() and the tip
+  virtual void spokenParts(std::vector<SpokenPart>& out) const {}  // what it paints itself (actionSpots and knobSpots are read too)
+  virtual std::string spokenNow() const { return {}; }           // it has the keys: what they work on now ("Clip Lead, bars 5 to 9"); read out when it changes
+  virtual bool spokenLast() const { return false; }              // read out after its neighbours (the clips after the tracks)
+  virtual void reveal(const SkRect& win) {}                      // scroll this part of the window into sight
   virtual const class FloatHolder* asFloatHolder() const { return nullptr; }
   virtual WinTab* asWinTab() { return nullptr; }           // the window tab (core/ui/win_tab.h)
   virtual float cornerRadius() const { return 8; }
@@ -428,6 +435,7 @@ class Window {
   bool hasLayer(const View* v) const;
   bool isNotice(const View* v) const;  // one of the messages in the corner
   View* topLayer() const;
+  bool modalLayer(const View* v) const { for (auto& l : fLayers) if (l.v.get() == v) return l.modal; return false; }
   void watchPointer(View* v);        // v->pointerAt() on every pointer move until it leaves the window's tree
   bool menuOpen(const View* over) const;  // a menu or pop-up is open above the layer that holds this view
   SkPoint pointerPos() const { return fPtr; }
@@ -493,11 +501,15 @@ class Window {
   void raiseOver();                      // `over` in front of the floating windows
   View* tooltip() const { return fTip; }  // the tooltip layer showing now (or null)
   bool keyCapture = false;  // the top window waits for a new shortcut: menu keys go to it too
+  std::function<void(const std::string& text, int kind)> onNotice;  // every notice that is shown, for the screen reader
   void notify(const std::string& text, int kind = 0);  // 0 info, 1 ok, 2 warning, 3 error
   bool bigNotes = false;  // on stage: a warning or an error shows large, in the middle, until it is pressed (Live, WA2)
-  // Notices stack up from the bottom right, and never lie on this band of the window (top and bottom, window points; both 0 =
-  // none): the transport bar, whose right end is there. A notice that would touch it stands above it.
+  // Where notices stand (Ilja, 2 Jan 2027). Ordinary ones at the top right under the bell, the newest first, going down.
+  // Only one that is important (kMustSee) or waits for an answer (buttons, no seconds) stands in the bottom right corner,
+  // stacking up. Neither lies on this band of the window (top and bottom, window points; both 0 = none): the transport bar.
   float noteAvoidTop = 0, noteAvoidBottom = 0;
+  std::function<SkRect()> noteUnder;  // the bell, in window points; none or empty = the height of the top bar
+  // A plain notice about the same thing as one still showing takes its place, without a new fade: "… on" and "… off"
   // a notice with buttons. With `seconds` it is one small line that goes by itself (not while the pointer is on it): the
   // rule for everything that can also be done later. Without, it stays until one is clicked (or the notice itself, which
   // only closes it): only for a question that has stopped something. The same key again takes the place of the notice before
@@ -654,6 +666,8 @@ class Window {
   std::vector<Layer> fLayers;
   std::vector<std::unique_ptr<View>> fGrave;
   std::vector<View*> fToasts;
+  struct Said { View* v; std::string text, topic; bool onOff, corner; int kind; };  // what is needed of each to place and replace it
+  std::vector<Said> fSaid;
   View* fHoldOn = nullptr;   // the view a press rests on
   SkPoint fHoldPt{};
   double fHoldAt = -1;       // when it has rested long enough; below 0 = the next frame says

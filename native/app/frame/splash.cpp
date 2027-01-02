@@ -73,7 +73,7 @@ constexpr SkColor kGlow = 0xff4a56c8;    // colour: the light behind the logo
 constexpr SkColor kSign = 0xffc3cbff;    // colour: a lit sign
 constexpr SkColor kPale = 0xffc3cbf4;    // colour: the version and the status
 constexpr SkColor kPill = 0xfff4f6ff;    // colour: the logo's white
-constexpr SkColor kGold = 0xfff5c84c;    // colour: the logo's gold
+constexpr SkColor kGold = 0xfff4c35a;    // colour: the logo's gold
 constexpr SkColor kUnlit = 0xff333966;   // colour: the end line before it turns gold
 
 // the two rows of hieroglyphs: real sentences in real groups (tools/native-app/hieroglyphs, docs/brand/hieroglyphs.md).

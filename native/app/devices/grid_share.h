@@ -31,6 +31,8 @@ struct DeviceMaker {
   std::function<void(const std::string&)> setName;
   std::function<void(std::function<void(const std::string& jpeg)>)> loadPhoto;  // a picture file, small enough for a device, base64
   std::function<void(const fm::Value& g, grid::Make, std::function<void(std::shared_ptr<DeviceSound>)>)> sound;  // rendered on the side
+  std::function<void(const std::string& name, const std::string& text)> keep;  // a device file into My Devices (rest/device_workshop.cpp)
+  std::function<void(const std::string& text)> open;  // a device file of any kind, where it belongs
   std::function<void(const DeviceSound&)> listen;  // plays it, or stops it while it sounds
 };
 DeviceMaker& deviceMaker();

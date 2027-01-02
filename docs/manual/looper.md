@@ -1,5 +1,7 @@
 # Looper: a plain-language guide
 
+![Looper in Fortuan](img/looper.webp)
+
 The Looper works like a loop pedal. It records what you play, repeats it, and records more on top. Put it last on the track you play.
 
 ## In one minute

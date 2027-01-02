@@ -1,5 +1,7 @@
 # Blur: a plain-language guide
 
+![Blur in Fortuan](img/blur.webp)
+
 Blur turns any sound into a swirling stereo cloud, frozen pad, soft haze, or tight rhythmic loop stutter. Inside, it feeds your audio into four uneven stereo delay lines (`1×`, `1.31×`, `1.73×`, and `2.07×` your **Size**, gently wobbled by a slow modulation) that loop back through a warm low-pass filter (`Tone`). Short **Size** with low **Blur** repeats crisp rhythmic stutters; long **Size** with high **Blur** smears sharp hits into a smooth, dreamlike wash; and high **Feedback** freezes chords or notes into an almost endless pad. It runs in both **421Thalamus** and the web engine with **zero reported latency**, and sits in **Space & time** (in the track **＋ Add effect** menu) and **Delay & space** (in the Effects browser).
 
 *(Want pitched granular clouds with reverse and scatter? Use [Clouds](clouds.md). Want a traditional room, hall, or plate reverb? Use [Hall](hall.md) or [Convolution Reverb](convolution-reverb.md). Want tempo-synced tape echoes? Use [Echo Tape](echo-tape.md).)*

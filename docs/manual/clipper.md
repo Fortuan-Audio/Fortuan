@@ -1,5 +1,7 @@
 # Clipper: a plain-language guide
 
+![Clipper in Fortuan](img/clipper.webp)
+
 Clipper shaves the sharpest peaks of a sound cleanly at a chosen ceiling — from a surgical hard clip to a smooth, rounded bend — with up to **8× oversampling**, **Minimum phase** or **Linear phase** filters, and built-in **True peak safe** protection. Use it right before **Limiter** on a master so the limiter works less hard, on kicks and snares to add punch and loudness without raising the peak meter, or on a drum bus, bass, or lead to glue transients together. It runs in both 421Thalamus and the web engine, and appears under **Dynamics** in the Effects browser and **Colour & distortion** in a track's Add Effect menu.
 
 *(Want to sustain loudness across a full mix without rounding transients into harmonics? Put **[Limiter](limiter.md)** after Clipper. Want three-band creative distortion with ten curves like Tube, Fuzz, and Fold? Use **[Saturate](saturate.md)**.)*

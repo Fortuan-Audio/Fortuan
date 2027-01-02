@@ -6,6 +6,7 @@ static void closeDeviceLocked(bool releaseHog);
 static void directLeave();   // parts/direct.inc
 static void closeDevice(bool releaseHog) { std::lock_guard<std::mutex> g(E.devLock); STAND.stop(); closeDeviceLocked(releaseHog); if (gUp.dev) { upLeave(); E.stream.up.off(); } NPK.place(0); }
 static void closeDeviceLocked(bool releaseHog) {
+    HG.disconnect();
     if (E.isOpen) { E.stream.stop(); shieldIdle(); E.isOpen = false; }
     if (releaseHog && E.hog && E.dev) { directLeave(); int o; std::string e; setHog(E.dev, false, o, e); E.hog = false; }
 }
@@ -146,7 +147,7 @@ static std::string openDevice(const Msg& m) {
     else if (E.steady) { if (ups > 1) upBuffer(want); else steadyBuffer(want); }
     else notes += chosenBuffer(want, (uint32_t)m.num("buffer"), (uint32_t)ups);
     E.stream.up.ask(ups, upFilter);
-    E.rate = deviceInfo(want).rate / ups; NPQ.prepare(E.rate.load());
+    E.rate = deviceInfo(want).rate / ups; eqPrepare(E.rate.load());
     if (NPR.sec() > 0 && NPR.from.load() == 0) NPR.set(NPR.sec(), E.rate.load());   // task RECB: the sound buffer at the device's rate
     if (E.source.load() == 3) E.rateOk = E.pageRate.load() == E.rate.load();   // another device or rate: the contract is checked again
     if (E.graph && E.graph->sr != E.rate.load() && E.doc.head) notes += "project reloaded at the device's rate: " + loadAgain(true) + "; ";   // task NB
@@ -160,7 +161,7 @@ static std::string openDevice(const Msg& m) {
     E.stream.each = leaderChannel; bool ok = E.stream.start(want, render, nullptr, err);
     if (ups > 1 && (!ok || !E.stream.up.on())) {   // it does not start that way: as without upsampling
         E.stream.stop(); gUp.note = "the output did not start at the higher rate" + (err.empty() ? std::string() : " (" + err + ")") + ", so nothing is upsampled"; err.clear();
-        upLeave(); ups = 1; E.stream.up.ask(1, upFilter); E.rate = deviceRate(want); NPQ.prepare(E.rate.load());
+        upLeave(); ups = 1; E.stream.up.ask(1, upFilter); E.rate = deviceRate(want); eqPrepare(E.rate.load());
         if (E.graph && E.graph->sr != E.rate.load() && E.doc.head) loadAgain(true);
         ok = E.stream.start(want, render, nullptr, err);
     }
@@ -203,7 +204,7 @@ static void formatWorker() {
         {
             std::lock_guard<std::mutex> g(E.devLock);
             if (E.isOpen) {
-                if (const int f = upF(); f > 1) if (const double r = deviceRate(E.dev); r > 0 && std::fabs(r - E.rate.load() * f) > 0.5) { upLost(r); E.rate = r; NPQ.prepare(r); }   // never the old filters at a new rate
+                if (const int f = upF(); f > 1) if (const double r = deviceRate(E.dev); r > 0 && std::fabs(r - E.rate.load() * f) > 0.5) { upLost(r); E.rate = r; eqPrepare(r); }   // never the old filters at a new rate
                 std::string now = virtualFormatText(E.dev);
                 if (now == E.stream.formatText) E.watchSame++;   // task VKS: the same format again: the stream keeps running, nothing to say
                 else {
@@ -286,7 +287,7 @@ static void watched(const std::string& w) {
         const double r = deviceRate(E.dev);
         if (const int f = upF(); f > 1) { if (!(r > 0) || std::fabs(r - E.rate.load() * f) < 0.5) { E.watchSame++; return; } upLost(r); }
         else if (r > 0 && r == E.rate.load() && !gUp.outside.load()) { E.watchSame++; return; }   // task VKS: a repeat at the same rate changes nothing
-        E.rate = r; NPQ.prepare(r);
+        E.rate = r; eqPrepare(r);
         if (E.steady.load()) steadyBuffer(E.dev);   // a headset back from its call mode had a smaller buffer there
         if (E.wantDeepest.load()) { { std::lock_guard<std::mutex> g(E.fmtM); E.deepReq = true; } E.fmtCv.notify_one(); }   // task NB-N1c, not on this thread
         else E.deepBits = deepestIntegerBits(E.dev, r, E.deepMixable.load());

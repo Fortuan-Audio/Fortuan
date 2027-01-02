@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NUI stage 9): the device catalog (see catalog.h).
+#include "devices/family.h"
 #include "devices/catalog.h"
 #include "devices/copy_def.h"
 #include "devices/design.h"
@@ -223,7 +224,7 @@ static SkColor css(const std::string& s, SkColor d) {
   return d;
 }
 
-bool silentEffect(const std::string& t) { return t == "cortex"; }
+bool silentEffect(const std::string& t) { (void)t; return false; }  // every effect has its processor now (Cortex: dev_cortex.h)
 
 Family familyOf(const std::string& t, const std::string& g, bool inst) {
   auto in = [&](std::initializer_list<const char*> l) { for (auto* x : l) if (t == x) return true; return false; };
@@ -444,6 +445,7 @@ static DeviceDef readDef(const Json& j, bool inst) {
       d.choices.push_back(std::move(c));
     }
     for (auto& c : d.choices) {
+      if (d.type == "etape" && c.k == "unlock") c.label = "Loose timing";  // what it does: the two sides stop lining up (dev_echotape.h)
       if (d.type == "comb" && c.k == "psrc") c.opts.emplace_back("harmony", "Song harmony");
       if ((d.type == "fila" || d.type == "rmat" || d.type == "latt") && c.k == "ksrc")
         c.opts.emplace_back("Song harmony", "Song harmony");
@@ -612,6 +614,12 @@ void Catalog::setPlugins(std::vector<DeviceDef> list, std::vector<DeviceDef> oth
     P.others.push_back(P.all.back().get());
   }
 }
+int Catalog::builtIn(bool inst) const {
+  int n = 0;
+  for (auto& d : inst ? fInst : fFx)
+    if (d.offered && d.type != "vst3" && (inst || (d.type != "spec" && d.type != "loud"))) ++n;  // as groups() lists them
+  return n;
+}
 size_t Catalog::plugins(bool inst) {
   return (size_t)std::count_if(plugs().now.begin(), plugs().now.end(), [inst](const DeviceDef* d) { return d->inst == inst; });
 }
@@ -638,7 +646,19 @@ void Catalog::setShared(std::function<bool(const DeviceDef&)> has) {
   ++plugs().version;  // the lists are made again
 }
 
-std::vector<Catalog::Group> Catalog::groups(bool inst, bool all, bool soon) const {
+bool Catalog::inner(const DeviceDef& d) {
+  const DeviceFamily* f = d.inst ? nullptr : familyOfType(d.type, false);  // (the instruments' families are ready sounds: each stays)
+  return f && f->modes[0].type != d.type;
+}
+
+bool Catalog::listed(const DeviceDef& d, const std::string& words) {
+  if (!inner(d)) return true;
+  auto low = [](std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; };
+  const DeviceDef* head = get().find(familyOfType(d.type, false)->modes[0].type, false);
+  return !words.empty() && low(d.name).find(words) != std::string::npos && !(head && low(head->name).find(words) != std::string::npos);
+}
+
+std::vector<Catalog::Group> Catalog::groups(bool inst, bool all, bool soon, bool inside) const {
   std::vector<Group> g;
   const auto& has = plugs().shared;
   auto hidden = [&](const DeviceDef& d) { return !all && has && !has(d); };
@@ -647,6 +667,7 @@ std::vector<Catalog::Group> Catalog::groups(bool inst, bool all, bool soon) cons
   for (auto& d : inst ? fInst : fFx) {
     if ((!d.offered && !soon) || d.type == "vst3" || hidden(d)) continue;  // (the plug-ins themselves come below)
     if (!inst && (d.type == "spec" || d.type == "loud")) continue;  // Meter has both as a view: one entry, and older songs keep theirs
+    if (!inside && inner(d)) continue;
     if (inst) {
       static const char* kReady[] = {"saw", "square", "sub", "bass", "reese", "pad", "strings", "pluck", "keys"};
       if (std::any_of(std::begin(kReady), std::end(kReady), [&](const char* t) { return d.type == t; })) { ready.items.push_back(&d); continue; }

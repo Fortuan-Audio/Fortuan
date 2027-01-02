@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Builds Central</title>
+<meta name="claude:search" content="Builds Central for the Fortuan app: every build in one list with its state on Mac, Windows and Linux, and for each one the headline, text, pictures and what is new shown on its download page. A second tab is the live builds map, a pipeline diagram from code to download.">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#15202c;--mute:#667180;--line:#c6ccd5;--go:#1769d1;--plan:#8a94a1;--lock:#c3261c;--free:#137a43;--freeb:#dcf3e6;--paid:#7a5a00;--paidb:#ffe9a8;--lane:#eceff3}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#1c242e;--ink:#eef2f6;--mute:#98a3b1;--line:#3a4453;--go:#5aa9ff;--plan:#727e8d;--lock:#ff7b72;--free:#6fe0a3;--freeb:#133a27;--paid:#ffd76a;--paidb:#463708;--lane:#151b23}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:18px 12px 130px}
+h1{font-size:26px;margin:0}
+svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0 14px;font-size:13px}
+.key span{display:flex;align-items:center;gap:6px}
+.ln{display:inline-block;width:28px;border-top:1px solid var(--go)}.ln.plan{border-top:1px dashed var(--plan)}.ln.lock{border-top:1px solid var(--lock)}.ln.off{border-top:1px dashed var(--line)}
+.tag{font-size:10px;font-weight:700;letter-spacing:.04em;border-radius:5px;padding:1px 5px;white-space:nowrap}
+.free{background:var(--freeb);color:var(--free)}.paid{background:var(--paidb);color:var(--paid)}
+.map{display:grid;grid-template-columns:minmax(0,1.1fr) 28px minmax(0,1.6fr) 28px minmax(0,.9fr) 28px minmax(0,1.2fr) 28px minmax(0,1fr);row-gap:12px}
+.hd{font-weight:600;text-align:center;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.bg{background:var(--lane);border-radius:16px;margin:0 -8px}
+.src,.pub,.app{display:flex;flex-direction:column;justify-content:center;gap:10px}
+.cell{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:10px 0;position:relative}
+.lanehead{display:flex;align-items:center;gap:6px;font-weight:700;font-size:15px}
+.n{font:inherit;color:inherit;width:100%;display:flex;align-items:center;gap:7px;text-align:left;background:var(--card);border:1px solid var(--go);border-radius:11px;padding:7px 8px;cursor:pointer;min-width:0}
+.n .t{flex:1;min-width:0;font-weight:600}.n svg.i{color:var(--go)}
+.n.wait{border:1px dashed var(--plan)}.n.wait svg.i{color:var(--plan)}
+.n.locked{border:1px solid var(--lock)}.n.locked svg.i{color:var(--lock)}
+.n.off{border:1px dashed var(--line)}.n.off svg.i{color:var(--plan)}.n.off .t{color:var(--mute)}
+.n:focus-visible,.n[aria-pressed="true"]{outline:1.5px solid var(--ink);outline-offset:1px}
+.num{font-size:11px;font-weight:600;color:var(--mute);width:9px;flex:none}
+.a{display:flex;align-items:center;justify-content:center;z-index:1}
+.a i{display:block;width:100%;border-top:1px solid var(--go);position:relative}
+.a i:after{content:"";position:absolute;right:-1px;top:-4px;border:3.5px solid transparent;border-left:5px solid var(--go);border-right:0}
+.a i.plan{border-top:1px dashed var(--plan)}.a i.plan:after{border-left-color:var(--plan)}
+.a i.lock{border-top:1px solid var(--lock)}.a i.lock:after{border-left-color:var(--lock)}
+.bus{align-self:stretch;margin:96px 0 112px;border-left:1px solid var(--go)}.bus.out{justify-self:end;border-color:var(--lock)}.bus.out.ok{border-color:var(--go)}.bus.out.wait{border-color:var(--plan);border-left-style:dashed}
+.side{margin-top:22px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.side b{width:100%;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.side .n{width:auto}
+#info{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:12px;width:min(640px,calc(100% - 20px));background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 14px;box-shadow:0 8px 30px #0005}
+#info b{display:block}
+.when{color:var(--mute);font-size:12px}
+/* narrow: top to bottom, the three systems side by side */
+@media (max-width:820px){
+ body{font-size:12px}
+ .map{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:7px;row-gap:0}
+ .src,.pub,.app{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;gap:8px}
+ .src .n,.pub .n,.app .n{width:auto}
+ .cell{justify-content:flex-start;background:var(--lane);border-radius:10px;padding:8px 4px}
+ .lanehead{justify-content:center;font-size:13px;gap:4px}
+ .n{flex-direction:column;justify-content:center;text-align:center;padding:6px 2px;gap:3px}
+ .n .t{flex:none}.num{display:none}
+ .src .n,.pub .n,.app .n,.side .n{flex-direction:row;padding:6px 8px}
+ .a{height:28px}
+ .a i{width:0;height:24px;border-top:0;border-left:1px solid var(--go)}
+ .a i.plan{border-top:0;border-left:1px dashed var(--plan)}.a i.lock{border-top:0;border-left:1px solid var(--lock)}
+ .a i:after{right:auto;left:-4px;top:auto;bottom:-1px;border:3.5px solid transparent;border-top:5px solid var(--go);border-bottom:0}
+ .a i.plan:after{border-left-color:transparent;border-top-color:var(--plan)}.a i.lock:after{border-left-color:transparent;border-top-color:var(--lock)}
+}
+</style>
+<link rel="stylesheet" href="central.css">
+</head>
+<body>
+<svg style="display:none">
+<symbol id="mac" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/></symbol>
+<symbol id="win" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
+<symbol id="lin" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+<symbol id="cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 010-8 6 6 0 0111.5 1.5A3.3 3.3 0 0118 18z"/></symbol>
+<symbol id="server" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="8" rx="2"/><rect x="4" y="13" width="16" height="8" rx="2"/><path d="M8 7h.01M8 17h.01"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5M4 20h16"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+</svg>
+<main>
+<h1>Builds Central</h1>
+<div class="bc-tabs" role="tablist"><button type="button" role="tab" data-p="builds" aria-selected="true">Builds</button><button type="button" role="tab" data-p="map" aria-selected="false">Map</button></div>
+<section id="bc-builds">
+<p class="when">Builds publish by themselves, each system as soon as it passes. Nothing here holds one back.</p>
+<div class="bc-sys" id="bc-sys"></div>
+<div class="bc-cols"><div class="bc-list" id="bc-list">Loading…</div><div class="bc-ed" id="bc-ed"></div></div>
+<p class="when" id="bc-at"></p>
+</section>
+<section id="bc-map" hidden>
+<div class="key">
+<span><i class="ln"></i>Works today</span><span><i class="ln plan"></i>Not yet</span><span><i class="ln lock"></i>Locked</span><span><i class="ln off"></i>Not in use</span><span><b class="tag free">FREE</b></span><span><b class="tag paid">PAID</b></span><span class="when">Tap a box for details.</span>
+</div>
+<div class="map" id="map"></div>
+<div class="side" id="side"></div>
+<p class="when" id="fresh">Last checked 1 Jan, 07:20 Brussels.</p>
+<p class="when">Claude changes these boxes after checking. They do not watch the services by themselves yet.</p>
+<div id="info" hidden></div>
+</section>
+</main>
+<script src="central.js"></script>
+<script>
+/* one entry per box; the key is also the key of the live status in the database */
+var N={
+code:{t:"GitHub code",i:"code",c:"free",s:"ok",d:"Where changes are written. GitHub builds are locked; the code is fine."},
+"gitlab-code":{t:"GitLab copy",i:"code",c:"free",s:"ok",d:"Public copy that pulls from GitHub by itself, on since 06:25 on 1 Jan."},
+mini:{t:"Mac mini",i:"mac",c:"free",s:"ok",d:"Your own machine. Release builds run on GitLab so it stays free."},
+github:{t:"GitHub (old)",i:"cloud",c:"free",s:"locked",d:"Builds are locked over billing. It still holds the code and the downloads."},
+"gitlab-oss":{t:"GitLab",i:"cloud",c:"free",s:"wait",d:"Builds the Mac releases. Open-source programme, 50,000 minutes a month."},
+"gitlab-win":{t:"GitLab",i:"cloud",c:"free",s:"wait",d:"Builds the Windows releases on two-core machines."},
+circleci:{t:"CircleCI",i:"cloud",c:"free",s:"wait",d:"Signed in, project to be connected Saturday. Free jobs stop after 1 hour, so our Windows build has to be split."},
+"gitlab-free":{t:"GitLab",i:"cloud",c:"free",s:"wait",d:"Builds the Linux releases."},
+hetzner:{t:"Our server",i:"server",c:"paid",p:"~\u20ac7/MO",s:"wait",d:"Hetzner, about \u20ac7 a month. Running, with downloads and a code copy. Does not build yet."},
+claude:{t:"Claude cloud",i:"cloud",c:"free",s:"ok",d:"Full Linux build from nothing took 29 min. Tries changes; does not publish."},
+"t-mac":{t:"Tests",i:"check",c:"free",s:"ok",d:"Run on the machine that built."},
+"t-win":{t:"Tests",i:"check",c:"free",s:"wait",d:"About 70 min after the build, on the machine that built."},
+"t-lin":{t:"Tests",i:"check",c:"free",s:"ok",d:"82 groups of checks, side by side instead of one after another. On trial."},
+releases:{t:"GitHub Releases",i:"down",c:"free",s:"ok",d:"Installed apps get updates here. Each system publishes by itself."},
+own:{t:"Our address",i:"server",c:"paid",s:"wait",d:"downloads.fortuan421.com on our Hetzner server. It answers; installed apps do not use it yet."},
+store:{t:"Microsoft Store",i:"down",c:"free",s:"wait",d:"Microsoft accepted the key at 07:15 on 1 Jan. The automatic upload is being built; not proven."},
+snap:{t:"Snap Store",i:"down",c:"free",s:"wait",d:"The store has 1.868. The automatic upload is being built; not proven."},
+app:{t:"Your app",i:"down",c:"free",s:"ok",d:"Looks for an update when it starts and installs it."},
+ssd:{t:"Backup on SSD",i:"server",c:"free",s:"ok",d:"Code, history, releases and issues, checked on 1 Jan."},
+codemagic:{t:"Codemagic",i:"cloud",c:"free",s:"off",d:"Account made, no build file."},
+ovh:{t:"OVH server",i:"server",c:"paid",s:"off",d:"Spare if Hetzner says no, or a second server later."},
+pro:{t:"GitHub Pro",i:"cloud",c:"paid",p:"~$4/MO",s:"off",d:"About $4 a month. Payment was refused, so dropped."}
+};
+/* the order in a Build box is the order of choice */
+var LANES=[
+{t:"Mac",i:"mac",b:["mini","gitlab-oss","github"],test:"t-mac"},
+{t:"Windows",i:"win",b:["gitlab-win","circleci","github"],test:"t-win"},
+{t:"Linux",i:"lin",b:["gitlab-free","hetzner","claude","github"],test:"t-lin"}
+];
+var live={},picked=null,narrow=matchMedia("(max-width:820px)");
+var WORD={ok:"Works today",wait:"Not yet",locked:"Locked",off:"Not in use"};
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function icon(n){var ns="http://www.w3.org/2000/svg",s=document.createElementNS(ns,"svg"),u=document.createElementNS(ns,"use");s.setAttribute("class","i");u.setAttribute("href","#"+n);s.appendChild(u);return s}
+function state(id){var d=live[id];return d&&WORD[d.state]?d.state:N[id].s}
+function note(id){var d=live[id];return d&&typeof d.note==="string"?d.note:N[id].d}
+function node(id,num){
+  var n=N[id],s=state(id),b=el("button","n "+s);b.type="button";b.setAttribute("aria-pressed",picked===id?"true":"false");
+  b.title=WORD[s]+". "+note(id);
+  if(num)b.appendChild(el("span","num",num));
+  b.appendChild(icon(s==="locked"?"lock":n.i));b.appendChild(el("span","t",n.t));b.appendChild(el("span","tag "+n.c,n.p||n.c.toUpperCase()));
+  b.onclick=function(){picked=picked===id?null:id;draw()};
+  return b;
+}
+function put(m,e,col,row){if(!narrow.matches){e.style.gridColumn=col;e.style.gridRow=row}m.appendChild(e)}
+function arrow(m,s,col,row){var a=el("div","a");a.appendChild(el("i",s==="ok"?"":s==="locked"?"lock":"plan"));put(m,a,col,row);return a}
+function best(ids){var s=ids.map(state);return s.indexOf("ok")>=0?"ok":s.indexOf("locked")>=0?"locked":"wait"}
+function group(cls,ids){var c=el("div",cls);ids.forEach(function(id){c.appendChild(node(id))});return c}
+function draw(){
+  var m=document.getElementById("map");m.textContent="";
+  var st=LANES.map(function(l){return best(l.b)});
+  /* each build publishes itself */
+  var pub=state("releases")==="ok"?"ok":"wait";
+  var got=state("releases")==="ok"?"ok":"wait";
+  function build(l){var c=el("div","cell"),h=el("div","lanehead");h.appendChild(icon(l.i));h.appendChild(el("span",null,l.t));c.appendChild(h);l.b.forEach(function(id,j){c.appendChild(node(id,j+1))});return c}
+  function test(l){var c=el("div","cell");c.appendChild(node(l.test));return c}
+  if(!narrow.matches){
+    ["Code","Build","Test","Publish","Download"].forEach(function(t,k){put(m,el("div","hd",t),2*k+1,1)});
+    put(m,group("src",["code","gitlab-code"]),1,"2/5");
+    LANES.forEach(function(l,k){
+      var r=k+2;put(m,el("div","bg"),"3/6",r);
+      arrow(m,st[k],2,r);put(m,build(l),3,r);
+      arrow(m,st[k],4,r);put(m,test(l),5,r);
+      arrow(m,pub,6,r);
+    });
+    put(m,el("div","bus"),2,"2/5");put(m,el("div","bus out "+pub),6,"2/5");
+    put(m,group("pub",["own","releases"]),7,"2/5");
+    arrow(m,got,8,"2/5");
+    put(m,group("app",["app","store","snap"]),9,"2/5");
+  }else{
+    m.appendChild(group("src",["code","gitlab-code"]));
+    st.forEach(function(s){arrow(m,s)});
+    LANES.forEach(function(l){m.appendChild(build(l))});
+    st.forEach(function(s){arrow(m,s)});
+    LANES.forEach(function(l){m.appendChild(test(l))});
+    st.forEach(function(){arrow(m,pub)});
+    m.appendChild(group("pub",["own","releases"]));
+    arrow(m,got).style.gridColumn="1/-1";
+    m.appendChild(group("app",["app","store","snap"]));
+  }
+  var side=document.getElementById("side");side.textContent="";side.appendChild(el("b",null,"On the side"));
+  ["ssd","ovh","codemagic","pro"].forEach(function(id){side.appendChild(node(id))});
+  var info=document.getElementById("info");info.textContent="";info.hidden=!picked;
+  if(picked){info.appendChild(el("b",null,N[picked].t+" \u00b7 "+(N[picked].c==="free"?"Free":"Paid"+(N[picked].p?" "+N[picked].p.toLowerCase():""))+" \u00b7 "+WORD[state(picked)]));info.appendChild(document.createTextNode(note(picked)))}
+}
+draw();
+narrow.addEventListener("change",draw);
+(async function(){
+  try{
+    var db=window.claude&&await window.claude.use("db");
+    if(!db)return;
+    db.collection("status").onSnapshot(function(snap){
+      live={};var newest="";
+      snap.docs.forEach(function(x){var d=x.data();live[x.id]=d;if(typeof d.at==="string"&&d.at>newest)newest=d.at});
+      draw();
+      if(newest){var t=new Date(newest);if(!isNaN(t))document.getElementById("fresh").textContent="Last checked "+t.toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Brussels"})+" Brussels."}
+    },function(){});
+  }catch(e){}
+})();
+</script>
+<script>
+(function(){var base=window.draw,extra={};
+window.draw=function(){for(var k in extra){var x=extra[k];if(!live[k]||!live[k].at||Date.parse(x.at)>Date.parse(live[k].at))live[k]=x}base();var f=document.getElementById("fresh");if(f&&f.nextElementSibling)f.nextElementSibling.textContent="Boxes for GitHub, releases, Snap and GitLab follow the build server. The others change only when Claude checks them."};
+window.FM={saved:"2027-01-02T09:05:00Z",apply:function(d){var B=d&&d.builds;if(!B)throw new Error("the build server's reading is missing");if(typeof B.at==="number")B=Object.assign({},B,{at:new Date(B.at*1000).toISOString()});BC.live(B,d.at);extra={};for(var k in B.nodes)if(N[k])extra[k]={state:B.nodes[k].state,note:B.nodes[k].note,at:B.at};draw();
+var j=Object.keys(B.jobs||{}).map(function(s){return s+" "+B.jobs[s].state}).join(", ");
+return{main:"Last updated "+fmWhen(B.at)+" (Brussels)",note:(j?"Builds: "+j+". ":"")+Object.keys(extra).length+" boxes are live; the others keep their last check."}}}})();
+(function(){
+var FM=window.FM,busy=false,timer=0;
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+var css=el("style");css.textContent=".fm{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 12px;padding:8px 10px;border:1px solid #8886;border-radius:12px;font:14px/1.35 system-ui,-apple-system,sans-serif}.fm button{font:inherit;font-weight:700;cursor:pointer;border:0;border-radius:9px;padding:9px 16px;background:#1769d1;color:#fff}.fm button[disabled]{opacity:.55}.fm b{font-weight:700}.fm .n{width:100%;font-size:12px;opacity:.8}.fm .n.w{color:#c97a00;opacity:1;font-weight:600}";
+document.head.appendChild(css);
+var bar=el("div","fm"),b=el("button",null,"↻ Update"),main=el("b"),note=el("div","n");b.type="button";bar.appendChild(b);bar.appendChild(main);bar.appendChild(note);
+var host=document.querySelector("main")||document.body;host.insertBefore(bar,host.firstChild);
+var when=window.fmWhen=function(s){var d=new Date(s);if(!s||isNaN(d))return "unknown";return d.toLocaleString("en-GB",{timeZone:"Europe/Brussels",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})};
+function say(t,warn){note.textContent=t;note.className="n"+(warn?" w":"")}
+main.textContent="Last updated "+when(FM.saved)+" (Brussels)";
+function find(v,depth){
+ if(depth>6||v==null)return null;
+ if(typeof v==="string"){var t=[v];try{t.push(new TextDecoder().decode(Uint8Array.from(atob(v.replace(/\s/g,"")),function(c){return c.charCodeAt(0)})))}catch(e){}
+  for(var i=0;i<t.length;i++){try{var o=JSON.parse(t[i]);if(o&&o.at&&(o.ai||o.builds||o.program))return o;var r=typeof o==="object"?find(o,depth+1):null;if(r)return r}catch(e){}}return null}
+ if(typeof v==="object"){for(var k in v){var f=find(v[k],depth+1);if(f)return f}}
+ return null}
+async function mac(){
+ var mcp=window.claude&&await window.claude.use("mcp");
+ if(!mcp){var e=new Error("no mcp");e.code="server_not_connected";throw e}
+ var r=await mcp.callTool("host:ai-lanes","live_status",{});
+ var d=find(r,0);if(!d)throw new Error("the Mac mini's file could not be read");
+ return d}
+async function snap(){var db=window.claude&&await window.claude.use("db");return db?db.doc("live/snap"):null}
+async function keep(d){try{var doc=await snap();if(doc)await doc.set({d:JSON.stringify(d)})}catch(e){}}
+async function kept(){try{var doc=await snap();if(!doc)return null;var x=await doc.get();return x.exists?JSON.parse(x.data().d):null}catch(e){return null}}
+async function update(){
+ if(busy)return;busy=true;b.disabled=true;say("Reading…");clearTimeout(timer);var wait=3e5;
+ var now=function(){return when(new Date().toISOString()).split(", ").pop()},MINI="Fresh figures can only be read in the Claude app on your Mac mini.";
+ try{
+  var d=null,why=null;
+  if(FM.drive!==false){
+   try{d=await mac();keep(d)}catch(e){why=e;d=await kept();if(!d)throw e}}
+  var r=await FM.apply(d);
+  main.textContent=r.main;
+  var old=d&&Date.now()-Date.parse(d.at)>20*6e4;
+  say(why?"These figures were saved from your Mac mini on "+when(d.at)+". "+MINI+" "+(r.note||"")
+    :"Checked "+now()+". "+(old?"The Mac mini last measured on "+when(d.at)+". ":"")+(r.note||""),why||old||r.warn);
+ }catch(e){
+  if(e&&e.code==="server_not_connected")say(MINI+" What you see is older, from the time above.",true);
+  else{wait=6e4;say("Could not read the Mac mini: "+((e&&(e.message||e.code))||"unknown reason")+". What you see is older, from the time above. If Claude on the Mac mini has been open since 2 Jan, quit it (⌘Q) and open it once. Trying again in a minute.",true)}}
+ busy=false;b.disabled=false;timer=setTimeout(function(){if(!document.hidden)update();else timer=setTimeout(update,wait)},wait)}
+b.addEventListener("click",update);
+update();
+})();
+</script>
+</body>
+</html>

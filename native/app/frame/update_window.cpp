@@ -200,7 +200,6 @@ class LogoView : public View {
     k.other = t * t * (3 - 2 * t);
     k.otherWave = k.bar;
     k.phase = (float)std::remainder(fPhase.turned() * 3, 2 * 3.14159265358979);
-    k.line = 38;
     drawFortuanLogo(c, bounds(), k);
   }
 
@@ -243,14 +242,54 @@ class SoftScroll : public ScrollView {
       p.setShader(SkGradientShader::MakeLinear(ends, cols, nullptr, 2, SkTileMode::kClamp));
       c->drawRect(SkRect::MakeLTRB(0, std::min(edge, inner), w, std::max(edge, inner)), p);
     };
-    soft(0, 28, offset());
+    std::vector<const View*> stuck;  // column names whose list goes on above the top edge
+    stuckHeads(content(), stuck);
+    float band = 0;
+    for (const View* head : stuck) band = std::max(band, head->bounds().height());
+    if (stuck.empty()) soft(0, 28, offset());
+    else soft(band, band + 20, offset());
     soft(h, h - 28, more);
+    const SkRect me = winRect();
+    const float k = std::max(0.01f, winScale());
+    for (const View* head : stuck) {
+      const View* col = head->parent();
+      const float left = (head->winRect().left() - me.left()) / k, wide = head->winRect().width() / k;
+      // it leaves with the foot of its column
+      const float top = std::min(0.f, (col->winRect().bottom() - me.top()) / k - head->bounds().height());
+      SkPaint p;
+      p.setColor(SkColorSetA(x.th.panel2, 255));
+      c->drawRect(SkRect::MakeXYWH(left, top, wide, head->bounds().height()), p);
+      for (auto& word : head->children()) {
+        SkAutoCanvasRestore keep(c, true);
+        c->translate(left + word->frame().x(), top + word->frame().y());
+        word->paint(c, x);
+      }
+    }
     ScrollView::paintOver(c, x);
   }
   bool scroll(const ScrollEvent& e, SkPoint p) override {
     const bool used = ScrollView::scroll(e, p);
     if (used) invalidate();
     return used;
+  }
+  // Yoga gives a scrolling view no height of its own: it asks for its lines', and shrinks when the window is at its limit
+  void laidOut() override {
+    const float lines = YGNodeLayoutGetHeight(content()->node());
+    if (lines == fAsked) return;
+    fAsked = lines;
+    YGNodeStyleSetFlexBasis(node(), lines);
+    relayout();
+  }
+
+ private:
+  float fAsked = -1;
+  void stuckHeads(const View* v, std::vector<const View*>& out) const {
+    for (auto& kid : v->children()) {
+      if (kid->hidden()) continue;
+      if (kid->describe() != "column head") { stuckHeads(kid.get(), out); continue; }
+      const float top = winRect().top();
+      if (kid->winRect().top() < top - 0.5f && v->winRect().bottom() > top + 1) out.push_back(kid.get());
+    }
   }
 };
 
@@ -304,8 +343,10 @@ class UpdateView : public Box {
  public:
   enum Page { Now, Older, Changes, Updated };
   UpdateView(Updater& u, Page page, const std::string& since) : Box(Box::Panel2, 8, true), fU(u), fSince(since) {
-    width(640).height(590).padding(18).gap(12);
+    width(640).padding(18).gap(12);
     outset = 14;
+    if (fU.windowHeight) fTall = fU.windowHeight();
+    if (fTall <= 0) fTall = kTall;
     addFloatPill(this, "Updates", [this] { later(); });
     View* top = add<View>();
     top->row().gap(16).alignItems(1);
@@ -321,8 +362,7 @@ class UpdateView : public Box {
     fHave = add<Label>("", 1, Label::Mut);
     fHave->oneLine().shrink(0);
     fNews = add<SoftScroll>();
-    fNews->grow().shrink(1);
-    fNews->height(0);
+    fNews->grow().shrink(1);  // as tall as its lines; the window's limit makes it scroll
     YGNodeStyleSetPadding(fNews->content()->node(), YGEdgeRight, 12);  // the scroll bar stands beside the rows
     fScroll = add<ScrollView>();
     fScroll->height(VersionRow::kHeight * 8);
@@ -359,6 +399,51 @@ class UpdateView : public Box {
   }
   ~UpdateView() override { if (fU.view == this) { fU.view = nullptr; fU.onChange = nullptr; } }
   std::string describe() const override { return "updates"; }
+  // Ilja, 2 Jan 2027: as tall as the news need and no taller, up to a limit the bottom edge is dragged to change
+  void fitTo(SkSize space) override {
+    fSpace = space.height() - 8 - headRoom;
+    size();
+  }
+  void paint(SkCanvas* c, const Ctx& x) override {
+    Box::paint(c, x);
+    if (fPage == Older) return;
+    SkPaint p;  // the grip: a short line on the bottom edge
+    p.setAntiAlias(true);
+    const bool hot = fHeld || fOnEdge;
+    p.setColor(hot ? x.th.accent : x.th.line);
+    c->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(bounds().centerX() - 22, bounds().bottom() - 8, 44, 4), 2, 2), p);
+  }
+  Cursor cursorAt(SkPoint at, uint32_t) const override { return fHeld || onEdge(at) ? Cursor::SizeV : Cursor::None; }
+  bool dragsLayer(SkPoint at) const override { return !onEdge(at); }
+  bool pointer(const PointerEvent& e, SkPoint at) override {
+    if (e.kind == PointerEvent::Down && e.button == 0 && onEdge(at)) {
+      window()->placeLayer(this, {frame().x(), frame().y()}, true);  // the top stays where it is while the foot is dragged
+      fHeld = true;
+      fGrabY = at.y();
+      fGrabTall = fTall = bounds().height();
+      return true;
+    }
+    if (fHeld && e.kind == PointerEvent::Move) {
+      fTall = std::clamp(fGrabTall + at.y() - fGrabY, kShort, std::max(kShort, fSpace));
+      if (fHold > 0) fHold = fTall;
+      size();
+      relayout();
+      invalidate();
+      return true;
+    }
+    if (fHeld && e.kind == PointerEvent::Up) {
+      fHeld = false;
+      if (fU.keepWindowHeight && std::abs(fTall - fGrabTall) > 1) fU.keepWindowHeight(fTall);
+      invalidate();
+      return true;
+    }
+    const bool edge = e.kind == PointerEvent::Move && onEdge(at);
+    if (edge != fOnEdge) { fOnEdge = edge; invalidate(); }
+    return false;
+  }
+  void hoverChanged() override {
+    if (!hovered() && fOnEdge) { fOnEdge = false; invalidate(); }
+  }
   bool key(const KeyEvent& e) override {
     if (e.key == Key::Escape) {
       if (fPage != Older && fSub != Front) turn(Front);
@@ -385,11 +470,33 @@ class UpdateView : public Box {
     if (on && busy()) on = false;  // a download is on its way: its progress is what counts
     fPage = on ? Older : Now;
     fPick = 0;
+    size();
     if (on) fU.findOlder();
     refresh();
   }
 
  private:
+  static constexpr float kShort = 320, kTall = 760, kOlder = 590;  // least height, limit until dragged, the list of versions
+  bool onEdge(SkPoint at) const { return fPage != Older && at.y() >= bounds().height() - 14 && at.y() <= bounds().height() + 4; }
+  void size() {
+    if (filled) return;  // the window's own buttons have it at full size
+    const float most = fSpace > 0 ? fSpace : 10000;
+    if (fPage == Older) {  // the list stays under the pointer: one height
+      height(std::min(kOlder, most));
+      YGNodeStyleSetMaxHeight(node(), YGUndefined);
+      return;
+    }
+    // while an update is on its way the window keeps the height it has, so the steps come and go in place (Ilja, 28 Dec 2026)
+    if (fPage == Now && fU.state() >= Updater::Downloading && bounds().height() > 0) {
+      if (fHold <= 0) fHold = bounds().height();
+      height(std::min(fHold, most));
+      YGNodeStyleSetMaxHeight(node(), YGUndefined);
+    } else {
+      fHold = 0;
+      YGNodeStyleSetHeightAuto(node());
+      YGNodeStyleSetMaxHeight(node(), std::min(fTall, most));
+    }
+  }
   enum Sub { Front, All, One };  // the news: the big changes, the whole list, one big change
   void turn(Sub s) {
     fSub = s;
@@ -568,6 +675,7 @@ class UpdateView : public Box {
     relayout();
   }
   void refresh() {
+    size();
     if (fPage == Older) { refreshList(); return; }
     if (telling()) { refreshTelling(); return; }
     fHave->setHidden(false);
@@ -650,6 +758,8 @@ class UpdateView : public Box {
   std::vector<VersionRow*> fRows;
   QuietButton* fAuto;
   bool fAutoSaid = false;  // switched here: it says so until the window closes
+  float fTall = 0, fHold = 0, fSpace = 0, fGrabY = 0, fGrabTall = 0;  // its height limit, the room on screen, the drag on its bottom edge
+  bool fHeld = false, fOnEdge = false;
   bool fDirect = false;  // opened from the menu bar as the list of versions: closing it does not lead to the update page
   int fPick = 0;  // the line of the older versions that is picked
   Button *fLater, *fGo, *fCopy;

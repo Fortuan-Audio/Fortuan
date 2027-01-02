@@ -24,6 +24,7 @@
 #include "ai/ai.h"
 #include "mixer/mixer.h"
 #include "mixer/stage.h"
+#include "rest/clip_menu.h"
 #include "singer/keeper.h"
 #include "singer/singer_files.h"
 #include "include/core/SkRRect.h"
@@ -1201,7 +1202,10 @@ void install(AppCore& app) {
   d.keywords = "sing rap lyrics words melody singer voice vocal";
   d.run = [&app] { open(app); };
   app.frame().cmds.add(std::move(d));
-  if (dev::DevicesDock* D = app.devicesDock()) D->vocal = [&app] { open(app); };
+  if (dev::DevicesDock* D = app.devicesDock()) {
+    D->vocal = [&app] { open(app); };
+    D->learnPart = [&app](const std::string& track) { return rest::learnPart(app, track); };
+  }
   ui::ArrangeScreen* A = app.arrangement();
   if (!A) return;
   if (A->mixer()) A->mixer()->singerHeld = [&app](int track, int id, double x, double y) {

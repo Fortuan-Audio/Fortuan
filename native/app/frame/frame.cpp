@@ -67,6 +67,7 @@ AppFrame::AppFrame(Host& host, Window& win, FrameInfo i)
   Screens::define(prefs);
   prefs.define("updates.later", Json(""));   // the version the user said Later to, and when
   prefs.define("updates.laterAt", Json(0));
+  prefs.define("updates.windowHeight", Json(0));
   prefs.define("updates.olderStayed", Json(""));  // the older copies of the app that could not go to the Trash
   prefs.define("updates.refused", Json(""));  // a version that could not be put in place: Automatic updates leaves it to a click
   prefs.define("updates.checked", Json(0));  // when the update page last answered
@@ -156,19 +157,21 @@ void AppFrame::begin() {
   if (fWin.root() && !fClock) fClock = fWin.root()->add<ClockView>(*this);
   cmds.install(fWin);
   const std::string downloads = "https://downloads.fortuan421.com/";
-  updater.setFeeds({downloads + "latest/fortuan-native-manifest.json",
-                    "https://github.com/Fortuan421/Fortuan/releases/latest/download/fortuan-native-manifest.json",
-                    "https://github.com/Audio-lab-DAW/Fortuan421/releases/latest/download/fortuan-native-manifest.json"});  // and the name before the rename
+  updater.setFeeds(updateFeeds(info.platform));
   updater.setOlderFeed(downloads + "older-versions/older-versions.json",
                        "https://github.com/Fortuan421/Fortuan/releases/download/older-versions/older-versions.json");
   updater.setOrigin("https://github.com/Audio-lab-DAW/", "https://github.com/Fortuan-Audio/", "https://github.com/Fortuan421/", downloads);
   updater.onFound = [this] {
     const std::string v = updater.manifest().label();
     if (updateMark) updateMark(v);
-    if (saidLater(v) || fetchUpdate()) return;
+    if (saidLater(v)) return;
+    if (updater.tellOnly()) { notices.post("Fortuan " + v + " is out. Help > Check for Updates has it.", 0, Notices::Once); return; }
+    if (fetchUpdate()) return;
     fOffer = !offerUpdate();  // something is open or playing: a line now, the window when the user comes back to the app
     if (fOffer) notices.post("Fortuan " + v + " is out. Help > Check for Updates installs it.", 0, updateBusy && updateBusy() ? Notices::Once : Notices::Loud);
   };
+  updater.windowHeight = [this] { return (float)prefs.number("updates.windowHeight"); };
+  updater.keepWindowHeight = [this](float h) { prefs.set("updates.windowHeight", Json((double)h)); };
   updater.onLater = [this] {
     prefs.set("updates.later", Json(updater.manifest().label()));
     prefs.set("updates.laterAt", Json(unixNow()));
@@ -460,6 +463,8 @@ void AppFrame::shutdown() {
   Json last = Json::array();
   for (auto& id : cmds.recent()) last.push(Json(id));
   session.extra.set("recentCommands", last);
+  session.extra.set("oftenCommands", cmds.often.toJson());
+  session.extra.set("oftenSettings", oftenSettings().toJson());
   fn::frame::saveSession(fHost.settingsDir(), session);
   crash::end();
   guard.finish();

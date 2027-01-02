@@ -15,13 +15,12 @@
 namespace fn::ui {
 
 namespace {
-// the logo's own measures: the pill's ends and height, the middle of its end line
-constexpr float kPillLeft = 131, kPillRight = 773, kPillTall = 390, kLineAt = 848;
+constexpr float kPillTall = 390;  // in the logo's own units, like logoSize()
 constexpr float kPill = 14.5f;   // points the pill is tall
 constexpr float kLeft = 3.5f;    // where it begins: the rim has its room beside it
 constexpr float kOff = 2.2f;     // the rim's line stands this far from the pill's edge
-constexpr float kRad = kPill / 2 + kOff, kWide = (kPillRight - kPillLeft) * kPill / kPillTall, kFlat = kWide - kPill;
-constexpr float kLineHalf = kPill / 2, kQuarter = 1.57079633f * kRad, kRimHalf = 2 * kQuarter + kFlat;
+constexpr float kRad = kPill / 2 + kOff, kWide = 1.62f * kPill, kFlat = kWide - kPill;
+constexpr float kLineHalf = 0.98f * kPill / 2, kQuarter = 1.57079633f * kRad, kRimHalf = 2 * kQuarter + kFlat;
 
 // a point of the rim: s = 0 at the pill's right end, on to both sides along its edge as far as the left end
 SkPoint rimAt(float s) {
@@ -146,8 +145,9 @@ void SettingsMark::paint(SkCanvas*, const Ctx&) { useOverlay(); }
 
 void SettingsMark::paintOverlay(SkCanvas* c, const Ctx& x) {
   const float h = ease(std::clamp(fHover.at(fNow), 0.f, 1.f)), press = fPress.at(fNow);
-  const SkColor rest = pageC(0xffc9cfe6), bright = pageC(0xfff4f6ff), gold = pageC(0xfff5c84c);
+  const SkColor rest = pageC(0xffc9cfe6), bright = pageC(0xfff4f6ff), gold = pageC(0xfff4c35a);
   const SkColor under = flatLook() ? shaded(pageTheme().panel) : pageC(0xff232529);
+  const LogoSize size = logoSize(kPill);
   const float cy = bounds().centerY(), unit = kPill / kPillTall, mid = kLeft + kWide / 2;
   {
     SkAutoCanvasRestore ar(c, true);
@@ -161,23 +161,22 @@ void SettingsMark::paintOverlay(SkCanvas* c, const Ctx& x) {
       SkAutoCanvasRestore in(c, true);
       c->translate(kLeft, 0);
       c->scale(unit, unit);
-      c->translate(-kPillLeft, -512);
-      SkPaint w = lineP(under, 40);
+      c->translate(-size.left, -512);
+      SkPaint w = fillP(under);
       w.setAntiAlias(true);
-      w.setStrokeCap(SkPaint::kRound_Cap);
-      w.setStrokeJoin(SkPaint::kRound_Join);
       const double at = fPhase.turned();
       c->drawPath(fSoft ? logoWave(running(), (float)std::fmod(at * 5, 6.283185307), 0) : logoWave(0, (float)(at * 8 - fBase), h), w);
     }
     // the end line: straight beside the pill, then bent to its end, then all the way round it
     const float a = std::clamp(fRim.at(fNow), 0.f, 1.f), bend = ease(std::min(1.f, a / kBend)), go = ease(std::clamp((a - 0.22f) / 0.78f, 0.f, 1.f));
-    const float half = kLineHalf + (kRimHalf - kLineHalf) * go, lx = kLeft + (kLineAt - kPillLeft) * unit;
-    SkPaint g = lineP(gold, 1.5f - 0.2f * bend);
+    const float half = kLineHalf + (kRimHalf - kLineHalf) * go, lx = kLeft + (size.bar + size.barWide / 2 - size.left) * unit;
+    const float thick = size.barWide * unit + (1.3f - size.barWide * unit) * bend;  // bent it is a fine rim
+    SkPaint g = lineP(gold, thick);
     g.setAntiAlias(true);
     g.setStrokeCap(SkPaint::kRound_Cap);
     g.setStrokeJoin(SkPaint::kRound_Join);
     if (bend <= 0) {
-      c->drawLine(lx, -kLineHalf + 0.5f, lx, kLineHalf - 0.5f, g);
+      c->drawLine(lx, -kLineHalf + thick / 2, lx, kLineHalf - thick / 2, g);
     } else {
       const int n = 4 + (int)std::lround(half * 0.8f);
       SkPathBuilder p;

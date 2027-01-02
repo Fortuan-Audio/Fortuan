@@ -1,5 +1,7 @@
 # Compressor: a plain-language guide
 
+![Compressor in Fortuan](img/compressor.webp)
+
 Compressor evens out the volume of a track by gently (or firmly) turning down the loudest peaks while keeping the quieter parts clear. Use it to add punch to drums, hold a bass or vocal steady in a busy mix, glue a group of tracks together, add parallel crunch, or duck one sound cleanly under another using its external **Sidechain** input. It runs in both 421Thalamus and the web engine, and sits in the **Dynamics** group of the Effects browser.
 
 *(Want a zero-latency console-style bus compressor with stepped `2:1`/`4:1`/`10:1` ratios, dual-stage `Auto` release, `Range` cap, and output `Soft clip`? Use [Glue Compressor](glue-compressor.md).)*

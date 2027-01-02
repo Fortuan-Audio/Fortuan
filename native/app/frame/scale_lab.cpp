@@ -501,6 +501,8 @@ void scaleVote(Prefs& p, const std::string& q, const std::string& code, double s
   p.set(kVotes, std::move(all));
 }
 
+int scaleOpen(const Prefs& p) { return (int)openAsks(p).size(); }
+
 void applyScalePicks(const Prefs& p) { sharp = picked(p).s; }
 
 void openScaleLab(AppFrame& f, Host& host, Window& w) {

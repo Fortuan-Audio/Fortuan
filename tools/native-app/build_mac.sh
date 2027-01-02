@@ -17,6 +17,7 @@ for A in ${FN_ARCHS:-arm64 x64}; do
   cmake -S "$HERE/native/app" -B "build-$A" -DSKIA_DIR="$SK" -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DCMAKE_BUILD_TYPE=Release ${VST[@]+"${VST[@]}"} > "cmake-$A.txt" 2>&1 \
     || { tail -40 "cmake-$A.txt"; exit 1; }
   T=(fortuan_native); [ "$A" = "$HOST" ] && for t in $TESTS; do T+=("fortuan_native_$t"); done
+  [ "$A" = "$HOST" ] && T+=(alengine_null)   # the song speed check
   cmake --build "build-$A" -j "$J" --target "${T[@]}" > "build-$A.txt" 2>&1 || { grep -E 'error|Undefined|ld:' "build-$A.txt" | head -60; tail -20 "build-$A.txt"; exit 1; }
 done
 [ "${FN_ARCHS:-}" = arm64 ] && exit 0   # a check on Apple Silicon only: no app is joined

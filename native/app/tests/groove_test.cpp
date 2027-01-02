@@ -436,6 +436,17 @@ void windowAndMenu(Rig& R) {
     bool whole = list && !tiles.empty();
     if (list) for (ui::View* t : tiles) whole &= t->winRect().bottom() <= list->winRect().bottom() + .5f || t->winRect().top() >= list->winRect().bottom() - .5f;
     check(whole, "the list shows whole rows (" + std::to_string(tiles.size()) + " grooves)");
+    R.app->ui().closeLayersAbove(nullptr);  // opened afresh, before anything changes in the song or the selection
+    if (rest::Sheet* g = rest::findSheet("groove")) g->close();
+    R.settle(.2);
+    rest::openGroove(*R.app);
+    R.settle(.2);
+    list = nullptr;
+    tiles.clear();
+    if (rest::findSheet("groove")) each(rest::findSheet("groove"));
+    whole = list && !tiles.empty();
+    if (list) for (ui::View* t : tiles) whole &= t->winRect().bottom() <= list->winRect().bottom() + .5f || t->winRect().top() >= list->winRect().bottom() - .5f;
+    check(whole, "and just opened as well");
     R.A->select({}, false);
     R.A->selectTrack(3);
     R.settle(.1);

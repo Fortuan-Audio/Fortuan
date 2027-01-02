@@ -173,7 +173,7 @@ void MixerStrip::paintLevels(SkCanvas* c, const Ctx& x, Lit& lit) {
   const LoudTarget& T = targetOf(fP->opts);
   const float px = fReads.left() + 6, rx = fReads.right() - 6, bw = rx - px;
   drawTxt(c, x, loudNumber(fLufsS), px, fReads.top() + 26, 22, th.ink, bw, false, false, true);
-  drawTxt(c, x, "LUFS now", px, fReads.top() + 40, 9.5f, th.lab, bw);
+  drawTxt(c, x, "LUFS-S", px, fReads.top() + 40, 9.5f, th.lab, bw);
   auto line = [&](Read i, const std::string& name, const std::string& v, SkColor col) {
     const SkRect r = readRow(i);
     if (r.isEmpty()) return;

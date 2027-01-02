@@ -53,6 +53,7 @@ class ThalEngine : public Engine {
   ~ThalEngine() override {
     thal::command("{\"cmd\":\"bouncecancel\"}");  // a running export ends at once (stage 16)
     for (auto& t : fAsk) if (t.joinable()) t.join();
+    thal::spareLead("", "");  // first: quitting on purpose is not a dead computer
     post([] { thal::stop(true); });
     { std::lock_guard<std::mutex> g(fQM); fQuit = true; }
     fQC.notify_all();
@@ -74,7 +75,7 @@ class ThalEngine : public Engine {
     if (fresh) fSong = ++gSongs;
     fNames = scene;
     ++fComing;
-    post([this, scene, dir, fresh, map = fMap, live = listOf(liveIds), played = playedLine(), of = fShown, song = fSong, upto = gStamp.load(), done = std::move(done)] {
+    post([this, scene, dir, fresh, map = fMap, ids = liveIds, armed = liveArmed, low = lowMonitor, slow = slowMs, of = fShown, song = fSong, upto = gStamp.load(), done = std::move(done)] {
       struct Came { std::atomic<int>& n; ~Came() { --n; } } came{fComing};
       std::string res;
       if (of != fPlays && fresh) {  // the next song of a set took over, but the app opened another one: that is the song now
@@ -103,8 +104,8 @@ class ThalEngine : public Engine {
           fAhead = true;
           const char* e = std::getenv("FN_LOOKAHEAD_MS");
           const int ms = e ? std::atoi(e) : 40;
-          if (ms > 0) thal::command("{\"cmd\":\"twobuf\",\"on\":true,\"aheadMs\":" + std::to_string(ms) + ",\"live\":\"" + live + "\"}");
-          thal::command(played);
+          if (ms > 0) thal::command("{\"cmd\":\"twobuf\",\"on\":true,\"aheadMs\":" + std::to_string(ms) + "}");
+          thal::liveTracks(ids, armed, low, slow);
         }
       }
       if (fOpen) {
@@ -139,14 +140,39 @@ class ThalEngine : public Engine {
   void playPull(std::function<void(float*, float*, int)> f) override { if (f) thal::pullPlay(std::move(f)); else thal::pullStop(); }
   bool loading() const override { return fLoading; }
   bool launch(const std::string& track, const std::string& node, double at) override {
-    char a[48];
-    std::snprintf(a, sizeof a, "%.6f", fMap.line(at));
-    std::string q = "{\"cmd\":\"clips\",\"n\":\"" + esc(track) + "\",\"node\":\"" + esc(lineNode(node, fMap)) + "\",\"at\":" + a + "}";
-    if (fShown != fPlays) return true;
-    // through the engine thread (the UI thread never enters the engine lock, task NUI13). It refuses what it cannot swap while playing (a
+    fm::Value v;
+    std::string err;
+    if (!fm::json::read(node, v, err)) return false;
+    // on the engine thread (the UI thread never enters the engine lock, task NUI13). It refuses what it cannot swap while playing (a
     // track with slides, a first audio clip): then the whole scene has to be sent again
-    send(q, [this](const std::string& a) { if (a.find("\"reload\":true") != std::string::npos) fWantsReload = true; });
+    postOf([this, track, v = jOf(fMap.on() ? lineNodeValue(v, fMap) : v), at = std::max(0.0, fMap.line(at))] {
+      if (thal::launch(track, v, at).find("\"reload\":true") != std::string::npos) fWantsReload = true;
+    });
     return true;
+  }
+  void click(Clicks c) override { Engine::click(c); post([c = clicksOf(std::move(c))] { thal::click(c); }); }
+  void clickGain(double gain) override { Engine::clickGain(gain); post([gain] { thal::clickGain(gain); }); }  // (behind a set on its way, which has a level of its own)
+  void countIn(Clicks c) override { Engine::countIn(c); post([c = clicksOf(std::move(c))] { thal::countIn(c); }); }
+  void listen(const Listening& l) override {
+    Engine::listen(l);
+    thal::Listening t;
+    t.mode = l.mode; t.mono = l.mono; t.swap = l.swap; t.dim = l.dim; t.dc = l.dc; t.balance = l.balance; t.ceil = l.ceil; t.trim = l.trim; t.hasCeil = l.hasCeil;
+    thal::listen(t);
+  }
+  void outLevel(double level, double sec, double from) override { thal::outLevel(level, sec, from); }
+  void testTone(bool on, const std::string& type, double hz, double db) override { thal::testTone(on, type, hz, db); }
+  void difference(const std::string& track, int at, const std::string& fx, bool on, std::function<void(bool)> done) override {
+    post([this, track, at, fx, on, done = std::move(done)] {
+      const bool ok = thal::difference(track, at, fx, on);
+      std::lock_guard<std::mutex> g(fM);
+      if (done) toUi([done, ok] { done(ok); });
+    });
+  }
+  static thal::Clicks clicksOf(Clicks c) {
+    thal::Clicks t;
+    for (int i = 0; i < 4; ++i) t.sound[i] = std::move(c.sound[i]);
+    t.at = std::move(c.at); t.level = std::move(c.level); t.gain = c.gain;
+    return t;
   }
   bool takeReload() override { return fWantsReload.exchange(false); }
   void setAuto(const std::string& list, const std::string& params) override {
@@ -206,6 +232,7 @@ class ThalEngine : public Engine {
     struct Source : thal::LiveSource {
       std::shared_ptr<perform::Deck> d;
       bool active() const override { return d->active(); }
+      bool wanted() const override { return d->shown(); }
       void mix(float* l, float* r, int frames, double rate, int64_t ns) override { d->mix(l, r, frames, rate, ns); }
     };
     auto s = std::make_shared<Source>();
@@ -723,6 +750,9 @@ class ThalEngine : public Engine {
   }
   double upsampleMs() override { return thal::upsampleMs(); }
   int blockFrames() override { return thal::position().block; }
+  int guardState() override { return thal::guardState(); }
+  void guardRelease() override { thal::guardRelease(); }
+  void guardOn(bool on) override { thal::guardSet(on); }
   double blockMs() override { const double r = thal::load().rate; return r > 0 ? 1000.0 * thal::position().block / r : 0; }
   long long dropouts() override { return (long long)thal::load().overloads; }
   void whenReady(std::function<void()> ready) override { std::lock_guard<std::mutex> g(fM); fReady = std::move(ready); }
@@ -774,6 +804,20 @@ class ThalEngine : public Engine {
   }
   void setPluginsOff(bool off) override { thal::pluginsOff(off); }
   void setPluginsApart(bool on) override { thal::pluginsApart(on); }
+  void setHelper(const std::string& h, const std::string& k, const std::vector<std::string>& f) override { thal::pluginsHelper(h, k, f); }
+  std::vector<std::string> findHelpers() override { return thal::pluginsHelpers(); }
+  std::string newHelperKey() override { return thal::pluginsHelperKey(); }
+  bool serveHelp(bool on, const std::string& k, const std::map<std::string, std::string>& here, std::string& err) override { return thal::pluginsServe(on, k, here, err); }
+  void spareLead(const std::string& host, const std::string& key) override { thal::spareLead(host, key); }
+  bool spare(bool on, const std::string& key, const std::vector<std::string>& leaveOut) override { return thal::spareFollow(on, key, leaveOut); }
+  std::string spareState() const override {
+    const thal::SpareNow n = thal::spareNow();
+    if (!n.role) return "";
+    if (n.badRate) return "Both need the same sample rate";
+    if (n.took) return "Took over: this computer is heard now";
+    if (n.role == 1) return n.joined ? "Spare is following" : "Looking for spare";
+    return n.armed ? "Following, silent" : "Waiting for other computer";
+  }
   void setPluginRooms(const std::vector<std::string>& alone, const std::vector<std::string>& proven) override { thal::pluginsRooms(alone, proven); }
   std::vector<unsigned long> pluginProcesses() const override { return thal::pluginProcesses(); }
 
@@ -848,11 +892,11 @@ class ThalEngine : public Engine {
     });
   }
   void measure(const BounceJob& j, const std::string& dir, std::function<void(bool, std::string)> done) override {
-    std::string scene = dir + "/measure-scene.json";
+    const std::string scene = dir + (j.masterOnly ? "/foresight-scene.json" : "/measure-scene.json");
     { std::ofstream f(scene, std::ios::binary); f << lineScene(j.scene, fMap); }
     fProgress = 0;
     ask("{\"cmd\":\"bounce\",\"bg\":true,\"scene\":\"" + esc(scene) + "\",\"measure\":\"" + esc(j.out) + "\",\"from\":" + num(fMap.line(j.from)) + ",\"to\":" +
-            num(fMap.line(j.to)) + ",\"auto\":\"" + esc(lineAuto(j.autoList, fMap)) + "\"}",
+            num(fMap.line(j.to)) + (j.masterOnly ? ",\"only\":\"master\",\"last\":true" : "") + ",\"auto\":\"" + esc(lineAuto(j.autoList, fMap)) + "\"}",
         std::move(done));
   }
   void seal(const BounceJob& j, const std::string& dir, std::function<void(bool, std::string)> done) override {
@@ -910,19 +954,7 @@ class ThalEngine : public Engine {
     return o;
   }
   void sendLiveTracks() override {
-    post([live = listOf(liveIds), played = playedLine()] {
-      thal::command("{\"cmd\":\"twobuf\",\"live\":\"" + live + "\"}");
-      thal::command(played);
-    });
-  }
-  std::string playedLine() const {
-    return "{\"cmd\":\"played\",\"ids\":\"" + listOf(liveIds) + "\",\"now\":\"" + listOf(liveArmed) + "\",\"on\":" + (lowMonitor ? "true" : "false") + ",\"slow\":" + std::to_string((int)slowMs) + "}";
-  }
-  // the live tracks as the engine wants them: a JSON list inside a JSON string
-  static std::string listOf(const std::vector<std::string>& ids) {
-    std::string l = "[";
-    for (const std::string& id : ids) l += (l.size() > 1 ? ",\"" : "\"") + esc(id) + "\"";
-    return esc(l + "]");
+    post([ids = liveIds, armed = liveArmed, low = lowMonitor, slow = slowMs] { thal::liveTracks(ids, armed, low, slow); });
   }
   bool fParts = false;  // Live is on
   bool fAhead = false;  // engine thread: look-ahead was set
@@ -1040,7 +1072,7 @@ class ThalEngine : public Engine {
       toUi([this, l] { if (onEvent) onEvent(l); });
       return;
     }
-    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "dropout"})
+    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "dropout", "howl"})
       if (l.rfind(std::string("{\"ev\":\"") + k + "\"", 0) == 0) {
         std::lock_guard<std::mutex> g(fM);
         toUi([this, l] { if (onDevice) onDevice(l); });

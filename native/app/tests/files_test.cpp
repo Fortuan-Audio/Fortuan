@@ -781,6 +781,13 @@ int main(int argc, char** argv) {
   std::error_code ec;
   for (auto& e : fs::directory_iterator(out + "/Stems stems", ec)) stems += e.path().extension() == ".wav";
   check(stems == playing && ex && (int)ex->written().size() == playing + 1, "one stem per playing track (" + std::to_string(stems) + " of " + std::to_string(playing) + ")");
+  int named = 0;
+  const std::string first = files::exportFileName("{song}", S->name) + " ";
+  for (auto& e : fs::directory_iterator(out + "/Stems stems", ec)) {
+    const std::string f = e.path().filename().string();
+    named += f.rfind(first, 0) == 0 && f.size() > first.size() && std::isdigit((unsigned char)f[first.size()]);
+  }
+  check(!S->name.empty() && named == playing, "a stem is named by song, number and track (" + std::to_string(named) + " start with “" + first + "”)");
   {
     // the stem scene mutes every other track
     std::vector<std::string> only;

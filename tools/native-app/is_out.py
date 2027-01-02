@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Can people already get this version, or a newer one, on this system?  is_out.py mac|win|linux 1.873   -> exit 0 = yes, 1 = no.
 
-Each system has an update list of its own on the release "update-lists". For Linux, which got its list later, the release
-marked Latest counts too, when it holds the Linux app. A question that gets no answer counts as "no": building once too
+Each system has an update list of its own on the release "update-lists", and the release marked Latest must have reached
+the version as well. For Linux, which got its list later, Latest counts on its own when it holds the Linux app. A question that gets no answer counts as "no": building once too
 often is better than never."""
 import json, re, sys, urllib.error, urllib.request
 
@@ -25,17 +25,19 @@ def number(version):
 
 
 def is_out(system, version, fetch=fetch):
+    # the release marked Latest must be this new too: a publish that stopped halfway can have moved the list alone,
+    # and then it has to run again
+    got = fetch(f'{BASE}/latest', False)
+    m = re.fullmatch(r'fortuan-([0-9.]+)-build[0-9]+', got[0].rstrip('/').rsplit('/', 1)[-1]) if got else None
+    if not m or number(m[1]) < number(version):
+        return False
     got = fetch(f'{BASE}/download/update-lists/fortuan-native-manifest-{system}.json')
     try:
         if got and number(json.loads(got[1])['version']) >= number(version):
             return True
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
-    if system != 'linux':
-        return False
-    got = fetch(f'{BASE}/latest', False)
-    m = re.fullmatch(r'fortuan-([0-9.]+)-build[0-9]+', got[0].rstrip('/').rsplit('/', 1)[-1]) if got else None
-    return bool(m) and number(m[1]) >= number(version) and fetch(f'{BASE}/download/{m[0]}/Fortuan-Linux.AppImage', False) is not None
+    return system == 'linux' and fetch(f'{BASE}/download/{m[0]}/Fortuan-Linux.AppImage', False) is not None
 
 
 if __name__ == '__main__':

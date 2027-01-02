@@ -494,6 +494,109 @@ void damagedFiles(const std::string& out) {
 }
 
 // what was measured from the exports of the other programs
+// a Logic project made by hand (the layout in imports/logic_read.cpp), and damaged Cubase files
+int otherProjects() {
+  const fs::path dir = fs::temp_directory_path() / "fortuan-imports-logic";
+  fs::remove_all(dir);
+  const fs::path bundle = dir / "Test.logicx";
+  fs::create_directories(bundle / "Alternatives" / "000");
+  auto le = [](std::string& d, size_t at, uint64_t v, int n) { for (int i = 0; i < n; ++i) d[at + i] = (char)(v >> (8 * i)); };
+  std::string data("\x23\x47\xc0\xab", 4);
+  data.resize(24, '\0');
+  auto object = [&](const char* tag, uint32_t id, std::string body) {  // body starts 32 bytes into the object
+    std::string o(32, '\0');
+    o.replace(0, 4, std::string(tag, 4));
+    le(o, 10, id, 4);
+    le(o, 18, 0xffffffffu, 4);
+    le(o, 22, 2, 4);
+    o[26] = 2;
+    le(o, 28, body.size(), 4);
+    data += o + body;
+  };
+  auto events = [](const std::vector<std::string>& ev) { std::string b(4, '\0'); for (auto& e : ev) b += e; std::string end(16, '\0'); end[0] = (char)0xf1; return b + end; };
+  auto event = [&](int status, uint32_t tick, size_t size) {
+    std::string e(size, '\0');
+    e[0] = (char)status;
+    le(e, 4, tick, 4);
+    for (size_t u = 16; u < size; u += 16) e[u + 7] = (char)0x80;
+    return e;
+  };
+  std::string tempo = event(0x60, 38400, 32);
+  tempo[23] = (char)0x88;
+  le(tempo, 16, 1350000, 4);
+  object("qSvE", 1, events({tempo}));
+  std::string seq(400, '\0');  // MSeq: name at 52 of the object, then the content's start and length
+  le(seq, 20, 4, 2);
+  seq.replace(22, 4, "Bass");
+  le(seq, 26 + 60, 3840, 4);
+  object("qeSM", 7, seq);
+  std::string note = event(0x90, 38400 + 960, 32);
+  note[11] = 100;
+  note[12] = 45;
+  note[23] = (char)0x89;
+  le(note, 28, 480, 4);
+  object("qSvE", 8, events({note}));
+  std::string place = event(0x20, 34560 + 3840, 80);
+  le(place, 16, 3, 4);
+  place[23] = (char)0x89;
+  le(place, 28, 0x3fffffff, 4);
+  le(place, 32, 7, 4);
+  place[39] = (char)0x88;
+  object("qSvE", 4, events({place}));
+  std::ofstream(bundle / "Alternatives" / "000" / "ProjectData", std::ios::binary) << data;
+  const std::string at = bundle.string();
+  check(imports::isForeign(at) && imports::foreignApp(at) == "Logic", "a .logicx folder is a project of Logic");
+  imports::Project p;
+  std::string err;
+  check(imports::readForeign(at, p, err), "it reads" + (err.empty() ? "" : ": " + err));
+  const bool one = p.tracks.size() == 1 && p.tracks[0].clips.size() == 1 && p.tracks[0].clips[0].notes.size() == 1;
+  check(one && nearly(p.bpm, 135, 1e-9), "135 bpm, one track, one region, one note");
+  if (one) {
+    const auto& c = p.tracks[0].clips[0];
+    check(c.name == "Bass" && nearly(c.start, 4, 1e-9) && nearly(c.len, 4, 1e-9) && nearly(c.notes[0].s, 1, 1e-9) && nearly(c.notes[0].l, 0.5, 1e-9) && c.notes[0].p == 45,
+          "the region is at bar 2, its note on beat 2");
+  }
+  // damaged files say so and never run past their end
+  const fs::path cpr = dir / "Broken.cpr";
+  std::string whole("RIF2\0\0\0\0\0\0\1\0NUND", 16);
+  std::ofstream(cpr, std::ios::binary) << whole;
+  imports::Project q;
+  check(imports::foreignApp(cpr.string()) == "Cubase" && !imports::readForeign(cpr.string(), q, err), "an empty .cpr is refused");
+  for (size_t n = 24; n < data.size(); n += 97) {
+    std::ofstream(bundle / "Alternatives" / "000" / "ProjectData", std::ios::binary) << data.substr(0, n);
+    imports::Project cut;
+    imports::readForeign(at, cut, err);
+  }
+  check(true, "a cut Logic file does no harm");
+  fs::remove_all(dir);
+  return 0;
+}
+
+// Live's effects by their own names and numbers: which of ours each becomes, and that a knob lands where it was measured
+void liveEffects() {
+  const auto dev = [](const char* kind, std::initializer_list<std::pair<const char*, double>> values) {
+    imports::FDevice d;
+    d.kind = std::string("ableton:") + kind;
+    d.name = kind;
+    for (auto& v : values) d.num[v.first] = v.second;
+    return d;
+  };
+  const std::vector<imports::FDevice> chain = {
+      dev("Saturator", {{"PreDrive", 18}, {"DryWet", 1}}),  dev("Redux2", {{"BitDepth", 5}, {"SampleRate", 3000}}),
+      dev("AutoFilter2", {{"Filter_Frequency", 800}}),      dev("FilterEQ3", {{"GainLo", 2}, {"GainMid", 1}, {"GainHi", 1}}),
+      dev("Chorus2", {{"Rate", 2}}),                        dev("PhaserNew", {{"Modulation_Frequency", 1}}),
+      dev("Echo", {{"DryWet", 0.7}, {"Feedback", 0.5}}),    dev("DrumBuss", {{"DriveAmount", 0.6}}),
+      dev("MultibandDynamics", {{"BelowRatioMid", 0.76}, {"AboveRatioMid", -0.98}, {"GlobalAmount", 1}})};
+  std::vector<imports::Made> out;
+  imports::Report rep;
+  imports::translateChain(chain, false, out, rep);
+  const char* types[] = {"clip", "crush", "afilt", "eq", "chorus", "phaser", "delay", "dbus", "ott"};
+  bool all = out.size() == 9 && rep.left.empty();
+  for (size_t i = 0; all && i < out.size(); ++i) all = out[i].value.get("type").str() == types[i];
+  check(all, "nine of Live's effects become ours");
+  if (all) check(nearly(out[6].value.get("p").get("dry").num(), 30, 1e-6), "Echo turns the dry sound down");
+}
+
 void measured() {
   check(nearly(al::FadeS(0.5, 0.0).at(0.5f), 0.1651, 2e-4) && nearly(al::FadeS(-0.9, 0.8).at(0.25f), 0.869, 3e-4), "a fade of Live, moved and bent");
   al::PanLaw law;
@@ -547,17 +650,51 @@ bool renderTo(song::Song& T, const fs::path& to, double beats, double rate) {
   return ok;
 }
 
+// FN_DUMP=1: what was read of a set, to hold beside what its own program shows
+void dump(const std::string& path) {
+  imports::Project p;
+  std::string err;
+  if (!imports::readForeign(path, p, err)) return;
+  struct Clean { const imports::Project& p; ~Clean() { std::error_code ec; if (!p.temp.empty()) fs::remove_all(fs::u8path(p.temp), ec); } } clean{p};
+  std::printf("  %.3f bpm %d/%d, master %.3f, pan law %d\n", p.bpm, p.sigN, p.sigD, p.masterVol, p.panLaw);
+  for (auto& t : p.tempo) std::printf("  tempo %.3f at %.3f\n", t.bpm, t.b);
+  for (auto& m : p.markers) std::printf("  marker %.3f %s\n", m.b, m.name.c_str());
+  for (size_t i = 0; i < p.tracks.size(); ++i) {
+    auto& t = p.tracks[i];
+    std::printf("  [%zu] %s \"%s\" vol %.3f pan %.2f%s%s in %d out %d", i, t.kind == imports::FTrack::Midi ? "midi" : t.kind == imports::FTrack::Audio ? "audio" : t.kind == imports::FTrack::Group ? "group" : "return",
+                t.name.c_str(), t.vol, t.pan, t.mute ? " muted" : "", t.solo ? " solo" : "", t.parent, t.out);
+    for (double v : t.sends) std::printf(" send %.3f", v);
+    std::printf("\n");
+    for (auto& d : t.devices) std::printf("      device %s%s\n", d.name.c_str(), d.on ? "" : " (off)");
+    for (auto& c : t.clips) {
+      std::printf("      clip %.3f +%.3f off %.3f%s%s \"%s\"", c.start, c.len, c.off, c.loop ? " loop" : "", c.mute ? " muted" : "", c.name.c_str());
+      if (!c.midi) std::printf(" %s%s gain %.3f fades %.3f %.3f%s", c.fileName.c_str(), c.file.empty() ? " (not found)" : "", c.gain, c.fi, c.fo, c.warped ? " warped" : "");
+      for (size_t n = 0; n < c.notes.size() && n < 5; ++n) std::printf(" (%.3f %d %d %.3f)", c.notes[n].s, c.notes[n].p, (int)std::lround(c.notes[n].v * 127), c.notes[n].l);
+      std::printf("\n");
+    }
+    for (auto& a : t.autos) {
+      std::printf("      auto %s:", a.target.c_str());
+      for (size_t k = 0; k < a.pts.size() && k < 5; ++k) std::printf(" (%.3f %.3f)", a.pts[k].b, a.conv ? a.conv(a.pts[k].v) : a.pts[k].v);
+      std::printf("\n");
+    }
+  }
+}
+
 int manySets(const std::string& dir, const std::string& save, double beats, double rate) {
   int n = 0, bad = 0;
   std::vector<fs::path> files;
-  for (auto& e : fs::recursive_directory_iterator(fs::u8path(dir), fs::directory_options::skip_permission_denied))
-    if (e.is_regular_file() && imports::isForeign(e.path().string())) files.push_back(e.path());
+  for (fs::recursive_directory_iterator it(fs::u8path(dir), fs::directory_options::skip_permission_denied), end; it != end; ++it) {
+    const bool bundle = it->is_directory() && it->path().extension() == ".logicx";  // a Logic project is a folder
+    if (bundle) it.disable_recursion_pending();
+    if (bundle || (it->is_regular_file() && imports::isForeign(it->path().string()))) files.push_back(it->path());
+  }
   std::sort(files.begin(), files.end());
   if (!save.empty()) fs::create_directories(save);
   for (auto& f : files) {
     ++n;
     imports::Report rep;
     std::string err;
+    if (std::getenv("FN_DUMP")) dump(f.string());
     auto s = imports::openForeign(f.string(), rep, err);
     if (!s) { ++bad; std::printf("FAIL %s: %s\n", f.string().c_str(), err.c_str()); continue; }
     std::printf("ok   %s\n     %s, %d tracks, %d clips, %d notes, %d sounds (%d missing), %d automation lanes\n", f.string().c_str(), rep.app.c_str(), rep.tracks, rep.clips, rep.notesN,
@@ -591,11 +728,12 @@ int main(int argc, char** argv) {
   }
   if (!sets.empty()) return manySets(sets, save, beats, rate);
   fs::create_directories(out);
-  const int r = ownSet(out) + bitwigProject() + reaperProject();
+  const int r = ownSet(out) + bitwigProject() + reaperProject() + otherProjects();
   otherPrograms();
   studioOneAudio(out);
   damagedFiles(out);
   measured();
+  liveEffects();
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return r || gFails ? 1 : 0;
 }

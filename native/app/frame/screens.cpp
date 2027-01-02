@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/ui/dot_filter.h"
 #include "core/ui/screen_profile.h"
 #include "core/ui/view.h"
 #include "frame/notices.h"
@@ -110,12 +111,15 @@ void Screens::changed(const std::string& id) {
   } else if (id == "screen.kind") {
     keep("kind", Json(fPrefs.text("screen.kind")));
     apply();
+  } else if (id == "screen.fringe") {
+    apply();
   }
 }
 
 void Screens::look() {
   ScreenInfo s = fHost.screenInfo();
   if (s.id.empty()) return;
+  s.pxPerMm = density(s);
   if (s.id == fInfo.id && s.scale == fInfo.scale && s.high == fInfo.high && s.resampled == fInfo.resampled && s.pxPerMm == fInfo.pxPerMm) return;
   const bool first = fInfo.id.empty();
   fInfo = std::move(s);
@@ -149,8 +153,10 @@ void Screens::apply() {
   p.resampled = fInfo.resampled;
   p.dots = kind != "auto" ? dotsOf(kind) : fFound.sure == Sure::Yes ? fFound.dots : ScreenDots::Unknown;
   p.verified = p.dots != ScreenDots::Unknown && !p.resampled;
-  if (!(p == ui::screenProfile)) {
+  const float cut = ui::fringeCutOf(fPrefs.text("screen.fringe"));  // the user's own switch; finding a QD-OLED turns nothing on
+  if (!(p == ui::screenProfile) || cut != ui::fringeCut) {
     ui::screenProfile = p;
+    ui::fringeCut = cut;
     fWin.invalidateAll();
   }
   const std::string now = kind + (p.resampled ? "/rescaled" : p.verified ? "/verified" : "/unknown");
@@ -167,7 +173,7 @@ void Screens::tell() {
   fTell = false;
   const ui::ScreenProfile& p = ui::screenProfile;
   const std::string name = p.name.empty() ? "This screen" : p.name;
-  if (p.resampled) fNotes.post(name + ": the computer rescales the picture, so pixels cannot be exact. Its own resolution is sharpest.", 0, Notices::Loud);
+  if (p.resampled) fNotes.post(name + ": the computer rescales the picture, so pixels cannot be exact. " + (fInfo.sharp.empty() ? "Its own resolution" : fInfo.sharp) + " is sharpest.", 0, Notices::Loud);
   else if (p.verified) fNotes.post(name + " verified: " + wordOf(p.dots) + ". Lines sit on whole pixels.", 1, Notices::Loud);
   else if (fPrefs.text("screen.kind") == "auto") {
     auto pick = [this](const char* k) { return [this, k] { fPrefs.set("screen.kind", Json(k)); }; };
@@ -183,7 +189,7 @@ std::string Screens::line() const {
   s += p.dots == ScreenDots::Unknown ? (fFound.sure == Sure::Likely ? ", looks like QD-OLED" : ", kind not known") : std::string(", ") + wordOf(p.dots);
   char b[60];
   if (p.pxPerMm > 0) { std::snprintf(b, sizeof b, ", %.0f pixels an inch", p.pxPerMm * 25.4f); s += b; }
-  return s + (p.resampled ? ", rescaled by the computer" : p.verified ? ", verified" : "");
+  return s + (p.resampled ? ", rescaled by the computer" + (fInfo.sharp.empty() ? "" : ", sharpest at " + fInfo.sharp) : p.verified ? ", verified" : "");
 }
 
 }  // namespace fn::frame

@@ -1,5 +1,7 @@
 # Gaia: a plain-language guide
 
+![Gaia in Fortuan](img/gaia.webp)
+
 The Earth as a device. It is there as an instrument (add a Gaia track) and as an effect (add it to any track). Its globe shows land, sea, day and night.
 
 ## Source

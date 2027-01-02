@@ -1,5 +1,7 @@
 # Volume Shaper: a plain-language guide
 
+![Volume Shaper in Fortuan](img/volume-shaper.webp)
+
 Volume Shaper lets you draw an exact volume curve and lock it sample-accurately to your song — for razor-tight kick ducking without a sidechain compressor, crisp psytrance rolling-bass gaps, trance gates, tremolos, and multi-bar swells. Unlike a basic beat pump, Volume Shaper can start its curve **on the bar lines**, **on every note of another track** (such as a muted ghost-kick MIDI track or one pad of a drum kit), or **on every audio hit of another track**, and it can split the sound into **two or three frequency bands** so only the lows duck under the kick while the mids and highs stay untouched. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and lives under **Modulation** in the **Effects browser** (and under **More** in the Mixer's **＋ Add effect** grid; it is also added automatically by **Kick and Bass Lab**'s *Lock the bass to the kick*, **Headroom Finder**, and the **Assistant**).
 
 *(Want a drawn curve that also sweeps a filter or stereo pan, or runs freely in Hz? Use [LFO Shaper](lfo-shaper.md). Want an envelope-following sidechain ducker with mixer cables and 32-band spectral focus? Use [Ducker](ducker.md). Want a quick four-knob beat pump? Use [Sidechain](sidechain.md). Want to align kick and bass phase before ducking? Use [Phase Rotate](phase-rotate.md).)*

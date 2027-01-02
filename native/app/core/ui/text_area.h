@@ -37,6 +37,7 @@ class TextArea : public View {
   void wake(double now) override;
   void themeChanged() override { fLines.clear(); }
   std::string describe() const override { return fPlaceholder; }
+  void speak(Spoken& s) const override { s.role = Role::Field; s.value = fText; }
 
  private:
   struct Line {  // what stands between two Enters; it may wrap

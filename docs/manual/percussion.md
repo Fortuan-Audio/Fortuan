@@ -1,5 +1,7 @@
 # Percussion: a plain-language guide
 
+![Percussion in Fortuan](img/percussion.webp)
+
 Percussion is Fortuan's **modal physical-modelling instrument** for struck bars, marimbas, bells, handpans, tuned drums, wood blocks, plucked strings, and snappy psytrance blips and pings. Instead of playing static recordings, every note strikes a virtual **resonating body** — choosing from **7 physical shapes** (**`Beam`**, **`Marimba`**, **`String`**, **`Membrane`**, **`Plate`**, **`Pipe`**, and **`Tube`**) — and rings **6 to 9 tuned overtone modes** shaped by where you hit it (**`Hit point`**), how hard the striker is (**`Mallet`**), whether the body behaves like soft wood or ringing metal (**`Material`**), and a short band-passed strike transient (**`Noise`**). It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and lives under **Drums & percussion** in the **Instruments** browser.
 
 *(For a deeper 64-mode physical synthesizer and audio resonator with bowing, nonlinear gong bloom, and stereo pick-ups in 421Thalamus, see [Resonant Matter](resonant-matter.md); for a 16-pad drum machine and beat slicer, see [Drum kit](drum-kit.md); for acoustic waveguide strings and tubes, see [Filament](filament.md); for shaping punch, reverb, or rhythmic delay after Percussion, see [Drum Bus](drum-bus.md), [Space reverb](space-reverb.md), and [Echo delay](echo-delay.md).)*

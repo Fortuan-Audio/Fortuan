@@ -487,6 +487,7 @@ struct BusNode : Ears {
         pedalDown = old.pedalDown;
         pedal = old.pedal;
         liveLast = old.liveLast;
+        liveVel = old.liveVel;
         livePlayers = old.livePlayers;
         magnetBypass = old.magnetBypass;
         bypassGesture = old.bypassGesture;
@@ -509,6 +510,8 @@ struct BusNode : Ears {
     }
     void clearClips() { ++clipEpoch; clipOwners = {}; clipPhrase = {}; }
     float livePress = 0;                     // how hard the pads or keys are pressed now, 0..1 (a Pressure modulator)
+    float liveVel = 0;                       // how hard that one was pressed
+    bool heeds = false; double inPow = 0, inCross = 0;   // a "Your playing" modulator listens: the power and the zero crossings (a second) of what goes into its devices
     uint8_t liveLast = 60;                   // the live key pressed last (a modulator that goes in key)
     uint32_t liveOns = 0;                    // task SLF: live keys pressed so far (a Note modulator restarts on a new one)
     int userDelay = -1;                      // the delay the scene asked for; prepare() adds the instruments' alignment
@@ -1119,6 +1122,7 @@ public:
         for (auto& c : masterIn) if (!auxRes(c, "the master")) return false;
         for (auto& n : nodes) for (auto& o : n.aux) { o.L.assign(quantum, 0.f); o.R.assign(quantum, 0.f); }
         auxForce.assign(nodes.size(), 0);
+        folAny = false; for (auto& n : nodes) folAny = folAny || !n.fol.empty();
         // task NB 1.24: pre-fader sends: their sources keep a pre-fader copy; like a second output, source and taker on one path
         for (auto& n : nodes) { n.preUsed = false; n.preL.clear(); n.preR.clear(); }
         for (auto& n : nodes) for (auto& c : n.in) if (c.pre) { if (!c.send) c.pre = false; else { nodes[c.from].preUsed = true; auxAny = true; } }
@@ -1349,22 +1353,23 @@ public:
             n.keyLines.resize(n.keys.size());
             for (size_t q = 0; q < n.keys.size(); q++) if (n.keyLines[q].late != eKey[i][q]) { n.keyLines[q].late = eKey[i][q]; moved[i] = 1; }
         }
+        for (int i = 0; i < N; i++) if (!nodes[i].keyLines.empty() && nodes[i].planSource) for (int w = nodes[i].delay + wayLate(i) + L[i]; auto& k : nodes[i].keyLines) k.room = std::min(2 * top, k.late + w);   // keyLow() at most
         for (uint8_t m : moved) changed += m;
         return changed;
     }
-    // every delay line of the graph with the delay planned for it; the key lines' blocks
+    // every delay line of the graph: f(line, the longest delay it may get, the delay planned for it); the key lines' blocks
     template <class F> void eachLine(F&& f) {
-        auto ears = [&](Ears& e) { for (auto& k : e.keyLines) { f(k.dl, k.late); if (k.dl.cap() && k.L.size() != (size_t)quantum) { k.L.assign(quantum, 0.f); k.R.assign(quantum, 0.f); } } };
-        for (auto& c : masterIn) f(c.dl, c.late);
+        auto ears = [&](Ears& e) { for (auto& k : e.keyLines) { f(k.dl, std::max(k.late, k.room), k.late); if (k.dl.cap() && k.L.size() != (size_t)quantum) { k.L.assign(quantum, 0.f); k.R.assign(quantum, 0.f); } } };
+        for (auto& c : masterIn) f(c.dl, c.late, c.late);
         ears(masterEars);
         for (auto& n : nodes) {
-            f(n.dl, n.delay); f(n.headDl, n.head); f(n.clipDl, n.instLat);
-            for (auto& j : n.joined) if (j.used || j.dl.cap()) f(j.dl, j.late);
-            for (auto& c : n.in) f(c.dl, c.late);
+            f(n.dl, n.delay, n.delay); f(n.headDl, n.head, n.head); f(n.clipDl, n.instLat, n.instLat);
+            for (auto& j : n.joined) if (j.used || j.dl.cap()) f(j.dl, j.late, j.late);
+            for (auto& c : n.in) f(c.dl, c.late, c.late);
             ears(n);
         }
     }
-    void startLines() { eachLine([](DelayRing& r, int d) { r.make(d); r.start(d); }); }
+    void startLines() { eachLine([](DelayRing& r, int most, int d) { r.make(most); r.start(d); }); }
     // ---- reduced latency: a track that is played or sung on is heard at once, nothing on its way waits (delay compensation makes
     // the others wait for the latest one). Its own clips stay in time with the other tracks: they, its note effects and what its
     // devices know of the song run lowShift frames behind the graph's place, which is what the track no longer waits. So nothing
@@ -1376,20 +1381,41 @@ public:
     bool isLow(int ni) const { return lowSay && lowSay[(size_t)ni].load(std::memory_order_relaxed); }
     // what the track does not wait while it is on: before its devices, after them and on its way to its output
     int lowSkip(int ni) const {
-        const BusNode& n = nodes[(size_t)ni]; int late = 0; bool any = false;
+        const BusNode& n = nodes[(size_t)ni];
+        return std::max(0, n.delay - n.playedDelay) + n.head + wayLate(ni) + slowSkip(ni);
+    }
+    int wayLate(int ni) const {   // what its sound waits on its way to its output
+        int late = 0; bool any = false;
         auto way = [&](const std::vector<BusConn>& in) { for (auto& c : in) if (c.from == ni && !c.send && c.aux < 0) { late = any ? std::min(late, c.late) : c.late; any = true; } };
         way(masterIn); for (auto& o : nodes) way(o.in);
-        return std::max(0, n.delay - n.playedDelay) + n.head + late + slowSkip(ni);
+        return late;
     }
+    // Seeing the band coming: a Ducker, Compressor or the like looks ahead by letting the sound wait. When it listens to a track of
+    // the song, the waiting is not needed on a track that is played: the song itself leaves that much later than the keys, so what
+    // the others are about to play is known. The frames slot k of node ni need not wait (0: its key is played live too).
+    int sees(int ni, size_t k) const {
+        BusNode& n = const_cast<BusNode&>(nodes[(size_t)ni]);
+        if (!n.isSource() || !n.chain->slot(k).on) return 0;
+        const int a = n.chain->slot(k).dev->proc().ahead(); if (a <= 0) return 0;
+        for (auto& e : n.keys) if (e.first == DevAt(k)) return anyLow(e.second) ? 0 : a;
+        return 0;
+    }
+    bool anyLow(int ni) const {   // the node, or one that is heard through it, is played live
+        if (isLow(ni)) return true;
+        for (auto& c : nodes[(size_t)ni].in) if (anyLow(c.from)) return true;
+        return false;
+    }
+    // how much later a key of slot k comes than it does when the track waits for the others: as far before what is heard as planned
+    int keyLow(int ni, size_t k) const { return isLow(ni) ? std::max(0, nodes[(size_t)ni].delay - nodes[(size_t)ni].playedDelay) + wayLate(ni) + slowSkip(ni) - slowSkip(ni, k + 1) : 0; }
     // "Skip slow effects while you play": along the track's own effects, one that would take their delay over the limit is left
     // out while the track is played. The instrument counts for nothing (it cannot be left out). Returns the frames left out before
     // the slot `upTo`. The track's clips and note effects then run that much further behind (lowShift), so the song stays in time.
     int slowSkip(int ni, size_t upTo = (size_t)-1) const {
         const int lim = lowSlow ? lowSlow->load(std::memory_order_relaxed) : 0;
         BusNode& n = const_cast<BusNode&>(nodes[(size_t)ni]);
-        if (lim <= 0 || !n.chain) return 0;
-        const int most = (int)(lim * sr / 10000.0); int kept = 0, out = 0;
-        for (size_t k = 0; k < n.chain->size() && k < upTo; k++) { const int l = slotLat(n, k); if (l <= 0) continue; if (kept + l > most) out += l; else kept += l; }
+        if (!n.chain) return 0;
+        const int most = lim > 0 ? (int)(lim * sr / 10000.0) : INT_MAX; int kept = 0, out = 0;
+        for (size_t k = 0; k < n.chain->size() && k < upTo; k++) { const int a = slotLat(n, k); if (a <= 0) continue; const int s = sees(ni, k), l = a - s; if (kept + l > most) out += a; else { kept += l; out += s; } }
         return out;
     }
     // the slots say whether they are left out, before the node's quantum, on the thread that renders it
@@ -1397,7 +1423,8 @@ public:
         BusNode& n = nodes[(size_t)ni]; if (!n.chain) return;
         const int lim = lowSlow && isLow(ni) ? lowSlow->load(std::memory_order_relaxed) : 0, most = (int)(lim * sr / 10000.0); int kept = 0;
         for (size_t k = 0; k < n.chain->size(); k++) {
-            const int l = lim > 0 ? slotLat(n, k) : 0; const bool out = l > 0 && kept + l > most;
+            const int s = isLow(ni) ? sees(ni, k) : 0, l = lim > 0 ? slotLat(n, k) - s : 0; const bool out = l > 0 && kept + l > most;
+            n.chain->slot(k).dev->proc().sees = s > 0;
             if (!out) kept += l;
             n.chain->slot(k).skip = out;
         }
@@ -1650,7 +1677,7 @@ public:
     // delay to the new one over 20 ms (DelayRing). Returns how many nodes changed.
     int relatency() {
         const int changed = planDelays();
-        eachLine([](DelayRing& r, int d) { r.grow(d); });
+        eachLine([](DelayRing& r, int most, int) { r.grow(most); });
         return changed;
     }
     // task W2-C: the sources as planned, not isSource(): an audio thread may be swapping a track's clips while a command asks
@@ -1663,7 +1690,7 @@ public:
     // silenced; devices keep their state (their tails ring on, as after a jump in the app). No allocation: safe on the
     // device's thread.
     // task NB, live notes: the delay lines are skipped while only live notes play; what they held is old, so it goes
-    void clearDelays() { eachLine([](DelayRing& r, int) { r.clear(); }); }
+    void clearDelays() { eachLine([](DelayRing& r, int, int) { r.clear(); }); }
     // rolling: the song plays on from there (the notes held there go on in an instrument that chases); false: it stands
     void seek(size_t frame, bool rolling = true) { for (auto& n : nodes) jumpNode(n, frame, rolling); }
     void jumpNode(BusNode& n, size_t frame, bool rolling = true) {   // seekNode, and the note effects as they would stand there
@@ -1928,6 +1955,7 @@ public:
     bool liveOnly = false;
     // task NB, input monitoring: this quantum's input frames (stride monStride floats a frame), null when none is open
     const float* monIn = nullptr; int monCh = 0, monStride = 8;
+    const float* monGuarded = nullptr;  // device only: the direct monitor contribution, after howl protection
 
     // task NB, meters: the sums the page's track meters read (after the fader and the pan)
     // task NB scopes: keep the node's last BusNode::SCN frames (no allocation, the device's or the playback path's thread)
@@ -2232,29 +2260,34 @@ public:
                 }
                 for (int i = 0; i < Q; i++) { L[i] += xl[i] * g; R[i] += xr[i] * g; }
             }
-        if (monIn && nd.monAdd && (nd.monOn || nd.monG > 0.f)) {   // task NP 25: mode "add": the input (mono) added to the track's sound
+        const float* directMonitor = monIn && monGuarded ? monGuarded : monIn;
+        if (directMonitor && nd.monAdd && (nd.monOn || nd.monG > 0.f)) {   // task NP 25: mode "add": the input (mono) added to the track's sound
             if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; }
             const float tg = nd.monOn ? 1.f : 0.f; float gm = nd.monG; const bool k0 = nd.monC0 < monCh, k1 = nd.monC1 < monCh && nd.monC1 != nd.monC0;
             for (int i = 0; i < Q; i++) {
                 gm = tg > gm ? std::min(tg, gm + 1.f / 64) : std::max(tg, gm - 1.f / 64);
-                const float* f = monIn + (size_t)i * monStride;
+                const float* f = directMonitor + (size_t)i * monStride;
                 const float x = (k0 && k1 ? .5f * (f[nd.monC0] + f[nd.monC1]) : k0 ? f[nd.monC0] : k1 ? f[nd.monC1] : 0.f) * nd.monGain * gm;
                 L[i] += x; R[i] += x;
             }
             nd.monG = gm;
         } else
-        if (monIn && (nd.monOn || nd.monG > 0.f) && !nd.inst) {   // task NB, input monitoring: the input in place of the source
+        if (directMonitor && (nd.monOn || nd.monG > 0.f) && !nd.inst) {   // task NB, input monitoring: the input in place of the source
             if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; }
             const float tg = nd.monOn ? 1.f : 0.f; float gm = nd.monG; const bool k0 = nd.monC0 < monCh, k1 = nd.monC1 < monCh;
             for (int i = 0; i < Q; i++) {
                 gm = tg > gm ? std::min(tg, gm + 1.f / 64) : std::max(tg, gm - 1.f / 64);
-                const float* f = monIn + (size_t)i * monStride; const float a = k0 ? f[nd.monC0] : 0.f, b = k1 ? f[nd.monC1] : 0.f;
+                const float* f = directMonitor + (size_t)i * monStride; const float a = k0 ? f[nd.monC0] : 0.f, b = k1 ? f[nd.monC1] : 0.f;
                 L[i] = L[i] * (1.f - gm) + a * gm; R[i] = R[i] * (1.f - gm) + b * gm;
             }
             nd.monG = gm;
         }
-        listen(nd, nd.chain.get(), Q, srcL, srcR);
+        if (nd.heeds) {
+            double e = 0; int z = 0; for (int i = 0; i < Q; i++) { e += (double)L[i] * L[i] + (mono ? (double)L[i] * L[i] : (double)R[i] * R[i]); if (i && (L[i] < 0) != (L[i - 1] < 0)) z++; }
+            nd.inPow = e / (2 * Q); nd.inCross = z * sr / std::max(1, Q - 1);
+        }
         markSlow(ni);
+        listen(nd, ni, nd.chain.get(), Q, srcL, srcR);
         tellPlace(nd.chain.get(), [&](size_t k) { return nd.arrive + (isLow(ni) ? 0 : nd.head) + latUpTo(nd, k) - (isLow(ni) ? slowSkip(ni, k) : 0); });
         for (auto& o : nd.aux) {   // task NB 0.84: this quantum's second outputs start silent; the device adds into them
             std::fill(o.L.begin(), o.L.end(), 0.f); std::fill(o.R.begin(), o.R.end(), 0.f);
@@ -2274,6 +2307,7 @@ public:
             bool on = nd.chain->fading(); for (size_t k = 0; k < nd.chain->size(); k++) on |= nd.chain->slot(k).on;
             if (on) { nd.chain->stand = &s; nd.chain->standAt = s.at; } else s.mix(L, R, Q, mono);
         }
+        RenderContext::sung() = monIn && nd.monOn;
         const bool later = laterClips(nd, 0, sL, sR, Q, pos, rest, isLow(ni) ? nd.joined[0].late - nd.head : nd.joined[0].late);   // the clips that hold the effects already
         auto addLater = [&] { if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; } addInto(sL, L, Q); addInto(sR, R, Q); };
         if (nd.chain && !nd.playNames.empty()) eachDevice(*nd.chain, [&](DevAt, ChainSlot& s) {   // a player with no instrument to play sounds itself
@@ -2370,14 +2404,14 @@ public:
     }
     // the devices of a chain get this quantum of what they listen to: a key's sound (as late as the song is where they stand), a
     // track's newest note
-    void listen(Ears& e, Chain* chain, int Q, const float* const* srcL, const float* const* srcR) {
+    void listen(Ears& e, int ni, Chain* chain, int Q, const float* const* srcL, const float* const* srcR) {
         for (size_t q = 0; q < e.keys.size(); q++) {
             auto& k = e.keys[q]; Processor* pr = k.first.dev(chain); if (!pr) continue;
             const BusNode& from = nodes[(size_t)k.second]; const bool pre = from.preUsed && e.keyPre(k.first);   // tap "fx": the source before its own fader
             const float *l = pre ? from.preL.data() : srcL[k.second], *r = pre ? from.preR.data() : srcR[k.second];
             if (Ears::KeyLine* x = q < e.keyLines.size() ? &e.keyLines[q] : nullptr; x && x->dl.cap() && !liveOnly) {
                 std::copy(l, l + Q, x->L.begin()); std::copy(r, r + Q, x->R.begin());
-                x->dl.run(x->L.data(), x->R.data(), Q, waitOf(x->late, k.second), fadeLen()); l = x->L.data(); r = x->R.data();
+                x->dl.run(x->L.data(), x->R.data(), Q, waitOf(x->late, k.second) + (ni >= 0 ? keyLow(ni, k.first.slot) : 0), fadeLen()); l = x->L.data(); r = x->R.data();
             }
             pr->keyL = l; pr->keyR = r;
         }
@@ -2414,7 +2448,7 @@ public:
         masterNow = master;
         if (masterChain && (masterChain->size() || !masterChain->leavers.empty())) {
             RenderContext::round() = masterIn.empty() ? 0 : nodes[(size_t)masterIn[0].from].round;
-            listen(masterEars, masterChain.get(), Q, srcL, srcR);
+            listen(masterEars, -1, masterChain.get(), Q, srcL, srcR);
             tellPlace(masterChain.get(), [&](size_t k) { return target + std::max(0, nudgeLead) + masterLatOf(k); });
             if (timeCosts && !masterNs.empty()) {   // each master device's time, as for the tracks
                 std::fill(masterNs.begin(), masterNs.end(), 0);
@@ -2437,9 +2471,9 @@ public:
     // want -> the live set: a wanted node, anything it feeds (connections and sends) and any device keyed by it
     // task NB 0.84: a device's second output is not queued, so its track runs on the same path as every track that takes it:
     // a live taker pulls its source onto the live path too (auxForce: the sources pulled, scratch sized in prepare())
-    bool auxAny = false; mutable std::vector<uint8_t> auxForce;
+    bool auxAny = false, folAny = false; mutable std::vector<uint8_t> auxForce;   // folAny: a track's notes play another track's instrument
     void liveClosure(const uint8_t* want, uint8_t* live, bool playback = false) const {
-        const bool tie = auxAny && auxForce.size() == nodes.size();
+        const bool tie = (auxAny || folAny) && auxForce.size() == nodes.size();
         if (tie) { std::fill(auxForce.begin(), auxForce.end(), (uint8_t)0); for (auto& c : masterIn) if (c.aux >= 0) auxForce[c.from] = 1; for (auto& k : masterEars.keys) if (masterEars.keyPre(k.first)) auxForce[k.second] = 1; }   // the master is always live
         for (int pass = 0; pass < 16; pass++) {
             for (int ni : topo) {
@@ -2452,6 +2486,8 @@ public:
             bool more = false;
             for (int ni : topo) if (live[ni]) for (auto& k : nodes[ni].keys) if (nodes[ni].keyPre(k.first) && !live[k.second]) { auxForce[k.second] = 1; more = true; }
             for (int ni : topo) if (live[ni]) for (auto& c : nodes[ni].in) if ((c.aux >= 0 || c.pre) && !live[c.from]) { auxForce[c.from] = 1; more = true; }   // task NB 1.24: a pre-fader send too
+            // task KIN: the source calls its followers' instruments, so both are on the same path
+            if (folAny) for (int ni : topo) for (const BusNode* f : nodes[ni].fol) { const int fi = (int)(f - nodes.data()); if (live[ni] != live[fi]) { auxForce[live[ni] ? fi : ni] = 1; more = true; } }
             if (!more) return;
         }
     }

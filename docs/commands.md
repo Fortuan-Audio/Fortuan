@@ -18,6 +18,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Look for new samples |  | `smp.rescan` |
 | Save As… | Cmd/Ctrl+Shift+S | `file.saveAs` |
 | Export… | Cmd/Ctrl+Shift+R | `file.export` |
+| Upsample file… |  | `file.improve` |
 | Quick export: mixdown |  | `file.quickMix` |
 | Quick export: stems |  | `file.quickStems` |
 | Export stems… |  | `file.exportStems` |
@@ -32,6 +33,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Open project… |  | `project.open` |
 | Save as… |  | `project.saveAs` |
 | Export… |  | `project.export` |
+| Check sound |  | `project.checkSound` |
 | New project… | Cmd/Ctrl+Alt+N | `project.new` |
 | Export MIDI (selected clip, or the whole song) | Cmd/Ctrl+Shift+E | `project.exportMidi` |
 | Import MIDI file… |  | `file.importMidi` |
@@ -47,9 +49,15 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Open Ableton Live Set… |  | `file.importAbleton` |
 | Open Bitwig Studio project… |  | `file.importBitwig` |
 | Open REAPER project… |  | `file.importReaper` |
+| Open Cubase project… |  | `file.importCubase` |
+| Open Logic Pro project… |  | `file.importLogic` |
+| Open FL Studio project… |  | `file.importFlStudio` |
+| Open Studio One song… |  | `file.importStudioOne` |
+| Open Pro Tools session… |  | `file.importProTools` |
 | Send bundle and notes per bar |  | `file.bundle` |
 | Sign the files I save (on or off) |  | `share.sign` |
 | Open SoundFont or SFZ… |  | `file.importSampled` |
+| Copies for missing plug-ins… |  | `plugins.copies` |
 | Take to Fortuan OS… |  | `plugins.take` |
 | Cloud… |  | `cloud.open` |
 | Send to cloud now |  | `cloud.sendNow` |
@@ -59,6 +67,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Ask for track |  | `together.ask` |
 | Give track to anyone |  | `together.give` |
 | Take free track |  | `together.take` |
+| Clean Up Project… |  | `project.tidy` |
 | Save as template… |  | `project.saveTemplate` |
 | New song |  | `project.newDefault` |
 | Export settings… |  | `settings.export` |
@@ -66,6 +75,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Interface and DAC… |  | `settings.audio` |
 | Save a copy… |  | `project.saveCopy` |
 | Open a backup… |  | `project.openBackup` |
+| Choose second backup folder… |  | `project.backupCopyPick` |
 | Check file… |  | `project.checkFile` |
 | Song info… |  | `project.songInfo` |
 | Collect all samples |  | `project.collectSamples` |
@@ -89,11 +99,10 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Theme from a picture… |  | `theme.fromPicture` |
 | Bigger interface | Cmd/Ctrl++ | `view.zoomIn` |
 | Smaller interface | Cmd/Ctrl+- | `view.zoomOut` |
-| Actual size | Cmd/Ctrl+0 | `view.zoomReset` |
+| Standard size | Cmd/Ctrl+0 | `view.zoomReset` |
 | Close all floating windows |  | `view.closeWindows` |
 | Performance… |  | `view.performance` |
 | Frame-rate read-out |  | `view.hud` |
-| Scaling Lab… |  | `view.scaleLab` |
 | Workshop: every setting by its id |  | `view.workshop` |
 | What is changed |  | `view.whatIsChanged` |
 | Customise buttons… |  | `view.controls` |
@@ -112,6 +121,8 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Look for new plug-ins |  | `plugins.scan` |
 | Push window |  | `view.push` |
 | Live setup: your songs, parts and dials for the Push |  | `push.liveSetup` |
+| Shapeshift: play a song on Push |  | `push.song` |
+| Shapeshift window: the Push in 3D |  | `push.window3d` |
 | Push: light check |  | `push.lightCheck` |
 | Push editor (what the buttons do and how they light) |  | `ctl.pushEditor` |
 | Chord Match on the Push pads (Shift + Note) |  | `ctl.chordMatchPush` |
@@ -129,6 +140,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Mix snapshots |  | `mix.snaps` |
 | Routing map |  | `mix.routing` |
 | Performance impact in Mixer |  | `mixer.impact` |
+| Real singer for Vocal (download)… |  | `inst.vocal.singer` |
 | Cortex models (download real instruments)… |  | `inst.cortex.models` |
 | Follow playhead | Cmd/Ctrl+Shift+F | `view.follow` |
 | Song overview | Cmd/Ctrl+Alt+O / Shift+O | `view.overview` |
@@ -180,7 +192,18 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Frequency map of whole song |  | `ni.freqMap` |
 | Kick and bass lab (is the kick in tune with the bass?) |  | `ni.kickBass` |
 | Why is this clipping? (where it clipped) |  | `ni.clipExplain` |
+| Song Name Ideas |  | `view.songNames` |
+| Vocal window |  | `vocal.window` |
 | Visualizer |  | `view.visualizer` |
+| Visuals on Second Screen |  | `view.visuals` |
+| Visuals Preview |  | `view.visualsPreview` |
+| Visuals Setup… |  | `visuals.setup` |
+| Visuals: Next Video |  | `visuals.next` |
+| Visuals: Previous Video |  | `visuals.prev` |
+| Visuals: More Intensity |  | `visuals.more` |
+| Visuals: Less Intensity |  | `visuals.less` |
+| Visuals: Next Colour |  | `visuals.colour` |
+| Visuals: Hit Clips |  | `visuals.hits` |
 | Master loudness |  | `view.loudness` |
 | Analyser | Shift+V | `view.spectrum` |
 | Tempo orbit |  | `view.tempoOrbit` |
@@ -265,6 +288,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Run benchmark with an Instruments trace… |  | `help.benchmarkTrace` |
 | Run benchmark, Light only… |  | `help.benchmarkLight` |
 | Stop benchmark |  | `help.benchmarkStop` |
+| Connect Claude… |  | `help.connectClaude` |
 | Assistant |  | `help.assistant` |
 | Command palette (every command, and Assistant) |  | `help.palette` |
 | Key sheet (every shortcut at a glance) | Shift+/ | `help.keySheet` |
@@ -273,6 +297,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Help menu |  | `help.menu` |
 | Tutorial: Look around |  | `lm.lookAround` |
 | Tutorial: Your first beat |  | `lm.firstBeat` |
+| Tutorial: Loops and their keys |  | `lm.loops` |
 | Tutorial: Record your voice or a guitar |  | `lm.recordVoice` |
 | Tutorial: Save and export a song |  | `lm.saveExport` |
 | Tutorial: Chords that fit |  | `lm.chords` |
@@ -291,8 +316,10 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Send feedback… |  | `help.feedback` |
 | Report a problem… |  | `help.report` |
 | Report an assistant answer… |  | `assistant.report` |
+| What Fortuan learned… |  | `help.learned` |
 | Tips… |  | `help.tips` |
 | Point at things | F1 | `help.tutorial` |
+| Terminal |  | `app.terminal` |
 
 ## Edit
 
@@ -433,6 +460,55 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Turn clip around |  | `clip.turn` |
 | Paste as audio | Cmd/Ctrl+Alt+V (arrangement) | `edit.pasteAudio` |
 | Move whole song to another key… |  | `song.key` |
+| Tuning: Equal 12 |  | `tuning.equal12` |
+| Tuning: Rast (Arabic) |  | `tuning.rastarabic` |
+| Tuning: Suznak |  | `tuning.suznak` |
+| Tuning: Nairuz |  | `tuning.nairuz` |
+| Tuning: Bayati (Arabic) |  | `tuning.bayatiarabic` |
+| Tuning: Husayni |  | `tuning.husayni` |
+| Tuning: Hijaz (Arabic) |  | `tuning.hijazarabic` |
+| Tuning: Sikah |  | `tuning.sikah` |
+| Tuning: Huzam |  | `tuning.huzam` |
+| Tuning: Iraq |  | `tuning.iraq` |
+| Tuning: Hicaz (Turkish) |  | `tuning.hicazturkish` |
+| Tuning: Rast (Turkish) |  | `tuning.rastturkish` |
+| Tuning: Uşşak (Turkish) |  | `tuning.uakturkish` |
+| Tuning: Shur (Persian) |  | `tuning.shurpersian` |
+| Tuning: Chahargah (Persian) |  | `tuning.chahargahpersian` |
+| Tuning: Pure swaras (India) |  | `tuning.pureswarasindia` |
+| Tuning: 22 shruti (India) |  | `tuning.22shrutiindia` |
+| Tuning: Twelve lü (China) |  | `tuning.twelvelchina` |
+| Tuning: Slendro (gamelan) |  | `tuning.slendrogamelan` |
+| Tuning: Pelog (gamelan) |  | `tuning.peloggamelan` |
+| Tuning: Thai 7 |  | `tuning.thai7` |
+| Tuning: Pure major |  | `tuning.puremajor` |
+| Tuning: Blue notes |  | `tuning.bluenotes` |
+| Tuning: Pythagorean |  | `tuning.pythagorean` |
+| Tuning: Quarter-comma meantone |  | `tuning.quartercommameantone` |
+| Tuning: Werckmeister III |  | `tuning.werckmeisteriii` |
+| Tuning: Equal 19 |  | `tuning.equal19` |
+| Tuning: Equal 24 |  | `tuning.equal24` |
+| Tuning: Equal 31 |  | `tuning.equal31` |
+| Tuning: Equal 53 |  | `tuning.equal53` |
+| Tuning: Bohlen-Pierce |  | `tuning.bohlenpierce` |
+| Tuning: Unease |  | `tuning.unease` |
+| Tuning: Alien |  | `tuning.alien` |
+| Tuning: Deep space |  | `tuning.deepspace` |
+| Tuning: Old piano |  | `tuning.oldpiano` |
+| Tuning: Stretched |  | `tuning.stretched` |
+| Tuning: Sunken |  | `tuning.sunken` |
+| Concert pitch: 440 Hz |  | `pitch.440hz` |
+| Concert pitch: 432 Hz |  | `pitch.432hz` |
+| Concert pitch: C = 256 Hz |  | `pitch.c256hz` |
+| Concert pitch: C = 528 Hz |  | `pitch.c528hz` |
+| Concert pitch: Om 136.1 Hz |  | `pitch.om1361hz` |
+| Concert pitch: Earth day 194.2 Hz |  | `pitch.earthday1942hz` |
+| Concert pitch: Earth resonance 7.83 Hz |  | `pitch.earthresonance783hz` |
+| Concert pitch: Moon 210.4 Hz |  | `pitch.moon2104hz` |
+| Concert pitch: 415 Hz |  | `pitch.415hz` |
+| Concert pitch: 430 Hz |  | `pitch.430hz` |
+| Concert pitch: 442 Hz |  | `pitch.442hz` |
+| Tuning… |  | `song.tuning` |
 | Split the selected clips into tracks, by voice or by drum… |  | `clip.splitVoices` |
 | Start me a loop |  | `project.startLoop` |
 | Select all clips | Cmd/Ctrl+A (arrangement) | `edit.selectAll` |
@@ -516,10 +592,10 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Unmute selected clips |  | `clip.muteOff` |
 | Clip gain 1 dB louder |  | `clip.gainUp` |
 | Clip gain 1 dB softer |  | `clip.gainDown` |
-| Transpose the selected MIDI clips up a semitone |  | `clip.semiUp` |
-| Transpose the selected MIDI clips down a semitone |  | `clip.semiDown` |
-| Transpose the selected MIDI clips up an octave |  | `clip.octUp` |
-| Transpose the selected MIDI clips down an octave |  | `clip.octDown` |
+| Transpose selected clips up a semitone |  | `clip.semiUp` |
+| Transpose selected clips down a semitone |  | `clip.semiDown` |
+| Transpose selected clips up an octave |  | `clip.octUp` |
+| Transpose selected clips down an octave |  | `clip.octDown` |
 | Loop the clip: repeat it up to the next clip, or take the repeats away |  | `clip.loop` |
 | Split clips at the edges of the range, or of the loop |  | `clip.splitLoop` |
 | Split the audio clips at their hits (transients) |  | `clip.splitHits` |
@@ -554,6 +630,19 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Tool menu: press a letter to pick the tool |  | `tools.letters` |
 | Do that again: the last edit on what is selected now | Alt+R | `edit.again` |
 
+## Developer
+
+| Command | Key | Id |
+|---|---|---|
+| Scaling Lab… |  | `view.scaleLab` |
+| Sound Lab: Fortuan's own presets |  | `view.soundPicker` |
+| Picks… |  | `dev.picks` |
+| Artist Name Lab |  | `view.nameLab` |
+| Sound Lab… |  | `dev.soundLab` |
+| Desktop SDK… |  | `dev.sdk` |
+| Rebuild Song from Audio… |  | `song.rebuild` |
+| Swap Drum Kit and Drum Audio |  | `song.rebuildSwap` |
+
 ## Insert
 
 | Command | Key | Id |
@@ -575,20 +664,35 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Add a Butterfly track (a synth that runs on chaos) |  | `inst.bfly.add` |
 | Add a Rosetta track (two sounds in one note that melt into each other) |  | `inst.meldo.add` |
 | Add an Electrum track (melts any two instruments into one) |  | `inst.etrum.add` |
+| Add a Keys track (organ, electric piano, clav and tape strings) |  | `inst.keybd.add` |
+| Add a Cicadas track (a swarm that sings along with the song) |  | `inst.cicad.add` |
+| Add a Gaia track (the Earth as an instrument) |  | `inst.gaia.add` |
 | Add a Carousel track (a turning drum that plucks and bows a ring of strings, bells or wood) |  | `inst.carou.add` |
 | Add a Vocal track (a voice built from a real throat) |  | `inst.thrt.add` |
 | Add a Canvas track (paint sound) |  | `inst.canvs.add` |
 | Add Talk Box to selected track |  | `fx.thrt.add` |
+| Add Gaia to selected track (the Earth as an effect) |  | `fx.gaia.add` |
 | Add Black Hole to selected track |  | `fx.blackHole.add` |
 | Add Filament to selected track |  | `fx.fila.add` |
 | Add Lattice to selected track |  | `fx.latt.add` |
+| Add Grid FX to selected track |  | `fx.grfx.add` |
+| Add Grid Notes to selected track |  | `fx.grnt.add` |
 | Add Prism to selected track |  | `fx.prism.add` |
 | Add Tide to selected track |  | `fx.tide.add` |
 | Add Abacus to selected track |  | `fx.abac.add` |
 | Add Catch to selected track |  | `fx.catch.add` |
 | Add Colibri to selected track |  | `fx.colib.add` |
 | Add Bad Signal to selected track |  | `fx.bsig.add` |
+| Add an Outboard track (plays a hardware synth over MIDI) |  | `inst.outbi.add` |
+| Add Outboard to selected track |  | `fx.outbd.add` |
+| Add Looper to selected track |  | `fx.loopr.add` |
 | Add Punch Card to selected track |  | `fx.pcard.add` |
+| Add Move to selected track |  | `fx.move.add` |
+| Add Distort to selected track |  | `fx.heat.add` |
+| Add Widen to selected track |  | `fx.widen.add` |
+| Add Tape & Vinyl to selected track |  | `fx.wear.add` |
+| Add Detail to selected track |  | `fx.detail.add` |
+| Add Chop to selected track |  | `fx.chop.add` |
 | Add Ceiba to selected track |  | `fx.ceiba.add` |
 | Add Crystal Forest to selected track |  | `fx.obsid.add` |
 | Add Serpent to selected track |  | `fx.serp.add` |
@@ -649,6 +753,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Go to start | Home | `transport.home` |
 | Stop |  | `transport.stop` |
 | Cycle (loop) on / off | L | `transport.loop` |
+| Next best loop | Alt+Shift+L | `loop.smartNext` |
 | Metronome | O | `transport.metronome` |
 | Count-in on / off |  | `transport.countIn` |
 | Tap tempo |  | `transport.tapTempo` |
@@ -671,6 +776,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Next listening mode (stereo, mono, side, sub, small speaker) |  | `ref.mode` |
 | Loop the loudest 8 bars (each reference at its loudest part) |  | `ref.loopLoud` |
 | MIDI clock and time code… |  | `midi.sync` |
+| Audio time code… |  | `ltc.sync` |
 | Ableton Link… |  | `link.panel` |
 | Record computer audio |  | `rec.computer` |
 | Stop all sound (panic) |  | `transport.panic` |
@@ -800,10 +906,11 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Live: record what you play as a new song |  | `live.record` |
 | Live: record layers into the part, one a round |  | `live.layers` |
 | Live: make a song of what was just played |  | `live.keep` |
+| Live: split layers by play style |  | `live.splitStyles` |
 | Live: Record makes layers when a track is armed, else a new song |  | `live.recordTo.auto` |
 | Live: Record makes always a new song, with what you play on the armed tracks |  | `live.recordTo.song` |
 | Live: Record makes always layers into the part |  | `live.recordTo.part` |
-| Live: split layers by play style |  | `live.splitStyles` |
+| Live: ready check, then go live |  | `live.ready` |
 | Room correction |  | `room.correct` |
 
 ## Mixer
@@ -826,6 +933,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 
 | Command | Key | Id |
 |---|---|---|
+| Start my mix (levels, EQ and dynamics to accept) |  | `mix.start` |
 | Fit to headroom (the loudest moments and the tracks behind them) |  | `mix.mfit` |
 
 ## Film
@@ -861,11 +969,14 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 
 | Command | Key | Id |
 |---|---|---|
+| Connect main device by itself: on or off |  | `audio.byRank` |
+| ASIO: driver settings, or use sound card's ASIO driver |  | `audio.asio` |
 | Look for sound cards again |  | `audio.refresh` |
 | Stop all sound |  | `audio.panic` |
 | Restart audio engine |  | `audio.restartEngine` |
 | Test tone on or off |  | `audio.tone` |
 | Measure recording delay |  | `audio.measure` |
+| Measure key to ear |  | `audio.keyDelay` |
 | Set the recording delay to what was measured |  | `audio.useMeasured` |
 | Test input |  | `audio.testInput` |
 | Output: normal level |  | `audio.normalLevel` |
@@ -955,4 +1066,4 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Note editor: taller rows |  | `note.rowsTaller` |
 | Note editor: lower rows |  | `note.rowsLower` |
 
-861 commands.
+972 commands.

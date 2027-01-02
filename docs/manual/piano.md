@@ -1,5 +1,7 @@
 # Piano: a plain-language guide
 
+![Piano in Fortuan](img/piano.webp)
+
 Piano is Fortuan's **modelled acoustic piano**, built from careful measurements of three real pianos: a **Steinway B** concert grand, a **Yamaha C5** studio grand and a **Knight** upright. Every string of every note rings with the frequencies, beating and two-stage fade measured on the real instrument, and changes with how hard you play. The knocks of the hammers and the sounds of the keys, dampers and pedal come from recordings, each with its own slider (**Hammer noise**, **Key noise**, **Damper noise**, **Pedal noise**).
 
 Piano runs in **421Thalamus**, adds **zero latency**, uses about `2 to 3 %` of one CPU core on a typical passage (`0 %` when silent), and lives under **Physical** in the **Instruments** browser (Command Palette: **`Add a Piano track (the physical instrument)`**).

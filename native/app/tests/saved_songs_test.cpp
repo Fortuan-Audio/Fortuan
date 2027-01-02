@@ -169,6 +169,42 @@ int main(int argc, char** argv) {
     a.app->arrangement()->edited(true);
     a.app->appShown(false);  // the unsaved 150 is kept, as when the computer goes to sleep
   }
+  {  // the safety copy while the song plays (core/keep_beside.h): written by a thread of its own, the screen goes on
+    App a(out + "/plays", "", true);
+    song::Song* S = a.song();
+    auto kept = [&] { return a.host.dir + "/autosave/" + S->keepId + ".421"; };
+    auto bpmOf = [&](const std::string& f) { song::Song b; std::string e; return b.open(f, e) ? b.bpm : -1.0; };
+    S->setBpm(121);
+    a.app->arrangement()->edited(true);
+    a.app->arrangement()->togglePlay();
+    a.settle(0.2);
+    check(a.app->arrangement()->playing(), "the song plays");
+    a.app->beside().slowS = 0.7;  // a slow disk
+    const auto t0 = std::chrono::steady_clock::now();
+    check(a.app->keepBeside(*S), "a copy is begun while it plays");
+    const double hold = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    check(hold < 0.05 && a.app->beside().busy(), "and nothing waits for it (" + std::to_string(hold * 1000) + " ms)");
+    S->setBpm(122);
+    a.app->arrangement()->edited(true);
+    a.settle(0.3);
+    check(a.app->arrangement()->playing() && a.app->beside().busy() && bpmOf(kept()) < 0, "the song goes on and is edited while the copy is written");
+    check(a.until([&] { return !a.app->beside().busy() && S->keepSeq; }, 4) && bpmOf(kept()) == 121, "the copy is the song as it was when it began");
+    check(S->keepSeq != S->keepMark(), "and the edit since then still waits for the next one");
+    check(a.app->keepBeside(*S) && a.until([&] { return !a.app->beside().busy() && S->keepSeq == S->keepMark(); }, 4) && bpmOf(kept()) == 122, "the next copy has it");
+    const std::string id = S->keepId, own = out + "/Saved meanwhile.421";
+    S->setBpm(123);
+    a.app->arrangement()->edited(true);
+    check(a.app->keepBeside(*S), "one more copy");
+    check(S->save(own, err), "the song itself is saved before that copy is done " + err);
+    a.app->frame().cmds.run("project.save");  // the app's own Save: the kept copy goes
+    a.settle(1.2);
+    check(!fs::exists(fs::u8path(a.host.dir + "/autosave/" + id + ".421")) && !a.app->beside().busy() && bpmOf(own) == 123, "then the older copy never comes back");
+    a.app->beside().slowS = 0;
+    a.app->frame().prefs.set("project.autosaveMin", frame::Json(1.0));
+    S->setBpm(124);
+    a.app->arrangement()->edited(true);
+    check(a.until([&] { return !S->keepId.empty() && bpmOf(kept()) == 124; }, 64) && a.app->arrangement()->playing(), "and by itself, a minute after the last one, while it plays");
+  }
   {
     song::Song b;
     check(b.open(file, err), "another computer opens it " + err);

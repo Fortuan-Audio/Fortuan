@@ -52,6 +52,11 @@ wave). The language changes how things are drawn, never what they do.
     The animations stay (Ilja: "I still want a lot of animations"): short, eased, and each with a reason, such as
     something opened, moved or changed. They run through `animate()` and stop when nothing moves
     (docs/perf/cpu-rules.md).
+13. **An icon is one shape.** It is blended as a whole: a see-through ink (a button that is off) never makes a place
+    where two strokes or fills cross brighter, such as an arrow's point. `drawIcon` (arrange/frame_bars.cpp) does this; a
+    picture drawn by hand puts its shapes in one path, or draws them solid in one `saveLayerAlphaf` when the ink is
+    see-through, never a layer for a solid ink. A deliberately fainter fill under a line is shading and stays.
+    tests/bar_test.cpp checks it.
 
 ## Colours
 
@@ -409,6 +414,9 @@ draws them and holds their short moves (`MovingButton`), `arrange/live_moves.cpp
 - While Low latency mode acts, everything that only decorates stands still (`MovingButton::calm`). With Fewer animations all
   of it does; keys, moon and the open book still show.
 - `notify(text, ui::kMustSee)` is for the very few errors that cost work if nobody sees them. An error is kind 3.
+- Where a notice stands (Ilja, 2 Jan 2027): at the top right under the bell, the newest first, going down. The bottom right
+  corner, more in the face, is only for `kMustSee` (it stays until clicked) and for a question that waits for an answer.
+- The same thing switched again ("… on", then "… off") takes the place of its notice; it never stacks a second one.
 
 ### The picture on a button
 

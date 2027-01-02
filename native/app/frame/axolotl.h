@@ -93,6 +93,7 @@ class AxolotlCard : public ui::View {
   bool canFocus() const override { return !!onClick; }
   void stilled() override { fArmed = false; }
   std::string describe() const override;
+  void speak(ui::Spoken& s) const override { s.role = ui::Role::Button; }
 
   static constexpr double kRound = 6;    // seconds for one turn
   static constexpr double kStep = 0.05;  // 20 pictures a second

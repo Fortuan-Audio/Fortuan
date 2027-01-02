@@ -24,6 +24,7 @@
 #include <string>
 #include <thread>
 
+#include "rest/one_place.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
@@ -279,6 +280,31 @@ int main(int argc, char** argv) {
   wait(200);
   check(rest::findSheet("phone") != nullptr, "the window opens");
   shot("phone-asks.png");
+  // Native Instruments' licence: one computer at a time, so all of theirs run on the helper, or all here (one_place.h)
+  {
+    auto found = [](const char* path, const char* vendor) { plug::Found f; f.path = path; f.uid = "u"; f.vendor = vendor; return f; };
+    const std::vector<plug::Found> list = {found("massive", "Native Instruments"), found("kontakt", "Native Instruments GmbH"), found("q", "FabFilter")};
+    const std::vector<std::string> one = {"massive|u"};
+    check(rest::onHelper(one, {}, list) == std::vector<std::string>{"kontakt|u", "massive|u"}, "one of theirs takes all of theirs to the helper");
+    check(rest::onHelper({"q|u"}, {}, list) == std::vector<std::string>{"q|u"}, "another maker moves one plug-in at a time");
+    check(rest::onHelper({"massive|u", "q|u"}, {"native instruments"}, list) == std::vector<std::string>{"q|u"}, "one cannot run there: all of theirs run here");
+    check(rest::choose({"massive|u", "kontakt|u", "q|u"}, "kontakt|u", false, list) == std::vector<std::string>{"q|u"}, "Here brings all of theirs back");
+  }
+
+  // the helper computer's window stands on the same kind of sheet
+  app->frame().prefs.set("helper.key", frame::Json(std::string("ABCD2345EFGH")));
+  app->frame().prefs.set("helper.on", frame::Json(std::string("on")));
+  app->frame().cmds.run("helper.panel");
+  wait(300);
+  check(rest::findSheet("helper") != nullptr, "the helper computer's window opens");
+  shot("helper.png");
+  app->frame().prefs.set("helper.on", frame::Json(std::string()));
+  app->frame().cmds.run("helper.panel");  // switched off again
+  wait(200);
+  if (rest::Sheet* sh = rest::findSheet("helper")) sh->close();
+  app->frame().cmds.run("phone.panel");
+  wait(100);
+
   P.set(key, Phone::Is::Always);
   h = hear(ph, 500);
   Json all;

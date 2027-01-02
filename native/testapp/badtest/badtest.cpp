@@ -6,6 +6,9 @@
 //   1 crashes in the audio thread   2 hangs there   3 sends numbers that are none   4 sends far too much   5 crashes on the main thread
 //   (its parameter Slow: so many ms too long, every 32nd block; Chatter: it calls the app without a break)
 //   6 hangs on the main thread   7 ends the whole program   Its settings can be broken too: "crash" as its state crashes it while it loads.
+//   Before it plays, FORTUAN_TROUBLE_AT says where and how, for a program started after it is set: scan-crash, scan-hang, scan-no,
+//   make-crash, init-crash, init-no, on-crash, on-no (switched on), start-no, block-no (it says a block failed), and "odd": parameters
+//   and values that make no sense, more events than anybody asked for, and a delay of hours.
 #include "../../third_party/clap/clap/clap.h"
 #include <atomic>
 #include <chrono>
@@ -42,6 +45,8 @@ struct P {
 P* me(const clap_plugin_t* p) { return (P*)p->plugin_data; }
 [[maybe_unused]] void crash() { volatile int* none = nullptr; *none = 1; std::abort(); }
 [[maybe_unused]] void hang() { for (;;) std::this_thread::sleep_for(std::chrono::seconds(1)); }
+bool at(const char* where) { const char* e = std::getenv("FORTUAN_TROUBLE_AT"); return e && !std::strcmp(e, where); }
+const clap_plugin_latency_t late = {[](const clap_plugin_t*) -> uint32_t { return 0xfffffff0u; }};
 void onMain(int t) { if (t == 5) crash(); if (t == 6) hang(); if (t == 7) std::_Exit(0); }
 
 void event(P* p, const clap_event_header_t* h) {
@@ -53,11 +58,16 @@ const clap_plugin_audio_ports_t ports = {
     [](const clap_plugin_t*, bool) -> uint32_t { return 1; },
     [](const clap_plugin_t*, uint32_t, bool, clap_audio_port_info_t* i) { *i = {}; std::snprintf(i->name, sizeof i->name, "Main"); i->channel_count = 2; i->flags = CLAP_AUDIO_PORT_IS_MAIN; i->port_type = CLAP_PORT_STEREO; i->in_place_pair = CLAP_INVALID_ID; return true; }};
 const clap_plugin_params_t params = {
-    [](const clap_plugin_t*) -> uint32_t { return 4; },
+    [](const clap_plugin_t*) -> uint32_t { return at("odd") ? 7 : 4; },
     [](const clap_plugin_t*, uint32_t k, clap_param_info_t* i) {
-        *i = {}; i->id = k + 1; i->flags = CLAP_PARAM_IS_AUTOMATABLE | (k ? 0 : CLAP_PARAM_IS_STEPPED);
+        *i = {}; i->id = k + 1;
+        if (k > 3) {   // no number at all; upside down; without end, and a name without one
+            const double none = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+            i->flags = CLAP_PARAM_IS_AUTOMATABLE | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_MODULATABLE; std::memset(i->name, k == 6 ? 'x' : 0, sizeof i->name);
+            i->min_value = k == 4 ? none : k == 5 ? 5 : -inf; i->max_value = k == 4 ? none : k == 5 ? -5 : inf; i->default_value = k == 5 ? 2 : none; return true;
+        } i->flags = CLAP_PARAM_IS_AUTOMATABLE | (k ? 0 : CLAP_PARAM_IS_STEPPED);
         std::snprintf(i->name, sizeof i->name, k == 3 ? "Chatter" : k == 2 ? "Slow" : k ? "Level" : "Trouble"); i->min_value = 0; i->max_value = k == 2 ? 100 : k ? 1 : 7; i->default_value = k == 1; return true; },
-    [](const clap_plugin_t* p, clap_id id, double* v) { *v = id == 1 ? me(p)->trouble.load() : id == 3 ? me(p)->slow.load() : id == 4 ? me(p)->chatter.load() : me(p)->level.load(); return true; },
+    [](const clap_plugin_t* p, clap_id id, double* v) { *v = id > 4 ? std::numeric_limits<double>::quiet_NaN() : id == 1 ? me(p)->trouble.load() : id == 3 ? me(p)->slow.load() : id == 4 ? me(p)->chatter.load() : me(p)->level.load(); return true; },
     [](const clap_plugin_t*, clap_id, double v, char* b, uint32_t n) { std::snprintf(b, n, "%.2f", v); return true; },
     [](const clap_plugin_t*, clap_id, const char*, double*) { return false; },
     [](const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t*) { for (uint32_t i = 0; i < in->size(in); i++) event(me(p), in->get(in, i)); }};
@@ -115,18 +125,25 @@ const clap_plugin_gui_t gui = {   // a plain window that changes its size when a
 #endif
 
 const clap_plugin_t* make(const clap_host_t* host) {
+    if (at("make-crash")) crash();
     P* p = new P; p->host = host;
     clap_plugin_t& c = p->plug;
     c.desc = &kDesc; c.plugin_data = p;
-    c.init = [](const clap_plugin_t*) { return true; };
+    c.init = [](const clap_plugin_t*) { if (at("init-crash")) crash(); return !at("init-no"); };
     c.destroy = [](const clap_plugin_t* p) { delete me(p); };
-    c.activate = [](const clap_plugin_t*, double, uint32_t, uint32_t) { return true; };
+    c.activate = [](const clap_plugin_t*, double, uint32_t, uint32_t) { if (at("on-crash")) crash(); return !at("on-no"); };
     c.deactivate = [](const clap_plugin_t*) {};
-    c.start_processing = [](const clap_plugin_t*) { return true; };
+    c.start_processing = [](const clap_plugin_t*) { return !at("start-no"); };
     c.stop_processing = [](const clap_plugin_t*) {};
     c.reset = [](const clap_plugin_t*) {};
     c.process = [](const clap_plugin_t* q, const clap_process_t* x) -> clap_process_status {
         P* p = me(q);
+        static const bool no = at("block-no"), odd = at("odd");
+        if (no) return CLAP_PROCESS_ERROR;
+        if (odd) for (int i = 0; i < 3000; i++) {
+            clap_event_param_value_t e{}; e.header = {sizeof e, i % 7 ? 0u : 0xffffffffu, CLAP_CORE_EVENT_SPACE_ID, (uint16_t)(i % 11), 0}; e.param_id = (clap_id)(i * 7919); e.value = std::numeric_limits<double>::quiet_NaN(); e.note_id = i;
+            x->out_events->try_push(x->out_events, &e.header);
+        }
         for (uint32_t i = 0; i < x->in_events->size(x->in_events); i++) event(p, x->in_events->get(x->in_events, i));
         const int t = (int)std::lround(p->trouble);
         if (t == 1) crash();
@@ -140,6 +157,7 @@ const clap_plugin_t* make(const clap_host_t* host) {
         if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &ports;
         if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &params;
         if (!std::strcmp(id, CLAP_EXT_STATE)) return &state;
+        if (at("odd") && !std::strcmp(id, CLAP_EXT_LATENCY)) return &late;
 #if defined(__APPLE__) || defined(_WIN32)
         if (!std::strcmp(id, CLAP_EXT_GUI)) return &gui;
 #endif
@@ -157,5 +175,5 @@ const clap_plugin_factory_t factory = {
 }  // namespace
 
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {
-    CLAP_VERSION_INIT, [](const char*) { return true; }, [] {},
+    CLAP_VERSION_INIT, [](const char*) { if (at("scan-crash")) crash(); if (at("scan-hang")) hang(); return !at("scan-no"); }, [] {},
     [](const char* id) -> const void* { return std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) ? nullptr : &factory; }};

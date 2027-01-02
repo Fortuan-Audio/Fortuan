@@ -195,6 +195,7 @@ class DevicesDock : public ui::View {
   // how late a device is, as words: fx = its place in the track, -1 = the instrument, -2 = the whole track; "" = not known
   std::function<std::string(const std::string& track, int fx)> delay;
   std::function<void(int track, const std::string& fx)> fair;  // Alt + click on an effect's on/off
+  std::function<void(int track, const std::string& fx)> blind;  // blind test of an effect (rest/blind_fx.cpp)
   // how much louder an effect makes the sound (rest/fair.cpp): ok = false: nothing sounded
   std::function<void(int track, const std::string& fx, std::function<void(bool ok, double db)> done)> added;
   std::string levelsOf() const;  // the track whose devices are in sight: the engine measures the level at each of them ("" = none)
@@ -324,6 +325,7 @@ class DevicesDock : public ui::View {
   std::function<void(const std::string& path, std::function<void(const std::string&)> done)> soundFile;  // a sound file into the song: its id
   std::function<void(const std::string& trackId)> zones, tablesEditor;         // the Sampler's Zones, Wavetable's and Ballistic's Tables
   std::function<void()> vocal;                                                  // the Vocal window (vocal/window.cpp)
+  std::function<std::string(const std::string& track)> learnPart;                // Voice Effects: sing it once (rest/clip_windows.cpp)
   std::function<void(const std::string& trackId, const std::string& fxId)> rackWindow;  // a Rack's chains, devices and macros (rest/racks.cpp)
   std::function<std::vector<std::pair<std::string, std::string>>()> tables;    // the song's own wavetables (number, name)
   void tablesChanged();  // a table has another name or shape, or a cast is being made: the instrument on show says so

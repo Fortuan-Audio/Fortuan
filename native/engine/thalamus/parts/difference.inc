@@ -74,14 +74,14 @@ static void dfCarry() {
     if (c) { c->diff.store(E.dfObj.get(), std::memory_order_release); if (node >= 0) frzSend(node, FZ_NOW); }
     else E.dfObj->node = -2;   // gone or switched off: silence until the app says what to listen to
 }
-static std::string dfCmd(const Msg& m) {
+static std::string dfSet(const std::string& track, int at, const std::string& fx, bool on) {
     BusGraph* g = E.graph; const int64_t now = steadyNs();
     // an object the audio threads were given is let go two seconds after they last could take it
     E.dfOld.erase(std::remove_if(E.dfOld.begin(), E.dfOld.end(), [&](const std::pair<int64_t, std::unique_ptr<Difference>>& o) { return now - o.first > 2000000000LL; }), E.dfOld.end());
-    const bool on = m.flag("on"); int node = -2, slot = -1; Chain* c = nullptr;
+    int node = -2, slot = -1; Chain* c = nullptr;
     if (on) {
         const std::string n0 = E.dfNode, f0 = E.dfFx; const int i0 = E.dfAt;
-        E.dfNode = m.str("n"); E.dfFx = m.str("fx"); E.dfAt = (int)m.num("i", -1);
+        E.dfNode = track; E.dfFx = fx; E.dfAt = at;
         c = dfFind(g, node, slot);
         if (!c) { E.dfNode = n0; E.dfFx = f0; E.dfAt = i0; return "\"ok\":false,\"error\":\"no such device\""; }
     } else E.dfNode.clear();
@@ -95,4 +95,5 @@ static std::string dfCmd(const Msg& m) {
     c->diff.store(E.dfObj.get(), std::memory_order_release); E.dfCur.store(E.dfObj.get(), std::memory_order_release);
     return "\"ok\":true";
 }
+static std::string dfCmd(const Msg& m) { return dfSet(m.str("n"), (int)m.num("i", -1), m.str("fx"), m.flag("on")); }
 static std::string dfStatus() { return E.dfObj ? "{\"n\":" + jstr(E.dfNode) + ",\"fx\":" + jstr(E.dfFx) + "}" : std::string("null"); }

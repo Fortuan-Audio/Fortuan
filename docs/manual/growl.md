@@ -1,5 +1,7 @@
 # Growl: a plain-language guide
 
+![Growl in Fortuan](img/growl.webp)
+
 Growl is Fortuan's **talking bass and sound-design synthesizer** for dubstep wubs and yois, riddim grinds, EDM bass-house barks, neurofunk Reeses, "moving chair" scrapes and squeals, and psytrance talking mids. Every note combines a harmonically rich **FM + saw + Reese** source, a three-resonance **talking mouth** that sweeps between two vowels in time with your song, stick-slip **scrape and squeal** layers, **Drive / Fold / Crush / OTT-style Squash** grit, and a **clean mono sine Sub** tucked safely underneath. It runs with **zero latency** and **8-voice polyphony** in both **421Thalamus** and the **web engine**, and lives under **Bass & acid** in the **Instruments** browser.
 
 *(For clean sub-bass weight, see [Sub](sub.md); for rolling phase-locked psytrance bass, see [Psy Bass](psy-bass.md); for 303 acid squelch, see [Acid](acid.md); for scanning wavetable basses, see [Wavetable](wavetable.md); for pulse-chopped audio-rate growls, see [Fractal](fractal.md); for adding extra external multiband punch or vowel filtering, see [OTT](ott.md) and [Filter](filter.md).)*

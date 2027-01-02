@@ -1,0 +1,42 @@
+# Fortuan OS off GitHub: makes the image of the newest release, checks that it starts, and puts it on that release
+# (tools/own-system/release.py). It runs after the Linux package is out, and at every scheduled run: with nothing to do it
+# ends within a minute, so a run that failed is made up for by the next one. Nothing else waits for it.
+own-system:
+  stage: deploy
+  needs: [{ job: publish-linux, optional: true }]
+  rules:
+    - if: '$RELEASE_GITHUB_TOKEN && ($SYSTEM == "all" || $SYSTEM == "linux" || $SYSTEM == "own-system") && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix|claude\/own-system-gitlab)$/'
+  tags: [saas-linux-medium-amd64]
+  image: ubuntu:24.04
+  timeout: 2h
+  resource_group: own-system
+  allow_failure: true
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+  script:
+    - apt-get update -q > /dev/null
+    - apt-get install -y -q --no-install-recommends git gh curl ca-certificates python3 > /dev/null
+    - mkdir -p out; export GH_TOKEN="$RELEASE_GITHUB_TOKEN"
+    - python3 tools/own-system/release.py due out
+    - if [ ! -s out/due.env ]; then exit 0; fi
+    - set -a; . out/due.env; . tools/own-system/versions.env; set +a
+    - unset GH_TOKEN   # building and checking need no key
+    - >
+      apt-get install -y -q --no-install-recommends gcc libc6-dev mmdebstrap ubuntu-keyring squashfs-tools dosfstools mtools gdisk
+      e2fsprogs zstd xz-utils librsvg2-bin libx11-dev libxext-dev libxss-dev libasound2-dev libcairo2-dev libx264-dev libxfixes-dev
+      libxrandr-dev pkg-config libfuse3-dev libfsapfs-dev libbfio-dev qemu-system-x86 qemu-utils ovmf imagemagick > /dev/null
+    - git fetch -q --depth 1 origin own-system-drivers
+    - git show "FETCH_HEAD:$DRIVERS_FILE" > drivers.tar.zst
+    - echo "$DRIVERS_SHA  drivers.tar.zst" | sha256sum -c -
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - DRIVERS=$PWD/drivers.tar.zst APP_FROM="main ${SHA:0:8}" tools/own-system/build.sh out out/fortuan.deb > build.txt 2>&1 || { tail -60 build.txt; exit 1; }
+    - tail -8 build.txt; df -h .; ls -la /dev/kvm || echo "no KVM here, the virtual machine is slow"
+    - python3 tools/own-system/test/start_test.py out/fortuan-system.img shots --drivers --deb --only start,power
+    - mv out/fortuan-system.img out/Fortuan-OS-MacBook.img
+    - xz -T0 -2 out/Fortuan-OS-MacBook.img
+    - GH_TOKEN="$RELEASE_GITHUB_TOKEN" python3 tools/own-system/release.py put out "$TAG"
+    - GH_TOKEN="$RELEASE_GITHUB_TOKEN" python3 tools/native-app/release_page.py --repo Fortuan421/Fortuan || echo "the page's text stays as it was"
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths: [build.txt, shots/*.png, shots/*.txt, shots/result.json]

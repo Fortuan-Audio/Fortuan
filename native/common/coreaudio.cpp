@@ -345,7 +345,7 @@ bool OutputStream::start(uint32_t device, RenderFn f, void* u, std::string& err)
     AudioObjectPropertyAddress a = addr(kAudioDeviceProcessorOverload);
     AudioObjectAddPropertyListener(dev, &a, overloadListener, this);
     e = AudioDeviceStart(dev, pid);
-    if (e != noErr) { err = "AudioDeviceStart: error " + osErr(e); AudioDeviceDestroyIOProcID(dev, pid); procId = nullptr; return false; }
+    if (e != noErr) { err = "AudioDeviceStart: error " + osErr(e); AudioObjectRemovePropertyListener(dev, &a, overloadListener, this); AudioDeviceDestroyIOProcID(dev, pid); procId = nullptr; return false; }
     running = true;
     return true;
 }

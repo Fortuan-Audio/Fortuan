@@ -231,7 +231,7 @@ static StKept stCarry(BusGraph* old, BusGraph* g, const std::vector<StPlan>& pla
         if (p.inst || p.chain || devs) k.tracks++;
     }
     stConns(old, g, old->masterIn, g->masterIn, again); ears(g->masterEars, old->masterEars);
-    g->eachLine([](DelayRing&, int) {});   // the key lines that came along get their blocks
+    g->eachLine([](DelayRing& r, int most, int) { r.grow(most); });   // the key lines that came along get their blocks
     g->masterNow = old->masterNow; g->fresh = old->fresh; if (again) g->master = old->master;
     if (!again && (rolling || live)) stMasterSeams(old, g, old->masterChain && g->masterChain && stAll(master, old->masterChain->size()));
     if (rolling && !again) {
@@ -311,8 +311,9 @@ static std::string loadSwap(std::unique_ptr<BusGraph> g, const SceneDoc& doc, in
     if (how == SC_EDIT && !stOk) return loadDoc(doc, SC_LOAD);   // its stand-ins would have nothing to stand in for (applyScene does not ask for this)
     const bool sameHarmony = stOk && E.doc.head && doc.head && sameValue((*E.doc.head)["harmony"], (*doc.head)["harmony"]);
     stDrain();   // task SM: the frames rendered ahead are played out first
+    swapMoment();
     std::unique_lock<std::mutex> vl(valM);   // from here to the end of the swap no value looks for its place (before the callbacks are held: none waits for a dial)
-    E.stSwap = true; struct SW { ~SW() { E.stSwap = false; } } swGuard;   // task SM: a callback in the swap waits for it
+    const int64_t swapAt = steadyNs(); E.stSwap = true; struct SW { ~SW() { E.stSwap = false; } } swGuard;
     quiesce(); stDrained();
     if (const int us = SHD.swapUs.exchange(0)) std::this_thread::sleep_for(std::chrono::microseconds(us));   // a check: a swap that takes too long
     const auto tq = std::chrono::steady_clock::now();
@@ -368,7 +369,7 @@ static std::string loadSwap(std::unique_ptr<BusGraph> g, const SceneDoc& doc, in
     dfCarry();   // the device whose difference is listened to
     lvCarry();   // the track whose devices show their level
     E.tbRearm = E.playing.load() && E.tbOn.load() && E.tbK > 0;   // task HVO: the playback path runs again from the next callback
-    E.source = 4; E.stSwap = false; BRG.open = false;
+    E.source = 4; E.stSwap = false; BRG.open = false; E.swapNs = std::max((double)(steadyNs() - swapAt), 0.5 * E.swapNs);
     dtlNow();   // Detail: whether its render still fits the song
     const double swapUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - tq).count();   // task SM: how long the device's thread was off
     (void)was;

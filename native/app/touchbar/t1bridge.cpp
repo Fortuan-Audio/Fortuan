@@ -15,9 +15,11 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -67,6 +69,24 @@ struct Buffer {
   ~Buffer() { if (px) ::munmap(px, bytes); }
 };
 
+// The last times of one kind, ms: the middle one and the worst say how the glass answers
+struct Times {
+  std::array<float, 64> ms{};
+  uint32_t n = 0;
+  void add(double v) { ms[n++ % ms.size()] = (float)v; }
+  std::string say() const {
+    const size_t m = std::min<size_t>(n, ms.size());
+    if (!m) return "-";
+    std::array<float, 64> s = ms;
+    std::sort(s.begin(), s.begin() + (long)m);
+    char b[48];
+    std::snprintf(b, sizeof b, "%.1f ms (worst %.1f)", s[m / 2], s[m - 1]);
+    return b;
+  }
+};
+constexpr int kSmall = 12000;  // pixels: about one button
+constexpr int kSweep = 24;     // pictures of each size measured once after the start
+
 class T1Strip final : public Strip {
  public:
   explicit T1Strip(T1Options o) : fO(std::move(o)), fWake(::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {}
@@ -102,10 +122,23 @@ class T1Strip final : public Strip {
         const SkIRect& r = i.rect();
         whole.readPixels(SkImageInfo::Make(r.size(), kBGRA_8888_SkColorType, kPremul_SkAlphaType), fPic.data() + (size_t)r.top() * (size_t)fSize.width() + (size_t)r.left(), (size_t)fSize.width() * 4, r.left(), r.top());
       }
+      for (auto it = fLit.begin(); it != fLit.end();)  // the bar drew over a lit button: nothing to put back
+        it = in.intersects(it->r) ? fLit.erase(it) : it + 1;
       if (fSliding) paintSlide(fSlide.line());  // the finger may be further than the bar knew when it drew
       fChanged.op(in, SkRegion::kUnion_Op);
     }
     poke();
+  }
+  void pressable(const std::vector<SkIRect>& r) override {
+    std::lock_guard<std::mutex> l(fMu);
+    fButtons = r;
+  }
+  std::vector<std::string> report() const override {
+    std::lock_guard<std::mutex> l(fMu);
+    if (fSize.isEmpty()) return {};
+    std::vector<std::string> o{"Touch Bar picture   whole " + fWhole.say() + ", button " + fSmall.say()};
+    o.push_back("Touch Bar fingers   " + (fGap.n ? "a report every " + fGap.say() : std::string("not touched yet")));
+    return o;
   }
   bool take(Input& in) override {
     std::lock_guard<std::mutex> l(fMu);
@@ -137,6 +170,43 @@ class T1Strip final : public Strip {
     Lamp& q = fLamp[w];
     q.level = v = std::clamp(v, 0.f, 1.f);
     q.want = v <= 0.004f ? (w == (int)Light::Screen ? 1 : 0) : std::max(1, (int)std::lround(v * v * 100));
+  }
+  struct Lit { std::vector<int> fingers; SkIRect r; std::vector<uint32_t> was; };
+  // A new finger on a button lights it at once; the last one lifted before the bar drew anything, it is as it was again
+  void light(const Input& in) {
+    if (fPic.empty()) return;
+    const size_t w = (size_t)fSize.width();
+    const auto there = [&](int id) { return std::any_of(in.down.begin(), in.down.end(), [&](const Finger& f) { return f.id == id; }); };
+    for (auto it = fLit.begin(); it != fLit.end();) {
+      std::erase_if(it->fingers, [&](int id) { return !there(id); });
+      if (!it->fingers.empty()) { ++it; continue; }
+      const SkIRect& r = it->r;
+      for (int y = r.top(), i = 0; y < r.bottom(); ++y, i += r.width()) std::memcpy(&fPic[(size_t)y * w + (size_t)r.left()], &it->was[(size_t)i], (size_t)r.width() * 4);
+      fChanged.op(r, SkRegion::kUnion_Op);
+      it = fLit.erase(it);
+    }
+    for (const Finger& f : in.down) {
+      if (fDark || fSliding || std::find(fHeld.begin(), fHeld.end(), f.id) != fHeld.end()) continue;
+      for (SkIRect r : fButtons) {
+        if (f.x < (float)r.left() || f.x >= (float)r.right() || !r.intersect(SkIRect::MakeSize(fSize))) continue;
+        const auto lit = std::find_if(fLit.begin(), fLit.end(), [&](const Lit& l) { return l.r == r; });
+        if (lit != fLit.end()) { lit->fingers.push_back(f.id); break; }  // lit already: what was there is kept once
+        Lit q{{f.id}, r, {}};
+        for (int y = r.top(); y < r.bottom(); ++y)
+          for (int x = r.left(); x < r.right(); ++x) {
+            uint32_t& p = fPic[(size_t)y * w + (size_t)x];
+            q.was.push_back(p);
+            uint32_t o = p & 0xff000000u;
+            for (int s = 0; s < 24; s += 8) o |= std::min(255u, ((p >> s) & 255u) + 38u) << s;
+            p = o;
+          }
+        fChanged.op(r, SkRegion::kUnion_Op);
+        fLit.push_back(std::move(q));
+        break;
+      }
+    }
+    fHeld.clear();
+    for (const Finger& f : in.down) fHeld.push_back(f.id);
   }
   void follow(const Input& in) {  // the open slider goes with its finger
     if (!fSliding || fPic.empty()) return;
@@ -302,6 +372,7 @@ class T1Strip final : public Strip {
   // there would be old when its turn comes. What changes meanwhile goes with the next.
   bool submit() {
     if (fBufs.empty() || fBufs[0]->out) return true;
+    sweep();
     Buffer& b = *fBufs[0];
     Bytes list;
     uint32_t n = 0;
@@ -312,8 +383,10 @@ class T1Strip final : public Strip {
       for (SkRegion::Iterator i(fChanged); !i.done(); i.next()) ++rects;
       if (rects > kMostRects) fChanged.setRect(fChanged.getBounds());
       const size_t w = (size_t)fSize.width();
+      fSentPx = 0;
       for (SkRegion::Iterator i(fChanged); !i.done(); i.next(), ++n) {
         const SkIRect& r = i.rect();
+        fSentPx += r.width() * r.height();
         for (int y = r.top(); y < r.bottom(); ++y) std::memcpy(b.px + (size_t)y * w + (size_t)r.left(), fPic.data() + (size_t)y * w + (size_t)r.left(), (size_t)r.width() * 4);
         list.put<uint32_t>((uint32_t)r.left()).put<uint32_t>((uint32_t)r.top()).put<uint32_t>((uint32_t)r.width()).put<uint32_t>((uint32_t)r.height());
       }
@@ -321,6 +394,7 @@ class T1Strip final : public Strip {
       fChanged.setEmpty();
     }
     b.out = true;
+    fSentAt = now();
     Bytes m;
     m.put<uint32_t>(1).put<uint64_t>(++fFrame).put<uint32_t>(n);
     m.b.insert(m.b.end(), list.b.begin(), list.b.end());
@@ -331,7 +405,12 @@ class T1Strip final : public Strip {
   bool got(int type, const std::vector<uint8_t>& b, uint32_t to) {
     if (type == FrameReleased && b.size() == 12) {
       const uint32_t id = at<uint32_t>(b.data(), 0);
-      if (id >= 1 && id <= fBufs.size()) fBufs[id - 1]->out = false, fRefused = 0;
+      if (id >= 1 && id <= fBufs.size()) {
+        fBufs[id - 1]->out = false, fRefused = 0;
+        std::lock_guard<std::mutex> l(fMu);
+        if (fSentPx <= kSmall) fSmall.add((now() - fSentAt) * 1000);
+        else if (fSentPx >= fSize.width() * fSize.height() * 9 / 10) fWhole.add((now() - fSentAt) * 1000);
+      }
     } else if (type == Error) {  // refused, so it is ours again
       for (auto& q : fBufs) if (q->out && q->asked == to) {
         q->out = false;
@@ -347,10 +426,18 @@ class T1Strip final : public Strip {
         const uint8_t* c = b.data() + 12 + i * 12;
         if (c[1]) in.down.push_back({c[0], (float)at<uint32_t>(c, 4), (float)at<uint32_t>(c, 8)});
       }
+      if (fFingers && !in.down.empty() && b.size() >= 12) {  // how often a finger that stays is reported
+        const double gap = (double)(at<uint64_t>(b.data(), 0) - fReported) / 1e6;
+        std::lock_guard<std::mutex> l(fMu);
+        if (gap > 0 && gap < 100) fGap.add(gap);
+      }
+      fReported = at<uint64_t>(b.data(), 0);
+      if (!in.down.empty()) fSweepLeft = 0;  // a finger comes before any measuring
       if (in.down.size() > fFingers) readLamps();  // before the bar hears of the touch
       fFingers = in.down.size();
       {
         std::lock_guard<std::mutex> l(fMu);
+        light(in);
         follow(in);
         // a finger that only moved: the newest place counts
         const auto same = [](const Input& p, const Input& q) {
@@ -362,6 +449,14 @@ class T1Strip final : public Strip {
       said();
     }
     return true;
+  }
+  // Once, a moment after the start: the picture that is there is sent again, whole and as one button, to measure how long the
+  // glass takes. Nothing of it can be seen.
+  void sweep() {
+    if (!fSweepLeft || now() < fSweepFrom) return;
+    std::lock_guard<std::mutex> l(fMu);
+    if (!fChanged.isEmpty() || fPic.empty() || fDark) return;
+    fChanged.setRect(--fSweepLeft % 2 ? SkIRect::MakeSize(fSize) : SkIRect::MakeWH(std::min(fSize.width(), 140), fSize.height()));
   }
   void lookDark() {
     const bool d = !fO.darkFile.empty() && ::access(fO.darkFile.c_str(), F_OK) == 0;
@@ -381,8 +476,14 @@ class T1Strip final : public Strip {
       fIn.clear();
       fAsks.clear();
       fSliding = false;
+      fButtons.clear();
+      fLit.clear();
+      fHeld.clear();
+      fWhole = fSmall = fGap = Times{};
     }
     fFingers = 0;
+    fSweepLeft = fO.sweepAfter < 0 ? 0 : 2 * kSweep;
+    fSweepFrom = now() + fO.sweepAfter;
     findLamps();
     readLamps();
     ++fCount;
@@ -393,7 +494,9 @@ class T1Strip final : public Strip {
     int wait = -1;
     for (bool on = true; on && !fStop;) {
       pollfd p[3] = {{fSock.fd, POLLIN, 0}, {fWake.fd, POLLIN, 0}, {notes.fd, POLLIN, 0}};
-      ::poll(p, notes ? 3 : 2, wait);
+      int until = wait;
+      if (const double left = fSweepFrom - now(); fSweepLeft && left > 0) until = until < 0 ? (int)(left * 1000) + 1 : std::min(until, (int)(left * 1000) + 1);
+      ::poll(p, notes ? 3 : 2, until);
       if (p[1].revents) calm();
       if (notes && p[2].revents) {
         char junk[4096];
@@ -455,6 +558,13 @@ class T1Strip final : public Strip {
   float fSlideX = 0;
   std::deque<Input> fIn;
   std::deque<Ask> fAsks;
+  std::vector<SkIRect> fButtons;           // under fMu, as the four below
+  std::vector<Lit> fLit;
+  std::vector<int> fHeld;
+  Times fWhole, fSmall, fGap;
+  int fSentPx = 0, fSweepLeft = 0;         // the thread's own, as the two below
+  double fSentAt = 0, fSweepFrom = 0;
+  uint64_t fReported = 0;
   std::thread fThread;
 };
 }  // namespace

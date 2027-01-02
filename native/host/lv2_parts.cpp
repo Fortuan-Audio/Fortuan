@@ -365,15 +365,17 @@ std::string Files::full(const std::string& n) {
     if (n.compare(0, sizeof kBundle - 1, kBundle) == 0) return (fs::u8path(bundle) / fs::u8path(n.substr(sizeof kBundle - 1))).u8string();
     return n;
 }
-void Files::take(Settings& s) const {
-    if (dir_.empty()) return;
+bool Files::take(Settings& s) const {
+    if (dir_.empty()) return true;
     std::error_code ec; const fs::path d = fs::u8path(dir_); uintmax_t sum = 0;
+    for (fs::recursive_directory_iterator i(d, ec), end; !ec && i != end; i.increment(ec)) if (i->is_regular_file(ec)) sum += i->file_size(ec);
+    if (sum > (256u << 20)) return false;   // all of them or none: a part of them would take the place of the whole in the song
     for (fs::recursive_directory_iterator i(d, ec), end; !ec && i != end; i.increment(ec)) {
         if (!i->is_regular_file(ec)) continue;
-        sum += i->file_size(ec); if (sum > (256u << 20)) break;
         std::ifstream f(i->path(), std::ios::binary); std::ostringstream o; o << f.rdbuf();
         s.files.emplace_back(slashes(i->path().u8string().substr(dir_.size())), o.str());
     }
+    return true;
 }
 void Files::put(const Settings& s) { for (auto& f : s.files) if (plainName(f.first)) { std::ofstream o(fs::u8path(make(f.first)), std::ios::binary | std::ios::trunc); o.write(f.second.data(), (std::streamsize)f.second.size()); } }
 }  // namespace al::lv2

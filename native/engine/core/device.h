@@ -71,6 +71,8 @@ struct RenderContext {
     } currentFrame;
     // task ARA stage 2: whether the block being rendered on this thread is the song playing (false: the transport stands
     // still and only live playing is rendered). Plug-ins that play the song themselves (ARA) read it.
+    // somebody sings or plays into the track being rendered right now (its input is heard live); never in an export
+    static bool& sung() { static thread_local bool x = false; return x; }
     static bool& rolling() { static thread_local bool x = true; return x; }
     // how often the song of the track being rendered has gone round its loop or part (which notes play: chance.h)
     static uint32_t& round() { static thread_local uint32_t r = 0; return r; }
@@ -132,6 +134,8 @@ struct Processor {
     void init(const JValue& np) { p.assign(np); p.room(); }
     // task NB FX run 47: called once on the loading thread after init (Chain::add), before the first block
     virtual void ready() {}
+    // the loading thread, after ready(): its place in the song, "track:device", for what it keeps from one scene to the next
+    virtual void named(const std::string& place) { (void)place; }
     // port.onmessage {p}: Object.assign(this.p, d.p); this.pv++
     virtual void set(const JValue& np) { p.assign(np); pv++; }
     // np is on its way to set(), and this is the thread that sends it: what the device has to make for it (memory, tables) is made
@@ -147,6 +151,9 @@ struct Processor {
     static const JValue& noChange() { static const JValue e = [] { JValue j; j.t = JValue::Object; return j; }(); return e; }
     virtual void setNum(int idx, double v) { JValue& x = p.v.o[(size_t)idx].second; x.t = JValue::Number; x.n = v; set(noChange()); }
     // ---- end task VE3 ----
+    // Modulation beside a number's value (a CLAP plug-in), as Instrument::modKind and modulate: 0 no such thing for this key
+    virtual int modKind(const std::string& key) const { (void)key; return 0; }
+    virtual void modulate(const std::string& key, double all) { (void)key; (void)all; }
     // the notes it plays on another track's instrument (Catch); null: none
     virtual NoteSend* noteSend() { return nullptr; }
     // true: the device puts its own Gain (p.og, dB) on its output; false: Chain::process does it after the device
@@ -179,6 +186,11 @@ struct Processor {
     // the settings it holds now: the old app's fxLat. The bus graph's delay compensation counts it on every track, group and
     // return.
     virtual int lookAhead() const { return 0; }
+    // the part of lookAhead() in which the sound only waits for its detector, in a device that listens to a key alone. On a track that is
+    // played live the bus graph sets `sees` where the key is there that much earlier by itself (BusGraph::sees): the sound then
+    // does not wait, and the device still opens or closes in time
+    virtual int ahead() const { return 0; }
+    bool sees = false;
     // The Stage's room (dev_stage.h): how much of this device's output the room's ring gets, 0 or more; -1: not such a device.
     // Read by the bus graph for a scene input with "sp": true, from the thread that sums that input (so: an atomic behind it).
     virtual float stageSend() const { return -1.f; }

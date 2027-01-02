@@ -224,7 +224,7 @@ int main(int argc, char** argv) {
       const SkRect r = bar->winRect();
       auto at = [&](float x, float y) { return a.getColor((int)std::floor(x * S), (int)std::floor(y * S)); };
       const float my = std::floor(r.centerY());
-      check(at(r.left() + 0.5f, my) == t.line && at(r.right() - 0.5f, my) == t.line && at(r.left() + 2.5f, my) == t.panel, id + ": the transport bar is a solid panel with one thin line");
+      check(at(r.left() + 0.5f, my) == ui::apartEdge(t) && at(r.right() - 0.5f, my) == ui::apartEdge(t) && at(r.left() + 2.5f, my) == ui::apartBody(t), id + ": the transport bar is a solid panel with one thin line");
     }
     if (id == "dark") {
       const ui::Theme o = ui::Theme::load("classic");

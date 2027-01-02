@@ -1,5 +1,7 @@
 # Vector Delay: a plain-language guide
 
+![Vector Delay in Fortuan](img/vector-delay.webp)
+
 Vector Delay turns a swarm of moving particles into a living multi-tap delay: every particle (up to **16**) owns its own stereo delay line with independent time, pitch shift, stereo pan, loudness, filter, and soft-limited feedback. As particles orbit, collide, drift in a flow stream, or spray out of a beat-synced emitter, their positions and movement continuously reshape the echoes in real time. Use it for wide drifting echo clouds, pitch-climbing shimmers, scale-quantised chimes, backwards swarms, rhythmic emitter bursts, thick choruses, or metallic comb resonances. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and lives under **Delay & space** in the left **Effects** browser (and on the **`+ Vector Delay`** quick-add button inside [Fractal](fractal.md)).
 
 *(Want a bouncing-ball rhythmic tap delay? Use [Bounce Delay](bounce-delay.md). Want a classic stereo or ping-pong delay with diffusion and ducking? Use [Echo delay](echo-delay.md). Want a warm tape/dub delay? Use [Timeless delay](timeless-delay.md). Want a 64-grain cloud texture? Use [Clouds](clouds.md).)*

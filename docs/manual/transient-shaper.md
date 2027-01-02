@@ -1,5 +1,7 @@
 # Transient Shaper: a plain-language guide
 
+![Transient Shaper in Fortuan](img/transient-shaper.webp)
+
 Transient Shaper boosts or softens the **initial hit** (**Attack**) and the **body or tail** (**Sustain**) of any sound — independently of volume. Unlike a compressor or gate, it has no threshold knob: a quiet ghost note and a loud accent get shaped by the same amount. You can run it full-range or split the sound into **Low**, **Mid**, and **High** bands, choose which band drives the detector, dial in **Look-ahead** up to `5 ms` for crisp drum transients, blend in parallel with **Mix**, and catch hot peaks with **Soft clip**. It runs in both 421Thalamus and the web engine and sits in the **Dynamics** group of both the Effects browser and the track Add Effect menu.
 
 *(Want to cut quiet noise or tails completely below a chosen volume threshold? Use **[Gate](gate.md)**. Want to shave peak spikes at a hard or soft ceiling for loudness? Use **[Clipper](clipper.md)**.)*

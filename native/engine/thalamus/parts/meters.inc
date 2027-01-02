@@ -116,6 +116,7 @@ static void meterLoop() {
         al::inst::vxsDrain([](const std::string& l) { say(l); });   // the Sing Synth's pitch
         al::sng::drain([](const std::string& l) { say(l); });       // the Sing device's
         al::npsg::drain([](const std::string& l) { say(l); }, E.rate.load());   // task NP 21: user and script devices' read-outs
+        HG.measure();
         dtlTick();   // Detail: its dials moved (parts/detail.inc)
         const bool rests = RST.now.load(std::memory_order_acquire);   // the engine sleeps: one more frame says silence, then a look every 50 ms
         if (!rests) restSaid = false;

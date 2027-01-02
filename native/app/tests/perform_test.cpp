@@ -335,10 +335,24 @@ static void same() {
   const auto l = learn(s, h, 8, 8);
   const Link* k = l.of(20);
   ok(k && k->stem == 1 && k->slices.size() == 32, "a synth with the rhythm of all the drums is the synth, once the drums have their pads");
+  // kick and bass that always land together: timing can't say which pad meant which, so the place does
+  Section both;
+  both.len = 16; both.bpm = 124;
+  for (int i = 0; i < 16; ++i) both.slices.push_back({i, 0, 0, -1, i * 1., .5, 1}), both.slices.push_back({100 + i, 1, 6, -1, i * 1., .5, 1});
+  int wrong = 0;
+  Rng r{std::mt19937(3)};
+  for (int q = 0; q < 40; ++q)
+    for (auto [low, high] : {std::pair{0, 1}, std::pair{0, 8}, std::pair{2, 18}, std::pair{5, 30}}) {
+      std::vector<Hit> two;
+      for (int i = 0; i < 16; ++i) two.push_back({high, i + r.n(.01), 1}), two.push_back({low, i + r.n(.01), 1});
+      const auto x = learn(both, two, 8, 8);
+      wrong += !(x.of(low) && x.of(high) && x.of(low)->stem == 0 && x.of(high)->stem == 1);
+    }
+  ok(!wrong, "kick and bass that always come together: the lower pad is the kick (" + std::to_string(wrong) + " of 160 wrong)");
 }
-static double together(double told, double latency, unsigned seed) {
+static double together(double told, double latency, unsigned seed, bool bar = false) {
   FollowYou y;
-  y.start(0, 124); y.fader(1);
+  y.start(0, 124); y.fader(1); y.atBar(bar);
   Rng g{std::mt19937(seed)};
   const double dt = 64 / 44100., ahead = -.02;
   double t = 0, own = 30 / 124., next = own + ahead, bpm = 0;
@@ -355,6 +369,28 @@ static double together(double told, double latency, unsigned seed) {
   return bpm / m;
 }
 
+// speed at bar lines: one speed per bar, and still with the player; two who follow each other still don't run away
+static void atBar() {
+  FollowYou y;
+  y.start(0, 124); y.fader(1); y.atBar(true);
+  const double dt = 64 / 48000.;
+  double t = 0, mine = 0, next = .5, in = 0, lo = 0, hi = 0, jump = 0, was = 124, moved = 0;
+  long long bar = 0;
+  while (mine < 96) {
+    const double b = (mine < 16 ? 124. : 117.8) / 60;  // 5 % slower, at once
+    mine += b * dt; t += dt;
+    if (mine >= next) y.hit(next, 1, 0, (mine - next) / b), next += .5;
+    y.go(dt);
+    const double v = y.bpm();
+    jump = std::max(jump, std::fabs(v - was)); was = v;
+    if (const auto n = (long long)std::floor(y.beat() / 4); n != bar) bar = n, in = t, lo = hi = v;
+    else if (t - in > .3) lo = std::min(lo, v), hi = std::max(hi, v), moved = std::max(moved, hi - lo);
+    else lo = hi = v;
+  }
+  ok(moved < .01, "speed at bar lines: within a bar it stays (" + num(moved, 3) + " bpm)");
+  ok(std::fabs(y.bpm() - 117.8) < 1 && std::fabs(y.ahead()) < .03, "and 5 % slower is followed: " + num(y.bpm()) + " bpm, " + num(y.ahead() * 1000) + " ms apart");
+  ok(jump < 1, "no step in the speed (" + num(jump, 2) + " bpm at most from block to block)");
+}
 static void following() {
   std::printf("\nthe song follows the player, 40 made-up players each, 10 ms loose\n");
   auto steady = [](double) { return 124.; };
@@ -377,6 +413,11 @@ static void following() {
     double low = 999, high = 0;
     for (unsigned i = 1; i <= 20; ++i) { const double b = together(told, latency, i); low = std::min(low, b); high = std::max(high, b); }
     ok(low > 124 * .93 && high < 124 * 1.12, "two who listen to each other for 3 minutes, hands judged " + num((told + .02 - latency) * 1000, 0) + " ms wrong: 124 stays " + num(low) + " to " + num(high));
+  }
+  for (double told : {-.02, -.01}) for (double latency : {0., .01}) {
+    double low = 999, high = 0;
+    for (unsigned i = 1; i <= 20; ++i) { const double b = together(told, latency, i, true); low = std::min(low, b); high = std::max(high, b); }
+    ok(low > 124 * .93 && high < 124 * 1.12, "the same with speed at bar lines: " + num(low) + " to " + num(high));
   }
   const Run perfect = middle(steady, 1, .0);
   ok(perfect.wobble < .05, "a perfect player at 1: the song stands still (" + num(perfect.wobble, 3) + " %)");
@@ -1091,6 +1132,7 @@ int main(int argc, char** argv) {
   links(songs);
   replay(songs);
   same();
+  atBar();
   following();
   sound();
   unclear();

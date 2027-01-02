@@ -118,7 +118,7 @@ public:
     std::string make(const std::string& rel);
     std::string shorten(const std::string& path) const;
     std::string full(const std::string& name);
-    void take(Settings& s) const;       // its files into the settings
+    bool take(Settings& s) const;       // its files into the settings; false (and none) when they are too large for a song
     void put(const Settings& s);        // and back
 private:
     std::string dir();

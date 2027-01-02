@@ -191,6 +191,9 @@ Brought back from the old app (commit `8264f85b`), with the same timings.
   sooner on other free pads) and **Shapes** (free pads played the same for three rounds are offered as a new shape: New maps them, Delete
   does not). No pad in use changes its sound and no mapped pad loses one. The switches are Shift + dial 5 to 8 or the thin button above them,
   and the row under the song in the Shapeshift window; both are one state (`SongPads::adapting`, setting `push.adaptOff`).
+  **Fortuan Leads** and **Speed at Bar**, in the same row and in Settings under Controllers (`push.lead`, `push.speedAtBar`), both off at
+  first. Leads on: Follow at 0, the song keeps its own time (off brings the Follow value back; turning Follow up switches Leads off). Speed at
+  Bar on: one speed per bar, changed at the bar line; off: a new speed is taken at once. Sounds that always come together (kick and bass) go by place: the drum on the lower pad.
   The dials turn sixteen effects (`native/perform/macros.*`), two each, and the two thin rows switch them, several at once: Stutter /
   Filter, Gate / Echo, Pump / Reverb, Slow / Reverse, Swing / Pitch, Drive / Crush, Vary / Width, Build / Freeze (upper / lower). A dial held still for a third of a second (not turned) shows the eight effects of one
   row in the pads under it, the top pad first: a hit there puts that effect on the dial's thin button (it changes places with the one
@@ -212,7 +215,7 @@ Brought back from the old app (commit `8264f85b`), with the same timings.
   `shapeshift_sign.h`: each is written once. Not done: the shapes as small pads on the Push's display (its half-block signs are not
   checked on a real one). Loops are private folders in `Push songs` in the settings folder: song.json, variations.json, WAV files.
   Any song: Choose Song in the Shapeshift window, or drop a file on it (`ctl/song_maker.*`): speed and beat 1, four stems with the app's own model, parts and
-  variations. Its loudest 8 bars become the loop; a click on its waveform takes others, as a loop of its own. One steady tempo is assumed. The Push's arrows choose.
+  variations. Its loudest 8 bars become the loop; a click on its waveform takes others, as a loop of its own. One steady tempo is assumed; where it was found twice too fast or too slow, Half and Double beside the waveform cut the same place again, and 8 Bars / 4 Bars sets the length (a map is only carried over to a cut of the same tempo and length). The Push's arrows choose.
   Tests: `macros_test.cpp` (the effects alone, needs nothing else) and `song_pads_test.cpp`, part of `fortuan_native_ctl_test`; `FN_PAD_SONG=<folder>` runs it with a real loop.
   **The strip's lights** (`stripPicture` in `ctl/push_light.h`) say what kind of value is in the hand: an amount from the bottom,
   a volume as a dim column with a bright top, a frequency, the pitch bend or who leads the speed as one mark, pan and other
@@ -262,3 +265,17 @@ Code: `ctl/mackie.*`. Checks: `meterChecks` in ctl_test, surfaces_app_test. Noth
 - `Hub::Desk` is what all surfaces of a desk share: first track, assignment, send, page, flip, levels, clock.
 - Phones and tablets over OSC: [osc.md](osc.md).
 - A phone that opens Fortuan's own page: [phone.md](phone.md).
+
+## Grow: variations of a clip on the pads
+
+Shift + Double, or the command "Grow: variations of this clip on Push pads", opens it on the selected track's MIDI clip (`ctl/grow_pads.*`,
+`ctl/push1_grow.cpp`). The bottom row is the clip as it was. Each column is a grower (Near, Less, Answer, Rhythm, Melody, Sound, Yours,
+Wild), each row up a step further away. A pad writes its notes and knobs into the clip, at the next bar while the song plays. Nothing
+regrows by itself. Select + pad keeps it, Shift + pad grows all pads out of it, Left (or the sixth upper button) goes back. Upper row: lock
+Rhythm, Notes, Sound, then Back, Build, Live. Dials: Far, Identity, Busy, Loose, Bright, Space. What you change by hand while a pad plays
+stays with that pad; on the bottom row it becomes the clip. The clip keeps all of it (its key `grow`).
+
+The variations are rule based (`perform/grow.*`, no model, no rendered audio). **Live** offers only what `grow::safe()` passes: no added
+notes, no pitch outside the key or the clip, nothing louder, the first note of every bar and a kit's lowest drum stay, and only tone, space
+and length knobs move, by at most 5 %. Wild is off, and when pads were kept only those are offered. It promises no surprises, not that
+every pad sounds good. Knobs with automation are never moved. Not yet: launcher loops, several tracks at once, audio clips.

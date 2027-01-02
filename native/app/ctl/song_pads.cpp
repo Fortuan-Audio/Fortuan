@@ -107,6 +107,7 @@ std::vector<std::string> SongPads::songs() const {
 void SongPads::show(bool on) {
   if (on == fOn) return;
   fOn = on;
+  fDeck->shown(on);
   if (on) {
     if (!fTold && sounds) { fTold = true; sounds(fDeck); }
     if (!ready() && !loading()) choose(fAt);
@@ -138,6 +139,13 @@ void SongPads::open(const std::string& folder) {
 
 SongPads::~SongPads() { fStopMake = true; save(); }
 
+void SongPads::recut(double bpm, int bars) {
+  const Source was = fSource;
+  fSource.set = bpm; fSource.want = bars;  // make() takes them along
+  make(was.file, was.from);
+  fSource.set = was.set; fSource.want = was.want;  // until the new loop is there
+}
+
 void SongPads::make(const std::string& file, double start) {
   if (making()) return;
   if (!split || fDir.empty()) { fErr = "Can't split songs here"; return; }
@@ -163,7 +171,7 @@ void SongPads::make(const std::string& file, double start) {
       for (size_t i = 0; i < n; ++i) { float& q = m.from.peaks[std::min<size_t>(599, i * 600 / n)]; q = std::max(q, std::max(std::fabs(m.sound->L()[i]), std::fabs(m.sound->R()[i]))); }
     }
     const std::string tmp = text(fs::u8path(dir) / fs::u8path(".making"));  // songs() sees it only with its name
-    SongCut cut{m.from.name, start};
+    SongCut cut{m.from.name, start, m.from.want, m.from.set};
     SongGrid g;
     const bool ok = makePadSong(*m.sound, cut, tmp, [this](const ai::Audio& in, std::vector<ai::Audio>& out, std::string& err) {
       const bool r = split(in, out, [this](Step s, double d) { fStep = (int)s; fDone = (float)d; }, fStopMake, err);
@@ -172,6 +180,7 @@ void SongPads::make(const std::string& file, double start) {
     }, [this](double d) { if (d >= .65) fDone = (float)((d - .65) / .35); }, fStopMake, g, m.err);
     std::error_code ec;
     if (!ok) { fs::remove_all(fs::u8path(tmp), ec); if (m.err.empty()) m.err = "Song can't be used"; return m; }
+    m.from.bars = g.bars;
     m.from.from = g.first / 44100; m.from.bpm = g.bpm; m.from.to = m.from.from + g.bars * 240 / g.bpm;
     // "Name 1-05": every place of a song is a loop of its own
     std::string name;
@@ -182,7 +191,11 @@ void SongPads::make(const std::string& file, double start) {
     char at[16];
     std::snprintf(at, sizeof at, " %d-%02d", (int)m.from.from / 60, (int)m.from.from % 60);
     const fs::path to = fs::u8path(dir) / fs::u8path(name + at);
-    fs::copy_file(to / "map.json", fs::u8path(tmp) / "map.json", ec);  // the same bars again: the map fits if the parts do
+    // the same bars again: the map fits if the parts do. At another speed or length they are other parts
+    const Json old = readJson(to / "song.json");
+    const Json* at4 = old.find("sections");
+    if (at4 && !at4->a.empty() && std::fabs(old.getNum("bpm") - g.bpm) < .5 && std::fabs(at4->a[0].getNum("to") - at4->a[0].getNum("from") - g.bars * 4) < .5)
+      fs::copy_file(to / "map.json", fs::u8path(tmp) / "map.json", ec);
     fs::remove_all(to, ec);
     fs::rename(fs::u8path(tmp), to, ec);
     if (ec) m.err = "Loop could not be saved"; else m.folder = text(to);
@@ -310,7 +323,7 @@ bool SongPads::tick() {
   if (fRead.valid() && fRead.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     auto [l, err] = fRead.get();
     fErr = err;
-    if (l) { fFolder = fOpening; fKept.clear(); fDeck->load(std::move(l)); fDeck->follow(fFollow); fDeck->reach(fReach); fDeck->band(fBand); fDeck->rescue(fRescue); fDeck->adapt(fAdapt); fSaid = {};
+    if (l) { fFolder = fOpening; fKept.clear(); fDeck->load(std::move(l)); fDeck->follow(fFollow); fDeck->reach(fReach); fDeck->band(fBand); fDeck->rescue(fRescue); fDeck->atBar(fAtBar); fDeck->adapt(fAdapt); fSaid = {};
       if (auto m = kept(*fDeck->loop()); !m.links.empty()) fDeck->restore(std::move(m)), save();
       if (changed) changed();
     }
@@ -371,7 +384,19 @@ std::string SongPads::dialText(int i) const {
     default: return flag(i) ? "On" : "Off";
   }
 }
-void SongPads::follow(float f) { fFollow = std::clamp(f, 0.f, 2.f); fDeck->follow(fFollow); }
+void SongPads::follow(float f) {
+  const bool was = leads();
+  fFollow = std::clamp(f, 0.f, 2.f);
+  fDeck->follow(fFollow);
+  if (leads() == was) return;
+  if (keepLead) keepLead(leads());
+  if (changed) changed();
+}
+void SongPads::lead(bool on) {
+  if (on == leads()) return;
+  if (on) fBefore = fFollow;
+  follow(on ? 0 : fBefore);
+}
 void SongPads::turn(int i, int c) {
   if (i == 0) follow(fFollow + .02f * (float)c);
   if (i == 1) {  // five steps
@@ -399,6 +424,13 @@ void SongPads::adapt(perform::Adapting a) {
   fDeck->adapt(a);
   fOffered = offerText();
   if (keep) keep(a);
+  if (changed) changed();
+}
+void SongPads::atBar(bool on) {
+  if (on == fAtBar) return;
+  fAtBar = on;
+  fDeck->atBar(on);
+  if (keepBar) keepBar(on);
   if (changed) changed();
 }
 void SongPads::answer(bool map) {

@@ -51,6 +51,24 @@ void drawWave(SkCanvas* c, int wave, const SkRect& r, const SkPaint& p) {
   c->drawPath(b.detach(), p);
 }
 
+// Echo Tape's ways of working: when the echoes come, how loud, and on which side (over the line left, under it right)
+bool echoed(const std::vector<std::pair<std::string, std::string>>& o) { return o.size() == 5 && o[0].first == "One" && o[4].first == "Heads"; }
+void drawEchoes(SkCanvas* c, int way, SkPoint mid, SkPaint p) {
+  const float l = std::round(mid.x()) - 11.5f, y = std::round(mid.y()) + .5f;
+  p.setStrokeWidth(2);
+  auto bar = [&](float x, float up, float down) { c->drawLine(l + x, y - up, l + x, y + down, p); };
+  if (way == 0) for (int i = 0; i < 4; ++i) bar(1.5f + 7 * (float)i, 5 - 1.3f * (float)i, 5 - 1.3f * (float)i);  // one row on both sides
+  if (way == 1) { for (int i = 0; i < 3; ++i) bar(1.5f + 7 * (float)i, 6 - 1.3f * (float)i, -1); for (int i = 0; i < 2; ++i) bar(5 + 11 * (float)i, -1, 6 - 1.6f * (float)i); }  // two rows, each with its own time
+  if (way == 2) for (int i = 0; i < 4; ++i) i % 2 ? bar(1.5f + 7 * (float)i, -1, 6 - (float)i) : bar(1.5f + 7 * (float)i, 6 - (float)i, -1);  // from side to side
+  if (way == 3) { const float x[] = {1.5f, 5.5f, 13.5f, 17.5f, 22}, h[] = {5, 2.5f, 4, 1.5f, 3}; for (int i = 0; i < 5; ++i) bar(x[i], h[i], h[i]); }  // drawn by hand
+  if (way == 4) {  // heads over a tape
+    p.setStrokeWidth(1);
+    c->drawLine(l, y + 4, l + 23, y + 4, p);
+    p.setStrokeWidth(1.6f);
+    for (int i = 0; i < 8; ++i) bar(1 + 3 * (float)i, 4, 2);
+  }
+}
+
 // The Limiter's characters: one button with the picture of the sound and its name, which opens the list with a picture
 // before every name (Ilja, 28 Dec 2026). Blue blocks are the body, the yellow bars before them the snaps. What comes
 // after the five in the list are limiters made by others: no picture, under a heading
@@ -84,7 +102,7 @@ void drawCharacter(SkCanvas* c, int i, SkPoint mid) {
 }  // namespace
 
 bool ChoiceStrip::fits(const std::vector<std::pair<std::string, std::string>>& opts) {
-  if (pictured(opts)) return true;
+  if (pictured(opts) || echoed(opts)) return true;
   if (opts.size() < 2 || opts.size() > 5) return false;
   bool waves = true;
   size_t chars = 0;
@@ -101,6 +119,7 @@ ChoiceStrip::ChoiceStrip(std::string name, std::vector<std::pair<std::string, st
   cursor = Cursor::Point;
   fWaves = true;
   for (auto& [v, l] : fOpts) fWaves = fWaves && waveOf(v);
+  fEchoes = echoed(fOpts);
   float w = 2 * kPad;
   if (pictured(fOpts)) {
     fPics = true;
@@ -110,7 +129,7 @@ ChoiceStrip::ChoiceStrip(std::string name, std::vector<std::pair<std::string, st
     return;
   }
   for (auto& [v, l] : fOpts) {
-    fW.push_back(fWaves ? 30 : std::max(26.f, 6.4f * (float)l.size() + 12));
+    fW.push_back(fWaves ? 30 : fEchoes ? 34 : std::max(26.f, 6.4f * (float)l.size() + 12));
     w += fW.back();
   }
   width(std::max(w, 6.2f * (float)fName.size())).height(kTitle + kH).shrink(0);
@@ -161,6 +180,16 @@ SkRect ChoiceStrip::cell(int i) const {
   return SkRect::MakeXYWH(x, title() + kPad, fW[(size_t)i], kH - 2 * kPad);
 }
 
+void ChoiceStrip::spokenParts(std::vector<ui::SpokenPart>& out) const {
+  for (int i = 0; i < (int)fW.size() && i < (int)fOpts.size(); ++i) {
+    ui::SpokenPart p{fOpts[(size_t)i].first, {}, cell(i)};
+    p.say.role = ui::Role::Button;
+    p.say.name = fName + ": " + fOpts[(size_t)i].second;
+    p.say.chosen = fOpts[(size_t)i].first == fValue;
+    out.push_back(std::move(p));
+  }
+}
+
 int ChoiceStrip::at(SkPoint p) const {
   if (p.y() < title()) return -1;
   for (int i = 0; i < (int)fW.size(); ++i) if (p.x() >= cell(i).left() && p.x() < cell(i).right()) return i;
@@ -174,7 +203,11 @@ std::string ChoiceStrip::hintAt(SkPoint p) const {
 }
 
 void ChoiceStrip::paint(SkCanvas* c, const ui::Ctx& x) {
-  if (!fBare) x.text.paragraph(fName, 10, x.th.lab, 400)->paint(c, 1, -1);
+  if (!fBare) {
+    auto t = x.text.paragraph(fName, 10, x.th.lab, 400);
+    t->paint(c, 1, -1);
+    if (fEchoes) x.text.paragraph(fOpts[(size_t)chosen()].second, 10, x.th.ink, 400, true)->paint(c, 7 + t->getMaxIntrinsicWidth(), -1);
+  }
   float w = 2 * kPad;
   for (float v : fW) w += v;
   // one well with a mark under each option, the chosen one tinted in the device's colour (ui::drawChoiceCell)
@@ -224,15 +257,16 @@ void ChoiceStrip::paint(SkCanvas* c, const ui::Ctx& x) {
       if (k < 1) c->restore();
     }
     const SkColor ink = on || hot ? x.th.ink : x.th.lab;
-    if (fWaves) {
+    if (fWaves || fEchoes) {
       SkPaint p;
       p.setAntiAlias(true);
       p.setStyle(SkPaint::kStroke_Style);
       p.setStrokeWidth(on ? 1.7f : 1.3f);
       p.setStrokeJoin(SkPaint::kRound_Join);
       p.setStrokeCap(SkPaint::kRound_Cap);
-      p.setColor(on ? ui::mix(col, SK_ColorWHITE, 0.45f) : ink);
-      drawWave(c, waveOf(fOpts[(size_t)i].first), SkRect::MakeXYWH(r.centerX() - 8, r.centerY() - 5 - ui::kChoiceLift, 16, 9), p);
+      p.setColor(on && !x.th.light ? ui::mix(col, SK_ColorWHITE, 0.45f) : ink);  // on a light ground the chosen one is dark, white would vanish
+      if (fEchoes) drawEchoes(c, i, {r.centerX(), r.centerY() - ui::kChoiceLift}, p);
+      else drawWave(c, waveOf(fOpts[(size_t)i].first), SkRect::MakeXYWH(r.centerX() - 8, r.centerY() - 5 - ui::kChoiceLift, 16, 9), p);
     } else {
       auto t = x.text.paragraph(fOpts[(size_t)i].second, 10.5f, ink, 400, on);
       t->paint(c, r.centerX() - t->getMaxIntrinsicWidth() / 2, r.centerY() - ui::kChoiceLift - t->getHeight() / 2);

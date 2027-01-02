@@ -345,6 +345,7 @@ void Bar::frame() {
   const double t = now();
   if (const int n = fStrip->connection(); !fSurf || n != fCount || fSurf->imageInfo().dimensions() != size) {
     fCount = n;
+    fPressable.clear();
     fSurf = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(size, SkColorSpace::MakeSRGB()));
     if (!fSurf) return;
     fScale = (float)size.height() / kHigh;
@@ -385,12 +386,24 @@ void Bar::frame() {
       if (const uint64_t h = look(b); h != was) was = h, again(b.r.makeOutset(1, 0));
     }
   }
+  pressables();
   if (fAll) again(SkRect::MakeWH(fWide, kHigh));
   fAll = fNow = false;
   if (fDirty.isEmpty()) return;
   fDrawn = t;
   draw();
 }
+
+// The buttons a finger lights, so that the strip can do it before the window has heard of the finger
+void Bar::pressables() {
+  std::vector<SkIRect> r;
+  if (!fDark)
+    for (const Button& b : buttons())
+      if (b.what != Left && b.what != LiveSign && !lamp(b.what) && !dead(b.what) && !(fSliding && b.r.left() >= over().left()))
+        r.push_back(SkRect::MakeLTRB(b.r.left() * fScale, b.r.top() * fScale, b.r.right() * fScale, b.r.bottom() * fScale).roundIn());
+  if (r != fPressable) fStrip->pressable(fPressable = std::move(r));
+}
+std::vector<std::string> Bar::report() const { return fStrip->report(); }
 
 // ============================================================================================ what is touched
 void Bar::pump() {

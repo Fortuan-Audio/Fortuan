@@ -61,6 +61,7 @@ struct InState {
   uint8_t status = 0;
   std::vector<uint8_t> cur, sx;
   bool inSx = false;
+  static constexpr size_t kSysExMax = 1u << 20;   // as on Linux: a device that never ends its SysEx takes no more memory
   UmpReader ump;  // a MIDI 2.0 device
 };
 
@@ -244,8 +245,8 @@ class CoreMidi : public MidiSystem {
         if (st->inSx) {
           if (b & 0x80 && b != 0xF7) { st->inSx = false; }  // broken SysEx: drop it, read the byte below
           else {
-            st->sx.push_back(b);
-            if (b == 0xF7) { st->inSx = false; post(st, st->sx); }
+            if (st->sx.size() <= InState::kSysExMax) st->sx.push_back(b);   // a longer one is read to its end and dropped
+            if (b == 0xF7) { st->inSx = false; if (st->sx.size() <= InState::kSysExMax) post(st, st->sx); }
             continue;
           }
         }

@@ -41,6 +41,9 @@ std::vector<StageInfo> stages();
 
 // does this clip play a render (any built-in or registered stage active)?
 bool needsRender(const ClipJob& j);
+// the layers of an unmixed clip (spectral_stages.cpp): do they change its sound, and the recording as they make it
+bool layersOn(const ClipJob& j);
+void renderLayers(const ClipJob& j, Buf& recording);
 // the whole render, from the clip's recording (UI-free, runs on the render worker)
 Buf renderClip(const ClipJob& j, const Buf& recording);
 // the gain line's level (dB) at a beat of the clip's audio

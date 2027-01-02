@@ -57,6 +57,8 @@ void openAudioToMidi(AppCore& app, const std::string& clipId);
 // asks what to do with each file (add, stems, notes, tempo), then places them one after the other; track -1 = a new one
 void addAudioFiles(AppCore& app, std::vector<std::string> paths, int track, double beat);
 void openSlicer(AppCore& app, const std::string& clipId);
+// the notes of the audio on a track, as Voice Effects takes them for Sing it once ("beat,length,note;..."); says what it found
+std::string learnPart(AppCore& app, const std::string& trackId);
 bool sampleToSampler(AppCore& app, const std::string& name, const std::string& buf);  // a sound of the song on every key of a new Sampler track
 
 void openWarp(AppCore& app, const std::string& id);  // warp on when it was off, and the warp view inside the clip

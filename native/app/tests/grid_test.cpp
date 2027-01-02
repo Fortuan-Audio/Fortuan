@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 #include <thread>
@@ -34,6 +35,7 @@
 #include "json.h"
 #include "platform/fontmgr.h"
 #include "rest/device_maker.h"
+#include "rest/rest_util.h"
 #include "song/engine.h"
 #include "song/song.h"
 
@@ -1085,6 +1087,125 @@ int main(int argc, char** argv) {
     D->setTracks(S->value().get("tracks"));
     ready();
     check(!D->gridWindow(), "the window closes when its Grid is gone");
+  }
+  // ---- the Device Workshop: every kind from one window, note steps inside an instrument, files of any kind, My Devices
+  {
+    namespace gr = dev::grid;
+    auto* A = app->arrangement();
+    auto tracks = [&] { return S->value().get("tracks"); };
+    auto lastFx = [&](size_t t) { const Value F = tracks().at(t).get("fx"); return F.size() ? F.at(F.size() - 1) : Value(); };
+    auto shut = [&] { if (D->gridWindow()) D->gridWindow()->close(); ready(); };
+    auto open = [&] { check(app->frame().cmds.run("device.workshop"), "the Device Workshop is a command"); ready(); };
+    auto gone = [&] { if (auto* w = rest::findSheet("workshop")) w->close(); ready(); };
+    shut();
+    A->selectTrack(0);
+    open();
+    png("workshop-instrument.png");
+    const size_t had = tracks().size();
+    clickOn("Notes, sound, effect");
+    ready();
+    check(tracks().size() == had + 1 && A->selTrack == 1, "an instrument comes on a new track after the selected one");
+    const Value g1 = tracks().at(1).get("inst").get("g");
+    check(g1.get("mods").size() == 9, "with its whole patch");
+    check(D->chain()->panel("inst")->presetIndex() < 0, "and not under a preset's name that is not its own");
+    check(D->gridWindow() && !D->gridWindow()->steps()->hidden(), "and its editor opens as steps");
+    gone();
+    png("workshop-all-in-one.png");
+    check(find("step Chord") && find("step Supersaw") && find("step Delay"), "note steps, sound and effect stand in one device");
+    check(dev::deviceProblems(g1, gr::Make::Instrument).size() == 1, "only its name is missing");
+    check(S->sceneJson(48000, S->audioDir()).find("\"@notes\"") != std::string::npos, "the engine gets its note steps");
+    // a dial of a note step: live, and in the song
+    const uint64_t sent = D->paramsSent;
+    if (auto* fr = under(D->gridWindow(), "device front")) {
+      ui::View* q = under(fr, "dial");
+      check(q != nullptr, "the front has the note step's dial");
+      if (q) { const SkRect b = q->winRect(); drag({b.centerX(), b.top() + 20}, {b.centerX(), b.top() - 15}); }
+    }
+    check(D->paramsSent > sent, "a note step's dial goes to the engine live");
+    ready();
+    check(tracks().at(1).get("inst").get("g").get("mods").at(1).get("p").get("a").num() > 4, "and into the song");
+    shut();
+    A->undo();
+    A->undo();
+    ready();
+    check(tracks().size() == had, "undo takes the device away again");
+
+    // what the note steps do to the sound: an octave up is twice the frequency; cut off, the notes go straight through
+    auto pitch = [&](const Value& g) {
+      std::shared_ptr<dev::DeviceSound> got;
+      rest::renderDevice(*app, g, gr::Make::Instrument, [&](std::shared_ptr<dev::DeviceSound> d) { got = std::move(d); });
+      for (int i = 0; i < 3000 && !got; ++i) settle(0.02);
+      if (!got || !got->why.empty() || got->L.size() < 48000) { check(false, "rendered: " + (got ? got->why : std::string("no answer"))); return 0; }
+      int n = 0;
+      for (size_t i = 1; i < got->L.size(); ++i) n += got->L[i - 1] < 0 && got->L[i] >= 0;
+      return n;
+    };
+    gr::Patch q;
+    auto add = [&](const char* t, double x) { return q.mods[(size_t)q.add(t, x, 4)].id; };
+    const std::string osc = add("osc", 0), env = add("adsr", 0), amp = add("vca", 8), o = add("out", 12);
+    q.set(q.find(osc), "wave", Value::str("sine"));
+    q.plug(osc, 0, amp, 0);
+    q.plug(env, 0, amp, 1);
+    q.plug(amp, 0, o, 0);
+    const int plain = pitch(q.write());
+    const std::string tr = gr::noteStep(q, "ntrans");
+    check(!tr.empty() && gr::readSteps(q).notes.size() == 3 && gr::readSteps(q).steps.size() == 3 && gr::readSteps(q).loose == 0, "a first note step comes wired, in a row of its own");
+    q.set(q.find(tr), "semi", Value::num(12));
+    const int up = pitch(q.write());
+    const std::string ch = gr::noteStep(q, "nlevel");
+    check(!ch.empty() && gr::readSteps(q).notes.size() == 4 && gr::stepSwap(q, tr, ch), "a second one goes behind it, and they change places");
+    gr::Patch off = q;
+    std::erase_if(off.cables, [&](const gr::Cable& c) { return off.find(c.b) >= 0 && off.mods[(size_t)off.find(c.b)].type == "nout"; });
+    const int cut = pitch(off.write());
+    std::printf("  upward crossings: plain %d, an octave up %d, cut off %d\n", plain, up, cut);
+    check(plain > 500 && std::fabs(up / (double)std::max(1, plain) - 2) < .05, "a Transpose inside an instrument plays an octave up");
+    check(std::abs(cut - plain) <= plain / 100, "note steps that lead nowhere leave the notes alone");
+
+    // the other two kinds, onto the selected track
+    A->selectTrack(0);
+    ready();
+    open();
+    clickOn("Sound Effect");
+    png("workshop-effect.png");
+    clickOn("Empty");
+    ready();
+    check(lastFx(0).get("type").str() == "grfx" && D->gridWindow(), "a sound effect goes onto the selected track, its editor opens");
+    shut();
+    open();
+    clickOn("Note Effect");
+    png("workshop-notes.png");
+    clickOn("Stutter");
+    ready();
+    check(lastFx(0).get("type").str() == "grnt" && D->gridWindow(), "a note effect too");
+    // kept, and back again from the list
+    dev::deviceMaker().keep("My Stutter: 1", dev::deviceText(lastFx(0).get("p").get("g"), gr::Make::Notes));
+    shut();
+    check(fs::exists(out + "/state/devices/My Stutter- 1.421d"), "Keep in My Devices writes a device file, under a name every system takes");
+    const size_t n0 = tracks().at(0).get("fx").size();
+    png("workshop-kept.png");
+    clickOn("Add");
+    ready();
+    check(tracks().at(0).get("fx").size() == n0 + 1 && lastFx(0).get("type").str() == "grnt", "Add puts it into the song");
+    shut();
+    clickOn("Delete\xE2\x80\xA6");
+    clickOn("Cancel");
+    check(fs::exists(out + "/state/devices/My Stutter- 1.421d"), "Delete asks, and Cancel keeps it");
+    clickOn("Delete\xE2\x80\xA6");
+    clickOn("Delete");
+    ready();
+    check(!fs::exists(out + "/state/devices/My Stutter- 1.421d"), "Delete takes the file away");
+    gone();
+
+    // a file of any kind, dropped on the app
+    const std::string file = out + "/state/dropped.421d";
+    std::ofstream(file, std::ios::binary) << dev::deviceText(q.write(), gr::Make::Instrument);
+    const size_t t0 = tracks().size();
+    app->filesDropped({file}, 700, 300);
+    ready();
+    check(tracks().size() == t0 + 1 && tracks().at((size_t)A->selTrack).get("inst").get("g").get("mods").size() == q.mods.size(), "an instrument's file opens on a new track");
+    shut();
+    std::string why = rest::openDeviceText(*app, "{\"mods\":1}");
+    check(!why.empty() && tracks().size() == t0 + 1, "another file is turned down: " + why);
   }
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;

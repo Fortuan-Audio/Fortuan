@@ -85,6 +85,13 @@ but not yet for Fortuan OS. If a check fails, the release has no image: look why
 an older release goes away when a new one comes. It is a test
 build: Ilja chose on 26 December 2026 to publish it before its first start on a real MacBook.
 
+**Since 2 January 2027 GitLab does this** (`.gitlab/own-system.yml`, GitHub's machines are locked): after the Linux package is out,
+and at every scheduled run, `release.py due` looks whether the newest release holds its own image; if not, the job makes it from
+that release's Linux package, starts it in a virtual machine and puts it on the release. Until then the release carries the image of
+the one before. `Fortuan-OS-MacBook.version` beside it says which version the image is ("1.874 sha256:..."), and an installed copy
+reads it before it downloads anything. The checks that need a fast virtual machine (`install`, `update`, `files`, `web`) are not
+part of that job: run `test/start_test.py` by hand after changing those parts. Check of the script: `test/release_test.py`.
+
 It is made from Ubuntu's packages, changed, and is not Ubuntu nor approved by Canonical; it calls itself Fortuan OS.
 Canonical's policy asks for more than another name (every package compiled again), which this is not: moving to Debian would settle that.
 

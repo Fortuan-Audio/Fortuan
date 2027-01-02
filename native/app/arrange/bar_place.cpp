@@ -51,7 +51,8 @@ void ArrangeScreen::placeBarParts() {
   const float rs = std::max(0.01f, root->winScale());
   const bool seen = inTree(this) && inTree(fTransportRow);
   const bool top = fTransportRow->parent() == fTopSlot;
-  // notices stand clear of the bar: its right end is where they stack up
+  // notices come out under the bell on the top row and stand clear of the transport bar
+  w->noteUnder = [bell = (View*)fBell] { return bell && View::alive(bell) && inTree(bell) ? bell->winRect() : SkRect::MakeEmpty(); };
   {
     const SkRect r = seen ? fTransportRow->winRect() : SkRect::MakeEmpty();
     if (w->noteAvoidTop != r.top() || w->noteAvoidBottom != r.bottom()) { w->noteAvoidTop = r.top(); w->noteAvoidBottom = r.bottom(); }

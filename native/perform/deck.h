@@ -75,6 +75,8 @@ class Deck {
   std::vector<Heard> heard();                // since the last call
 
   // ---- any thread
+  void shown(bool on) { fShown.store(on, std::memory_order_relaxed); }  // its pads are out: somebody may play
+  bool shown() const { return fShown.load(std::memory_order_relaxed) || active(); }
   void hit(int pad, float vel, int64_t ns);  // ns: steady clock, when the finger came down
   // the pads of one column (pad % 8) choose an effect while its dial is held: they are not played. -1: all play, kAll: none does
   static constexpr int kAll = -2;
@@ -85,6 +87,7 @@ class Deck {
   bool homing() const { return fHoming.load(std::memory_order_relaxed); }  // the home pad was hit, the bar is still to come
   void band(bool on) { fBand.store(on, std::memory_order_relaxed); }
   void rescue(bool on) { fRescue.store(on, std::memory_order_relaxed); }
+  void atBar(bool on) { fAtBar.store(on, std::memory_order_relaxed); }  // the song changes speed at bar lines, not at once
   // free pads open up while you play: those beside yours first, a ring more after every 8 bars in which you played
   int open() const { return fOpen.load(std::memory_order_relaxed); }
   Macros& macros() { return fMacros; }       // the effects on the dials
@@ -110,6 +113,7 @@ class Deck {
     bool put(const T& x) { const uint32_t a = w.load(std::memory_order_relaxed); if (a - r.load(std::memory_order_acquire) >= N) return false; v[a % N] = x; w.store(a + 1, std::memory_order_release); return true; }
     bool take(T& x) { const uint32_t a = r.load(std::memory_order_relaxed); if (a == w.load(std::memory_order_acquire)) return false; x = v[a % N]; r.store(a + 1, std::memory_order_release); return true; }
   };
+  std::atomic<bool> fShown{false};
   struct Finger { int pad = 0; float vel = 0; int64_t ns = 0; };
 
   // app's thread
@@ -133,7 +137,7 @@ class Deck {
   struct Told { Heard h; uint32_t start = 0; };
   Ring<Told, 512> fOut;
   std::atomic<Turn*> fNext{nullptr}, fBack{nullptr};
-  std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fFixed{false}, fHoming{false};
+  std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fAtBar{false}, fFixed{false}, fHoming{false};
   std::atomic<float> fFollow{1}, fReach{.5f};
   std::atomic<double> fBeat{0}, fBpm{0};
   std::atomic<uint32_t> fSaid{0};

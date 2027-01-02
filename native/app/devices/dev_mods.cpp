@@ -131,6 +131,9 @@ class DeviceMods::Slot : public View {
         const SkPoint q{r.left() + r.width() * i / 24, y(std::pow(i / 24.0, feel == 1 ? .6 : feel == 3 ? 1.7 : 1.0))};
         i ? b.lineTo(q) : b.moveTo(q);
       }
+    } else if (ty == "hands") {
+      b.moveTo(r.left(), y(0));
+      b.lineTo(r.right(), y(1));
     } else if (ty == "env" || ty == "side") {
       const bool duck = ty == "side" && !(P.get("inv").isBool() && !P.get("inv").boolean());
       const double s = P.get("s").isNum() ? P.get("s").num() : 0.6;

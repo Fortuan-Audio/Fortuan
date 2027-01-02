@@ -21,6 +21,7 @@
 #include "song/arrange_time.h"
 #include "song/carry.h"
 #include "song/song.h"
+#include "song/song_key.h"
 
 namespace fn::ai {
 namespace {
@@ -237,7 +238,11 @@ std::vector<double> kickHits(const Edit& e, double a, double b) {
 MusicKey songKeyOf(const Edit& e) {
   std::vector<GNote> all;
   for (auto& t : e.tracks) if (!isKit(t) && !isDrumRole(roleOf(t)) && roleOf(t) != "fx") for (auto& c : listOf(t.get("clips"))) for (auto& n : notesOf(c)) all.push_back({n.s, n.l, n.p, n.v});
-  return all.size() >= 8 ? matchKey(all) : MusicKey{};
+  MusicKey k = all.size() >= 8 ? matchKey(all) : MusicKey{};
+  fm::ObjBuilder o;
+  o.set(fm::key("prKey"), e.top("prKey"));
+  if (const song::ChosenKey c = song::chosenKey(o.build()); c.root >= 0) k.root = c.root, k.minor = c.minor;
+  return k;
 }
 
 struct BassAsk { std::string track; int bar = 0, bars = 0; std::vector<std::string> kinds; };

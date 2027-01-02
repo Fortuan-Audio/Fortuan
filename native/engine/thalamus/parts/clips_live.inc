@@ -73,17 +73,16 @@ static void clipsQueue(std::unique_ptr<Eng::ClipSwap> c) {
     int pend = 0; for (auto& o : E.clipQ) if (o->state == 0) pend++;
     E.clipPend.store(pend, std::memory_order_release);
 }
-static std::string clipsCmd(const Msg& m) {
+static std::string clipsPut(const std::string& track, const JValue& v, double atBeat) {   // atBeat < 0: at once
     BusGraph* g = E.graph;
     auto refuse = [](const std::string& why) { E.clipRefused++; return "\"ok\":false,\"reload\":true,\"error\":" + jstr(why); };
     if (!g || E.source.load() != 4) return refuse("no project");
     bounceYield();   // task W1-E
     if (exportInWay()) return refuse("exporting");
-    const int k = g->find(m.str("n")); if (k < 0) return refuse("no track " + m.str("n"));
-    JValue v; std::string err; if (!parseJson(m.str("node"), v, err)) return refuse("node: " + err);
+    const int k = g->find(track); if (k < 0) return refuse("no track " + track);
     std::unique_ptr<Eng::ClipSwap> c(new Eng::ClipSwap());
     const std::string why = clipsRead(g, k, v, E.doc.dir, *c); if (!why.empty()) return refuse(why);
-    c->at = m.has("at") ? (long long)std::llround(m.num("at") * g->sr * 60.0 / g->ctx.lineBpm()) : -1;
+    c->at = atBeat >= 0 ? (long long)std::llround(atBeat * g->sr * 60.0 / g->ctx.lineBpm()) : -1;
     const size_t notes = c->notes.size(), ac = c->ac.size();
     if ((size_t)k < E.doc.nodes.size()) {   // task W2-C: the scene that plays has them from now on, so the next edit leaves this launch alone
         auto n = std::make_shared<JValue>(); n->t = JValue::Object;
@@ -95,6 +94,10 @@ static std::string clipsCmd(const Msg& m) {
     clipsQueue(std::move(c));
     E.clipIn++;
     return "\"ok\":true,\"notes\":" + std::to_string(notes) + ",\"audioClips\":" + std::to_string(ac);
+}
+static std::string clipsCmd(const Msg& m) {
+    JValue v; std::string err; if (!parseJson(m.str("node"), v, err)) { E.clipRefused++; return "\"ok\":false,\"reload\":true,\"error\":" + jstr("node: " + err); }
+    return clipsPut(m.str("n"), v, m.has("at") ? m.num("at") : -1);
 }
 static std::string clipsStatus() {
     return ",\"launch\":{\"in\":" + std::to_string(E.clipIn.load()) + ",\"applied\":" + std::to_string(E.clipApplied.load()) + ",\"waiting\":" + std::to_string(E.clipPend.load()) +
@@ -234,8 +237,10 @@ static void applyQuantumInput(BusGraph* g, int sample, long position, int path) 
     applyClips(g, position, path, nullptr);
     applyLiveQuantum(g, sample, position);
     applyLiveDeferred(g, position);
+    twinDue(g, sample, position);
 }
 static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now, int off, long position) {
+    twinNote(e, off, position >= 0);
     if (e.kind == LV_MAGNET_BYPASS) {
         if (e.v >= .5f) g->frzThaw(ni, true, E.playing.load());
         g->nodes[ni].magnetBypass = e.v >= .5f;
@@ -271,7 +276,7 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             // task NB FX run 48: keys go through the track's Chord device too (nOn/nOff, bus_graph.h)
             case LV_ON: {
                 const int heard = attack(p);
-                nd.liveOns++; nd.liveLast = (uint8_t)heard;
+                nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
                 E.liveHeldN += nd.strikeKey(p, heard, off, vel, g->quantum, g->sr, e.player, e.channel);
                 if (e.take && nd.keyPitch(p, e.player, e.channel) == heard) recordPitch(heard);
                 break;
@@ -298,7 +303,7 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             case LV_MON: {
                 const int heard = attack(e.a & 127);
                 nd.setLeaderFinger((e.a >> 8) & 15, e.a & 127, e.player);
-                nd.liveOns++; nd.liveLast = (uint8_t)heard;
+                nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
                 if (nd.npOn(e.a >> 8, heard, vel, g->quantum, g->sr, off)) ++E.liveHeldN;
                 recordPitch(heard);
                 break;

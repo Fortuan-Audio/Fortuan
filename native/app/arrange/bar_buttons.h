@@ -52,6 +52,11 @@ class MixerButton : public WebButton {
   float room() const { return room(small); }  // the width it wants
   float room(bool narrow) const;
   void levels(const std::vector<song::Meter>& tracks, float l, float r);  // 30 a second while something sounds
+  // Skyline: small faders for the tracks and one for the master, so that the button shows the mix also in silence
+  struct Mark { float pos; SkColor col; };  // 0..1 on the fader's scale, the track's own colour
+  static constexpr int kMarks = 64;  // and never more of them; a narrow button shows every few
+  void marks(std::vector<Mark> m, float master);
+  const std::vector<Mark>& marked() const { return fMarks; }
   int level(int side) const { return fLr[side]; }  // Line: 0..88, Sliders: 0..32
   bool scroll(const ScrollEvent& e, SkPoint) override;
   void wake(double) override;
@@ -90,6 +95,8 @@ class MixerButton : public WebButton {
   bool stepSliders(double now);  // true = goes on
   SkRect slidersBox() const;
   Look shown() const { return look == Look::Skyline && worn.picture ? Look::Sliders : look; }  // a chosen picture stands beside the level
+  std::vector<Mark> fMarks;
+  float fMasterMark = -1;
   struct Bar { int h = 0, red = 0; double hot = -1e9; };  // its height, how red it still is (0..20), when it was hot last
   SkRect cell() const;                 // the whole button
   bool points() const;                 // the pointer means a track now

@@ -91,6 +91,19 @@ void tick();             // one check pass now (the box does it every 0.15 s)
 int progress(const std::string& id);  // actions done (steps.size() = done)
 int resumeAt(const std::string& id);  // where to go on: the first action of the step it was in (0 when it is done)
 int doneCount();
+// more than one way to explain, "Still lost" and "Try alone" (help_ways.cpp; round 1 has them)
+enum LostAt { LostNone, LostAsk, LostFind, LostHear, LostWord, LostView };
+int way();                  // Way (help_ways.h): how the step is explained
+void setWay(int way);
+void lost(LostAt what);     // "Still lost": LostAsk = which way
+LostAt lostAt();
+std::string lostSays();
+void lostFix();             // the answer's button
+bool alone();               // help is hidden
+void tryAlone();            // at the end: once more, without help
+void wantHelp();            // alone: help for this action
+int helped();               // how often help was wanted in the try
+
 void notePeak(double dbfs);           // a master peak reading (the arrangement's meters feed it)
 
 // help_menu.cpp

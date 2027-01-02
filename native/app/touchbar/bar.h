@@ -28,6 +28,7 @@ class Bar {
   ~Bar();
   void frame();  // UI thread, with the app's frames and after every wake
   void pump();   // UI thread: the strip said something (Host::wakeFromThread)
+  std::vector<std::string> report() const;  // what the strip measured on the glass
 
   static constexpr float kHigh = 30, kEscW = 52, kMoreW = 42, kLiveW = 50, kLeftW = 112, kGap = 6, kLampW = 72;
   Strip& strip() { return *fStrip; }  // the light of the screen and the keys, for whoever else wants to change it
@@ -67,6 +68,7 @@ class Bar {
   void put(const Input& in);
   void press(int what, float px);
   void forget();                 // every finger, without what lifting would do
+  void pressables();             // tells the strip which buttons light under a finger
   void draw();
   void button(SkCanvas* c, const ui::Ctx& x, const Button& b);
   void later(double t);
@@ -95,6 +97,7 @@ class Bar {
   std::string fLeft;             // Live's countdown
   bool fWaits = false, fSigned = false;  // a part waits; the sign stands in the place of the system's Esc
   std::map<int, uint64_t> fLooks;  // how each button looked when it was drawn
+  std::vector<SkIRect> fPressable;  // what the strip was last told
 };
 
 }  // namespace fn::tbar

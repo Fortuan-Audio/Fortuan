@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Website Builder</title>
+<meta name="claude:search" content="Website Builder of the music program Fortuan. The real website stands in the middle and changes with every choice. Parts are switched on, moved and recoloured on the left, designs are picked on the right, and questions come in rounds. Words are changed by clicking them. Everything saves by itself.">
+<link rel="stylesheet" href="builder.css"></head><body>
+<header><h1><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18M9 9v11"/></svg>Website Builder</h1>
+<div class="seg" id="sizes" role="group" aria-label="Screen of the visitor"><button data-w="1280" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 5h18v11H3zM9 20h6M12 16v4"/></svg>Computer</button><button data-w="820"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM11 18h2"/></svg>Tablet</button><button data-w="390"><svg viewBox="0 0 24 24"><path d="M7 3h10v18H7zM11 18h2"/></svg>Phone</button></div>
+<div class="seg" id="systems" role="group" aria-label="System of the visitor"><button data-s="win" aria-pressed="true">Windows</button><button data-s="mac">Mac</button><button data-s="linux">Linux</button></div>
+<div class="tools"><button class="b" id="undo" disabled aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg></button><button class="b" id="redo" disabled aria-label="Redo"><svg viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h3"/></svg></button></div>
+<span id="save" role="status"></span><button class="b main" id="online"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg>Put online</button></header>
+<main>
+<aside id="parts"><h2>Parts</h2><ol id="list"></ol><h2>Saved versions</h2><div id="versions"></div></aside>
+<div id="stage"><div id="fit"><iframe id="view" src="view.html" title="The website"></iframe></div><p id="say">Click any words on the page to change them. Press Enter when done, Escape brings the first words back.</p></div>
+<aside id="side"><div class="tabs" role="tablist"><button role="tab" id="t-ask" aria-selected="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 4v-4H4z"/></svg>Questions</button><button role="tab" id="t-part" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6"/></svg>Design</button></div><div id="panel"></div></aside>
+</main>
+<dialog id="pub"><form method="dialog"><h2>Put this version on fortuan421.com?</h2><p id="pubtext"></p><div class="row"><button class="b" value="no">Not yet</button><button class="b main" value="yes" id="pubyes">Yes, put it online</button></div></form></dialog>
+<script src="render.js"></script><script src="rounds.js"></script><script src="data.js"></script><script src="builder.js"></script></body></html>

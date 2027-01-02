@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string_view>
 #include <unordered_map>
 
@@ -470,6 +471,42 @@ SongInfo songKeyFromNotes(const std::vector<std::pair<int, double>>& notes, doub
     }
   if (best < .55) s.keyRoot = -1;
   return s;
+}
+
+std::vector<Twin> twins(const std::vector<const Sample*>& list) {
+  std::vector<Twin> out(list.size());
+  std::map<std::string, std::vector<size_t>> named;
+  for (size_t i = 0; i < list.size(); ++i) named[list[i]->name].push_back(i);
+  auto parts = [](const std::string& path) {  // the folders of a sample, the nearest first
+    std::vector<std::string> v;
+    size_t e = path.find_last_of("/\\");
+    while (e != std::string::npos && e > 0) {
+      const size_t b = path.find_last_of("/\\", e - 1);
+      v.push_back(path.substr(b == std::string::npos ? 0 : b + 1, e - (b == std::string::npos ? 0 : b + 1)));
+      e = b;
+    }
+    return v;
+  };
+  for (auto& [name, at] : named) {
+    if (at.size() < 2) continue;
+    for (const size_t i : at) {
+      const Sample& s = *list[i];
+      const auto mine = parts(s.path);
+      size_t need = 1;  // as many folders as it takes to tell it from the others ("A/Kicks" and "B/Kicks")
+      for (const size_t j : at) {
+        if (j == i) continue;
+        const Sample& o = *list[j];
+        const auto other = parts(o.path);
+        size_t k = 0;
+        while (k < mine.size() && k < other.size() && mine[k] == other[k]) ++k;
+        if (mine != other) need = std::max(need, k + 1);
+        if (mine != other && s.a.v == 1 && o.a.v == 1 && s.size == o.size && s.a.d == o.a.d && s.a.peaks == o.a.peaks && s.a.fp == o.a.fp)
+          out[i].same = true;
+      }
+      for (size_t k = 0; k < std::min(need, mine.size()); ++k) out[i].where = k ? mine[k] + "/" + out[i].where : mine[k];
+    }
+  }
+  return out;
 }
 
 Fit fits(const Info& a, const SongInfo& song) {

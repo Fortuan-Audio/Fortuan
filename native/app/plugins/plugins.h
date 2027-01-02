@@ -83,6 +83,8 @@ struct Value { uint32_t id; double v; std::string text; };
 struct Loaded {  // pluglist entry: an instance of the open song
   std::string key, name, vendor;
   bool inst = false;
+  std::string path, uid;
+  bool helper = false;  // asked to run on the helper computer
 };
 
 // ---- the engine side --------------------------------------------------------------------------------------------------
@@ -126,6 +128,7 @@ class PluginHost {
   // onTrouble: k = crash (it is being loaded again), back, gone (it stays off); only for the one whose doing it was
   std::function<void(const std::string& key, const std::string& k, const std::string& why)> onTrouble;
   std::function<void(const std::string& key)> onDown;  // down(key) is another one
+  std::function<void(const std::string& file, const std::string& why)> onHere;  // "path|uid" runs here, not on the helper computer
   std::function<void()> onReload;                      // one that is not in the engine at all: the song has to be sent again
   dev::PlugDown down(const std::string& key) const;
   void again(const std::string& key);

@@ -16,22 +16,6 @@
 
 namespace fn::cmds {
 
-std::string b64(const std::vector<float>& x) {
-  static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const uint8_t* p = (const uint8_t*)x.data();
-  const size_t n = x.size() * 4;
-  std::string o;
-  o.reserve((n + 2) / 3 * 4);
-  for (size_t i = 0; i < n; i += 3) {
-    uint32_t v = (uint32_t)p[i] << 16 | (i + 1 < n ? (uint32_t)p[i + 1] << 8 : 0) | (i + 2 < n ? p[i + 2] : 0);
-    o += T[(v >> 18) & 63];
-    o += T[(v >> 12) & 63];
-    o += i + 1 < n ? T[(v >> 6) & 63] : '=';
-    o += i + 2 < n ? T[v & 63] : '=';
-  }
-  return o;
-}
-
 // ---- the sounds. Each is made here, once per change of a setting: nothing is read from disk and nothing runs while
 // the song plays (the engine only copies the samples to their beats).
 std::vector<float> metroSound(const std::string& kind, double hz, double amp, double sr) {
@@ -175,19 +159,16 @@ Metro metroFrom(const frame::Prefs& p) {
 }
 
 // ---- the clicks of a song
-std::string clickLine(double endBeat, double gain, const song::TempoMap* tempo, const song::SigMap* sigs, const Metro* mp) {
+song::Engine::Clicks clicksOf(double endBeat, double gain, const song::TempoMap* tempo, const song::SigMap* sigs, const Metro* mp) {
   static const Metro usualOne;
   static const song::SigMap flat;
   static const song::TempoMap even;
   const Metro& M = mp ? *mp : usualOne;
   const song::SigMap& G = sigs ? *sigs : flat;
   const int n = std::max(4, (int)std::ceil(std::max(0.0, endBeat)));
-  const bool plain = !((tempo && tempo->on()) || (sigs && !sigs->flat()));  // 4/4 at one tempo: whole beats are written short
   const double per = M.perQuarter();
-  std::string at;
-  at.reserve((size_t)n * (per > 0 ? 24 : 8));
-  char b[40];
-  int k = 0;
+  song::Engine::Clicks r;
+  size_t k = 0;
   bool soft = false, mid = false;
   std::vector<std::pair<double, int>> c;
   for (int bar = 0; k < 200000 && G.barStart(bar) < n; ++bar) {
@@ -206,24 +187,23 @@ std::string clickLine(double endBeat, double gain, const song::TempoMap* tempo, 
     std::sort(c.begin(), c.end());
     for (const auto& q : c) {
       const double x = p.start + q.first, w = (tempo ? *tempo : even).line(x);
-      if (plain && std::fabs(w - std::round(w)) < 1e-9) std::snprintf(b, sizeof b, "%s%d:%d", k ? "," : "", (int)std::lround(w), q.second);
-      else std::snprintf(b, sizeof b, "%s%.6f:%d", k ? "," : "", w, q.second);
-      at += b;
+      r.at.push_back(w);
+      r.level.push_back((uint8_t)q.second);
       soft = soft || q.second == 3;
       mid = mid || q.second == 4;
       if (++k >= 200000) break;
     }
   }
-  char g[32];
-  std::snprintf(g, sizeof g, "%.3f", gain);
-  std::string line = std::string("{\"cmd\":\"click\",\"on\":true,\"hi\":\"") + b64(M.click(2)) + "\",\"lo\":\"" + b64(M.click(1)) + "\"";
-  if (soft) line += ",\"s3\":\"" + b64(M.click(3)) + "\"";
-  if (mid) line += ",\"s4\":\"" + b64(M.click(4)) + "\"";
-  return line + ",\"at\":\"" + at + "\",\"gain\":" + g + "}";
+  r.sound[0] = M.click(2);
+  r.sound[1] = M.click(1);
+  if (soft) r.sound[2] = M.click(3);
+  if (mid) r.sound[3] = M.click(4);
+  r.gain = gain;
+  return r;
 }
 
 // ---- the count-in
-CountIn countInLine(const Metro& M, int bars, int n, int d, double bpm, bool clicks) {
+CountIn countInOf(const Metro& M, int bars, int n, int d, double bpm, bool clicks) {
   CountIn r;
   bars = std::clamp(bars, 1, 8);
   n = std::clamp(n, 1, 64);
@@ -231,22 +211,20 @@ CountIn countInLine(const Metro& M, int bars, int n, int d, double bpm, bool cli
   r.ms = total * 1000;
   if (!clicks) return r;
   const std::string lv = M.levels(n, d);
-  std::string before;
-  char b[40];
   bool soft = false;
   for (int i = 0; i < bars * n; ++i) {
     const char l = lv[(size_t)(i % n)];
     if (l == '0') continue;
-    std::snprintf(b, sizeof b, "%s%.6f:%d", before.empty() ? "" : ",", total - i * spb, l - '0');
-    before += b;
+    if (total - i * spb > 60) continue;  // the engine takes a minute
+    r.clicks.at.push_back(total - i * spb);
+    r.clicks.level.push_back((uint8_t)(l - '0'));
     soft = soft || l == '3';
   }
-  if (before.empty()) return r;
-  char g[32];
-  std::snprintf(g, sizeof g, "%.3f", M.gain());
-  r.line = std::string("{\"cmd\":\"cin\",\"hi\":\"") + b64(M.click(2)) + "\",\"lo\":\"" + b64(M.click(1)) + "\"";
-  if (soft) r.line += ",\"s3\":\"" + b64(M.click(3)) + "\"";
-  r.line += ",\"before\":\"" + before + "\",\"gain\":" + g + "}";
+  if (r.clicks.at.empty()) return r;
+  r.clicks.sound[0] = M.click(2);
+  r.clicks.sound[1] = M.click(1);
+  if (soft) r.clicks.sound[2] = M.click(3);
+  r.clicks.gain = M.gain();
   return r;
 }
 

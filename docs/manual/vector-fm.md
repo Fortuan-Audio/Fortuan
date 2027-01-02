@@ -1,5 +1,7 @@
 # Vector FM: a plain-language guide
 
+![Vector FM in Fortuan](img/vector-fm.webp)
+
 Vector FM is Fortuan's **particle-field FM synthesizer**. Up to **16 glowing particles** move inside a physics box — attracting or repelling one another by gravity and magnetism, orbiting the centre, or drifting through a swirling **Flow** stream — and **every particle is an FM oscillator** (or a complete modulator + carrier pair). Five live properties of each particle (**`X`**, **`Y`**, **`Distance`**, **`Speed`**, and **`Mass`**) can modulate **`Ratio`**, **`Index`**, **`Pan`**, **`Gain`**, **`Detune`**, **`Cutoff`**, or **`Pitch`** (free, chromatic, or snapped to 11 scales). You can also **drag the X and Y range bars** right inside the live display to confine the particles to any part of the box, or **click the field** to audition a note. Vector FM runs with **zero latency** (up to **24 voices**, or **16** in **`One per key`** mode) in both **421Thalamus** and the **web engine**, ships with **27 built-in presets**, and lives under **Synths** in the **Instruments** browser.
 
 *(For an orbital gravity FM synth with crackle, transits, and interactive ball throwing, see [Orbit](orbit.md); for classic 6-operator FM with 8 fixed algorithms, see [FM6](fm6.md); for applying the same particle field to a granular looper or 16-tap delay, see [Vector Grain](vector-grain.md) and [Vector Delay](vector-delay.md); for adding hall space or tape echo after Vector FM, see [Hall](hall.md), [Space reverb](space-reverb.md), and [Timeless delay](timeless-delay.md).)*

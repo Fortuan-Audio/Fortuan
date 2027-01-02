@@ -13,7 +13,8 @@
 // A change dips the sound out and back in over 5 ms each way (no click; filters start fresh at the bottom of the dip).
 // Written fresh (streamline N5/N6): RBJ biquads in double, the web's corner frequencies.
 //
-// The safety limiter's ceiling (Settings > Audio: "ceil":dB in -24..0 with 'listen'; absent or null = off) runs first. What stays
+// The safety limiter's ceiling (Settings > Audio: "ceil":dB in -24..0 with 'listen'; absent or null = off) runs after the modes
+// and their filters, which can raise peaks (DC blocker +1.6 dB on a square wave, Small speaker +3.3 dB; 2 Jan 2027). What stays
 // under 95 % of the ceiling passes untouched (the very same floats). A louder peak turns both sides down together within 0.5 ms;
 // the level stays down for 15 ms (longer than half a wave of the deepest bass, so a held loud note is only quieter, not bent) and
 // comes back within about 0.2 s. What the first half millisecond lets through is bent between 95.5 % and the ceiling, so nothing
@@ -139,7 +140,6 @@ struct Listen {
             if (phase == 1) { env -= step; if (env <= 0) { env = 0; cur = next; resetAll(); phase = 2; } }
             else if (phase == 2) { if (next != cur) phase = 1; else { env += step; if (env >= 1) { env = 1; phase = 0; } } }
             double l = L[i], r = R[i];
-            if (lim) { glide(); limit(l, r); }   // the safety ceiling first
             const uint32_t c = cur; const int mode = (int)(c & 7);
             if (c & 64) { l = dcL.run(l); r = dcR.run(r); }
             const double bal = ((int)((c >> 8) & 255) - 100) / 100.0, gl = std::fmin(1.0, 1 - bal), gr = std::fmin(1.0, 1 + bal);
@@ -152,6 +152,7 @@ struct Listen {
             else if (mode == LM_SUB) { l = r = sub2.run(sub1.run(.5 * (l + r))); }
             else if (mode == LM_SMALL) { l = r = sm5.run(sm4.run(sm3.run(sm2.run(sm1.run(.5 * (l + r)))))); }
             if (phase) { l *= env; r *= env; }
+            if (lim) { glide(); limit(l, r); }   // the safety ceiling after every filter and mode: they can raise peaks
             if (trim) { trimGlide(); l *= tg; r *= tg; }
             L[i] = (float)(l > 1 ? 1 : l < -1 ? -1 : l); R[i] = (float)(r > 1 ? 1 : r < -1 ? -1 : r);   // the small speaker's +4 dB may pass full scale
         }

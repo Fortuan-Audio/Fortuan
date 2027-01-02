@@ -1,5 +1,7 @@
 # Grid: a plain-language guide
 
+![Grid in Fortuan](img/grid.webp)
+
 Grid is Fortuan's **modular cable synthesizer**: a virtual patchbay where you wire together any combination of **41 colour-coded modules** — oscillators, filters, wavefolders, ring modulators, envelopes, LFOs, math utilities, and stereo effects — to build custom leads, 303 acid lines, Karplus-Strong plucked strings, classic string machines, drum voices, and generative sci-fi FX from scratch. It includes **66 ready-to-play patches** across 8 categories, runs with **16-voice polyphony** in both **421Thalamus** and the **web engine**, and lives under **Modular** in the **Instruments** browser.
 
 *(For a fast fixed-layout synth, see [Plant](plant.md), [Wavetable](wavetable.md), [FM6](fm6.md), [Acid](acid.md), or [Sub](sub.md); for dedicated physical strings and bells, see [Filament](filament.md), [Resonant Matter](resonant-matter.md), and [Percussion](percussion.md).)*

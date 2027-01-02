@@ -1,5 +1,7 @@
 # Keystone: a plain-language guide
 
+![Keystone in Fortuan](img/keystone.webp)
+
 Keystone is a **key-aware spectral reverb** designed so huge, lush reverb tails never clash with the rest of your song. It builds a smooth stereo hall and runs the late tail through a musical frequency mask that keeps only the notes of your **song key**, an **own scale**, the **chord lane**, another **MIDI track**, or **what it hears** (`Listen`), gently turning out-of-key resonances down. It also includes **Freeze** (locks the ringing tail into an endless pad that each new chord recolours), **Shimmer** (feeds the kept notes an octave up back into the tail), and **Duck** (pulls the reverb out of the way while the dry sound plays).
 
 Keystone runs identically in both **421Thalamus** and the **web engine**, adds **zero latency** to your dry sound and early reflections, and sits under **Space & time** in the track **＋ Add effect** menu (right after Space reverb) and **Delay & space** in the **Effects browser** (short mixer name: **`Keystn`**).

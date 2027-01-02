@@ -1,5 +1,7 @@
 # Multi Shaper: a plain-language guide
 
+![Multi Shaper in Fortuan](img/multi-shaper.webp)
+
 Multi Shaper lets you draw up to **four song-locked curves inside one device** — **Filter**, **Pan**, **Width**, and **Crush** — so a pad, synth, bass, drum bus, or riser can sweep, pan, widen, and bitcrush in tight lockstep with the bar lines of your track. Every curve has its own on/off switch: any curve you leave unticked uses no extra processing and leaves that part of the sound completely untouched, and with all four switches off the audio passes **bit-for-bit unchanged**. It has **zero latency**, runs in both **421Thalamus** and the **web engine** (including across tempo maps and exports), and lives under **Modulation** in the **Effects browser** (and under **More** in the Mixer's **＋ Add effect** grid).
 
 *(Want to draw a song-locked volume / sidechain curve, with MIDI-note or audio-hit triggering and multiband splitting? Use [Volume Shaper](volume-shaper.md). Want a single drawn curve that can also run freely in Hz? Use [LFO Shaper](lfo-shaper.md). Want per-step Stutter, Reverse, Gate, and Crush chops on a 16-step grid? Use [Step FX](step-fx.md). Want a standalone filter or dedicated bitcrusher? Use [Filter](filter.md), [Auto Filter](auto-filter.md), or [Bitcrusher](bitcrusher.md).)*

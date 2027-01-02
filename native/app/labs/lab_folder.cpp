@@ -66,6 +66,7 @@ bool LabFolder::put(const std::string& text) {
     if (!f.flush()) return false;
   }
   fs::rename(at(to + ".part"), at(to + ".json"), e);
+  if (!e && onPut) onPut(text);
   return !e;
 }
 
@@ -79,6 +80,8 @@ bool LabFolder::changed() {
   fStamp = s;
   return true;
 }
+
+std::function<void(const std::string&)> LabFolder::onPut;
 
 double LabFolder::linkAge() const {
   std::error_code e;

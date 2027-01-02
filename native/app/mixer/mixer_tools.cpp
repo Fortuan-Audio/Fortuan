@@ -4,16 +4,19 @@
 // Fortuan Native (task NUI stage 8, part 2): the Mixer's tools. Cables dragged between strips, VCA faders, mix
 // snapshots, the routing map and the headroom guard. Same song data as the page: S.vca [{id,n,db,mute}] + t.vca,
 // S.snaps [{id,name,at,d:{tracks:{id:{vol,pan,mute,solo,sends,pre,fx:{fxid:{on,p}}}},master}}], S.hg {on,thr,tau,g}.
-// The windows are modal panels (menus opened from them stay on top); nothing here owns a timer or loop.
+// The windows stand beside the Mixer, which goes on working under them; nothing here owns a timer or loop.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <set>
 
 #include "arrange/arrange.h"
 #include "devices/track_pick.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkFont.h"
+#include "include/core/SkPathBuilder.h"
 #include "include/core/SkPathEffect.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/core/SkRRect.h"
@@ -51,26 +54,65 @@ std::string rid() {
 }
 double nowSec() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
-// a modal tool window: title row with a close button, then the content (refilled after each change)
+// What a tool window holds. The Mixer under it lives on, so it looks at the song again after every move there: `sync` takes
+// the values over, and where the list itself changed (sig) it is made anew. Always from a wake, never inside a click.
+class ToolBody : public View {
+ public:
+  ToolBody() { gap(5); }
+  std::function<std::string()> sig;
+  std::function<void()> refill, sync;
+  void filled() { if (sig) fSeen = sig(); }
+  void wake(double) override {
+    if (sig && refill && sig() != fSeen) refill();
+    else if (sync) sync();
+  }
+
+ private:
+  std::string fSeen;
+};
 struct ToolWin {
   View* root = nullptr;
-  View* body = nullptr;
+  ToolBody* body = nullptr;
 };
-ToolWin makeWin(Window& w, const std::string& title, float width, std::function<void(View*)>* refill) {
+}  // namespace
+
+// A tool of the Mixer: title row with a close button, then the content. It stands beside the Mixer where there is room
+// (right, left, under, over it), and the Mixer stays bright and works meanwhile (roast r14-dark).
+View* MixerPanel::toolWin(const std::string& title, float width, View** body) {
+  Window& w = *window();
+  for (View* t : std::exchange(fTools, {})) {  // one of a kind
+    if (!View::alive(t) || !w.hasLayer(t)) continue;
+    if (Window::layerName(t) == title) w.closeLayer(t);
+    else fTools.push_back(t);
+  }
   auto panel = std::make_unique<Box>(Box::Panel, 8, true);
   View* P = panel.get();
+  P->winId = title;
   P->padding(10).gap(6).width(width);
   View* head = P->add<View>();
   head->row().alignItems(1).gap(6);
   addWinTab(P, head, title);
-  ToolWin t;
-  t.body = P->add<View>();
-  t.body->gap(5);
-  t.root = w.openLayer(std::move(panel), {w.size().width() / 2 - width / 2, 80}, true, false);
-  (void)refill;
-  return t;
+  *body = P->add<ToolBody>();
+  const SkISize s{(int)w.size().width(), (int)w.size().height()};
+  const SkRect m = winRect();
+  SkPoint at{s.width() / 2 - width / 2, 80};
+  if (!hidden() && !m.isEmpty()) {
+    if (m.right() + 12 + width <= s.width() - 6) at = {m.right() + 12, std::max(40.f, m.top())};
+    else if (m.left() - 12 - width >= 6) at = {m.left() - 12 - width, std::max(40.f, m.top())};
+    else if (s.height() - m.bottom() >= 220) at = {std::max(8.f, m.right() - width), m.bottom() + 36};
+    else if (m.top() >= 260) at = {std::max(8.f, m.right() - width), 44};
+    else at = {s.width() - width - 12, 44};
+  }
+  View* root = w.openLayer(std::move(panel), at, false, false);
+  fTools.push_back(root);
+  return root;
 }
-}  // namespace
+
+void MixerPanel::toolsLook() {
+  if (!window()) return;
+  for (View* t : fTools)
+    if (View::alive(t) && window()->hasLayer(t) && t->children().size() > 1) t->children().back()->wakeAt(0);
+}
 
 // ============================================================================================ cables
 
@@ -304,7 +346,7 @@ class VcaRow : public View {
     fDb = h->add<Label>(dbStr(v->db), 1, Label::Lab);
     fDb->width(64);
     h->add<View>()->grow();
-    Button* mu = h->add<Button>("Mute", [this] { toggleMute(); });
+    Button* mu = fMu = h->add<Button>("Mute", [this] { toggleMute(); });
     mu->setOn(v->mute);
     mu->tip = "Mute everything on this VCA";
     h->add<Button>("Delete", [this] { del(); })->tip = "Delete this VCA; the tracks keep their own faders";
@@ -344,34 +386,19 @@ class VcaRow : public View {
   }
   static std::string dbStr(double db) { char b[24]; if (db <= -60) return "-inf dB"; std::snprintf(b, sizeof b, "%+.1f dB", db); return b; }
 
+  void sync() {
+    for (auto& v : fP->song()->vcas)
+      if (v.id == fId && fDb) {
+        fDb->setText(dbStr(v.db));
+        fSl->setValue((float)((v.db + 60) / 66));
+        fMu->setOn(v.mute);
+      }
+  }
+
  private:
   Value list() const { return fP->song()->value().get("vca"); }
-  Value with(const std::function<Value(Value)>& f) const {
-    Value L = list();
-    std::vector<Value> xs;
-    for (size_t i = 0; i < L.size(); ++i) xs.push_back(idText(L.at(i).get("id")) == fId ? f(L.at(i)) : L.at(i));
-    return fm::makeArr(std::move(xs));
-  }
-  void setDb(double db) {
-    song::Song* S = fP->song();
-    double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    if (t - fLast < 0.8) S->amendNext();  // one drag = one undo step
-    fLast = t;
-    S->label("VCA level");
-    S->setVcas(with([&](Value v) { return fm::objWith(v, fm::key("db"), Value::num(db)); }));
-    fDb->setText(dbStr(db));
-    // live: every member's fader times the new VCA level, no new scene
-    for (const song::Track& tr : S->tracks)
-      if (tr.vca == fId && fP->audible(S->trackIndex(tr.id))) fP->live(tr.id, "vol", tr.vol * S->vcaGain(tr));
-    fP->commit(false);
-  }
-  void toggleMute() {
-    song::Song* S = fP->song();
-    S->label("VCA mute");
-    S->setVcas(with([&](Value v) { return fm::objWith(v, fm::key("mute"), Value::boolean(!fm::scene::truthy(v.get("mute")))); }));
-    fP->commit(true);
-    fRefill();
-  }
+  void setDb(double db) { fP->vcaDb(fId, db); }
+  void toggleMute() { fP->vcaMute(fId); }
   void del() {
     song::Song* S = fP->song();
     Value L = list();
@@ -387,16 +414,53 @@ class VcaRow : public View {
   std::function<void()> fRefill;
   Label* fDb = nullptr;
   Slider* fSl = nullptr;
-  double fLast = -9;
+  Button* fMu = nullptr;
 };
+
+Value vcaWith(song::Song* S, const std::string& id, const std::function<Value(Value)>& f) {
+  Value L = S->value().get("vca");
+  std::vector<Value> xs;
+  for (size_t i = 0; i < L.size(); ++i) xs.push_back(idText(L.at(i).get("id")) == id ? f(L.at(i)) : L.at(i));
+  return fm::makeArr(std::move(xs));
+}
 }  // namespace
+
+void MixerPanel::vcaDb(const std::string& id, double db) {
+  song::Song* S = song();
+  if (!S) return;
+  const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  if (t - fVcaT < 0.8) S->amendNext();  // one drag = one undo step
+  fVcaT = t;
+  S->label("VCA level");
+  S->setVcas(vcaWith(S, id, [&](Value v) { return fm::objWith(v, fm::key("db"), Value::num(db)); }));
+  // live: every member's fader times the new VCA level, no new scene
+  for (const song::Track& tr : S->tracks)
+    if (tr.vca == id && audible(S->trackIndex(tr.id))) live(tr.id, "vol", tr.vol * S->vcaGain(tr));
+  const bool was = std::exchange(holdStrips, true);  // the strip in the hand stays
+  commit(false);
+  holdStrips = was;
+}
+
+void MixerPanel::vcaMute(const std::string& id) {
+  song::Song* S = song();
+  if (!S) return;
+  fVcaT = -9;
+  S->label("VCA mute");
+  S->setVcas(vcaWith(S, id, [&](Value v) { return fm::objWith(v, fm::key("mute"), Value::boolean(!fm::scene::truthy(v.get("mute")))); }));
+  const bool was = std::exchange(holdStrips, true);
+  commit(true);
+  holdStrips = was;
+}
 
 View* MixerPanel::openVca() {
   if (!window() || !song()) return nullptr;
-  ToolWin w = makeWin(*window(), "VCA faders", 440, nullptr);
-  View* body = w.body;
+  ToolWin w;
+  { View* b = nullptr; w.root = toolWin("VCA faders", 440, &b); w.body = static_cast<ToolBody*>(b); }
+  ToolBody* body = w.body;
   auto refill = std::make_shared<std::function<void()>>();
-  *refill = [this, body, refill] {
+  auto rows = std::make_shared<std::vector<VcaRow*>>();
+  *refill = [this, body, refill, rows] {
+    rows->clear();
     body->clearChildren();
     View* r = body->add<View>();
     r->row().gap(6).alignItems(1);
@@ -419,9 +483,19 @@ View* MixerPanel::openVca() {
     });
     if (song()->vcas.empty())
       body->add<Label>("No VCAs yet. A VCA moves several tracks together without moving their own faders.", 1, Label::Lab)->width(400);
-    for (auto& v : song()->vcas) body->add<VcaRow>(this, v.id, [refill] { (*refill)(); });
+    for (auto& v : song()->vcas) rows->push_back(body->add<VcaRow>(this, v.id, [refill] { (*refill)(); }));
     body->relayout();
+    body->filled();
   };
+  body->sig = [this] {
+    std::string o;
+    if (!song()) return o;
+    for (auto& v : song()->vcas) o += v.id + "=" + v.name + "\n";
+    for (auto& t : song()->tracks) if (!t.vca.empty()) o += t.id + ":" + t.vca + ":" + t.name + "\n";
+    return o;
+  };
+  body->refill = [refill] { (*refill)(); };
+  body->sync = [rows] { for (VcaRow* r : *rows) r->sync(); };
   (*refill)();
   lastLayer = w.root;
   return w.root;
@@ -453,8 +527,9 @@ std::string ago(double at) {
 
 View* MixerPanel::openSnapshots() {
   if (!window() || !song()) return nullptr;
-  ToolWin w = makeWin(*window(), "Mix snapshots", 540, nullptr);
-  View* body = w.body;
+  ToolWin w;
+  { View* b = nullptr; w.root = toolWin("Mix snapshots", 540, &b); w.body = static_cast<ToolBody*>(b); }
+  ToolBody* body = w.body;
   auto refill = std::make_shared<std::function<void()>>();
   auto snaps = [this] { return song()->value().get("snaps"); };
   auto setSnaps = [this](std::vector<Value> xs, const std::string& label) {
@@ -550,7 +625,17 @@ View* MixerPanel::openSnapshots() {
       });
     }
     body->relayout();
+    body->filled();
   };
+  body->sig = [this, snaps] {
+    std::string o;
+    if (!song()) return o;
+    const Value L = snaps();
+    for (size_t i = 0; i < L.size(); ++i) o += idText(L.at(i).get("id")) + idText(L.at(i).get("name")) + idText(L.at(i).get("at")) + "\n";
+    for (int k = 0; k < (int)song()->sections.size(); ++k) o += song()->sections[(size_t)k].name + ":" + song()->sectionMix(k) + "\n";
+    return o;
+  };
+  body->refill = [refill] { (*refill)(); };
   (*refill)();
   lastLayer = w.root;
   return w.root;
@@ -566,6 +651,7 @@ class RoutingMap : public View {
   explicit RoutingMap(MixerPanel* P) : fP(P) { width(720).height(470); }
   std::string describe() const override { return "Routing map, " + std::to_string(links) + (links == 1 ? " sidechain" : " sidechains"); }
   struct Box { int track; SkRect r; };
+  void again() { if (fP->song() && fHover >= (int)fP->song()->tracks.size()) fHover = kNone; fBoxes.clear(); invalidate(); }  // the song changed under it
   void place() {
     fBoxes.clear();
     song::Song* S = fP->song();
@@ -593,28 +679,39 @@ class RoutingMap : public View {
     if (fBoxes.empty() || fW != bounds().width()) { fW = bounds().width(); place(); }
     song::Song* S = fP->song();
     c->drawRRect(SkRRect::MakeRectXY(bounds(), strip::corner(6, strip::kBoxR), strip::corner(6, strip::kBoxR)), fillP(mix(th.display, deep(th), 0.5f)));
-    // lines first
+    const std::set<int> on = route(fHover);  // pointed at: only its route stays bright (roast r11-cables)
+    auto see = [&](int from, int to, float a) { return fHover == kNone || (on.count(from) && on.count(to) && (fHover < 0 || from == fHover || to == fHover || S->tracks[(size_t)from].bus)) ? a : a * 0.12f; };
+    auto curve = [](SkPoint a, SkPoint z, float bend) { SkPathBuilder p; p.moveTo(a); p.cubicTo(a.x() + bend, a.y(), z.x() - bend, z.y(), z.x(), z.y()); return p.detach(); };
+    // lines first. Two or more tracks of one group meet before it and share one band
+    std::map<int, std::vector<const Box*>> into;
+    for (auto& b : fBoxes) if (b.track >= 0 && !S->tracks[b.track].bus) if (const int d = destOf(b.track); d >= 0) into[d].push_back(&b);
+    bands = 0;
+    for (auto& [d, from] : into) {
+      const Box* to = boxOf(d);
+      if (!to || from.size() < 2) continue;
+      bool lit = fHover == kNone || fHover == d;
+      for (const Box* b : from) lit |= fHover == b->track;
+      c->drawLine(kMeet, to->r.centerY(), to->r.left(), to->r.centerY(), strokeP(withAlpha(strip::shownCol(S->tracks[d].color), lit ? 0.8f : 0.1f), std::min(8.f, 2.f + 0.6f * (float)from.size())));
+      ++bands;
+    }
     for (auto& b : fBoxes) {
       if (b.track < 0) continue;
-      const Box* d = boxOf(destOf(b.track));
+      const int to = destOf(b.track);
+      const Box* d = boxOf(to);
       if (!d) continue;
-      SkPath p;
-      SkPoint a{b.r.right(), b.r.centerY()}, z{d->r.left(), d->r.centerY()};
-      p.moveTo(a);
-      p.cubicTo(a.x() + 50, a.y(), z.x() - 50, z.y(), z.x(), z.y());
-      c->drawPath(p, strokeP(withAlpha(strip::shownCol(S->tracks[b.track].color), 0.75f), 1.4f));
+      const SkPoint a{b.r.right(), b.r.centerY()};
+      const auto it = into.find(to);
+      const bool shared = !S->tracks[b.track].bus && it != into.end() && it->second.size() > 1;
+      c->drawPath(curve(a, {shared ? kMeet : d->r.left(), d->r.centerY()}, shared ? 34 : 50), strokeP(withAlpha(strip::shownCol(S->tracks[b.track].color), see(b.track, to, 0.75f)), 1.4f));
       for (auto& [rid, lv] : S->tracks[b.track].sends) {
         if (!(lv > 0)) continue;
-        const Box* r = boxOf(S->trackIndex(rid));
+        const int ri = S->trackIndex(rid);
+        const Box* r = ri < 0 ? nullptr : boxOf(ri);
         if (!r) continue;
-        SkPath q;
-        SkPoint z2{r->r.left(), r->r.centerY()};
-        q.moveTo(a);
-        q.cubicTo(a.x() + 50, a.y(), z2.x() - 50, z2.y(), z2.x(), z2.y());
-        SkPaint dp = strokeP(withAlpha(th.accent, 0.35f + 0.5f * (float)lv), 1.2f);
+        SkPaint dp = strokeP(withAlpha(th.accent, see(b.track, ri, 0.35f + 0.5f * (float)lv)), 1.2f);
         const SkScalar iv[] = {4, 3};
         dp.setPathEffect(SkDashPathEffect::Make(SkSpan<const SkScalar>(iv, 2), 0));
-        c->drawPath(q, dp);
+        c->drawPath(curve(a, {r->r.left(), r->r.centerY()}, 50), dp);
       }
     }
     // sidechains: a dotted amber line from the track a device listens to, its dot at the listening track
@@ -633,12 +730,13 @@ class RoutingMap : public View {
         SkPath q;
         q.moveTo(a);
         q.cubicTo(a.x() + (back ? -bend : bend), a.y(), z.x() + (z.x() == b.r.left() ? -bend : bend), z.y(), z.x(), z.y());
-        SkPaint dp = strokeP(kKeyCol, 1.4f);
+        const float al = fHover == kNone || fHover == from || fHover == b.track ? 1.f : 0.12f;
+        SkPaint dp = strokeP(withAlpha(kKeyCol, al), 1.4f);
         const SkScalar iv[] = {1.5f, 3.5f};
         dp.setStrokeCap(SkPaint::kRound_Cap);
         dp.setPathEffect(SkDashPathEffect::Make(SkSpan<const SkScalar>(iv, 2), 0));
         c->drawPath(q, dp);
-        c->drawCircle(z.x(), z.y(), 3, fillP(kKeyCol));
+        c->drawCircle(z.x(), z.y(), 3, fillP(withAlpha(kKeyCol, al)));
         ++links;
       }
     }
@@ -649,7 +747,7 @@ class RoutingMap : public View {
       c->drawRect(SkRect::MakeLTRB(b.r.left(), b.r.top(), b.r.left() + 3, b.r.bottom()), fillP(col));
       std::string n = b.track < 0 ? "Master" : S->tracks[b.track].name;
       if (b.track >= 0 && S->tracks[b.track].kind == "return") n += "  (return)";
-      txt(c, x, n, b.r.left() + 8, b.r.centerY() + 4, std::min(11.f, b.r.height() * 0.6f), th.ink);
+      txt(c, x, n, b.r.left() + 8, b.r.centerY() + 4, std::min(11.f, b.r.height() * 0.6f), fHover == kNone || on.count(b.track) ? th.ink : th.mut);
     }
     if (fDragFrom >= 0) {
       const Box* f = boxOf(fDragFrom);
@@ -667,6 +765,12 @@ class RoutingMap : public View {
       return true;
     }
     if (e.kind == PointerEvent::Move && fDragFrom >= 0) { fAt = p; invalidate(); return true; }
+    if (e.kind == PointerEvent::Move) {
+      int at = kNone;
+      for (auto& b : fBoxes) if (b.r.contains(p.x(), p.y())) at = b.track;
+      point(at);
+      return true;
+    }
     if (e.kind == PointerEvent::Up && fDragFrom >= 0) {
       int from = fDragFrom;
       fDragFrom = -1;
@@ -685,13 +789,37 @@ class RoutingMap : public View {
     }
     return true;
   }
-  int moves = 0, links = 0;
+  void hoverChanged() override { if (!hovered()) point(kNone); }
+  void point(int track) { if (track != fHover) { fHover = track; invalidate(); } }
+  // everything a sound passes on its way, and for a group or a return also what comes in. The Master: all of it
+  std::set<int> route(int t) const {
+    std::set<int> s;
+    song::Song* S = fP->song();
+    const int n = (int)S->tracks.size();
+    if (t == kNone || t >= n) return s;
+    if (t < 0) { s.insert(-1); for (int i = 0; i < n; ++i) s.insert(i); return s; }
+    auto down = [&](int i) { for (int k = 0; i >= 0 && k <= n; ++k) { s.insert(i); i = destOf(i); } s.insert(-1); };
+    down(t);
+    for (auto& [rid, lv] : S->tracks[t].sends) if (const int r = S->trackIndex(rid); lv > 0 && r >= 0) down(r);
+    if (S->tracks[t].bus)
+      for (int i = 0; i < n; ++i) {
+        bool in = destOf(i) == t;
+        for (auto& [rid, lv] : S->tracks[i].sends) in |= lv > 0 && S->trackIndex(rid) == t;
+        if (in) s.insert(i);
+      }
+    const Value T = S->value().get("tracks");  // who listens to it, and whom it listens to
+    for (int i = 0; i < n; ++i) for (auto& src : dev::sidechainsOf(T.at((size_t)i))) if (const int f = S->trackIndex(src); f >= 0 && (f == t || i == t)) { s.insert(f); s.insert(i); }
+    return s;
+  }
+  int moves = 0, links = 0, bands = 0;
+  static constexpr int kNone = -2;
+  static constexpr float kMeet = 262;  // where the lines of a group come together
   static constexpr SkColor kKeyCol = 0xfff5b84c;
   std::vector<Box> fBoxes;
 
  private:
   MixerPanel* fP;
-  int fDragFrom = -1;
+  int fDragFrom = -1, fHover = kNone;
   SkPoint fAt{0, 0};
   float fW = 0;
 };
@@ -699,9 +827,11 @@ class RoutingMap : public View {
 
 View* MixerPanel::openRouting() {
   if (!window() || !song()) return nullptr;
-  ToolWin w = makeWin(*window(), "Routing map", 740, nullptr);
-  w.body->add<Label>("Lines: where each track goes. Dashed: sends. Dotted amber: sidechains, the dot is the track that listens. Drag a track onto a group, return or Master to re-route it.", 1, Label::Lab)->width(720);
-  w.body->add<RoutingMap>(this);
+  ToolWin w;
+  { View* b = nullptr; w.root = toolWin("Routing map", 740, &b); w.body = static_cast<ToolBody*>(b); }
+  w.body->add<Label>("Lines: where each track goes. Dashed: sends. Dotted amber: sidechains, the dot is the track that listens. Point at a track to see only its route. Drag a track onto a group, return or Master to re-route it.", 1, Label::Lab)->width(720);
+  RoutingMap* map = w.body->add<RoutingMap>(this);
+  w.body->sync = [map] { map->again(); };
   lastLayer = w.root;
   return w.root;
 }

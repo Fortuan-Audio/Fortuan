@@ -1,5 +1,7 @@
 # Distort: a plain-language guide
 
+![Distort in Fortuan](img/distort.webp)
+
 Distort squashes a sound, heats it, then shapes its tone, in that order. The loudness stays about where it was, so you hear what changes and not just "louder".
 
 You find it in the effects browser under **Colour & distortion**, and as **Insert > Distort**.

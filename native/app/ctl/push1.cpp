@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NUI stage 12): Ableton Push 1 (see push1.h).
 #include "ctl/push1.h"
+#include "ctl/grow_pads.h"
 #include "ctl/song_pads.h"
 #include "ctl/push_help.h"
 
@@ -652,6 +653,7 @@ void Push1::padMsg(int note, int vel, bool on) {
   if (onPad) onPad(i, on);
   if (!on) releasePad(note);  // what it plays ends with it, whatever the pads have become since
   if (songOn()) { songPad(i, on, vel); return; }
+  if (growOn()) { growPad(i, on); return; }
   if (on ? fView != View::None : fViewPads.count(i) > 0) {  // over what the pads play lies a view
     if (on) fViewPads.insert(i); else fViewPads.erase(i);
     viewPad(i, on, vel);
@@ -731,6 +733,7 @@ void Push1::touch(int note, bool on) {
     return;
   }
   if (songOn()) { if (note <= 7) songTouch(note, on); return; }
+  if (growOn()) return;
   if (fView == View::Help) {
     if (on) fHelpId = note < 8 ? "enc" + std::to_string(note) : note == 8 ? "encM" : note == 9 ? "encS" : "encT";
     return;
@@ -758,6 +761,7 @@ void Push1::encoder(int cc, int raw) {
   if (fView == View::Help) { fHelpId = cc == Tempo ? "encT" : cc == Swing ? "encS" : cc == MasterEnc ? "encM" : "enc" + std::to_string(cc - Enc0); return; }
   if (onTurn) onTurn(cc);
   if (songOn()) { if (cc >= Enc0 && cc < Enc0 + 8) songDial(cc - Enc0, dl); return; }
+  if (growOn()) { if (cc >= Enc0 && cc < Enc0 + 8) growDial(cc - Enc0, dl); return; }
   if (cc == Tempo && !setsOpen()) { leftDial(dl); return; }
   const Page pg = page();
   auto stepOf = [&](int k, int need) {  // menu knobs: a step per `need` clicks
@@ -1054,11 +1058,16 @@ void Push1::button(int cc, bool down) {
   }
   if (onButton) onButton(cc, down);
   if (down) fTurned.t = fDialT = -1;  // a dial's curve makes room for what the button shows
-  if (down && cc == User && fShift && !songOn()) { showSong(true); fHeldMod.clear(); return; }
+  if (down && cc == User && fShift && !songOn()) { showGrow(false); showSong(true); fHeldMod.clear(); return; }
+  if (down && cc == Double && fShift && !songOn()) { showGrow(!growOn()); fHeldMod.clear(); return; }
   if (cc == Shift || !c) { press(cc, down); return; }  // Shift always is Shift
   if (cc == Select || cc == Delete) fHeldMod = down ? c->id : fHeldMod == c->id ? "" : fHeldMod;
   if (fCheck.on()) { if (down) stopLightCheck(); return; }
   if (songOn()) { songButton(cc, down); return; }
+  if (growOn()) {
+    if (down && (cc == Note || cc == Session)) showGrow(false);  // and the button does what it always does
+    else { growButton(cc, down); return; }
+  }
   const Now was = now();
   if (!down) {
     auto it = fPressed.find(cc);
@@ -1562,6 +1571,7 @@ void Push1::stepChords(double now) {
 double Push1::period() const {
   double p = 0;
   auto take = [&](double v) { if (p == 0 || v < p) p = v; };
+  if (growOn()) { take(fM.playing() ? 0.05 : 0.2); return p; }
   if (songOn()) { take((fSongTouch >= 0 && fSongPick < 0) || (fHub.songPads().deck().playing() && fSongPick >= 0) || (fHub.songPads().deck().playing() && fSongMacro >= 0) ? 0.02 : fHub.songPads().deck().playing() || fHub.songPads().loading() ? 0.04 : 0.2); return p; }
   if (fMode == Mode::Mixer) take(0.04);
   if (fFlashT >= 0) take(0.05);
@@ -1769,6 +1779,7 @@ void Push1::want(Want& w) {
     return;
   }
   if (songOn()) { fHub.songPads().tick(); wantSongPads(w); return; }
+  if (growOn()) { fGrow->tick(); wantGrow(w); return; }
   wantPads(w);
   const bool lists = setsOpen() || (fBrKind >= 0 && fBrKind != 2);
   if (fView != View::None) {

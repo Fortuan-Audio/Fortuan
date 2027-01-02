@@ -102,7 +102,8 @@ Loopback::~Loopback() {
 #endif
 }
 
-std::string Loopback::wait(double seconds, const std::function<bool()>& stop) {
+std::string Loopback::wait(double seconds, const std::function<bool()>& stop, const std::string& path,
+                           const std::function<std::string(const std::string&)>& say) {
   if (!fPort) return "";
   const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds((long long)(seconds * 1000));
   while (std::chrono::steady_clock::now() < end && !stop()) {
@@ -126,12 +127,13 @@ std::string Loopback::wait(double seconds, const std::function<bool()>& stop) {
       req.append(b, (size_t)n);
     }
     std::string query;
-    const std::string want = "GET /callback?";
+    const std::string want = "GET " + path + "?";
     if (req.compare(0, want.size(), want) == 0) query = req.substr(want.size(), req.find_first_of(" \r", want.size()) - want.size());
-    const bool good = !queryValue(query, "code").empty();
+    const std::string said = query.empty() ? std::string() : say ? say(query)
+        : !queryValue(query, "code").empty() ? "You can close this page and go back to Fortuan." : "Splice did not sign you in. Go back to Fortuan and try again.";
     const std::string page = query.empty() ? "Nothing here."
         : "<!doctype html><meta charset=utf-8><title>Fortuan</title><body style=\"font:16px system-ui;background:#161618;color:#e4e4e6;display:grid;place-items:center;height:90vh\"><p>" +
-              std::string(good ? "You can close this page and go back to Fortuan." : "Splice did not sign you in. Go back to Fortuan and try again.") + "</p>";
+              said + "</p>";
     const std::string head = std::string("HTTP/1.1 ") + (query.empty() ? "404 Not Found" : "200 OK") + "\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " +
                              std::to_string(page.size()) + "\r\n\r\n" + page;
 #ifdef MSG_NOSIGNAL

@@ -1,5 +1,7 @@
 # Tuner: a plain-language guide
 
+![Tuner in Fortuan](img/tuner.webp)
+
 Tuner is a real-time chromatic and stringed-instrument pitch meter with a colour-coded cents gauge, scrolling pitch-history graph, adjustable concert reference (`400–480 Hz`), and eight built-in instrument string tunings. Use it to tune live guitars, basses, violins, or vocals before recording, check whether a synth patch or sample has drifted off pitch, or dial a tuned kick tail or 808 right into your song's key. Tuner is a pure analysis device: it has **zero latency**, passes your audio through **untouched bit-for-bit** in both **421Thalamus** and the **web engine**, and sits in **Pitch & voice** in the track **＋ Add effect** menu (and under **Analysis** in the Effects browser).
 
 *(Want to automatically pull a vocal or monophonic instrument onto a scale in real time? Use [Pitch Correction](pitch-correction.md). Want to shift pitch or formants creatively? Use [Pitch & Formant](pitch-and-formant.md).)*

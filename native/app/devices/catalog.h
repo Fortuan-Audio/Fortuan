@@ -56,7 +56,7 @@ struct ChoiceDef {
 struct Cell {
   std::string k;
   int job = 0;
-  bool choice = false;
+  bool choice = false;            // job 4: no control, `k` is a word of a table (a row's name or a column's head)
   int pair = 0;  // with the next dial of its row it is a pair, a small picture between: 1 = two times and their curve, 2 = two cuts and the band they leave
 };
 struct Section {                  // a named group of parameters (and choices) shown together
@@ -71,6 +71,8 @@ struct Section {                  // a named group of parameters (and choices) s
   // docs/native-ui/control-language.md
   int step = 0;                   // the place of this group in the order of work, shown as a number before its title; 0 = no step
   bool field = false;             // a lighter ground in place of the outline: for a group of black wells, one per device at most
+  std::string icon;               // a small picture before the title (glyphNamed), in the colour of what the group sets
+  bool table = false;             // a table of bars: every row a kind of setting, every column one head or one band
   bool foot = false;              // the listening buttons: they stand in one strip along the device's foot, on every tab
 };
 
@@ -78,6 +80,7 @@ struct Tab {
   std::string name, tip;
   std::vector<Section> sections;
   float width = 0;  // the page is this wide and its sections wrap (0: as wide as they are)
+  std::string when;  // the tab shows only while this setting is so (as Section::when); "" = always
 };
 
 // a Pro EQ band (the page's p.bands entries): type peaking/lowshelf/highshelf/highpass/lowpass/notch/bandpass/tilt
@@ -170,7 +173,11 @@ class Catalog {
   const std::vector<DeviceDef>& instruments() const { return fInst; }
   // the browser's groups in page order with their colours (offered devices only)
   struct Group { std::string name; SkColor color; std::vector<const DeviceDef*> items; };
-  std::vector<Group> groups(bool inst, bool all = false, bool soon = false) const;  // all: also what "Shared only" hides; soon: also those the engine cannot play yet, last in their group (offered = false)
+  std::vector<Group> groups(bool inst, bool all = false, bool soon = false, bool inside = false) const;  // all: also what "Shared only" hides; soon: also those the engine cannot play yet, last in their group (offered = false); inside: also those that stand inside another entry
+  static bool inner(const DeviceDef& d);  // reached by another device's mode switch, so the lists do not have it by itself (every mode of a joined effect but the first)
+  // whether a list that is narrowed by these lower-case words has the device: an inner one only when they name it and not
+  // the entry it stands inside ("ducker" shows the Ducker, "limiter" the one Limiter)
+  static bool listed(const DeviceDef& d, const std::string& words);
   // "Shared only" of a song several people work on (together/): groups() offers only these; null = all. UI thread
   static void setShared(std::function<bool(const DeviceDef&)> has);
   // the VST3 plug-ins found on this computer, after the app's own devices in groups() ("VST3 · EQ"), and by type through fx()
@@ -178,6 +185,7 @@ class Catalog {
   // others: not offered (the CLAP of a plug-in that is there as VST3), but found by type: a list by format can add them.
   static void setPlugins(std::vector<DeviceDef> list, std::vector<DeviceDef> others = {});
   static size_t plugins(bool inst);
+  int builtIn(bool inst) const;  // how many the Browser offers of our own: what About and the front page count
   static std::vector<const DeviceDef*> installed();  // every plug-in of this computer, the offered ones first
   static uint64_t pluginsVersion();  // grows with every setPlugins
   // the note names in its lists, after "Middle C is called" changed (core/note_name.h)

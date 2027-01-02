@@ -60,6 +60,7 @@ struct Entry {
     std::string path, uid, stateApplied, preset;   // preset: the one its device in the song came with ("prs", plugin_api.h presetRefs)
     double sr = 0;
     bool instrument = false, used = false;
+    bool there = false;   // asked to run on the helper computer
     bool ahead = false;   // made for the next song of a set, which is loaded beside the one that plays (vst3Ahead)
     // task NB, item 6 (the user's report: one 30 ms block, Phase Plant): the 5 s read-back asks the plug-in for its state
     // only when it changed (an edit, a gesture or a restart since the last read), its window is open, or a minute passed;
@@ -79,7 +80,7 @@ struct Entry {
     int vrcRestarts = -1;   // task VRC: restarts seen by the last plugvals (a restart = every value again)
 };
 int gSerial = 0;
-thread_local bool tAhead = false, tClash = false;
+thread_local bool tAhead = false, tClash = false, tOffline = false;
 long long steadyMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 const long long kSettleMs = 30000;   // a big sample library goes on loading that long
 std::mutex vrcOutM; std::function<void(const std::string&)> vrcOut;   // task VRC: where plug-in events go (the engine's writer)
@@ -153,10 +154,30 @@ std::shared_ptr<PluginInstance> obtain(const JValue& spec, double sr, bool instr
         bool was = false; plugUiSync([&] { was = winClose(key); old.reset(); });
         if (was) vpwSayClosed(key, true);
     }
-    if (it != gCache.end() && (it->second.path != path || it->second.uid != uid || it->second.sr != sr || it->second.araWanted != wantAra ||
+    PluginInfo where; where.path = path; where.uid = uid;
+    const bool there = !wantAra && apartHelped(where);   // it runs on the helper computer
+    // an export at another rate: a copy of its own with the settings as they are now; the song keeps its plug-in, window and edits
+    // (ARA plug-ins share one document with the song and are left as they were)
+    if (tOffline && !wantAra && it != gCache.end() && !it->second.araWanted && it->second.path == path && it->second.uid == uid && it->second.sr != sr) {
+        std::shared_ptr<PluginInstance> live = it->second.p, p;
+        PluginFormat* F = formatOf(path);
+        PluginInfo info; info.format = F->name(); info.path = path; info.uid = uid; info.name = spec["name"].str();
+        plugUiSync([&] {
+            if (!live->getState(carry)) carry.clear();
+            std::unique_ptr<PluginInstance> made;
+            if (there) { made = apartCreate(info, spec["maker"].str(), err); if (!made) err.clear(); }   // the helper is not there: it runs here
+            if (!made) made = apartOn() ? apartCreate(info, spec["maker"].str(), err) : F->create(info, err);
+            if (made) p = std::shared_ptr<PluginInstance>(made.release(), plugUiDelete<PluginInstance>);
+            if (p && !p->prepare(sr, kMaxBlockPlug, false, err)) p.reset();
+            if (p && !carry.empty()) p->setState(carry);
+        });
+        if (!p && err.empty()) err = "could not load " + plugLabel(spec);
+        return p;
+    }
+    if (it != gCache.end() && (it->second.path != path || it->second.uid != uid || it->second.sr != sr || it->second.araWanted != wantAra || it->second.there != there ||
                               (open > 0 && it->second.open > 0 && it->second.open != open && st.empty()))) {   // (another song, where it was never touched)
         std::shared_ptr<PluginInstance> old = it->second.p; std::shared_ptr<AraLink> oldL = it->second.link;
-        const bool same = open > 0 && it->second.open == open && it->second.path == path && it->second.uid == uid;
+        const bool same = (open > 0 && it->second.open == open && it->second.path == path && it->second.uid == uid) || (it->second.there != there && it->second.path == path && it->second.uid == uid);
         gCache.erase(it); it = gCache.end();
         bool was = false;
         if (same) { BusyMark bm; plugUiSync([&] { if (!old->getState(carry)) carry.clear(); }); }
@@ -173,7 +194,16 @@ std::shared_ptr<PluginInstance> obtain(const JValue& spec, double sr, bool instr
             // whoever lets go of it last (a track of the graph before, on the engine's own thread), the plug-in itself always
             // ends on the main thread: Melodyne crashed when it was ended elsewhere while it still analysed
             // in a process of its own, where that is switched on (apart.h)
-            if (auto made = apartOn() ? apartCreate(info, spec["maker"].str(), err, wantAra) : F->create(info, err)) p = std::shared_ptr<PluginInstance>(made.release(), plugUiDelete<PluginInstance>);
+            std::unique_ptr<PluginInstance> made; std::string fellBack;
+            if (there) {
+                made = apartCreate(info, spec["maker"].str(), err);
+                if (!made) {   // the helper is not there: it runs here
+                    fellBack = err; err.clear(); gLog.push_back(plugLabel(spec) + ": runs here, " + fellBack);
+                    sayOut("{\"ev\":\"plug\",\"key\":" + jstr(key) + ",\"k\":\"here\",\"why\":" + jstr(fellBack) + ",\"path\":" + jstr(path) + ",\"uid\":" + jstr(uid) + "}");
+                }
+            }
+            if (!made) made = apartOn() ? apartCreate(info, spec["maker"].str(), err, wantAra) : F->create(info, err);
+            if (made) p = std::shared_ptr<PluginInstance>(made.release(), plugUiDelete<PluginInstance>);
             // task ARA stage 2: bound to its ARA document before it is switched on (ARA's rule); refused: a plain VST3 effect
             if (p && wantAra) { link = AraLink::make(p, plugLabel(spec), araWhy); }
             if (p) started = p->prepare(sr, kMaxBlockPlug, false, err);
@@ -191,7 +221,7 @@ std::shared_ptr<PluginInstance> obtain(const JValue& spec, double sr, bool instr
             }
         }
         Entry e; e.p = p; e.path = path; e.uid = uid; e.sr = sr; e.instrument = instrument; e.serial = ++gSerial;
-        e.araWanted = wantAra; e.link = link; e.araWhy = link ? std::string() : araWhy;
+        e.araWanted = wantAra; e.there = there; e.link = link; e.araWhy = link ? std::string() : araWhy;
         if (wantAra) gLog.push_back(plugLabel(spec) + (link ? ": ARA on (" + link->factoryName + ")" : ": ARA not used: " + araWhy));
         it = gCache.emplace(key, e).first;
         {   // task VRC (alengine 1.55): gestures, restarts and preset loads from the plug-in tell the page to read its values again
@@ -267,11 +297,21 @@ struct Seam {
     }
 };
 
+// what a plug-in can play an amount beside (PluginInstance::modulatable), asked once when its node is made: the audio thread only looks
+struct CanMod {
+    std::vector<std::pair<uint32_t, int>> ids; bool notes = false;
+    explicit CanMod(const PluginInstance& p) : ids(p.modulatable()) { std::sort(ids.begin(), ids.end()); for (auto& x : ids) notes |= x.second == 2; }
+    int kind(const std::string& key) const {
+        const long long id = ids.empty() ? -1 : plugParamId(key); if (id < 0) return 0;
+        const auto i = std::lower_bound(ids.begin(), ids.end(), std::make_pair((uint32_t)id, 0)); return i != ids.end() && i->first == (uint32_t)id ? i->second : 0;
+    }
+};
+
 class VstInstrument : public inst::Instrument {
 public:
     bool restsExact() const override { return false; }   // a plug-in may play by itself
     // mpe: what the user chose for this plug-in ("on", "off"); anything else: on when the plug-in can do it
-    VstInstrument(std::shared_ptr<PluginInstance> p, const std::string& mpe) : p_(std::move(p)) {
+    VstInstrument(std::shared_ptr<PluginInstance> p, const std::string& mpe) : p_(std::move(p)), can_(*p_) {
         notes_.reserve(kMaxEvents);
         const int can = p_->perNote(); const bool on = mpe == "on" || (mpe != "off" && (can || mpeByName(p_->info().name)));
         fingers_.mpe(on); zone_ = can == 2 ? -1 : on ? 15 : mpe == "off" && can == 1 ? 0 : -1;
@@ -293,11 +333,29 @@ public:
     }
 protected:
     void setExtra(const std::string& k, double v) override { if (const long long id = plugParamId(k); id >= 0) p_->automate((uint32_t)id, v); }   // a lane or a modulator (audio thread)
+    int modKind(const std::string& k) const override { return can_.kind(k); }
+    int noteAges(NoteAge* o) const override {
+        int n = 0;
+        for (const Voice& v : voices_) if (v.id >= 0) o[n++] = {(double)(pos_ - v.on) / sr_, v.off < 0 ? -1 : (double)(pos_ - v.off) / sr_};
+        return n;
+    }
+    void modulate(const std::string& k, double all, const double* each, double first) override {
+        const long long id = plugParamId(k); if (id < 0) return;
+        ModVal m; m.id = (uint32_t)id; m.amount = all; p_->modulate(m);
+        First* f = nullptr; for (int i = 0; i < nFirst_ && !f; i++) if (first_[i].id == m.id) f = &first_[i];
+        if (!f) {   // a note that once had an amount of its own hears no other: from then on every note is told
+            if (!each || nFirst_ >= kFirsts) return;
+            f = &first_[nFirst_++]; f->id = m.id;
+        }
+        f->amount = each ? first : all; f->at = pos_; int n = 0;
+        for (const Voice& v : voices_) if (v.id >= 0) { m.note = v.id; m.channel = v.ch; m.key = v.key; m.amount = each ? each[n] : all; n++; p_->modulate(m); }
+    }
     void onNoteOn(int pitch, double vel) override { if (pitch < 0 || pitch > 127) return; if (tuning().on) fingers_.lend(pitch); if (!fingers_.noteOn(pitch, vel, tuned(pitch) - pitch)) note(true, pitch, vel); }
     void onNoteOff(int pitch) override { if (pitch >= 0 && pitch < 128 && !fingers_.noteOff(pitch, held_[pitch])) note(false, pitch, 0); }
     void heldFrom(Instrument& was) override {
         auto& o = static_cast<VstInstrument&>(was); if (o.p_ != p_) return;
         std::copy(o.held_, o.held_ + 128, held_); fingers_.takeFrom(o.fingers_); notes_.insert(notes_.begin(), o.notes_.begin(), o.notes_.end()); o.notes_.clear();
+        seen_ = o.seen_; pos_ = o.pos_; std::copy(o.voices_, o.voices_ + kNoteAges, voices_); std::copy(o.first_, o.first_ + kFirsts, first_); nFirst_ = o.nFirst_;
     }
     void onAllOff() override {
         fingers_.allOff();
@@ -309,6 +367,7 @@ protected:
             for (int i = 0; i < 3; i++) { NoteEvent e; e.offset = i; e.kind = 1; e.pitch = m[i][0]; e.velocity = (float)m[i][1] / 127; notes_.push_back(e); }
             zone_ = -1;
         }
+        if (can_.notes) follow();
         float* out[2] = {L, R};
         ProcessContext c; c.sampleRate = sr_; c.tempo = bpm_; c.offline = npsg::quiet();
         c.playing = RenderContext::rolling() && song_;   // where the song is: a plug-in's own arpeggiator or synced LFO sits on its bars
@@ -319,14 +378,32 @@ protected:
         const bool heard = p_->process(nullptr, 0, out, 2, n, notes_.data(), (int)notes_.size(), c), ok = heard && plugSane(out, 2, n);
         if (!ok) { std::memset(L, 0, sizeof(float) * n); std::memset(R, 0, sizeof(float) * n); }
         seam_.run(L, R, n, ok);
-        if (heard || p_->tookNotes()) { notes_.clear(); missed_ = 0; } else {
+        if (heard || p_->tookNotes()) { notes_.clear(); seen_ = 0; missed_ = 0; } else {
             // it is being set up at this moment (or has stopped): what it did not hear comes with the next block; after a few, only the releases
             if (++missed_ > 8) notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const NoteEvent& e) { return e.kind != 0 || e.on; }), notes_.end());
             for (NoteEvent& e : notes_) e.offset = 0;
+            seen_ = notes_.size();
         }
         pos_ += n; at_ += n;
     }
 private:
+    struct Voice { int32_t id = -1; int16_t ch = 0, key = 0; int64_t on = 0, off = -1; };   // a note that sounds, by its name; frames of pos_
+    struct First { uint32_t id = 0; double amount = 0; int64_t at = 0; };                    // what a note begins with, and when that was last said
+    // the notes that go out now get their names, so that each can be moved by itself
+    void follow() {
+        static std::atomic<uint32_t> names{0};
+        for (; seen_ < notes_.size(); seen_++) {
+            NoteEvent& e = notes_[seen_]; if (e.kind != 0) continue;
+            if (!e.on) { for (Voice& v : voices_) if (v.id >= 0 && v.off < 0 && v.key == e.pitch && v.ch == e.channel) v.off = pos_; continue; }
+            Voice* b = nullptr;   // a free place, else the one let go longest ago, else the oldest
+            auto age = [&](const Voice& v) { return v.id < 0 ? (int64_t)1 << 62 : v.off >= 0 ? ((int64_t)1 << 50) + pos_ - v.off : pos_ - v.on; };
+            for (Voice& v : voices_) if (!b || age(v) > age(*b)) b = &v;
+            e.id = b->id = (int32_t)(0x40000000u | (names.fetch_add(1, std::memory_order_relaxed) & 0x3fffffffu));
+            b->ch = (int16_t)e.channel; b->key = (int16_t)e.pitch; b->on = pos_; b->off = -1;
+            for (int i = 0; i < nFirst_; i++) if (pos_ - first_[i].at <= 2048) { ModVal m; m.id = first_[i].id; m.note = b->id; m.channel = b->ch; m.key = b->key; m.amount = first_[i].amount; p_->modulate(m); }
+        }
+        for (Voice& v : voices_) if (v.id >= 0 && v.off >= 0 && pos_ - v.off > (int64_t)(30 * sr_)) v.id = -1;
+    }
     void note(bool on, int pitch, double vel) {
         if (pitch < 0 || pitch > 127 || notes_.size() >= (on ? kMaxEvents - 128 : kMaxEvents)) return;   // room for every key's release
         if (!on && !held_[pitch]) return;
@@ -334,7 +411,8 @@ private:
         NoteEvent e; e.offset = 0; e.on = on; e.pitch = pitch; e.velocity = (float)vel; notes_.push_back(e);
     }
     Seam seam_;
-    std::shared_ptr<PluginInstance> p_;
+    std::shared_ptr<PluginInstance> p_; CanMod can_;
+    static constexpr int kFirsts = 32; Voice voices_[kNoteAges]; First first_[kFirsts]; int nFirst_ = 0; size_t seen_ = 0;   // seen_: how many of notes_ have been followed
     std::vector<NoteEvent> notes_;
     Fingers<NoteEvent, std::vector<NoteEvent>> fingers_{notes_, kMaxEvents};
     int zone_ = -1;   // the channels to tell the plug-in about; -1: nothing to say
@@ -345,7 +423,7 @@ private:
 
 class VstFx : public Processor {
 public:
-    VstFx(std::shared_ptr<PluginInstance> p, RenderContext& ctx, std::shared_ptr<AraLink> link) : p_(std::move(p)), link_(std::move(link)), ctx_(ctx) {}
+    VstFx(std::shared_ptr<PluginInstance> p, RenderContext& ctx, std::shared_ptr<AraLink> link) : p_(std::move(p)), can_(*p_), link_(std::move(link)), ctx_(ctx) {}
     AraLink* link() const { return link_.get(); }
     const void* shared() const override { return p_.get(); }
     // a lane or a modulator (audio thread): the numbers "p12" among the settings are the plug-in's parameters
@@ -358,6 +436,8 @@ public:
         e.second.t = JValue::Number; e.second.n = v; pv++;
         if (const long long id = plugParamId(e.first); id >= 0) p_->automate((uint32_t)id, v);
     }
+    int modKind(const std::string& k) const override { return can_.kind(k); }
+    void modulate(const std::string& k, double all) override { if (const long long id = plugParamId(k); id >= 0) { ModVal m; m.id = (uint32_t)id; m.amount = all; p_->modulate(m); } }
     bool worklet() const override { return false; }
     bool failed() const override { return p_->stuck(); }
     int addedLatency() const override { return p_->latencySamples(); }
@@ -388,7 +468,7 @@ public:
     double sr = 48000;
 private:
     Seam seam_;
-    std::shared_ptr<PluginInstance> p_;
+    std::shared_ptr<PluginInstance> p_; CanMod can_;
     std::shared_ptr<AraLink> link_;
     RenderContext& ctx_;
     int64_t pos_ = 0;
@@ -533,6 +613,7 @@ void vst3BeginLoad() { std::lock_guard<std::mutex> g(gM); for (auto& kv : gCache
 // end: one of its plug-ins is in use by the song that plays, so it can't be loaded beside it
 void vst3Ahead(bool on) { tAhead = on; if (on) tClash = false; }
 bool vst3AheadClash() { return tClash; }
+void vst3Offline(bool on) { tOffline = on; }
 // it is the song that plays now (take), or it is not wanted any more; vst3Sweep comes after
 void vst3AheadOver(bool take) { std::lock_guard<std::mutex> g(gM); for (auto& kv : gCache) { kv.second.used = take ? kv.second.ahead : !kv.second.ahead; kv.second.ahead = false; } }
 
@@ -595,6 +676,7 @@ std::string vst3ListJson() {
         const long long idleMs = r.lastProcessNs > 0 ? (long long)((now - r.lastProcessNs) / 1000000) : -1;
         s += (first ? "" : ",") + std::string("{\"key\":") + jstr(kv.first) + ",\"name\":" + jstr(i.name) + ",\"vendor\":" + jstr(i.vendor) + ",\"instrument\":" + (kv.second.instrument ? "true" : "false") +
              ",\"latency\":" + std::to_string(kv.second.p->latencySamples()) + ",\"params\":" + std::to_string(kv.second.p->params().size()) +
+             ",\"path\":" + jstr(kv.second.path) + ",\"uid\":" + jstr(kv.second.uid) + ",\"helper\":" + (kv.second.there ? "true" : "false") +
              // task NB RL1: the instance and whether the host has it switched on and is calling it
              ",\"instance\":" + std::to_string(kv.second.serial) + ",\"active\":" + (r.active ? "true" : "false") + ",\"processing\":" + (r.processing ? "true" : "false") +
              ",\"blocks\":" + std::to_string(r.blocks) + ",\"idleMs\":" + std::to_string(idleMs) + ",\"why\":" + jstr(r.why) +

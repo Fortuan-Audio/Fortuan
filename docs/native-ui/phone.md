@@ -31,5 +31,5 @@ Android with USB debugging: `adb reverse tcp:4210 tcp:4210`, then http://localho
 Google's adb is installed. iPhone: no such way; it uses Wi-Fi.
 
 ## Not built
-The plug-in's own window as a picture (the page shows Fortuan's panel of the plug-in). The helper computer (TW1, HW3) comes later.
+The plug-in's own window as a picture (the page shows Fortuan's panel of the plug-in). The helper computer is in helper.md; a twin (TW1) comes later.
 Not tried on a real phone yet: the tests use Chromium in phone sizes.

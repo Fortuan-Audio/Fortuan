@@ -20,6 +20,8 @@ constexpr float kCell = 30;  // a module's place and size are whole cells (Alt =
 enum class Make { Instrument, Effect, Notes };
 Make makeOf(const std::string& device, bool inst);  // "grid", "grfx", "grnt"
 bool isGrid(const std::string& device, bool inst);  // one of the three
+extern const char* const kWorkshop;                 // the builder's shown name: only here (Ilja has not decided it yet)
+const char* makeName(Make m);                       // "Instrument", "Sound Effect", "Note Effect"
 const char* deviceName(Make m);                     // "Grid", "Grid FX", "Grid Notes"
 
 struct Knob {

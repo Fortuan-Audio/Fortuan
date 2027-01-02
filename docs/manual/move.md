@@ -1,5 +1,7 @@
 # Move: a plain-language guide
 
+![Move in Fortuan](img/move.webp)
+
 Move makes a sound move. **One mover** drives four things together: a filter, a phaser, the place between left and right, and the level. You say how far each of them goes, and they always move as one.
 
 You find it in the effects browser under **Modulation**, and as **Insert > Move**. It follows the song: the same bar always moves the same way, also in an export.

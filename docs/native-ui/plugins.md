@@ -135,7 +135,17 @@ Its C headers are in third_party/lv2 (ISC); the host is our own, without lilv an
 - Lanes and modulators: the engine calls `PluginInstance::automate` on the audio thread that plays the plug-in (no lock, no
   memory). VST3 gets it as a parameter change of the next block, CLAP as an event, AU by AudioUnitSetParameter. The plug-in's
   own window does not follow a lane in VST3: its controller keeps the value of the hand.
-- A modulated knob: the plug-in only knows where it is *now*, so the face's `base` holds where the hand left it, and the song
+- **Modulators beside the value** (CLAP, a parameter that says it can be modulated): the plug-in's value stays the hand's or the
+  lane's, and the modulators' amount goes beside it (`PluginInstance::modulate`, `CLAP_EVENT_PARAM_MOD`), never past the ends of
+  the knob. So its own window, its settings and a saved song never hold a value that a modulator happened to give.
+  - *Per voice* comes by itself where the parameter allows it for each note and the modulator follows the notes of its own track
+    (Envelope; LFO, Random and Steps that begin again with a note): every sounding note has its own, computed from the note's age
+    (`ModGraph::noteVal`), from the note's first frame until the plug-in says it has ended. A Song LFO, a Sidechain or Pressure is one for all; a
+    note's own amount has the common part in it, as CLAP asks.
+  - The engine says every amount every quantum; the plug-in's side sends only what changed and takes back to 0 what nobody has said for 2048 frames.
+    So a changed graph, a taken away modulator and a plug-in loaded again need no clean-up of their own.
+  - VST3, AU, LV2 and CLAP parameters without modulation are moved themselves, as the next line says.
+- A knob that is moved itself: the plug-in only knows where it is *now*, so the face's `base` holds where the hand left it, and the song
   keeps it (`b` beside `st` in the view value `plugs`, `AppCore::plugBases`). A modulator waits until its plug-in is read.
 - The user's own presets hold all settings (`plugstate` / `plugload`), kept per plug-in class under its browser type, up to 4 MB.
 - The scale of its window is `zm` beside `st` in the view value `plugs`.
@@ -284,7 +294,9 @@ round trip a block, so no delay is added. ARA plug-ins too, see below.
   before they sleep, only where that has paid off. Windows (hosted machine): 0.8, 0.8 and 5. The 2017 MacBook Pro
   is not measured.
 - **Checked** by `.github/workflows/plugins-apart.yml` on all three systems (`al-apart-check` with the plug-in that misbehaves,
-  `testapp/badtest`: crash, hang, bad sound, on the audio and the main thread, while loading), times in its artifact.
+  `testapp/badtest`: crash, hang, bad sound, on the audio and the main thread, while loading), times in its artifact. Before the first
+  block too (`FORTUAN_TROUBLE_AT`): a file that crashes, hangs or refuses while it is looked at; a plug-in that does so while it is made or
+  switched on; one that never plays; and one that answers nonsense (no numbers, ranges upside down, thousands of events, a delay of hours).
   ARA: `al-apart-check <ARATestPlugIn.vst3> ara` (aracheck.inc): same sound and notes as in the app, edits, process ended at rest and while reading.
 
 ## Recordings that stand in (song/standby.*, rest/standby.*, engine/mix/stand_in.h)
@@ -306,6 +318,9 @@ sound that came with the track goes before it (together.md, section 14).
   -DAL_SDK_EXAMPLES=ON`, target `al-strict-synth`): scan, load in a scene, pluglist, params, set, preset, settings
   saved, opened again and duplicated, through the linked engine. `--plugin-lanes FOLDER`: a lane on each plug-in's level, heard
   in the meters.
+- `python3 tools/native-lab/clap_mod_check.py ALENGINE FOLDER`: modulators beside a CLAP plug-in's values, per voice, live and exported,
+  inside and apart. `testapp/claptest` also holds the host to the rules of CLAP (threads, order of events, ranges, cookies, names of
+  notes) and writes down "wrong" for each it breaks (`FORTUAN_TEST_MODS`).
 
 ## Not done yet
 - Mac and Windows window code is compiled in CI only; the in-app panels need Ilja's test on a real Mac.
