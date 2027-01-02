@@ -389,10 +389,17 @@ bool AppCore::duplicateTab(int i) {
   return ok;
 }
 
+// Save a Copy suggests the song's name with date and time, so a later copy does not aim at an earlier one
+std::string copyFileName(const std::string& song, std::time_t at) {
+  char b[32] = "";
+  std::strftime(b, sizeof b, " %Y-%m-%d %H.%M", std::localtime(&at));
+  return song + b + ".421";
+}
+
 void AppCore::saveACopy() {
   song::Song* s = fArr->song();
   if (!s) return;
-  fHost.saveFileDialog(s->name + " copy.421", [this, opened = fArr->songsOpened()](std::string p) {
+  fHost.saveFileDialog(copyFileName(s->name, std::time(nullptr)), [this, opened = fArr->songsOpened()](std::string p) {
     song::Song* s = fArr->song();
     if (!s || p.empty()) return;
     if (opened != fArr->songsOpened()) { fUi.notify("Song changed. Open Save a Copy again", 2); return; }

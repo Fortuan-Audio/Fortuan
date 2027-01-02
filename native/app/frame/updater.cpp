@@ -45,7 +45,6 @@ std::vector<std::string> updateFeeds(const std::string& platform) {
   if (platform.rfind("win-", 0) == 0) r.push_back(repo + "download/update-lists/fortuan-native-manifest-win.json");
   if (platform.rfind("linux-", 0) == 0) r.push_back(repo + "download/update-lists/fortuan-native-manifest-linux.json");
   r.push_back(repo + "latest/download/fortuan-native-manifest.json");
-  r.push_back("https://github.com/Audio-lab-DAW/Fortuan421/releases/latest/download/fortuan-native-manifest.json");  // the name before the rename
   // GitLab, which builds the releases: still there when GitHub is not (tools/native-app/gitlab_mirror.py)
   const std::string os = platform.substr(0, platform.find('-'));
   r.push_back("https://gitlab.com/api/v4/projects/90964595/packages/generic/updates/latest/fortuan-native-manifest-" + os + ".json");
