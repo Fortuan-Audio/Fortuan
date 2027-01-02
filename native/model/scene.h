@@ -179,6 +179,7 @@ inline Value magnetDefaults() {
     settings.set(key("mode"), Value::str("auto"));
     settings.set(key("strength"), Value::str("auto"));
     settings.set(key("role"), Value::str("melody"));
+    settings.set(key("held"), Value::str(al::magnet::heldName(al::magnet::defaultHeld)));
     return settings.build();
 }
 

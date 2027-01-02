@@ -293,18 +293,36 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
         st.fLast.store(f0, std::memory_order_relaxed);
         if (M.node < 0 || M.node >= N) continue;
         BusNode& nd = g->nodes[M.node]; const long long Q = g->quantum; long long at = -1;
-        const long long songAt = frame, frame = parts ? pn->tick : songAt, own = g->placeOf(M.node, (long)songAt), off = frame - own;   // Live with parts: on its own clock, which never jumps;   // reduced latency: the track's own song runs a little behind
+        const long long songAt = frame, frame = parts ? pn->tick : songAt, own = g->placeOf(M.node, (long)songAt);   // Live with parts: on its own clock, which never jumps;   // reduced latency: the track's own song runs a little behind
+        long long noteGate = -1;
         if (playing) {
-            for (size_t k = nd.notePos; k < nd.notes.size() && nd.notes[k].frame < own + Q; k++) if (nd.notes[k].on == 1) at = std::max<long long>(at, nd.notes[k].frame + off);
-            for (auto& xl : nd.nx) for (size_t k = xl.pos; k < xl.notes.size() && xl.notes[k].frame < own + Q; k++) if (xl.notes[k].on == 1) at = std::max<long long>(at, xl.notes[k].frame + off);
+            // Live input can already have walked these notes. Read this quantum's score window
+            // on the same clock, including both sides of a loop cut.
+            const int cut = nd.partOn && nd.cutN >= 0 ? nd.cutN : 0;
+            auto scan = [&](const std::vector<NoteEv>& notes, long place, int first, int end, uint32_t round) {
+                for (size_t k = BusGraph::firstAt(notes, place + first); k < notes.size() && notes[k].frame < place + end; ++k) {
+                    const auto& e = notes[k];
+                    if (e.on != 1 || !e.plays(round)) continue;
+                    const long long tick = frame + e.frame - place;
+                    if (M.type == ModGraph::HANDS) M.ear->note(e.vel, e.pitch);
+                    at = std::max(at, tick);
+                    noteGate = std::max(noteGate, end == Q ? tick + e.len : std::min(tick + e.len, frame + end));
+                }
+            };
+            auto attacks = [&](const std::vector<NoteEv>& notes) {
+                if (cut && nd.cutOld >= 0) scan(notes, nd.cutOld, 0, cut, nd.cutRound);
+                const auto after = nd.partSeamCount ? nd.partSeams[nd.partSeamCount - 1].round : nd.round;
+                if (!nd.lowRest) scan(notes, (long)own, cut, (int)Q, after);
+            };
+            attacks(nd.notes);
+            for (const auto& lane : nd.nx) attacks(lane.notes);
         }
         const uint32_t ons = st.ons.load(std::memory_order_relaxed);
         if (M.type == ModGraph::HANDS) {   // the clips' notes and the live ones alike: a take moves the knob again as it did when it was played
             hands::Ear& e = *M.ear; const double dt = 1000.0 * Q / g->sr; bool held = false; nd.heeds = !nd.inst;
             if (playing) {
                 long long gate = st.next.load(std::memory_order_relaxed) != frame || (parts && nd.cutN >= 0) ? -1 : st.gate.load(std::memory_order_relaxed);
-                auto heed = [&](const std::vector<NoteEv>& v, size_t k) { for (; k < v.size() && v[k].frame < own + Q; k++) if (v[k].on == 1 && nd.plays(v[k])) { e.note(v[k].vel, v[k].pitch); gate = std::max<long long>(gate, v[k].frame + off + v[k].len); } };
-                heed(nd.notes, nd.notePos); for (auto& xl : nd.nx) heed(xl.notes, xl.pos);
+                gate = std::max(gate, noteGate);   // the notes themselves were heard in the scan above
                 st.gate.store(gate, std::memory_order_relaxed); held = frame < gate;
             }
             st.next.store(playing ? frame + Q : -1, std::memory_order_relaxed);
@@ -319,10 +337,7 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
         if (env) {
             const bool jump = playing && (st.next.load(std::memory_order_relaxed) != frame || (parts && nd.cutN >= 0));   // a jump or the loop's wrap: the clips' notes ended
             long long gate = !playing || jump ? -1 : st.gate.load(std::memory_order_relaxed);
-            if (playing) {
-                for (size_t k = nd.notePos; k < nd.notes.size() && nd.notes[k].frame < own + Q; k++) if (nd.notes[k].on == 1) gate = std::max<long long>(gate, nd.notes[k].frame + off + nd.notes[k].len);
-                for (auto& xl : nd.nx) for (size_t k = xl.pos; k < xl.notes.size() && xl.notes[k].frame < own + Q; k++) if (xl.notes[k].on == 1) gate = std::max<long long>(gate, xl.notes[k].frame + off + xl.notes[k].len);
-            }
+            if (playing) gate = std::max(gate, noteGate);
             bool held = playing && frame < gate;
             for (int k = 0; k < 128 && !held; k++) held = nd.liveHeld[k] != 0;
             for (auto& x : nd.npLv) held = held || x.held;
