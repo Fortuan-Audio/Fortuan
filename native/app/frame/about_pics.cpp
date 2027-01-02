@@ -215,19 +215,27 @@ void room(const Pen& p, float) {
   p.dot({0, 0, -0.2f}, 0.1f, p.teal);
 }
 
-// earlier states stand behind the newest
+// the sound goes through the plug-ins, each in a place of its own: one fails, the sound goes over it
 void steady(const Pen& p, float t) {
-  const float in = t >= 1 ? 1 : easeOut(part(t, 0.15f, 0.6f));
+  constexpr int kBad = 2;
+  const float off = t >= 1 ? 1 : easeOut(part(t, 0.25f, 0.45f));  // it drops, and stays dropped in the still picture
+  const SkColor cols[5] = {p.blue, p.violet, p.amber, p.blue, p.violet};
+  const auto x = [](int i) { return -0.9f + 0.45f * i; };
+  const auto over = [&](float at) { return 0.78f * off * bump(at, x(kBad), 0.45f); };  // how high the way is here
   for (int i = 4; i >= 0; --i) {
-    const float y = -0.7f + 0.36f * (float(i) - 1 + in), a = i == 0 ? in : i == 4 ? 1 - 0.75f * in : 1 - 0.16f * i;
-    if (a <= 0.01f) continue;
-    const SkColor col = i == 0 ? p.teal : mixed(p.blue, p.violet, i / 4.f);
-    p.wall(-0.72f, -0.62f, 0.72f, 0.62f, y, p.ground, 0.75f * a, 0);
-    p.wall(-0.72f, -0.62f, 0.72f, 0.62f, y, col, 0.12f * a, a);
-    if (i > 1) continue;
-    for (int j = 0; j < 3; ++j)
-      p.wall(-0.6f + 0.18f * j, 0.22f - 0.34f * j, 0.1f + 0.22f * j, 0.42f - 0.34f * j, y - 0.01f, j == 1 ? p.violet : col, 0.45f * a, 0.8f * a, 0.8f);
+    const bool bad = i == kBad;
+    const float drop = bad ? -0.34f * off : 0, a = bad ? 1 - 0.55f * off : 1;
+    p.shape({{x(i), -0.5f, drop - 0.5f}, {x(i), 0.5f, drop - 0.5f}, {x(i), 0.5f, drop + 0.5f}, {x(i), -0.5f, drop + 0.5f}}, cols[i], (bad ? 0.05f : 0.13f) * a, a);
+    if (bad && off > 0.5f) {  // a cross on it
+      p.line({x(i), -0.2f, drop - 0.2f}, {x(i), 0.2f, drop + 0.2f}, p.pink, 1.5f);
+      p.line({x(i), 0.2f, drop - 0.2f}, {x(i), -0.2f, drop + 0.2f}, p.pink, 1.5f);
+    }
   }
+  for (int n = 0; n < 48; ++n) {
+    const float a = -1.2f + n * 0.05f, b = a + 0.05f;
+    p.line({a, 0, over(a)}, {b, 0, over(b)}, p.teal, 1.9f);
+  }
+  if (t < 1) { const float a = -1.2f + 2.4f * part(t, 0.4f, 0.95f); p.dot({a, 0, over(a)}, 0.09f, p.teal); }
 }
 
 // a wave, and a piece of it up close: it stands on whole pixels
@@ -258,7 +266,7 @@ void sharp(const Pen& p, float t) {
 
 struct Kind { const char* id; void (*draw)(const Pen&, float); float yaw, tilt, size, turn; };  // turn = how far the slow one goes round
 const Kind kKinds[] = {{"path", path, -0.5f, 0.42f, 0.80f, 0.8f}, {"push", push, 0, 0.72f, 0.92f, 0.7f}, {"follow", follow, -0.45f, 0.38f, 0.92f, 0.7f}, {"live", live, -0.42f, 0.30f, 0.92f, 0.7f},
-                       {"sound", sound, 0.2f, 0.62f, 0.86f, 2 * kPi}, {"room", room, 0.55f, 0.42f, 0.88f, 2 * kPi}, {"steady", steady, -0.6f, 0.25f, 0.95f, 0.7f}, {"sharp", sharp, -0.38f, 0.16f, 0.86f, 0.7f}};
+                       {"sound", sound, 0.2f, 0.62f, 0.86f, 2 * kPi}, {"room", room, 0.55f, 0.42f, 0.88f, 2 * kPi}, {"steady", steady, -0.55f, 0.22f, 0.86f, 0.6f}, {"sharp", sharp, -0.38f, 0.16f, 0.86f, 0.7f}};
 
 class Pic : public PicView, NowAndThen {
  public:
