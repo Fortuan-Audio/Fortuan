@@ -2,6 +2,7 @@ v1.878 [new! Sound] Stand Still. The chord under the playhead goes on sounding w
 v1.878 [new Tracks] Compare With Old Take. Sing a line and Fortuan says what differs: louder, duller, more noise. Right-click the record button.
 v1.878 [new Sound] Blind spots. The EQ shades what your room hides at your seat, once Room correction has measured it.
 v1.878 [new! Live] Live follows what you play. Play the chorus and the band goes to the chorus, at the bar you are in. Switch it on in the Live menu.
+v1.878 [new Help] Ask from a tutorial. Under Still lost, Ask a question: the chat knows which step you are on.
 v1.878 [better Playing] Keys answer sooner. 1 to 2.6 ms less wait on average. Even timing in Settings, Audio keeps the exact spacing you played.
 v1.878 [fixed Browser] One guess at key for all. Sample fit and assistant no longer name two keys under a long held note.
 v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref and close stay in view while notices come and go.

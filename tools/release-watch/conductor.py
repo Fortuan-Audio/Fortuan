@@ -9,18 +9,22 @@ No AI and no state file: when each check ran and how it ended is read from GitLa
 when what it looks at changed (a new commit, a new release) and its pause is over. The pause doubles, twice at most,
 while it keeps passing, and is back to the shortest after a finding. One that failed is not run again on the same commit:
 its line is work to repair, and the repair's commit starts it again. A new check is one line in CHECKS."""
-import json, sys, urllib.error, urllib.request
+import io, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 GITLAB = 'https://gitlab.com/api/v4/projects/90964595'
 LATEST = 'https://api.github.com/repos/Fortuan421/Fortuan/releases/latest'
 BRUSSELS = ZoneInfo('Europe/Brussels')
+ROOT = Path(__file__).resolve().parents[2]
 # job name and SYSTEM=: what it protects, shortest pause in hours, what makes it due, whether it also runs when usage is tight
 CHECKS = {
     'installed': ('whether the released app starts', 168, 'release', True),
+    'songs': ('whether real songs sound as before, and the scoreboard', 168, 'release', True),
     'tests': ('the whole test suite', 24, 'commit', True),
     'bugs': ('random clicks and pictures (bug watch)', 44, 'commit', False),
+    'reports': ('crash reports people sent', 5, 'time', True),
 }
 DONE = ('success', 'failed')
 
@@ -46,10 +50,11 @@ def judge(jobs, head, released, now, tight=False):
         runs = [j for j in mine if j['status'] in DONE]
         busy = any(j['status'] in ('running', 'pending') for j in mine)
         last = runs[0] if runs else None
-        pause = timedelta(hours=hours * 2 ** min(max(passes(runs) - 1, 0), 2))
+        timed = on == 'time'   # reports arrive whether or not anything changed here
+        pause = timedelta(hours=hours * (1 if timed else 2 ** min(max(passes(runs) - 1, 0), 2)))
         if last and last['status'] == 'failed':
             work.append(f'{what}: "{name}" failed, repair it: {last["web_url"]}')
-        elif not busy and (not last or now - when(last['created_at']) > pause * 1.5 and last['commit']['id'] != head):
+        elif not busy and (not last or now - when(last['created_at']) > pause * 1.5 and (timed or last['commit']['id'] != head)):
             since = f'since {when(last["created_at"]):%d %b %H:%M} UTC' if last else 'yet'
             work.append(f'Nobody checked {what} {since}: conductor.py --start runs it.')
         if busy or (tight and not vital):
@@ -58,6 +63,9 @@ def judge(jobs, head, released, now, tight=False):
             start.append((name, 'it has never run'))
         elif on == 'release' and released > when(last['created_at']):
             start.append((name, 'a new version is out'))
+        elif timed:
+            if now - when(last['created_at']) >= pause:
+                start.append((name, f'{hours} h have passed'))
         elif last['commit']['id'] != head and (last['status'] == 'failed' or now - when(last['created_at']) >= pause):
             start.append((name, 'there are new changes since it failed' if last['status'] == 'failed'
                           else f'there are new changes and {pause.total_seconds() / 3600:.0f} h have passed'))
@@ -112,6 +120,36 @@ def run_check(name):
     return call(f'{GITLAB}/pipeline', {'ref': branch})
 
 
+def open_branches(job):
+    """What a reports run found becomes branches bug/<id> on GitHub (watch.mjs open leaves out what somebody is on)."""
+    for _ in range(40):
+        got = call(f'{GITLAB}/jobs/{job["id"]}')
+        if got['status'] in DONE + ('canceled', 'skipped'):
+            break
+        time.sleep(15)
+    if got['status'] != 'success':
+        return f'crash reports were not read ({got["status"]}): {got["web_url"]}'
+    try:
+        with urllib.request.urlopen(f'{GITLAB}/jobs/{job["id"]}/artifacts', timeout=60) as r:
+            packed = zipfile.ZipFile(io.BytesIO(r.read()))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return 'crash reports read, nothing new'
+        raise
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in packed.namelist():
+            if re.fullmatch(r'found/[0-9a-f]{8}\.json', name):
+                packed.extract(name, tmp)
+        env = dict(os.environ, GITHUB_REPOSITORY='Fortuan421/Fortuan', RUN_URL=got['web_url'], NODE_USE_ENV_PROXY='1')
+        env.setdefault('GITHUB_TOKEN', 'x')   # in Claude's cloud the proxy puts the real one in
+        bundle = os.path.expanduser('~/.ccr/ca-bundle.crt')
+        if os.path.exists(bundle):
+            env.setdefault('NODE_EXTRA_CA_CERTS', bundle)
+        out = subprocess.run(['node', str(ROOT / 'tools/bugs/watch.mjs'), 'open', os.path.join(tmp, 'found')],
+                             env=env, capture_output=True, text=True, check=True).stdout.strip()
+    return out + '\nRepair each "opened" branch: docs/bugs/FIX.md.' if out else 'crash reports read, all known'
+
+
 def look():
     return read()[1]
 
@@ -123,6 +161,9 @@ def main(args):
         if '--start' in args:
             run = run_check(name)
             print(f'started {name}, because {why}: {run["web_url"]}')
+            if name == 'reports':
+                jobs = call(f'{GITLAB}/pipelines/{run["id"]}/jobs')
+                print(open_branches(next(j for j in jobs if j['name'] == 'reports')))
         else:
             print(f'due {name}, because {why}')
     return 1 if work else 0
