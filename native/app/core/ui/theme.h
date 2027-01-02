@@ -92,10 +92,11 @@ SkColor inkOn(SkColor face);                  // white or black writing on a sol
 // greys keep their step between surface and text, the page's blue becomes the accent, alpha stays. Orbit night: unchanged.
 // Call it while painting, never for a stored colour. Lamps with their own ink on them (M, S, record) stay as they are.
 // what a sunk-in surface is mixed towards: black, on light themes a light grey of the theme
-// A bar that stands apart from what is over it (the transport bar and the devices' arrow on it): darker than the panels, with
-// a clear edge, so that the Master row and Add track over it are not grey on grey (Ilja, 2 Jan 2027).
+// A bar that stands apart from what is over it (the transport bar and the devices' arrow on it): darker than the panels, so
+// that the Master row and Add track over it are not grey on grey (Ilja, 2 Jan 2027). Its edge is the panels' own line: a
+// lighter one read as a white outline in the flat look (Ilja's pick, barline.ED, 2 Jan 2027).
 inline SkColor apartBody(const Theme& t) { return mix(SK_ColorBLACK, t.panel, t.light ? 0.1f : 0.45f); }
-inline SkColor apartEdge(const Theme& t) { return mix(t.ink, t.line, 0.28f); }
+inline SkColor apartEdge(const Theme& t) { return t.line; }
 inline SkColor deep(const Theme& t) {
   return t.light ? mix(t.line, SK_ColorWHITE, 0.35f) : SK_ColorBLACK;
 }
