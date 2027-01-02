@@ -9,6 +9,7 @@
 #include <ctime>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <set>
 
 #include "frame/panels.h"
@@ -486,6 +487,7 @@ class Mark : public View {  // the heart and the five stars
 
 class TmWindow : public Box {
  public:
+  ~TmWindow() override { if (fFinding && fH.stopSound) fH.stopSound(); }
   TmWindow(TimeMachine& tm, TimeMachineHooks h) : Box(Box::Panel, ui::kWindowCorner, true), fTm(tm), fH(std::move(h)) {
     outset = 16;
     DragBar* head = add<DragBar>(this);
@@ -582,6 +584,7 @@ class TmWindow : public Box {
     if (id == sel) return;
     sel = id;
     fNaming = fRemoving = false;
+    if (!fFinding) { fHeard.clear(); fFound = 0; }
     if (fH.moved) fH.moved();
     refresh(centre);
   }
@@ -705,6 +708,7 @@ class TmWindow : public Box {
     const int kids = tree.kids[s.id];
     int tips = 0;
     for (auto& q : tree.all) if (!tree.kids.count(q.id)) ++tips;
+    if (!fHeard.empty()) c->add<Label>(fHeard, 2, fFinding ? Label::Mut : Label::Accent, 600)->lines(5);
     View* chips = c->add<View>();
     chips->row().gap(5);
     if (s.head) chips->add<Chip>("Now", kNow);
@@ -736,6 +740,22 @@ class TmWindow : public Box {
     if (tips > 1) fact("Branch ends", std::to_string(tips) + " in this song");
     if (s.head) c->add<Label>("This is the version you are working on.", 1, Label::Mut)->lines(2);
     else c->add<Button>("Go back to this moment", act([this] { back(sel); }))->setOn(true);
+    if (fH.findSound && (fFinding || s.parent)) {
+      const bool further = !fFinding && fFound == s.id;  // it began here: what it sounded like before, and since when
+      c->add<Button>(fFinding ? "Stop listening" : further ? "Look further back" : "Find where sound changed", act([this, s, further] {
+        if (fFinding) return listenEnd();
+        std::vector<int> line;
+        for (const Snapshot* q = tree.find(further ? s.parent : s.id); q && line.size() <= tree.all.size(); q = tree.find(q->parent)) line.push_back(q->id);
+        fFinding = true;
+        fFound = 0;
+        fH.findSound(line, [this, alive = std::weak_ptr<int>(fAlive)](bool done, int id, const std::string& text) {
+          if (alive.expired()) return;
+          fHeard = text;
+          if (done) { fFinding = false; fFound = id; if (id) { const std::string t = text; pick(id, true); fFound = id; fHeard = t; } }
+          later();
+        });
+      }))->tip = "Compares loop, or 8 bars at playhead, with older versions. Nothing plays";
+    }
     c->add<Button>("Open as a separate project", act([this, s] {
       std::string d;
       if (!fTm.read(s.id, &d)) { window()->notify("This version could not be read", 3); return; }
@@ -781,6 +801,12 @@ class TmWindow : public Box {
   double fPicDue = 0;
   bool fLater = false, fNaming = false, fRemoving = false;
   std::function<void()> fDo;
+  // "Find where sound changed": what it says, and the version it found
+  void listenEnd() { if (fFinding && fH.stopSound) fH.stopSound(); fFinding = false; fHeard.clear(); later(); }
+  std::string fHeard;
+  bool fFinding = false;
+  int fFound = 0;
+  std::shared_ptr<int> fAlive = std::make_shared<int>(0);
 };
 
 float Timeline::wide() const { return kPadX * 2 + 40 + kStep * std::max(0, (int)fT->tree.all.size() - 1); }
