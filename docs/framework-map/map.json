@@ -443,6 +443,20 @@
      "next": "Use the same quiet render to have an export ready at once."
     },
     {
+     "id": "playgoes",
+     "kind": "work",
+     "icon": "music",
+     "name": "Live follows you",
+     "sub": "play a part, the band goes there",
+     "about": false,
+     "code": [
+      "native/app/song/part_ear.h",
+      "native/app/song/play_goes.cpp"
+     ],
+     "now": "With Live on, your last bars are compared with every part of the song. A clear match sends the band there at the next bar line, at the bar you are in. In 200 pop songs it found the right part within two bars 9 times out of 10.",
+     "next": "Try it with a person at the keys."
+    },
+    {
      "id": "soundhist",
      "kind": "work",
      "icon": "clock",

@@ -327,6 +327,7 @@ class ThalEngine : public Engine {
         q += ",\"next\":{\"id\":" + std::to_string(n.id);
         if (n.stop) q += ",\"stop\":1"; else beats(n.a, n.b);
         if (n.now) q += ",\"now\":1";
+        if (n.mid) q += ",\"mid\":1";
         if (n.pass) num("pass", n.pass);
         if (n.glide > 0) num("glide", map.line(n.a + n.glide) - map.line(n.a));
         q += ",\"at\":[";

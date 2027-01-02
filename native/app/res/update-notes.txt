@@ -1,3 +1,4 @@
+v1.880 [new! Live] Live follows what you play. Play the chorus and the band goes to the chorus, at the bar you are in. Switch it on in the Live menu.
 v1.880 [better Sound] Straight to DAC is On or Off. A green tick shows that it works. Rest is in Details, and no row moves.
 v1.880 [better Sound] Your DAC follows the record. While you only listen it takes the file's own rate; while you work it stays still.
 v1.880 [fixed Mixer] Throw stays free. No notice comes over it while you throw.

@@ -9,6 +9,7 @@
 //      "next":{"id":M,"a":..,"b":..,"at":[beats],"now":1,    the waiting one: it takes over at the first of "at" (in the playing part,
 //              "pass":K,"glide":beats,"stop":1},              rising) or at the part's end, "now": at once, "pass": at the end of the
 //                                                             K-th round and not before (leave "at" out), "stop": then everything rests
+//              "mid":1                                        "a" is a place inside the part: notes held there start now
 //      "hold":[{"n":"<track>","a":..,"b":..}]}                tracks that go on round this part
 //     {"on":0,"to":beat}                                      Live is off: the song plays on, from "to" when given
 // The clock says when M has taken over (thal::partsNow): the app then sends M as the part that plays, with the next one behind it.
@@ -27,7 +28,7 @@ static bool partsParse(const std::string& text, std::string& err, PartCfg& c, co
         if (!c.id || !part(o, c.a, c.b)) { err = "a part needs id, a and b"; return false; }
         const JValue& x = o["next"];
         if (x.t == JValue::Object) {
-            auto& n = c.next; n.id = (uint32_t)std::max(0.0, x["id"].num(0)); n.stop = x["stop"].num(0) != 0 || x["stop"].b; n.now = x["now"].num(0) != 0 || x["now"].b;
+            auto& n = c.next; n.id = (uint32_t)std::max(0.0, x["id"].num(0)); n.stop = x["stop"].num(0) != 0 || x["stop"].b; n.now = x["now"].num(0) != 0 || x["now"].b; n.mid = x["mid"].num(0) != 0 || x["mid"].b;
             n.pass = (int)std::max(0.0, std::min(1e6, x["pass"].num(0))); n.glide = std::max(0LL, fr(x["glide"]));
             if (!n.id || (!n.stop && !part(x, n.a, n.b))) { err = "the waiting part needs id, a and b"; return false; }
             const JValue& at = x["at"]; long long was = -1;
