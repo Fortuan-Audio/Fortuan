@@ -182,7 +182,7 @@ else()
   target_link_libraries(almillionnotescheck PRIVATE pthread)
 endif()
 # J4: one deterministic callback test of Shapeshift, Voice Effects and the null card.
-add_executable(allivedelaycheck tests/live_delay_check.cpp engine/thalamus/render_fx.cpp common/nulldevice.cpp engine/core/devices.cpp
+add_executable(allivedelaycheck tests/live_delay_check.cpp engine/thalamus/render_fx.cpp common/daw_bridge_dev.cpp common/nulldevice.cpp engine/core/devices.cpp
   perform/deck.cpp perform/stage.cpp perform/links.cpp perform/shapes.cpp perform/macros.cpp perform/adapt.cpp)
 target_include_directories(allivedelaycheck PRIVATE . engine/thalamus)
 target_compile_features(allivedelaycheck PRIVATE cxx_std_20)
