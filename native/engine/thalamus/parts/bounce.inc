@@ -186,7 +186,7 @@ static std::string bounceStart(const Msg& m, const std::string& re) {
         }
         if (usePg) { AS = resolveGraph(pgArg ? m.str("pgraph") : E.pgText, g, XTu.get(), amiss, aerr); if (!AS) return "\"ok\":false,\"error\":" + jstr("pgraph: " + aerr); }
         else { AS = resolveAuto(hasAuto ? autoText : E.autoText, g, amiss, aerr, XTu.get()); if (!AS) return "\"ok\":false,\"error\":" + jstr("auto: " + aerr); }
-        return ""; };
+        AS->offline = true; return ""; };
         if (const std::string bad = resolve(g.get()); !bad.empty()) return bad;
         mgFlags(nullptr, AS);
         Eng::AutoSet* const AS1 = AS; ParamTable* XT = XTu.release();   // freed by the export's thread (or below, when it does not start)

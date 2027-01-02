@@ -88,10 +88,11 @@ NewWarp fitToTempo(const float* L, const float* R, size_t n, double sr, const st
       const double beats = secs * bpm / 60, whole = std::round(beats);
       if (whole < 1) return w;  // one hit out of a kit with its tempo in the name
       if (std::fabs(beats / whole - 1) <= 0.02) bpm = whole * 60 / secs;  // cut to whole beats: exactly that many
+      bpm = octave(bpm, songBpm);
     }
   }
   if (!(bpm > 0) && (secs < 12 || !steady(L, R, n, sr, songBpm, bpm, first))) return w;
-  w.bpm = octave(bpm, songBpm);
+  w.bpm = bpm;  // (steady() chose the octave itself: its first beat is one of that tempo)
   const double beats = secs * w.bpm / 60, f = first * w.bpm / 60;
   w.off = f - std::floor(f + 1e-6);
   if (w.off < 1e-6) w.off = 0;

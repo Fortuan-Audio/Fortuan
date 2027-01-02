@@ -66,7 +66,7 @@ void quietToolsChecks(T t) {
   R->setSnapTrack({});
   settle(0.1);
   check(C->hitsDrawn == 0 && R->snapHits().empty() && R->bar()->snap->label()->text() == "1/16", "back to the grid");
-  while (steps() > steps0 + 4) A->undo();
+  for (int k = 0; k < 4; ++k) A->undo();  // the four moves: a count, since a long history drops its oldest steps
   settle(0.1);
   check(is(note(60), 0), "undo");
 

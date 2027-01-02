@@ -430,6 +430,20 @@
      "sub": "levels, clashes, Start my mix"
     },
     {
+     "id": "chain",
+     "kind": "work",
+     "icon": "check",
+     "name": "Master chain",
+     "sub": "hear each effect, see the cuts",
+     "about": false,
+     "code": [
+      "native/app/rest/chain_win.cpp",
+      "native/engine/core/dev_md.h"
+     ],
+     "now": "Hear the Master without its effects, then one at a time, at the same loudness. One list of what every clipper and limiter takes off, how long the Clipper's cuts last, and a blind test of each. One export writes a Club and a Streaming master.",
+     "next": "Measure how long a limiter's cuts last too."
+    },
+    {
      "id": "foresight",
      "kind": "work",
      "icon": "check",
@@ -648,6 +662,7 @@
       "native/app/ai/team.cpp",
       "native/app/ai/screens.cpp",
       "native/app/ai/chat_parts.cpp",
+      "native/app/ai/speech.cpp",
       "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],

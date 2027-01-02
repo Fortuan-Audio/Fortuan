@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <set>
 #include <string>
 #include <thread>
 
@@ -250,6 +251,31 @@ over two lines */
   check(z[1].root == 60 && z[1].loop == 3 && is(z[1].from, .1) && z[1].vlo == 81, "one-shot, offset, the sample's own key");
   check(z[2].layer == z[3].layer && z[2].lo == 38 && z[3].fc == 2000 && z[3].fq == 6 && z[0].layer != z[1].layer, "two that take turns share a layer");
   check(z[4].lo == 46 && z[4].group == 1 && z[5].lo == 42 && z[5].group == 1, "#include and #define; the closed hat stops the open one");
+  put(d + "/round.sfz", "#define $ab bb$a$a\n#include \"$a$ab\"\n#define $K 4\n#define $KEY $K2\n<region> sample=My Samples/hat one.wav key=$KEY\n");  // the first two names could make each other for ever
+  check(loops::readSfz(d + "/round.sfz", s, err) && s.zones.size() == 1 && s.zones[0].lo == 42, "names made of names are put in once, and a file ends " + err);
+  {  // a sound for every key, too much together: neighbours join, never half the keyboard on its lowest sound
+    const std::string big = d + "/big.wav", many = d + "/many";
+    fs::create_directories(many);
+    { std::ofstream f(big, std::ios::binary); const std::string h = wavOf(std::vector<float>(2000000, 0.f), ""); f.write(h.data(), (std::streamsize)h.size()); }
+    std::string t;
+    for (int k = 21; k <= 108; ++k) {
+      const std::string n = many + "/" + std::to_string(k) + ".wav";
+      std::error_code ec;
+      fs::remove(n, ec);
+      fs::create_hard_link(big, n, ec);
+      if (ec) fs::copy_file(big, n, ec);
+      t += "<region> sample=many/" + std::to_string(k) + ".wav key=" + std::to_string(k) + "\n";
+    }
+    put(d + "/big.sfz", t);
+    const bool got = loops::readSfz(d + "/big.sfz", s, err);
+    int wide = 0;
+    std::set<int> keys;
+    for (const auto& q : s.zones) { wide = std::max(wide, q.hi - q.lo + 1); for (int k = q.lo; k <= q.hi; ++k) keys.insert(k); }
+    check(got && s.thinned && keys.size() == 88 && wide <= 6, "a large instrument is made smaller evenly (at most " + std::to_string(wide) + " keys on one sound, " + std::to_string(keys.size()) + " keys sound) " + err);
+    fs::remove_all(many);
+    fs::remove(big);
+    s = {};
+  }
   put(d + "/lost.sfz", "<region> sample=nothing.wav");
   check(!loops::readSfz(d + "/lost.sfz", s, err) && err.find("not found") != std::string::npos, "samples that are not there: " + err);
 }

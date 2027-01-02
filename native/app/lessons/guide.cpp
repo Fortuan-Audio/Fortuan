@@ -4,6 +4,8 @@
 // Fortuan Native: the box, the ring, the green result and the hand of a tutorial (guide.h).
 #include "lessons/guide.h"
 
+#include "lessons/habits.h"
+
 #include <cmath>
 
 #include "core/safe_text.h"
@@ -488,6 +490,7 @@ Guide::Guide(Runner& r) : R(r) {
   fLost = b("Still lost?", AskLost);
   fHelp = b("Help", Help);
   fStop = b("Stop", Stop);
+  fGoOn = b("Go on", GoOn, true);  // "Pause after" was reached: this, or the X
   fThen = fRow->add<Label>("", 2, Label::Custom);
   fThen->oneLine();
   fThen->colorFn = [](const Theme& th) { return th.ok; };
@@ -744,6 +747,15 @@ void Guide::more() {
     fCards->setHidden(true);
     fLost->setHidden(true);
   }
+  const bool rest = !end && R.resting;
+  fGoOn->setHidden(!rest);
+  if (rest) {  // one line and two ways out: Go on, or the X
+    for (auto* v : {static_cast<View*>(fCards), static_cast<View*>(fPoints), static_cast<View*>(fMapView), static_cast<View*>(fWhere), static_cast<View*>(fAsk), static_cast<View*>(fBar), static_cast<View*>(fLive), static_cast<View*>(fBridge), static_cast<View*>(fWays), static_cast<View*>(fThen)}) v->setHidden(true);
+    for (auto* b : {fShow, fDoIt, fStop, fLost, fHelp}) b->setHidden(true);
+    fTitle->setText(std::to_string(R.sitting) + " done");
+    fHow->setHidden(false);
+    fHow->setText("Go on, or close with X. Your place is kept.");
+  }
   if (end && R.tried && R.finished && !ask) fHow->setText(R.helped ? "Done. Help was used " + std::to_string(R.helped) + (R.helped == 1 ? " time." : " times.") : "You did it all without help.");
 }
 
@@ -895,6 +907,7 @@ bool Guide::glide(double now) {
   return true;
 }
 void Guide::show(const Look& l) {
+  if (quietView(R.app) && !(l == fAt)) invalidate();  // the dim has its holes elsewhere now
   fAt = l;
   const float k = std::max(1.f, pixelScale());
   const SkPoint off{std::round((l.box.left() - fStands.left()) * k) / k, std::round((l.box.top() - fStands.top()) * k) / k};
@@ -921,6 +934,7 @@ void Guide::refresh() {
     invalidate(reach().makeOutset(16, 16));
     fPlace = p;
     fChip = p.goal.empty() ? wayOf(R, p) : p.goal;
+    if (quietView(R.app)) invalidate();
     invalidate(reach().makeOutset(16, 16));
     fFresh = window()->now();
   }
@@ -987,6 +1001,11 @@ void Guide::wake(double now) {
     case Help: lessons::wantHelp(); break;
     case Prefer: preferWay(r); break;
     case AskChat: lessons::lost(LostChat); break;
+    case GoOn:
+      r.resting = false;
+      r.sitting = 0;
+      if (const int k = r.nextHere(); k >= 0) lessons::jump(k); else lessons::nextPart();
+      break;
     case None: break;
   }
   if (!r.les || r.guide != this) return;
@@ -1014,6 +1033,19 @@ void Guide::paint(SkCanvas* c, const Ctx& x) {
     c->drawRRect(SkRRect::MakeRectXY(r.makeOutset(kRing, kRing), q, q), lineOf(withAlpha(col, .22f), 7));
     c->drawRRect(SkRRect::MakeRectXY(r.makeOutset(kRing, kRing), q, q), lineOf(col, 2));
   };
+  // "Quiet view": everything but the thing and the box is dimmed. Only a picture: every press still goes through
+  if (quietView(R.app) && !R.ended && !R.resting && !R.alone && !R.faded() && !fPlace.r.isEmpty() && fBox->alpha > 0 && !window()->menuOpen(this)) {
+    c->save();
+    auto hole = [&](const SkRect& r) { if (!r.isEmpty()) c->clipRRect(SkRRect::MakeRectXY(r.makeOutset(kRing + 5, kRing + 5), q, q), SkClipOp::kDifference, true); };
+    hole(fPlace.r);
+    for (auto& g : fPlace.ghost) hole(g);
+    hole(chipRect());
+    hole(fPlace.around);
+    const float k = fBox->cornerRadius();
+    c->clipRRect(SkRRect::MakeRectXY(fBox->winRect(), k, k), SkClipOp::kDifference, true);
+    c->drawRect(bounds(), fillOf(SkColorSetARGB(t.light ? 70 : 120, 0, 0, 0)));
+    c->restore();
+  }
   // the ring fades over: out at the thing before, in at the next one
   auto faded = [&](const SkRect& around, float a) { const SkRect all = around.makeOutset(16, 16); c->saveLayerAlphaf(&all, a); };
   if (fSlides && old > 0 && !fFrom.ring.isEmpty()) { faded(fFrom.ring, old); ringAt(fFrom.ring, t.accent); c->restore(); }

@@ -175,6 +175,7 @@ jobs:
           python3 tools/native-lab/nb_stems_check.py build/alengine build/albus out/stems | tee out/engine-stems.txt   # several stems of an export at once (22 Dec)
           build/alrestcheck out/rest > out/rest.txt || { cat out/rest.txt; exit 1; }; tail -1 out/rest.txt   # Energy saver: the engine rests when stopped, and wakes to the same samples (27 Dec)
           build/alslotcheck out/slots > out/slots.txt || { cat out/slots.txt; exit 1; }; tail -1 out/slots.txt   # dials reach the sound while a song loads (31 Dec)
+          build/allivedelaycheck native/tests/fixtures/live > out/live-delay.txt || { cat out/live-delay.txt; exit 1; }; tail -1 out/live-delay.txt   # how late a pad and Voice Effects are, and that they sound the same (2 Jan)
           build-asan/alrestcheck out/rest-asan > out/rest-asan.txt || { cat out/rest-asan.txt; exit 1; }
           build/allinkcheck out/link > out/link.txt || { cat out/link.txt; exit 1; }; tail -1 out/link.txt   # Ableton Link: the song holds to a made-up session (28 Dec)
           build/aldawcheck out/daw > out/daw.txt || { cat out/daw.txt; exit 1; }; tail -1 out/daw.txt   # Fortuan Bridge: inside another DAW, bit for bit and on its beat

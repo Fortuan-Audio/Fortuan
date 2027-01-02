@@ -279,7 +279,7 @@ static std::string freezeCmd(const Msg& m, const std::string& re) {
         auto G = std::make_shared<BusGraph>(); size_t frames = 0; std::string err, miss; std::vector<std::string> skipped;
         SceneOpts o; o.lenient = true; o.sr = g->sr; o.quantum = g->quantum; o.skipped = &skipped; o.cache = &E.audioCache;
         if (!loadScene(d, *G, frames, {}, err, o) || G->nodes.size() != 1) { E.frzNo.insert(S.sig); continue; }
-        std::shared_ptr<Eng::AutoSet> AS(resolveAuto(E.autoText, G.get(), miss, err, nullptr)); if (!AS) { E.frzNo.insert(S.sig); continue; }
+        std::shared_ptr<Eng::AutoSet> AS(resolveAuto(E.autoText, G.get(), miss, err, nullptr)); if (!AS) { E.frzNo.insert(S.sig); continue; } AS->offline = true;
         long end = 0; for (auto& e : G->nodes[0].notes) end = std::max(end, e.frame + std::max(0L, e.len)); for (auto& c : G->nodes[0].aclips) end = std::max(end, c.at + c.len);
         if ((size_t)end > room) { E.frzNo.insert(S.sig); continue; }
         if (E.bounceThread.joinable()) E.bounceThread.join();

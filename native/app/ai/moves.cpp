@@ -49,6 +49,7 @@ std::string ownFx(Edit& e, int t, const char* type, const char* mark, int at) {
   std::string id = marked(e, t, type, mark);
   if (!id.empty()) return id;
   id = e.addFx(t, type, "", {});
+  if (id.empty()) return id;
   e.editFx(t, id, [&](Value& f) { f = fm::objWith(f, fm::key("ax"), vStr(mark)); });
   if (at >= 0) {
     std::vector<Value> fx = listOf(chain(e, t));

@@ -963,6 +963,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return l;
   };
   fArr->pianoRoll()->micInput = [this] { return fFrame->prefs.text("audio.input"); };
+  fArr->pianoRoll()->micTaken = [this] { return fAi && fAi->micOn; };  // the assistant listens
   fArr->pianoRoll()->onKey = [this](int root, const std::string& scale) {  // the key belongs to the song; a MIDI Toolkit set to it hears it at once
     song::Song* s = fArr->song();
     if (!s) return;
@@ -1176,6 +1177,11 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     song::Song* s = fArr->song();
     int t, c;
     if (s && ai() && s->findClip(id, t, c)) ai()->openSplit(s->wavPath(s->tracks[(size_t)t].clips[(size_t)c].buf), id);
+  };
+  spectral::findHook() = [this](const spectral::FindAsk& q) {
+    if (!ai() || q.sound->empty()) return;
+    auto side = [&](size_t c) { return std::shared_ptr<const std::vector<float>>(q.sound, &(*q.sound)[std::min(c, q.sound->size() - 1)]); };
+    ai()->openFind({q.clip, q.layer, q.layerName, {"", 0, side(0), side(1), q.sr}, {q.t0, q.t1, q.f0, q.f1}});
   };
   midiwin::install(*fFrame, fUi, fArr);  // task NGP: Capture and Chord Match commands
   fClipFx = clipfx::install(fFrame->cmds, fUi, *fArr);  // task NGP clipfx: clip devices, renders, Remove silence, Bounce
@@ -1726,6 +1732,42 @@ ai::SongBridge AppCore::songBridge() {
     said = std::to_string(L.v.size()) + " layers in the Spectrum view. The clip sounds the same until you change one";
     return true;
   };
+  b.addLayer = [this](const std::string& clip, const std::string& from, const ai::StemPart& whole, const ai::StemPart& part, std::string& said) {
+    if (from.empty()) return fAi->bridge.addLayers(clip, whole, {part}, said);
+    said.clear();
+    song::Song* s = fArr->song();
+    spectral::SpectralModel* m = spectral::installedModel();
+    int t = 0, c = 0;
+    if (!s || !m || !s->findClip(clip, t, c)) { said = "Clip is no longer there"; return false; }
+    if (s->tracks[(size_t)t].frozen) { said = "Unfreeze track first, then add layers"; return false; }
+    frame::Json sp = m->sp(clip);
+    spectral::Layers L = spectral::parseLayers(sp, s->tracks[(size_t)t].clips[(size_t)c].buf);
+    const int i = L.find(from);
+    const auto now = i < 0 ? nullptr : m->layerSound(clip)(L.v[(size_t)i].buf);
+    if (!now || now->empty() || (*now)[0].size() != whole.L->size() || (*now)[0] != *whole.L) { said = "The layer has changed. Mark the sound and find it again"; return false; }
+    std::vector<float> rl = *whole.L, rr = *whole.R;
+    for (size_t k = 0; k < std::min(rl.size(), part.L->size()); ++k) { rl[k] -= (*part.L)[k]; rr[k] -= (*part.R)[k]; }
+    std::string err;
+    spectral::Layer q = L.v[(size_t)i];  // as loud as the layer it comes from, so that the clip sounds the same
+    q.name = part.name;
+    q.key.clear();
+    for (char ch : part.name) if (std::isalnum((unsigned char)ch)) q.key += (char)std::tolower((unsigned char)ch);
+    if (q.key.empty() || L.find(q.key) >= 0) q.key += "l" + std::to_string(L.v.size());
+    for (int n = 2; std::any_of(L.v.begin(), L.v.end(), [&](const spectral::Layer& x) { return x.name == q.name; }); ++n) q.name = part.name + " " + std::to_string(n);
+    q.color = 0xff000000u | part.color;
+    q.buf = s->addAudio(*part.L, *part.R, whole.rate, err);
+    const std::string rest = s->addAudio(rl, rr, whole.rate, err);
+    if (q.buf.empty() || rest.empty()) { said = "Could not keep layers: " + err; return false; }
+    L.v[(size_t)i].buf = rest;
+    L.v.insert(L.v.begin() + i, std::move(q));
+    sp.set("ly", spectral::layersJson(L));
+    m->setSp(clip, sp, "Take " + part.name + " out");
+    m->heard(false);
+    spectral::editorSongChanged(m);
+    if (!spectral::currentEditor()) spectral::openSpectral(fUi, *m, clip);
+    said = part.name + " is a layer of its own now. The clip sounds the same until you change one";
+    return true;
+  };
   b.hear = [this](const ai::StemPart& p, double at) {
     song::Engine& e = fArr->engine();
     e.previewStop();
@@ -1738,6 +1780,19 @@ ai::SongBridge AppCore::songBridge() {
     return e.previewsPlayed + e.previewStops == n;
   };
   b.hush = [this] { fArr->engine().previewStop(); };
+  b.mic = [this](bool on, std::function<void(bool, const std::string&)> done) {
+    song::Engine& e = fArr->engine();
+    if (!on) { e.hear(false, "", nullptr); return; }
+    if (auto* r = fArr->pianoRoll(); r && r->sing()) { done(false, "Sing to notes has the microphone. Close it, then speak."); return; }
+    std::string uid = fFrame->prefs.text("audio.input");
+    if (uid == "computer" || uid == "link") uid.clear();  // a voice comes in through a microphone
+    if (e.microphone(true) <= 0) { done(false, "Allow the microphone for Fortuan, then press Speak again."); return; }
+    e.hear(true, uid, [done](bool ok, const std::string&) { done(ok, ok ? "" : "Microphone did not open. Check input in Settings > Audio."); });
+  };
+  b.micTake = [this](std::vector<float>& x) {
+    std::vector<song::Engine::HearBlock> blocks;
+    return fArr->engine().hearTake(x, blocks);
+  };
   return b;
 }
 

@@ -36,6 +36,7 @@ void miniNotes(SkCanvas* c, SkRect r, const song::Clip& k, SkColor col) {
   int lo = k.lo, hi = std::max(k.hi, k.lo + 6);
   float h = r.height();
   for (const song::Note& n : k.notes) {
+    if (n.s >= (float)k.len || n.s + n.l <= 0) continue;  // behind the loop's end: not in the next cell
     float x0 = r.left() + std::max(0.f, n.s) / (float)k.len * r.width();
     float x1 = r.left() + std::min((float)k.len, n.s + n.l) / (float)k.len * r.width();
     float y = r.bottom() - (n.p - lo + 0.5f) / (hi - lo + 1) * h;
@@ -99,8 +100,9 @@ SkRect ClipsCanvas::stopRect(int col) const { return SkRect::MakeXYWH(kSceneW + 
 SkRect ClipsCanvas::backRect(int col) const { return stopRect(col).makeOffset(-25, 0); }
 SkRect ClipsCanvas::armRect(int col) const {
   const song::Song* S = fH->hSong();
-  const int t = cols()[col];
-  if (!S) return SkRect::MakeEmpty();
+  const auto C = cols();
+  if (!S || col < 0 || col >= (int)C.size()) return SkRect::MakeEmpty();
+  const int t = C[(size_t)col];
   return backRect(col).makeOffset(fH->hLauncher().state(S->tracks[t].id) ? -25 : 0, 0);
 }
 SkRect ClipsCanvas::newSceneRect() const { return SkRect::MakeXYWH(2, kHeadH + (float)rows().size() * (kCellH + kGap) - oy, kSceneW - 8, 26); }
@@ -108,7 +110,7 @@ SkRect ClipsCanvas::newSceneRect() const { return SkRect::MakeXYWH(2, kHeadH + (
 ClipsCanvas::Hit ClipsCanvas::hit(SkPoint p) const {
   Hit h;
   song::Song* S = fH->hSong();
-  if (!S) return h;
+  if (!S || p.x() < 0 || p.y() < 0 || p.x() >= bounds().width() || p.y() >= area().height()) return h;  // a clip let go outside goes back, not onto a slot nobody sees
   auto C = cols();
   auto R = rows();
   if (p.y() < kHeadH) {
@@ -219,7 +221,7 @@ void ClipsCanvas::paint(SkCanvas* c, const Ctx& x) {
       if (!tag.empty()) textAt(c, x, tag, cr.right() - 6 - textW(x, tag, 9.5f), cr.top() + 11, 9.5f, playing ? 0xff0b0c10 : th.ink);
     }
   }
-  if (fDragging && fDragCol >= 0 && fDragRow < (int)R.size()) {  // the clip in hand
+  if (fDragging && fDragCol >= 0 && fDragCol < (int)C.size() && fDragRow < (int)R.size()) {  // the clip in hand
     const song::Track& t = S->tracks[C[fDragCol]];
     if (const song::Clip* k = S->ses.slot(t.id, S->ses.scenes[R[fDragRow]].id)) {
       SkRect g = SkRect::MakeXYWH(fAt.x() - kCellW / 2, fAt.y() - kCellH / 2, kCellW, kCellH).makeInset(3, 3);
@@ -684,7 +686,7 @@ void ClipBox::set(const char* key, fm::Value v) {
 void ClipBox::setFollow(const std::string* a, const std::string* b, double ch, int n) {
   const song::SlotClip* k = clip();
   if (!k) return;
-  const double c = ch < 0 ? chance->value() : ch;
+  const double c = ch < 0 ? k->chance : ch;
   if (fH->hSong()->setSlotFollow(fG->selTrack, fG->selScene, a ? *a : k->then, b ? *b : k->orThen, c, n < 0 ? k->loops : n)) fH->hEdited(false);
 }
 void ClipBox::actionMenu(bool second) {

@@ -467,12 +467,13 @@ std::string ride(Studio& S, std::string id, double amount, double range) {
 }
 
 // ---------------------------------------------------------------------------------------------------- the export
-struct ExportSeen { bool ok = false; double truePeak = -120, dc = -120, tail = 2; bool clips = false, cut = false, grainy = false; };
+struct ExportSeen { bool ok = false; double truePeak = -120, dc = -120, tail = 2; bool clips = false, cut = false, grainy = false; Value song; };
 std::string clock(double sec) { const int s = (int)std::lround(sec); return std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60); }
 
 std::string exportCheck(Studio& S, std::shared_ptr<ExportSeen> seen) {
   const files::ExportSettings es = files::ExportSettings::fromPrefs(S.ai.frame.prefs);
-  return S.listen("Rendering the song as it would be exported…", [es, seen](Ear& ear) -> Then {
+  const Value song = S.song() ? S.song()->value() : Value();
+  return S.listen("Rendering the song as it would be exported…", [es, seen, song](Ear& ear) -> Then {
     double from = 0, to = ear.end;
     if (es.range == "loop" && ear.loop) { from = ear.loopA; to = ear.loopB; }
     Audio a = ear.render(ear.song, {}, from, to, true, es.tail);
@@ -549,11 +550,13 @@ std::string exportCheck(Studio& S, std::shared_ptr<ExportSeen> seen) {
     }
     t += "\nAbout: " + joinText(pf) + ". SoundCloud and clubs play it as it is.";
     if (!fix.empty()) t += "\nSay “Fix the export” and I " + joinText(fix, " and ") + ".";
+    x.song = song;
     return [t, x, seen] { *seen = x; return t; };
   });
 }
 std::string exportFix(Studio& S, std::shared_ptr<ExportSeen> seen) {
   if (!seen->ok || !S.song()) return "Run the export check first: say “Export check”.";
+  if (!seen->song.sameNode(S.song()->value())) return "The song changed since the export check: say “Export check” again.";  // or it is another song
   frame::Prefs& P = S.ai.frame.prefs;
   Edit e(S.song()->value());
   std::vector<std::string> did;
@@ -568,7 +571,7 @@ std::string exportFix(Studio& S, std::shared_ptr<ExportSeen> seen) {
       did.push_back("the master Limiter holds the true peak at -1 dBTP");
     }
     P.set("export.truePeak", Json(true));
-    if (P.text("export.ceiling") == "-0.5") P.set("export.ceiling", Json("-1"));
+    if (std::atof(P.text("export.ceiling").c_str()) > -1) P.set("export.ceiling", Json("-1"));
     did.push_back("the safety limiter of the export is on at -1 dBTP");
   }
   if (seen->cut)

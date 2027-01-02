@@ -137,6 +137,15 @@ inline float width(const SkFont& f, std::string_view s) {
   }
   return numberFont(f) ? detail::NumberRun(f, s).width : f.measureText(s.data(), s.size(), SkTextEncoding::kUTF8);
 }
+inline std::string ellipsize(const SkFont& f, std::string s, float room) {
+  if (width(f, s) <= room) return s;
+  if (width(f, "…") > room) return {};
+  while (!s.empty()) {
+    pop(s);
+    if (width(f, s + "…") <= room) return s + "…";
+  }
+  return {};
+}
 inline void draw(SkCanvas* c, std::string_view s, float x, float y, const SkFont& f, const SkPaint& p) {
   std::string t;
   if (!valid(s)) { ++broken(); t = fix(s); s = t; }

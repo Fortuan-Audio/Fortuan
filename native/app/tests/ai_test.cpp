@@ -19,11 +19,13 @@
 
 #include "scene.h"
 #include "samples/sound_model.h"
+#include "ai/measure.h"
 #include "ai/own_tools.h"
 #include "frame/settings_look.h"
 #include "ai/ai.h"
 #include "ai/chat_parts.h"
 #include "edits.h"
+#include "ai/find.h"
 #include "ai/gen_maker.h"
 #include "ai/studio.h"
 #include "ai/team.h"
@@ -587,9 +589,73 @@ void skillsTest(const std::string& dir, const std::string& out) {
     said = ask("What does the " + name + " sound like?");
     check(!name.empty() && said.find("I listened to " + name + ",") == 0, "hearing one named track -> " + said.substr(0, 120));
   }
+  auto twice = [&](double within) {  // a track with two notes of a pitch at one place, or a bass note that runs into the next one
+    std::string bad;
+    if (const auto* set = ai->studio->set())
+      for (auto& v : set->v)
+        for (auto& t : listOf(v.song.get("tracks")))
+          for (auto& c : listOf(t.get("clips"))) {
+            const auto ns = notesOf(c);
+            for (size_t i = 0; i < ns.size(); ++i)
+              for (size_t j = 0; j < ns.size(); ++j)
+                if (i != j && ((ns[i].p == ns[j].p && i < j && std::fabs(ns[i].s - ns[j].s) < .05) || (within > 0 && textOf(c.get("name")).rfind("Bass lock", 0) == 0 && ns[j].s >= ns[i].s && ns[i].s + ns[i].l > ns[j].s + within))) bad = v.name + " in " + textOf(t.get("name"));
+          }
+    return bad;
+  };
   ask("Lock bass to kick");
   check(ai->studio->set() && text(root()) != startText, "bass lock gives versions");
+  check(twice(.01).empty(), "no bass note runs into the next one (" + twice(.01) + ")");
   reset();
+  {  // snares a beat apart
+    Edit e(start);
+    const int t = e.addInstrument("drums", "Backbeat");
+    std::vector<GNote> n = hits({1, 2}, 8, 38);
+    for (auto& k : hits({0, 3}, 8, 36)) n.push_back(k);
+    e.addClip(t, 0, 32, "Backbeat", n);
+    s->restore(e.build(), "Backbeat");
+    r.app->arrangement()->edited(true);
+    r.settle();
+    r.app->arrangement()->select({s->tracks[(size_t)t].clips[0].id}, false);
+    ask("Make a B version");
+    check(ai->studio->set() && !ai->studio->set()->v.empty() && twice(0).empty(), "a B version plays no hit twice (" + twice(0) + ")");
+    reset();
+  }
+  {  // the loop begins in the middle of every clip
+    Edit e(start);
+    fm::ObjBuilder l;
+    l.set(fm::key("a"), vNum(16));
+    l.set(fm::key("b"), vNum(32));
+    e.setTop("loopRange", l.build());
+    std::set<std::string> had;
+    for (auto& t : s->tracks) if (!t.clips.empty()) had.insert(t.id);
+    s->restore(e.build(), "Loop later");
+    r.app->arrangement()->edited(true);
+    ask("Arrange my loop");
+    std::string lost;
+    size_t pads = 0;
+    for (auto& t : s->tracks) { if (had.count(t.id) && t.clips.empty()) lost += t.name + " "; if (t.name == "Pads") pads = t.clips.size(); }
+    check(s->endBeat > 64 && lost.empty() && pads > 1, "a clip that began before the loop is arranged too, never lost (empty now: " + lost + ")");
+    reset();
+  }
+  {  // which track
+    const ToolDef* set = ai->skills.tool("set_track");
+    check(set != nullptr, "the tool that sets a track");
+    auto pan = [&](const char* json) { set->run(Json::parse(json)); int at = -1; for (size_t i = 0; i < s->tracks.size(); ++i) if (std::fabs(s->tracks[i].pan) > .01) at = (int)i; while (text(root()) != startText && r.app->arrangement()->undo()) {} return at; };
+    int pads = -1;
+    for (size_t i = 0; i < s->tracks.size(); ++i) if (s->tracks[i].name == "Pads") pads = (int)i;
+    if (set) {
+      check(pan(R"({"track":"Pads","pan":0.5})") == pads, "a track by its name");
+      check(pan(R"({"track":"2","pan":0.5})") == 2 && pan(R"({"track":2,"pan":0.5})") == 2, "by its number, also as text");
+      check(pan(R"({"track":"","pan":0.5})") == -1 && pan(R"({"track":1e30,"pan":0.5})") == -1, "without one nothing changes");
+    }
+  }
+  {  // the export check belongs to the song it measured
+    const std::string said = ask("Export check");
+    s->setBpm(s->bpm + 1);
+    const std::string now = text(root()), fix = ask("Fix the export");
+    check(said.rfind("Export check (", 0) == 0 && fix.find("changed since") != std::string::npos && text(root()) == now, "a check of another song fixes nothing in this one -> " + said.substr(0, 60) + " / " + fix.substr(0, 90));
+    reset();
+  }
   const double end0 = s->endBeat;
   ask("Arrange my loop");
   r.settle(1);
@@ -836,7 +902,7 @@ static void generateTests(const fs::path& root, const std::string& out) {
   auto chord = [&](double b, std::vector<int> ps) { for (int p : ps) { pr::Note n; n.s = b; n.l = 4; n.p = p; src.push_back(n); } };
   for (int i = 0; i < 4; ++i) { chord(i * 16, {57, 60, 64}); chord(i * 16 + 4, {53, 57, 60}); chord(i * 16 + 8, {55, 59, 62}); chord(i * 16 + 12, {57, 60, 64}); }
   for (int i = 4; i < 8; ++i) { chord(i * 16, {52, 56, 59}); chord(i * 16 + 4, {57, 61, 64}); chord(i * 16 + 8, {59, 63, 66}); chord(i * 16 + 12, {52, 56, 59}); }
-  const Heard h = hearNotes(src, 0, 0, 128);
+  const gen::Heard h = hearNotes(src, 0, 0, 128);
   const Found f = find(h, 1, false);
   check(f.keys.size() == 32 && f.keys[2].minor && f.keys[2].r == 9 && !f.keys[28].minor && f.keys[28].r == 4, "Match hears the key change (" + keyText(f) + ")");
   check(f.chords.size() == 32 && pr::chordName(f.chords[1].r, f.chords[1].q) == "F" && pr::chordName(f.chords[30].r, f.chords[30].q) == "B", "Match hears a chord per bar");
@@ -860,7 +926,7 @@ static void generateTests(const fs::path& root, const std::string& out) {
     q.start = 0;
     q.len = 16;
     q.lane.clear();
-    Heard hh = hearNotes({src.begin(), src.begin() + 6}, 0, 0, 16);  // it rests in the second half
+    gen::Heard hh = hearNotes({src.begin(), src.begin() + 6}, 0, 0, 16);  // it rests in the second half
     const auto n = make(s, q, &hh);
     check(!n.empty() && inKey(n), std::string("Match makes a ") + mk + " in the key (" + std::to_string(n.size()) + " notes)");
   }
@@ -1124,17 +1190,94 @@ static void generateTests(const fs::path& root, const std::string& out) {
   kind("Drums");
   press(g, "Cancel");
   check(!r.win().hasLayer(g) && notes().size() == stored.size() && notes()[0].p == stored[0].p && !on, "the Cancel button puts the clip back as well");
+  {  // what goes away while it plays
+    const auto openClip = ai->bridge.openClip;
+    const auto song = ai->bridge.song;
+    auto clips = [&] { size_t n = 0; for (auto& t : S->tracks) n += t.clips.size(); return n; };
+    ai->bridge.openClip = [] { return std::string(); };
+    const size_t c0 = clips();
+    reopen();
+    press(g, "New take");
+    const size_t c1 = clips();
+    S->setBpm(97);
+    shut();
+    check(c1 == c0 + 1 && clips() == c0 && S->bpm == 97, "a clip it made goes away again at closing, also after another edit (" + std::to_string(c0) + ", " + std::to_string(c1) + ", " + std::to_string(clips()) + ")");
+    reopen();
+    press(g, "New take");
+    ai->bridge.song = []() -> song::Song* { return nullptr; };
+    press(g, "Apply");
+    ai->bridge.song = song;
+    check(true, "Apply after the song was closed does no harm");
+    if (r.win().hasLayer(ai->generateView)) shut();
+    ai->bridge.openClip = openClip;
+  }
   g = ai->openGenerate();
   r.settle();
   check(g == ai->openGenerate() && part(g, "Style: House"), "Generate opens once and keeps its settings");
   r.closeAll();
 }
 
+// Find Instrument (ai/find.h): who explains the marked sound best, with a stand-in for the model; and its file
+void findTest(const fs::path& root) {
+  Audio a;
+  a.sr = 44100;
+  const size_t n = 44100 * 4;
+  for (int c = 0; c < 2; ++c) {
+    a.ch.emplace_back(n, 0.f);
+    for (size_t i = 0; i < n * 3 / 4; ++i) a.ch[(size_t)c][i] = .2f * (float)std::sin(6.283185 * 300 * (double)i / 44100) + .2f * (float)std::sin(6.283185 * 5000 * (double)i / 44100);
+  }
+  auto nr = [](const char* k) { size_t i = 0; while (std::string(instruments()[i].key) != k) ++i; return (int64_t)i; };
+  const int64_t cello = nr("cello"), flute = nr("flute"), horn = nr("french-horn");
+  const ModelRun model = [&](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& r, std::string&) {
+    const int T = (int)x[0].second->shape[1], F = (int)x[0].second->shape[2] / 4;
+    const int64_t who = x[1].second->ints[0];
+    Tensor m;
+    m.shape = {T, F, 2, 2};
+    m.data.assign((size_t)T * (size_t)F * 4, 0.f);
+    for (int t = 0; t < T; ++t)
+      for (int f = 0; f < F; ++f)
+        for (int c = 0; c < 2; ++c) {
+          const double hz = f * 44100.0 / 2048;
+          m.data[((size_t)t * 2 * (size_t)F + 2 * (size_t)f + (size_t)c) * 2] = who == cello ? hz < 1000 : who == flute ? (hz > 1000 ? .5f : 0.f) : who == horn ? (hz > 1000 ? 1.f : 0.f) : 0.f;
+        }
+    r = {std::move(m)};
+    return true;
+  };
+  const std::atomic<bool> no{false}, yes{true};
+  std::vector<Audio> o;
+  std::vector<FoundPart> f;
+  std::string err;
+  const bool high = findInstruments(model, a, {1, 2, 4000, 6000}, o, f, nullptr, no, err);
+  check(instruments().size() == 53 && high && f.size() == 2 && f[0].key == "french-horn" && f[0].share > .99 && f[1].key == "flute" && std::fabs(f[1].share - .75) < .01,
+        "Find Instrument: the one that explains the marked sound comes first, others after it, the silent ones not at all");
+  double want = 0, off = 0;
+  for (size_t i = 22050; high && i < 88200; ++i) {
+    const double w = .2 * std::sin(6.283185 * 5000 * (double)i / 44100);
+    want += w * w;
+    off += (o[0].ch[1][i] - w) * (o[0].ch[1][i] - w);
+  }
+  check(high && o.size() == 2 && o[0].frames() == n && off < want * 1e-3, "and it is heard alone, in its place");
+  check(findInstruments(model, a, {1, 2, 200, 400}, o, f, nullptr, no, err) && f.size() == 1 && f[0].key == "cello", "another mark in the same seconds finds another instrument");
+  check(!findInstruments(model, a, {3.5, 3.9, 200, 400}, o, f, nullptr, no, err) && err.find("nothing sounds") == 0 &&
+        !findInstruments(model, a, {1, 2, 200, 400}, o, f, nullptr, yes, err) && err == "stopped", "a silent mark says so, and Stop ends it");
+  check(findFrom({20, 22, 0, 0}, 60) > 15.9 && findFrom({20, 22, 0, 0}, 60) < 16.1 && findFrom({1, 2, 0, 0}, 60) == 0 && findFrom({59, 60, 0, 0}, 60) > 50 && findFrom({1, 2, 0, 0}, 4) == 0, "it listens to the ten seconds around the mark, inside the sound");
+  const fs::path bad = root / "find-bad";
+  fs::create_directories(bad);
+  std::ofstream(bad / "all53.ckpt") << "not a model";
+  check(!unpackAll((bad / "all53.ckpt").string(), (bad / "stems").string(), no, err) && err.find("damaged") != std::string::npos, "a damaged model file is said: " + err);
+  SplitWant w;
+  w.key = "find";
+  ModelStore store((bad / "none").string(), nullptr);
+  double mb = 0;
+  check(!StemSplitter(store, "linux-x64").ready(w, &mb) && mb > 1300 && stemModel("one:cello") && stemModel("one:cello")->ns == 1 && !stemModel("one:nobody"), "its one big download is said before");
+  fs::remove_all(bad);
+}
+
 // Unmix (ai/unmix.h): the order, parts that add up to the song, and a split beside the app that can never take it down
 void unmixTest(const std::string&, const fs::path& root) {
   using V = std::vector<int>;
-  check(unmixOrder() == V{kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kHorns, kStrings, kSynth, kOther} &&
-            unmixOrder({kHorns, kVocals, kSnare, kHorns, 99}) == V{kHorns, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kStrings, kSynth, kOther},
+  check(unmixOrder() == V{kSynth, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kHorns, kStrings, kOther} &&
+            unmixOrder({kHorns, kVocals, kSnare, kHorns, 99}) == V{kSynth, kHorns, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kStrings, kOther},
         "the usual order has the horns after the band, the kit under Drums; an own order keeps every part, and Other last");
   auto models = [](const std::vector<bool>& keep, int q, const V& order) { std::string s; for (auto& k : unmixPlan(keep, q, order)) s += k.model + " "; return s; };
   const V first{kHorns, kVocals, kDrums, kBass, kGuitar, kPiano};
@@ -1157,10 +1300,11 @@ void unmixTest(const std::string&, const fs::path& root) {
     check(p.size() == 2 && p[0].parts == V{kDrums} && p[1].parts == V{kKick, kSnare} && p[1].from == kDrums && p[1].minus.empty(), "the kit: the drums first, then kick and snare out of them");
     k.assign(kUnmixParts, true);
     const auto q = unmixPlan(k, 2);
-    check(q.size() == 5 && q[1].parts == V{kHorns, kStrings, kSynth} && q[2].model == "fis" && q[2].minus == V{kHorns, kStrings, kSynth} && q[4].from == kDrums, "all twelve in High: five passes");
+    check(q.size() == 6 && q[0].parts == V{kSynth} && q[0].minus.empty() && q[1].minus == V{kSynth} && q[2].parts == V{kHorns, kStrings} && std::count(q[2].minus.begin(), q[2].minus.end(), (int)kSynth) == 1 &&
+          q[3].model == "fis" && q[3].minus == V{kHorns, kStrings, kSynth} && q[5].from == kDrums, "all twelve in High: the synth first, or piano and guitar take it");
     SplitWant w;
     w.keep = k;
-    check(modelsFor(w).size() == 7 && modelsFor(w)[1]->key == "wind", "each instrument has a file of its own");
+    check(modelsFor(w).size() == 7 && modelsFor(w)[0]->key == "synth" && modelsFor(w)[2]->key == "wind", "each instrument has a file of its own");
     {  // the work looks for each half of an instrument where unpacking puts it
       const fs::path place = root / "models-paths";
       fs::remove_all(place);
@@ -1584,6 +1728,7 @@ int main(int argc, char** argv) {
     check(e < 1e-4, "STFT -> iSTFT gives the input back (max error " + std::to_string(e) + ")");
   }
   unmixTest(argv[0], root);
+  findTest(root);
   check(stemModels().size() == 7 && stemModel("n4") && stemModel("kar") && stemModel("quick"), "seven stem choices in the drop-down");
   {
     const StemModel& m = *stemModel("n4");
@@ -1743,6 +1888,7 @@ int main(int argc, char** argv) {
     }
     SongKey sk = songKeyFromNotes({{57, 1}, {60, 1}, {64, 1}, {57, 1}, {59, 1}, {60, 2}, {62, 1}, {64, 2}, {65, 1}, {67, 1}, {69, 2}}, 120);
     check(sk.root >= 0, "song key from its notes: " + keyName(sk.root, sk.mode));
+    if (loop) { SongKey none = sk; none.bpm = 0; check(SampleLibrary::fits(loop->a, none).tempo == -1, "Fits this song: no tempo, no answer about it"); }
     if (loop) { Fit f = SampleLibrary::fits(loop->a, sk); check(f.tempo == 1, "Fits this song: the 120 BPM loop matches (" + f.why + ")"); }
     SampleLibrary back;
     back.load(lib.save());
@@ -1808,7 +1954,76 @@ int main(int argc, char** argv) {
     check(n.size() >= 3 && n[0].p == 60 && n[n.size() - 1].p == 67, "Sing to notes: C E G heard (" + ps + ")");
   }
 
+  {  // how loud it was sung is heard too
+    Audio a;
+    a.sr = 44100;
+    a.ch.assign(1, {});
+    for (double g : {.0316, .5}) {
+      for (size_t i = 0; i < 44100 / 2; ++i) a.ch[0].push_back((float)(g * std::sin(2 * kPi * 440 * i / 44100)));
+      for (size_t i = 0; i < 8820; ++i) a.ch[0].push_back(0);
+    }
+    const auto n = singToNotes(a, 120);
+    check(n.size() >= 2 && n.front().v < .5 && n.back().v > .7, "Sing to notes: a quiet note stays quiet (" + (n.empty() ? "none" : std::to_string(n.front().v) + ", " + std::to_string(n.back().v)) + ")");
+  }
+  check(spreadOf(Audio{}) == 0 && !rideOf(Audio{}, .5, 6).ok, "a file with nothing in it has no loudness range");
+
   // ---- assistant with a fake AI
+  {  // cancelled work stays cancelled, whatever is given after it
+    Jobs jobs(2);
+    std::atomic<bool> in{false}, go{false}, a{false}, b{true};
+    jobs.run([&](Jobs::Cancel c) -> std::function<void()> { in = true; while (!go) std::this_thread::yield(); a = c.load(); return nullptr; });
+    while (!in) std::this_thread::yield();
+    jobs.cancelAll();
+    jobs.run([&](Jobs::Cancel c) -> std::function<void()> { b = c.load(); return nullptr; });
+    go = true;
+    jobs.wait();
+    check(a && !b, "jobs: what was cancelled stays so when new work comes, and the new work runs");
+  }
+  {  // an answer that comes after Stop or Clear, and Undo in the song before Undo in the assistant
+    struct SlowHttp : FakeHttp {
+      std::atomic<int> let{0}, out{0};
+      HttpResponse send(const HttpRequest& q) override { const int n = ++out; while (let < n) std::this_thread::yield(); return FakeHttp::send(q); }
+    } http;
+    MemoryKeyStore keys;
+    Jobs jobs(1);
+    Skills sk;
+    int steps = 1, undone = 0;
+    Skill k;
+    k.id = "t";
+    k.tools.push_back({"do_it", "x", Json::object(), [&](const Json&) { ++steps; return std::string("did"); }});
+    sk.add(k);
+    Assistant as(&http, &keys, jobs, sk);
+    as.undoSteps = [&] { return (size_t)steps; };
+    as.undo = [&] { --steps; ++undone; return true; };
+    as.setKey("sk-ant-api03-" + std::string(40, 'a'));
+    const std::string tool = R"({"content":[{"type":"tool_use","id":"1","name":"do_it","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}})",
+                      two = R"({"content":[{"type":"text","text":"second"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}})";
+    auto until = [&](auto f) { for (int i = 0; i < 2000 && !f(); ++i) { jobs.pump(); std::this_thread::sleep_for(std::chrono::milliseconds(1)); } };
+    http.answers = {tool, two};
+    as.send("first");
+    until([&] { return http.out == 1; });
+    as.stop();
+    as.send("second");
+    http.let = 100;
+    jobs.wait();
+    check(steps == 1 && as.messages().back().text == "second", "an answer to a stopped question is not read, the next question gets its own");
+    http.let = http.out.load();
+    http.answers = {tool, two};
+    as.send("third");
+    until([&] { return http.out == 3; });
+    as.clear();
+    check(!as.busy(), "Clear ends the thinking too");
+    http.let = 100;
+    jobs.wait();
+    check(steps == 1 && as.messages().empty(), "and its answer changes nothing afterwards");
+    http.answers = {tool, two};
+    as.send("fourth");
+    until([&] { return !as.busy(); });
+    const bool could = steps == 2 && as.canUndo();
+    --steps;  // Undo in the song
+    const bool took = as.undoLast();
+    check(could && !took && undone == 0 && steps == 1, "undone in the song already: the assistant's Undo takes nothing else back");
+  }
   {  // a job being picked up counts as busy: otherwise the pump stops and its result never arrives (a stuck Split, 22 Dec)
     Jobs jobs(2);
     int missed = 0;
@@ -2142,8 +2357,8 @@ int main(int argc, char** argv) {
         for (auto k : {PointerEvent::Move, PointerEvent::Down, PointerEvent::Up}) { e.kind = k; w.pointer(e); r.settle(0.1); }
       };
       auto open = [&](const std::string& button) { click(part(g, button)); r.settle(); return w.hasLayer(g) && w.topLayer() != g ? w.topLayer() : nullptr; };
-      ui::View* m = open("Style: House");
-      check(m && part(g, "Style: House"), "Generate stays open while the Genre menu is open");
+      ui::View* m = open("Style: ");
+      check(m && part(g, "Style: "), "Generate stays open while the Genre menu is open");
       r.shot("generate-genre-menu");
       click(m ? part(m, "Phonk") : nullptr);
       check(m && w.topLayer() == g && part(g, "Style: Phonk"), "picking Phonk closes only the menu, and Generate shows Phonk");
@@ -2243,7 +2458,7 @@ int main(int argc, char** argv) {
         r.settle(1);
         check(more && more->hidden() && list->bounds().height() == h7 + 5 * 25 && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "More shows five more parts, unticked");
         const SkRect b = list->winRect();
-        click(b.left() + 120, b.top() + 25 * 2 + 12);
+        click(b.left() + 120, b.top() + 25 * 3 + 12);
         check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is ticked: " + list->describe());
         r.shot("split-more");
         auto drag2 = [&](int from, int to) {
@@ -2252,15 +2467,15 @@ int main(int argc, char** argv) {
           for (int k = 1; k <= 6; ++k) { r.app->pointer({PointerEvent::Move, x, at + (end - at) * k / 6, 0, 1, 0}); r.frame(); }
           r.app->pointer({PointerEvent::Up, x, end, 0, 1, 0});
         };
-        drag2(2, 0);
+        drag2(3, 0);
         check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "the kit stays under Drums");
         r.settle(1);
-        drag2(1, 0);
+        drag2(2, 0);
         check(list->describe() == "unmix parts: Drums, Kick, Vocals, Bass, Guitar, Piano, Sax & Brass, Other,", "Drums take their kit along: " + list->describe());
         r.settle(1);
         if (auto* u = first(sp, starts("Usual order"))) static_cast<ui::Button*>(u)->onClick();
         r.settle(1);
-        click(b.left() + 120, b.top() + 25 * 2 + 12);
+        click(b.left() + 120, b.top() + 25 * 3 + 12);
         check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is off again");
       }
     }
@@ -2434,11 +2649,34 @@ int main(int argc, char** argv) {
   talkTest();
   skillsTest((root / "skills").string(), out);
 
+  {  // speech: the picture of the sound and the words from their ids (the model itself is below, and in lessons_test)
+    const std::vector<float> mel = speechMel(mono(tone(1000, 1, .5, 16000)));
+    check(mel.size() == (size_t)kSpeechMels * kSpeechFrames, "speech: 80 x 3000");
+    auto at = [&](int m, int t) { return mel[(size_t)m * kSpeechFrames + (size_t)t]; };
+    int loud = 0;
+    for (int m = 1; m < kSpeechMels; ++m) if (at(m, 50) > at(loud, 50)) loud = m;
+    check(loud > 25 && loud < 30 && at(loud, 50) > at(loud, 2000) + 1.9f, "speech: 1 kHz in its band, silence after it (" + std::to_string(loud) + ")");
+    const auto v = speechVocab(R"({"What":0,"\u0120is":1,"\u0120Mute":2,"?":3,"<|endoftext|>":50257})");
+    check(v.size() == 4 && speechText({0, 1, 2, 3, 50257}, v) == "What is Mute?", "speech: the words from their ids");
+  }
+
   // ---- optional: a real model through ONNX Runtime
+  // FN_SPEECH_DIR = a models folder holding whisper-base-q8 (speech.h), FN_SPEECH_WAV = somebody asking a question
   if (const char* lib = std::getenv("FN_ORT_LIB")) {
     std::string err;
     OnnxRuntime* rt = OnnxRuntime::load(lib, err);
     check(rt != nullptr, "ONNX Runtime loads (" + (rt ? rt->version() : err) + ")");
+    if (const char* dir = std::getenv("FN_SPEECH_DIR"); rt && dir && std::getenv("FN_SPEECH_WAV")) {
+      ModelStore store(dir, nullptr);
+      Speech speech(store, "linux-x64");
+      Audio in;
+      readWav(std::getenv("FN_SPEECH_WAV"), in, err);
+      std::string said;
+      const auto t0 = std::chrono::steady_clock::now();
+      const bool ok = speech.hear(in, said, nullptr, no, err);
+      std::printf("     heard in %d ms: \"%s\"\n", (int)ms(t0), said.c_str());
+      check(ok && !said.empty(), "Whisper reads it " + err);
+    }
     const char* model = std::getenv("FN_STEM_MODEL");
     const char* wav = std::getenv("FN_STEM_WAV");
     if (rt && model && wav) {

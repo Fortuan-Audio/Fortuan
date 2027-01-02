@@ -29,7 +29,7 @@ struct ChainSlot {
     bool on = true;
     // "Skip slow effects while you play" (BusGraph::slowSkip): skip = this slot adds more delay than a played track may have. The
     // device goes on running (its tails and buffers stay current), but what went in goes past it, at once. skipNow glides 0..1.
-    bool skip = false; float skipNow = 0.f;
+    SaidFlag skip; float skipNow = 0.f;
     std::unique_ptr<WorkletShell> dev;
     JValue params;                           // the settings it was made with (the scene loader reads the Ducker's src)
     // task VE3 (alengine 1.42): numbers on their way to a new value. The audio thread that owns the chain adds them before the

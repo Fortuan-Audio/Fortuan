@@ -585,7 +585,7 @@ void MixerStrip::placeConsole() {
     fCapW = 26;
     placeAt(fMeter, SkRect::MakeLTRB(fCol.left() + 1, fCol.top(), fCol.right() - 1, fCol.bottom()));
     fMeter->setLook(cs.bar, cs.on, cs.off, MeterView::Column);
-    fMeter->roundSteps = false;
+    fMeter->roundSteps = n == kDots;
     dressLevel(faderPos(1.0));  // the level stands on the fader's own scale: the 0 line and the numbers are true for both
   }
   if (peak && !beside) fPeak = SkRect::MakeLTRB(fFader.centerX() - 18, top - 12, fFader.centerX() + 18, top - 1);
@@ -1035,7 +1035,11 @@ void MixerStrip::paintConsoleOver(SkCanvas* c, const Ctx& x) {
   // the fader's cap, over the levels
   const SkRect cap = capRect();
   const float yy = cap.centerY();
-  if (fCapW > 0) paintColumnSign(c, fShortMaster ? (int)kColumn : opt().fader, fMid, std::round(yy), columnInks(x));
+  if (fCapW > 0) {
+    const int n = fShortMaster ? (int)kColumn : opt().fader;
+    paintColumnSign(c, n, fMid, std::round(yy), columnInks(x));
+    if (n == kNumberCap) drawTxt(c, x, dbText(gain()), fMid, std::round(yy) + 3.6f, 10, th.well, 40, true, true);
+  }
   if (fDrag == Fader && fNum.isEmpty()) {  // the value while dragging, beside the cap, unless it stands under the fader
     const std::string v = dbText(gain());
     drawTxt(c, x, v, std::min(cap.right() + 9, fW - 4 - txtW(x, v, 9.5f, false, true)), yy - 7, 9.5f, inkC(), 99, false, true);
