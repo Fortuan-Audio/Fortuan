@@ -487,6 +487,7 @@ class Engine {
   virtual void playPreview(const std::vector<float>& L, const std::vector<float>& R, double rate, float gain) { (void)L; (void)R; (void)rate; (void)gain; }
   virtual void playPreviewFrom(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<const std::vector<float>> R, double rate, double at, float gain) { (void)L; (void)R; (void)rate; (void)at; (void)gain; }
   virtual void stopPreviews() {}
+  virtual void holdPreviews(bool on) { (void)on; }  // previews and references played from now wait until false: the output opens at another rate
   // scrubbing: a stretch of the song's sound (its first sample at `from` seconds) runs to where the hand is, both ways, and is
   // silent while the hand rests. Counted here for the headless tests
   void scrubSound(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<const std::vector<float>> R, double rate, double from) { ++scrubSounds; scrubFrom = from; playScrub(std::move(L), std::move(R), rate, from); }

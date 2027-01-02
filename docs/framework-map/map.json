@@ -263,6 +263,7 @@
       "Linux: ALSA",
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
+      "DAC takes the record's rate while you listen",
       "Upsampling to DAC, off at start",
       "One choice: Best sound, Playing live, Own",
       "Two filters compared blind",

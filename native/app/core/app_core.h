@@ -217,6 +217,7 @@ class AppCore {
   void placesPump();
   void placesDrag(const places::Drag& d, int phase, SkPoint win);  // 1 it moves, 2 let go, 3 given up
   void soundDrag(const std::string& path, const std::string& name, int phase, SkPoint win);  // a sample out of the Samples tab or a list
+  void heardRecord(double rate, double sec);
   void hearFile(const std::string& path);  // through 421Thalamus's preview voice
   // the Browser's Stash tab (core/app_stash.cpp): clips kept out of the song
   struct StashTab;
