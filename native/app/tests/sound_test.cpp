@@ -648,7 +648,7 @@ int main(int argc, char** argv) {
   check(r.until(3, [&] { return r.named(call) != nullptr; }) && r.named("Use AudioLab null output 2"), "Check output device: 16 kHz is said, with a better output");
   if (View* l = r.named(call)) {
     const SkRect n = l->parent()->winRect();
-    check(n.height() <= 40 && n.right() > 1260 && n.bottom() > 880, "It is one low line in the corner (" + std::to_string((int)n.width()) + " x " + std::to_string((int)n.height()) + ")");
+    check(n.height() <= 40 && n.right() > 1260 && n.top() > 24 && n.bottom() < 120, "It is one low line at the top right (" + std::to_string((int)n.width()) + " x " + std::to_string((int)n.height()) + ")");
   }
   r.shot(out + "/output-note.png");
   check(r.until(8, [&] { return !r.named(call); }), "It goes by itself, without a click");
