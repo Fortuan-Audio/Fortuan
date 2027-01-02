@@ -45,7 +45,7 @@ void put(Note& n, const char* key, const Glide& g, std::initializer_list<const c
   Value x = was.isObj() ? was : fm::emptyObj();
   for (const char* k : drop) x = fm::objWithout(x, fm::key(k));
   x = g.empty() ? fm::objWithout(x, fm::key(key)) : fm::objWith(x, fm::key(key), write(g));
-  n.raw = x.get("ps").isArr() || x.get("pp").isArr() || x.get("pt").isArr() ? fm::objWith(raw, fm::key("nex"), x) : fm::objWithout(raw, fm::key("nex"));
+  n.raw = x.size() ? fm::objWith(raw, fm::key("nex"), x) : fm::objWithout(raw, fm::key("nex"));
 }
 double at(const Glide& g, double t, double none) {
   if (g.empty()) return none;
@@ -71,7 +71,8 @@ Glide part(const Glide& g, double a, double b, double none) {
     if (l >= b - 1e-9) break;
     const bool whole = l <= t0 + 1e-9 && q >= t1 - 1e-9;
     if (g[i].soft && !whole) for (int k = 1; k < 5; ++k) add(l + (q - l) * k / 5, false);
-    add(q, g[i].soft && whole);
+    if (q == t1) r.push_back({(q - a) / (b - a), g[i].v, g[i].soft && whole});
+    else add(q, false);
   }
   if (r.back().t < 1 - 1e-9) add(b, false);
   return r;
@@ -123,6 +124,14 @@ double glidePeak(const Glide& g) {
   return v;
 }
 
+void trimExpression(Note& n, double from, double to) {
+  if (n.l <= 0 || (from <= n.s && to >= n.s + n.l)) return;
+  const double a = (from - n.s) / n.l, b = (to - n.s) / n.l;
+  if (const Glide g = glideOf(n); !g.empty()) setGlide(n, part(g, a, b, 0));
+  for (const Along& w : kAlong)
+    if (const Glide g = read(ptsOf(n, w.key)); !g.empty()) put(n, w.key, part(g, a, b, w.none), w.drop);
+}
+
 void reframe(Note& n, double s, double l) {
   const double a = n.s, z = n.l;
   l = std::max(l, 1e-6);
@@ -168,14 +177,28 @@ bool canJoin(const Note& a, const Note& b) {
 
 bool joinNotes(Note& a, const Note& b, double slide, bool soft) {
   if (!canJoin(a, b)) return false;
-  fuse(a, b, slide, soft);
+  fuse(a, b, std::max(kLeast, slide), soft);
   return true;
 }
 
 void glueNotes(Note& a, const Note& b) {
   if (b.s + b.l <= a.s + a.l) return;
-  if (hasGlide(a) || hasGlide(b)) fuse(a, b, 0, false);
-  else a.l = b.s + b.l - a.s;
+  if (b.s <= a.s) {
+    // At a shared start, keep the first note's expression at its original beats.
+    const double ratio = a.l / (b.s + b.l - a.s);
+    auto extend = [&](const char* key, std::initializer_list<const char*> drop) {
+      Glide g = read(ptsOf(a, key));
+      if (g.empty()) g = read(ptsOf(b, key));
+      else for (GlidePt& p : g) p.t *= ratio;
+      if (!g.empty()) put(a, key, g, drop);
+    };
+    extend("ps", {"sk", "sa"});
+    for (const Along& w : kAlong) extend(w.key, w.drop);
+    a.l = b.s + b.l - a.s;
+  } else if (hasGlide(a) || hasGlide(b) || ptsOf(a, "pp").size() || ptsOf(b, "pp").size() ||
+             ptsOf(a, "pt").size() || ptsOf(b, "pt").size()) {
+    fuse(a, b, 0, false);
+  } else a.l = b.s + b.l - a.s;
 }
 
 void turnGlide(Note& n) {
@@ -193,12 +216,12 @@ void backGlide(Note& n) {
 namespace {
 void fuse(Note& a, const Note& b, double slide, bool soft) {
   const Glide ga = glideOf(a), gb = shifted(glideOf(b), b.p - a.p);
-  const double s = a.s, wasL = a.l, L = std::max(b.s + b.l, s + kLeast * 2) - s, on = (b.s - s) / L;
-  const double from = std::max(on - std::max(kLeast, slide) / L, 0.0);
+  const double s = a.s, wasL = a.l, L = std::max(b.s + b.l - s, kLeast), on = (b.s - s) / L;
+  const double from = std::max(on - (slide > 0 ? std::max(kLeast, slide) : 0) / L, 0.0);
   Glide g;
   for (const GlidePt& p : ga) if (const double t = p.t * wasL / L; t < from - 1e-9) g.push_back({t, p.v, p.soft});
   if (g.empty()) g.push_back({0, glideAt(ga, 0), false});
-  if (from > 1e-9) g.push_back({from, glideAt(ga, std::min(1.0, from * L / wasL)), false});
+  if (from > 1e-9) g.push_back({from, glideAt(ga, wasL > 0 ? std::min(1.0, from * L / wasL) : 1), false});
   g.push_back({on, gb.empty() ? double(b.p - a.p) : gb.front().v, soft});
   for (size_t i = 1; i < gb.size(); ++i) g.push_back({on + gb[i].t * (1 - on), gb[i].v, gb[i].soft});
   a.l = L;
@@ -211,7 +234,7 @@ void fuse(Note& a, const Note& b, double slide, bool soft) {
     const double end = std::min(on, wasL / L), none = w.none;
     if (pa.empty()) p = {{0, none, false}, {on, none, false}};
     for (const GlidePt& q : pa) if (q.t * wasL / L < on) p.push_back({q.t * wasL / L, q.v, q.soft});
-    if (!pa.empty()) p.push_back({end, at(pa, 1, none), false});
+    if (!pa.empty()) p.push_back({end, at(pa, wasL > 0 ? end * L / wasL : 1, none), false});
     if (pb.empty()) p.push_back({on, none, false});
     for (const GlidePt& q : pb) p.push_back({on + q.t * (1 - on), q.v, q.soft});
     put(a, w.key, p, w.drop);

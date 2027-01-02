@@ -32,6 +32,12 @@
 - A change to the app carries one line in a commit message: `Better: <what>, <before> -> <after>` (measured or seen the same way both times), or `Same: <why nobody notices>`. Better somewhere and worse nowhere; a trade-off is a setting, off by default. tools/checks/check_better.py checks the line.
 - A check (a job that looks for trouble) gets no clock of its own: it is a line in CHECKS of tools/release-watch/conductor.py, which starts it when what it looks at changed, and notices when it went quiet.
 
+## No glow (Ilja, 24 Dec 2026 and 2 Jan 2027)
+- A light shows only by what it falls on: a surface or an edge gets brighter, a shadow falls. Nothing soft shines around a lamp, a line or a dot. `tools/native-app/check_glow.py` fails on a new one.
+
+## Lessons travel (Ilja, 2 Jan 2027)
+- Before work on a part, run `python3 tools/lessons/match.py <files or folders>` (or `--find <the problem in words>`): it shows the few lessons from other parts that may fit there, each with the questions to adapt it and the check to take along. Answer in a commit message: `Lesson: <card> used, <before> -> <after>` or `Lesson: <card> does not fit: <why>`. A gain worth passing on, a bug that could have brothers, or a try that failed becomes a card in `docs/lessons/cards.json` (docs/lessons/README.md).
+
 ## Clear controls (Ilja, 1 Jan 2027)
 - No control that can be misread and no vague error: rules in docs/design/clear-controls.md; check with tools/native-app/check_clear.py. Read them before adding a form, a tick box, a switch or an error message.
 

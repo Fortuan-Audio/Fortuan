@@ -593,7 +593,7 @@ class XKeys : public Wheels {
     return lit() ? Packets{send({187, b, b})} : Packets();
   }
   Packets light(int control, uint32_t c) override {  // blue for what is there, red for what is on
-    if (!lit()) return {};
+    if (!lit() || !isKey(fM.controls[(size_t)control])) return {};  // the wheel and the ring have no light: theirs would be the first key's
     const uint8_t at = (uint8_t)fM.controls[(size_t)control].code, bank = (uint8_t)(fM.kind & 0xff);
     const bool on = (c >> 24) != 0;
     return {send({181, at, (uint8_t)(c && !on), 0}), send({181, (uint8_t)(at + bank), (uint8_t)on, 0})};

@@ -12,6 +12,7 @@
 #include <random>
 
 #include "ai/net.h"
+#include "core/safe_text.h"
 #include "frame/store.h"
 #include "zip.h"
 
@@ -189,7 +190,7 @@ void Keeper::store() {
   frame::writeFileAtomic(fFile, fAll.dump());
 }
 
-void Keeper::setComputer(const std::string& name) { std::lock_guard<std::mutex> l(fM); fName = name.substr(0, 60); }
+void Keeper::setComputer(const std::string& name) { std::lock_guard<std::mutex> l(fM); fName = utf8::cut(name, 60); }
 std::string Keeper::computer() const { std::lock_guard<std::mutex> l(fM); return fName; }
 bool Keeper::on() const { std::lock_guard<std::mutex> l(fM); return fP != nullptr; }
 

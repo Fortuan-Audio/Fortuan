@@ -546,6 +546,7 @@ const BarLine kBar[] = {
     end(),
     line(),
     item("Master Loudness", "view.loudness"),
+    item("Master Chain\xE2\x80\xA6", "mix.chain"),
     item("Analyser", "view.spectrum"),
     item("Analyser of Selected Track", "view.spectrumOverlay"),
     item("Visualizer", "view.visualizer"),

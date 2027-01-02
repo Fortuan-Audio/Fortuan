@@ -79,7 +79,7 @@ void velocity(std::vector<Note>& ns, const std::vector<int>& which, Vel how, dou
 enum class Len { Grid, Half, Double, Legato };
 void length(std::vector<Note>& ns, const std::vector<int>& which, Len how, double grid);
 void transpose(std::vector<Note>& ns, const std::vector<int>& which, int semis);
-void nudge(std::vector<Note>& ns, const std::vector<int>& which, double beats);
+void nudge(std::vector<Note>& ns, const std::vector<int>& which, double beats, const std::function<double(const Note&)>& first = {});
 // cuts every chosen note that crosses `at` (clip beats) into two; returns how many were cut
 int slice(std::vector<Note>& ns, const std::vector<int>& which, double at);
 void erase(std::vector<Note>& ns, std::vector<int> which);
@@ -89,7 +89,8 @@ enum class CutSel { Keep, Right, Both };
 int cutNotes(std::vector<Note>& ns, std::vector<char>& sel, const std::vector<Cut>& cuts, CutSel how);
 // Nudge: by a fixed step, to the next / previous grid line (the group moves by its first note), or longer / shorter
 enum class Nudge { Move, Line, Length };
-void nudgeBy(std::vector<Note>& ns, const std::vector<int>& which, Nudge how, int dir, double step, double grid);
+void nudgeBy(std::vector<Note>& ns, const std::vector<int>& which, Nudge how, int dir, double step, double grid,
+             const std::function<double(const Note&)>& first = {});
 // the Timing, Length and Shape menus (the page's prTool); works on the selected notes, all when none
 enum class Fx { Half50, Ends, Humanize, HumanizeMore, Legato, Chop, Glue, Half, Double, Strum, Flip, Reverse, OctaveUp, OctaveDown };
 void noteFx(std::vector<Note>& ns, std::vector<char>& sel, Fx how, double grid);

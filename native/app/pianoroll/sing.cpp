@@ -28,15 +28,20 @@ constexpr double kPi = 3.14159265358979323846, kBack = .75, kFrame = 0.004;
 constexpr double kMinLen = 1 / 16.0;
 const int kResp[3][3] = {{3, 4, 12}, {5, 6, 15}, {10, 10, 25}};  // 4 ms frames: start a note, change it, silence that ends it
 const SingFeat kDrum[3] = {{.04, .02, .98}, {.33, 1.5, .33}, {.55, 2.7, .02}};
-double median(std::vector<double> v) {
-  if (v.empty()) return 0;
-  std::sort(v.begin(), v.end());
-  const size_t n = v.size();
+double median(double* v, size_t n) {
+  if (!n) return 0;
+  std::sort(v, v + n);
   return n & 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
 }
 double toGrid(double x, double q) { return q > 0 ? std::round(x / q) * q : x; }
 double singVel(double db, bool loud) { return loud ? std::clamp((db + 50) / 40, .3, 1.0) : .85; }
 double round5(double v) { return std::round(v * 1e5) / 1e5; }
+double boundedLength(double len, double start, double end) {
+  // The song stores lengths of at least a 1/64 beat. A shorter remainder
+  // would grow across the clip edge when the note is saved.
+  const double remaining = end - start;
+  return remaining >= 1 / 64.0 ? std::min(round5(len), remaining) : 0;
+}
 }  // namespace
 
 const std::vector<const char*>& singChords() {
@@ -67,7 +72,7 @@ std::vector<SungNote> singTake(const std::vector<SingFrame>& F, double gate, dou
   std::vector<char> vo((size_t)N);
   std::vector<double> off;
   for (int i = 0; i < N; ++i) {
-    vo[i] = F[i].v && F[i].db > gate && F[i].m > 0;
+    vo[i] = F[i].v && F[i].db > gate && F[i].m > 0 && F[i].m <= 127;
     if (vo[i]) off.push_back(F[i].m - std::round(F[i].m));
   }
   // the singer's own tuning: the offset with the smallest mean distance to the semitones
@@ -85,14 +90,16 @@ std::vector<SungNote> singTake(const std::vector<SingFrame>& F, double gate, dou
   int lo = 200, hi = -1;
   for (int i = 0; i < N; ++i) {
     if (!vo[i]) continue;
-    std::vector<double> w;
-    for (int k = std::max(0, i - 2); k <= std::min(N - 1, i + 2); ++k) if (vo[k]) w.push_back(F[k].m);
-    S[i] = median(w) - tune;
+    double w[5];
+    size_t count = 0;
+    for (int k = std::max(0, i - 2); k <= std::min(N - 1, i + 2); ++k) if (vo[k]) w[count++] = F[k].m;
+    S[i] = std::clamp(median(w, count) - tune, 0.0, 127.0);
     lo = std::min(lo, (int)std::lround(S[i]));
     hi = std::max(hi, (int)std::lround(S[i]));
   }
   if (hi < 0) return out;
-  --lo; ++hi;
+  lo = std::max(0, lo - 1);
+  hi = std::min(127, hi + 1);
   const int NS = hi - lo + 2;
   constexpr double SW = 6, SIL = 1.2, OCT = 0.35;
   std::vector<double> D((size_t)NS, SW), D2((size_t)NS);
@@ -164,7 +171,7 @@ std::vector<SungNote> singTake(const std::vector<SingFrame>& F, double gate, dou
       n.db = -100;
       std::vector<double> ms;
       for (int k = u; k <= v; ++k) { n.db = std::max(n.db, F[k].db); if (vo[k]) ms.push_back(S[k]); }
-      if (snap) n.p = snap(median(ms));
+      if (snap) n.p = snap(median(ms.data(), ms.size()));
       out.push_back(n);
     }
   }
@@ -214,6 +221,7 @@ void Sing::start(double rate) {
   fPx = fSs = fSdf = fSl = 0;
   fZc = fN = 0;
   fT = 0;
+  if (fTake && !fParts.back().frames.empty()) fParts.push_back({o.mode, {}});
   fSig[0] = -1;
   settings();
 }
@@ -291,16 +299,24 @@ void Sing::frame(const SingFrame& f, const SingFeat& ft) {
   if (fTake && fBeat == fBeat) {
     if (fPrevBeat == fPrevBeat && fBeat < fPrevBeat - .5) {
       if (fCur) {
-        for (const Held& h : fHeld) if (h.idx >= 0) notes[(size_t)h.idx].l = std::max(kMinLen, local(fPrevBeat) - notes[(size_t)h.idx].s);
+        for (const Held& h : fHeld) if (h.idx >= 0) {
+          Note& n = notes[(size_t)h.idx];
+          n.l = boundedLength(std::max(kMinLen, local(fPrevBeat) - n.s), n.s, clipOff + clipLen);
+        }
         for (Held& h : fHeld) h.idx = -1;
         noteOff(f.t);
         fE->seg.reset();
       }
-      fParts.emplace_back();
+      fParts.push_back({o.mode, {}});
       fWrap = true;
     }
     fPrevBeat = fBeat;
-    if (o.mode != 2 && fParts.back().size() < 150000) fParts.back().push_back(f);
+    if (o.mode != fParts.back().mode) {
+      if (fCur) { noteOff(fLastV > 0 ? fLastV : f.t); fE->seg.reset(); }
+      if (!fParts.back().frames.empty()) fParts.push_back({o.mode, {}});
+      else fParts.back().mode = o.mode;
+    }
+    if (o.mode != 2 && fParts.back().frames.size() < 150000) fParts.back().frames.push_back(f);
   }
   if (o.mode == 2) { drumFrame(f, ft); return; }
   if (f.v && f.db > o.gate) fLastV = f.t;
@@ -319,12 +335,15 @@ void Sing::frame(const SingFrame& f, const SingFeat& ft) {
     }
   }
   if (fCur && canWrite())
-    for (const Held& h : fHeld) if (h.idx >= 0) notes[(size_t)h.idx].l = std::max(kMinLen, local(beatAt(f.v ? f.t : fLastV)) - notes[(size_t)h.idx].s);
+    for (const Held& h : fHeld) if (h.idx >= 0) {
+      Note& n = notes[(size_t)h.idx];
+      n.l = boundedLength(std::max(kMinLen, local(beatAt(f.v ? f.t : fLastV)) - n.s), n.s, clipOff + clipLen);
+    }
 }
 
-std::vector<int> Sing::pitches(int p) const {
+std::vector<int> Sing::pitches(int p, int mode) const {
   std::vector<int> r = {p};
-  if (o.mode == 1) {
+  if (mode == 1) {
     if (o.chord > 0) {
       r.clear();
       for (int i : chordSteps(o.chord)) r.push_back(p + i);
@@ -346,7 +365,10 @@ int Sing::write(int p, double v, double t) {
   const double s = toGrid(local(beatAt(t)), o.quant);
   if (s < clipOff - 1e-6 || s >= clipOff + clipLen) return -1;
   Note n;
-  n.s = round5(s); n.l = kMinLen; n.p = p; n.v = std::round(v * 1000) / 1000;
+  n.s = round5(s);
+  n.l = boundedLength(kMinLen, n.s, clipOff + clipLen);
+  if (n.l <= 0) return -1;
+  n.p = p; n.v = std::round(v * 1000) / 1000;
   notes.push_back(n);
   return (int)notes.size() - 1;
 }
@@ -356,7 +378,7 @@ void Sing::noteOn(int p, double level, double t0) {
   const double v = singVel(level, o.vel);
   fCur = true;
   fRoot = p;
-  for (int q : pitches(p)) {
+  for (int q : pitches(p, o.mode)) {
     if (onSound) onSound(q, (float)v, true);
     fHeld.push_back({q, write(q, v, t0)});
   }
@@ -371,7 +393,8 @@ void Sing::noteOff(double t, bool drop) {
     double l = fBeat == fBeat ? local(beatAt(t)) - n.s : n.l;
     if (drop || l < o.minMs / 1000.0 * bpm / 60) { gone.push_back(h.idx); continue; }
     l = std::max(kMinLen, toGrid(l, o.quant));
-    n.l = round5(std::min(l, clipOff + clipLen - n.s));
+    n.l = boundedLength(l, n.s, clipOff + clipLen);
+    if (n.l <= 0) gone.push_back(h.idx);
   }
   std::sort(gone.rbegin(), gone.rend());
   for (int i : gone) notes.erase(notes.begin() + i);
@@ -417,14 +440,19 @@ void Sing::drumFrame(const SingFrame& f, const SingFeat& ft) {
   lastDrumT = f.t;
   if (onSound) onSound(p, (float)v, true);
   fDrumOff.push_back({p, fT + 0.09});
-  if (const int i = write(p, v, fHitT); i >= 0) notes[(size_t)i].l = std::min(0.25, clipOff + clipLen - notes[(size_t)i].s);
+  if (const int i = write(p, v, fHitT); i >= 0) {
+    Note& n = notes[(size_t)i];
+    n.l = boundedLength(0.25, n.s, clipOff + clipLen);
+    fDrums.push_back(n);
+  }
 }
 
 void Sing::beginTake() {
   if (fCur) noteOff(fT);
   fE->seg.reset();
   notes.clear();
-  fParts.assign(1, {});
+  fDrums.clear();
+  fParts.assign(1, {o.mode, {}});
   fPrevBeat = NAN;
   fWrap = false;
   fTake = true;
@@ -444,7 +472,8 @@ std::vector<Note> Sing::endTake() {
   key.o.mask = (uint16_t)mask;
   std::function<int(double)> snap;
   if (mask) snap = [&](double m) { return key.snapNote(m, 0); };
-  for (const auto& P : fParts) {
+  for (const auto& part : fParts) {
+    const auto& P = part.frames;
     if (P.size() < 10) continue;
     auto beatOf = [&](double t) {
       auto j = std::lower_bound(P.begin(), P.end(), t, [](const SingFrame& a, double x) { return a.t < x; });
@@ -457,13 +486,16 @@ std::vector<Note> Sing::endTake() {
       if (s < clipOff - 1e-6 || s >= clipOff + clipLen) continue;
       Note n;
       n.s = round5(s);
-      n.l = round5(std::min(std::max(kMinLen, toGrid(e - s, o.quant)), clipOff + clipLen - s));
+      n.l = boundedLength(std::max(kMinLen, toGrid(e - s, o.quant)), n.s, clipOff + clipLen);
+      if (n.l <= 0) continue;
       n.v = std::round(singVel(g.db, o.vel) * 1000) / 1000;
-      for (int p : pitches(g.p)) { n.p = p; out.push_back(n); }
+      for (int p : pitches(g.p, part.mode)) { n.p = p; out.push_back(n); }
     }
   }
   fParts.clear();
-  if (out.empty()) out = notes;  // nothing found, but something was written live (or drums): that stays
+  if (out.empty()) out = notes;  // keep what was written live if the decoder found no melody
+  else out.insert(out.end(), fDrums.begin(), fDrums.end());
+  fDrums.clear();
   notes.clear();
   return out;
 }

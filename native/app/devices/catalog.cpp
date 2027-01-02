@@ -495,6 +495,7 @@ static DeviceDef readDef(const Json& j, bool inst) {
               if (auto* n = o.find("dyn")) x.dyn = n->num() != 0;
               if (auto* n = o.find("dr")) x.dr = n->num();
               if (auto* n = o.find("th")) x.th = n->num();
+              if (auto* n = o.find("spec")) x.spec = n->num() != 0;
             }
             q.bands.push_back(x);
           }

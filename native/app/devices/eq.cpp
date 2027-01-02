@@ -129,7 +129,7 @@ std::string eqBandText(const Band& b) {
   if (eqHasGain(b)) t += " · " + std::string(b.g > 0 ? "+" : "") + num(b.g, 1) + " dB";
   if (eqIsPass(b)) t += " · " + std::to_string(b.sl) + " dB/oct";
   else if (b.t != "tilt") t += " · Q " + num(b.q, 2);
-  if (b.dyn) t += " · dyn " + num(b.dr, 0) + " dB";
+  if (b.dyn) t += (b.spec ? " · spectral " : " · dyn ") + num(b.dr, 0) + " dB";
   return t;
 }
 
@@ -483,12 +483,12 @@ void EqGraph::draw(SkCanvas* c, const SkRect& in, const PicArgs& a) {
     const std::vector<SkPoint> sum = line(fSum, out);
     if (!lean) {
       // light at the picture's top and bottom, nearly none at the middle line
-      auto glow = [&](float y) {
+      auto shade = [&](float y) {
         const float span = y < zero ? zero - in.top() : in.bottom() - zero;
         const float t = std::clamp(std::fabs(y - zero) / std::max(1.f, span), 0.f, 1.f);
         return withAlpha(0xffffd27a, .01f + .13f * t);
       };
-      ui::areaUnder(c, sum.data(), sum.size(), zero, glow);
+      ui::areaUnder(c, sum.data(), sum.size(), zero, shade);
       if (!ui::flatLook()) ui::polyline(c, sum, 5, withAlpha(0xffffd27a, .2f));
     }
     ui::polyline(c, sum, 2, 0xffffd27a);

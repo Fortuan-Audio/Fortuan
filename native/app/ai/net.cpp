@@ -69,25 +69,29 @@ Jobs::~Jobs() {
   {
     std::lock_guard<std::mutex> l(fM);
     fQuit = true;
-    fCancel = true;
+    *fCancel = true;
   }
   fCv.notify_all();
   for (auto& t : fT) t.join();
 }
 void Jobs::run(std::function<std::function<void()>(Cancel)> work) {
   if (fT.empty()) {  // no worker threads (browser build): run now, report at the next pump
-    fCancel = false;
-    std::function<void()> ui = work(fCancel);
+    const auto off = fCancel;
+    std::function<void()> ui = work(*off);
     std::lock_guard<std::mutex> l(fM);
     if (ui) fDone.push_back(std::move(ui));
     return;
   }
   {
     std::lock_guard<std::mutex> l(fM);
-    fCancel = false;
-    fWork.push_back(std::move(work));
+    fWork.push_back({std::move(work), fCancel});
   }
   fCv.notify_one();
+}
+void Jobs::cancelAll() {
+  std::lock_guard<std::mutex> l(fM);
+  *fCancel = true;
+  fCancel = std::make_shared<std::atomic<bool>>(false);
 }
 void Jobs::post(std::function<void()> ui) {
   std::lock_guard<std::mutex> l(fM);
@@ -119,7 +123,7 @@ void Jobs::wait() {
 }
 void Jobs::worker() {
   for (;;) {
-    std::function<std::function<void()>(Cancel)> w;
+    Work w;
     {
       std::unique_lock<std::mutex> l(fM);
       fCv.wait(l, [&] { return fQuit || !fWork.empty(); });
@@ -131,12 +135,12 @@ void Jobs::worker() {
     std::function<void()> ui;
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
     try {
-      ui = w(fCancel);
+      ui = w.f(*w.off);
     } catch (...) {
       ui = nullptr;
     }
 #else
-    ui = w(fCancel);
+    ui = w.f(*w.off);
 #endif
     {
       std::lock_guard<std::mutex> l(fM);

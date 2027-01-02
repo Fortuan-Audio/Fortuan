@@ -39,7 +39,8 @@ class SlotRec {
   bool note(const std::string& track, int p, float v, bool down, double beat);  // true = taken
   void update(double beat);      // every frame while playing, after the launcher
   void stopped();                // the transport stopped: the take ends as it is
-  void drop();                   // forget it (another song)
+  void drop();                   // forget it
+  void closed();                 // another song: nothing held goes into it
   std::string look() const;      // what the slot says ("waiting…", "3 / 16 beats"); changes once a beat
   bool running() const { return active() && fPos >= 0 && (!fSound || fPhase == Going); }
   bool sound() const { return active() && fSound; }

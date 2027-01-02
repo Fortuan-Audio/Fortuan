@@ -265,12 +265,11 @@ void PrCanvas::drawBox(SkCanvas* c, const Ctx& x, bool bright) {
 void PrCanvas::stretchTo(SkPoint p, bool free) {
   auto& N = fR->notes;
   N = fBase;
-  double a = 1e9, z = -1e9, first = 0;  // first: the latest of their clips' first beats
+  double a = 1e9, z = -1e9;
   int lo = 127, hi = 0;
   auto held = [&](size_t i) { return fSel0[i] && mine(N[i]); };
   for (size_t i = 0; i < N.size(); ++i) {
     if (!held(i)) continue;
-    first = std::max(first, fR->partAt(N[i].part).shift);
     a = std::min(a, N[i].s);
     z = std::max(z, N[i].s + N[i].l);
     lo = std::min(lo, N[i].p);
@@ -282,17 +281,20 @@ void PrCanvas::stretchTo(SkPoint p, bool free) {
     const double d = (p.x() - fP0.x()) / ppb * (left ? -1 : 1), span = z - a, g = free ? 0 : step();
     const bool hits = !free && !fR->snapHits().empty();  // locked to another track's hits: the edge goes to one of them
     const double steps = g > 0 && !hits ? std::round(span / g) : 0, whole = steps * g;
-    double f, base = span;  // base: the span that is stretched, from the side that stays
+    double f;
     if (steps >= 2 || (steps >= 1 && std::fabs(whole - span) <= 0.15 * span)) {
-      base = whole;
       f = std::max(1.0, std::round((whole + d) / g)) * g / whole;
     } else if (g > 0 || hits) {
       const double edge = left ? fR->snapB(a - d, false) : fR->snapB(z + d, false);
       f = std::max(left ? z - edge : edge - a, std::min(g > 0 ? g : 1 / 16.0, span)) / span;
     } else f = std::max(span + d, std::min(span, 1 / 16.0)) / span;
     if (std::fabs(d) < 1e-9) f = 1;
-    const double stay = left ? a + base : a;
-    if (left) f = std::min(f, (stay - first) / base);  // never before the first beat
+    const double stay = left ? z : a;
+    if (left) {
+      for (size_t i = 0; i < N.size(); ++i)
+        if (held(i) && stay > N[i].s)
+          f = std::min(f, std::max(1e-6, (stay - fR->partAt(N[i].part).shift) / (stay - N[i].s)));
+    }
     for (size_t i = 0; i < N.size(); ++i) {
       if (!held(i)) continue;
       pr::Note& n = N[i];
@@ -304,17 +306,22 @@ void PrCanvas::stretchTo(SkPoint p, bool free) {
   }
   if (fHand & (HTop | HBottom) && hi > lo) {
     const bool top = fHand & HTop;
-    auto rowOf = [&](int q) { return folded() ? fFoldRow[(size_t)q] : 127 - q; };
+    auto rowOf = [&](int q) { return folded() ? fFoldRow[(size_t)std::clamp(q, 0, 127)] : 127 - q; };
     auto pitchOf = [&](int r) { r = std::clamp(r, 0, rows() - 1); return folded() ? fFoldP[(size_t)r] : 127 - r; };
-    int up = rows(), down = 0;  // on a kit the rows are pads, not in the order of their pitches
-    for (size_t i = 0; i < N.size(); ++i) if (held(i)) { const int r = rowOf(N[i].p); up = std::min(up, r); down = std::max(down, r); }
+    int up = rows(), down = -1;  // on a kit the rows are pads, not in the order of their pitches
+    for (size_t i = 0; i < N.size(); ++i)
+      if (held(i)) {
+        const int r = rowOf(N[i].p);
+        if (r >= 0) { up = std::min(up, r); down = std::max(down, r); }
+      }
+    if (up >= down) { invalidate(); return; }
     const int stay = top ? down : up, edge = top ? up : down, was = std::abs(stay - edge);
     const int moved = (int)std::lround((p.y() - fP0.y()) / rowH) * (top ? -1 : 1);
     const int now = std::clamp(was + moved, 1, std::max(1, top ? stay : rows() - 1 - stay));
     const unsigned mask = !free && !fR->drums() && fR->scaleLock && fR->scale > 0 ? pr::scales()[(size_t)fR->scale].mask : 0;
     if (was > 0 && now != was)
       for (size_t i = 0; i < N.size(); ++i)
-        if (held(i)) N[i].p = pr::lockPitch(pitchOf(stay + (int)std::lround((rowOf(N[i].p) - stay) * (double)now / was)), fR->root, mask);
+        if (held(i) && rowOf(N[i].p) >= 0) N[i].p = pr::lockPitch(pitchOf(stay + (int)std::lround((rowOf(N[i].p) - stay) * (double)now / was)), fR->root, mask);
   }
   invalidate();
 }
@@ -353,7 +360,8 @@ bool PrCanvas::wheelNudge(const ScrollEvent& e, SkPoint p) {
     fNudgeRest -= (float)steps * one;
   } else steps = (d > 0 ? 1 : -1) * std::clamp((int)std::lround(std::fabs(d) / 48), 1, 8);
   if (!steps) return true;
-  pr::nudgeBy(fR->notes, fR->selected(), pr::Nudge::Move, steps, grid ? fR->snapStep() : fR->fineStep(), fR->snapStep());
+  pr::nudgeBy(fR->notes, fR->selected(), pr::Nudge::Move, steps, grid ? fR->snapStep() : fR->fineStep(), fR->snapStep(),
+              [this](const pr::Note& n) { return fR->partAt(n.part).shift; });
   fNudging = true;
   fR->commitLive(kNudge, false);
   wakeAt(now() + kStay);

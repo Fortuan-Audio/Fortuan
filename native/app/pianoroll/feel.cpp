@@ -262,13 +262,22 @@ std::pair<double, double> ccDraw(CcPts& p, double beat, double v, bool erase, co
   constexpr double st = 1 / 32.0;
   const double b = std::round(beat / st) * st, a0 = from ? std::min(from->first, b) : b, a1 = from ? std::max(from->first, b) : b;
   v = std::clamp(v, 0.0, 1.0);
-  p.erase(std::remove_if(p.begin(), p.end(), [&](auto& q) { return q.first >= a0 - 1e-6 && q.first <= a1 + 1e-6; }), p.end());
-  if (!erase) {
-    if (from && a1 > a0)
-      for (double q = a0; q <= a1 + 1e-6; q += st) p.push_back({q, from->second + (v - from->second) * std::clamp((q - from->first) / (b - from->first), 0.0, 1.0)});
-    else p.push_back({b, v});
-    std::sort(p.begin(), p.end());
-  }
+  const auto first = std::lower_bound(p.begin(), p.end(), a0 - 1e-6, [](const auto& q, double t) { return q.first < t; });
+  const auto last = std::upper_bound(first, p.end(), a1 + 1e-6, [](double t, const auto& q) { return t < q.first; });
+  const auto where = p.erase(first, last);
+  if (!erase && from && a1 > a0) {
+    // Keep fine strokes on the grid, with fewer samples for a single very long move.
+    const double stride = st * std::max(1.0, std::ceil((a1 - a0) / (st * 4095)));
+    CcPts stroke;
+    const auto value = [&](double t) { return from->second + (v - from->second) * ((t - from->first) / (b - from->first)); };
+    for (size_t i = 0; i < 4096; ++i) {
+      const double t = a0 + stride * (double)i;
+      if (t >= a1) break;
+      stroke.emplace_back(t, i == 0 ? (b == a0 ? v : from->second) : value(t));
+    }
+    stroke.emplace_back(a1, b == a1 ? v : from->second);
+    p.insert(where, stroke.begin(), stroke.end());
+  } else if (!erase) p.insert(where, {b, v});
   return {b, v};
 }
 

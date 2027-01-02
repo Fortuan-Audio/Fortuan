@@ -73,6 +73,7 @@ std::vector<double> above(const std::vector<double>& v, double floor) {
 // K-weighted loudness of 400 ms, every 100 ms
 std::vector<double> momentary(const Audio& a) {
   const auto k = kWeighted(a);
+  if (k.empty()) return {};
   const size_t seg = std::max<size_t>(1, (size_t)std::lround(a.sr * .1)), n = a.frames() / seg;
   std::vector<double> p(n, 0), o;
   for (size_t c = 0; c < std::max<size_t>(2, k.size()); ++c) {  // a mono file plays on both sides
