@@ -3,11 +3,13 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 #include "core/ready_check.h"
 
+#include <cctype>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "ai/ai.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
 #include "ctl/controllers.h"
@@ -85,6 +87,29 @@ void installReadyCheck(AppCore& app) {
     rest::openSheet(app, "ready check", std::make_unique<ReadySheet>(app));
   };
   app.frame().cmds.add(std::move(d));
+
+  // Anubis, the stage helper (ai/team.cpp), reads the same list the sheet shows
+  if (!app.ai()) return;
+  auto say = [&app] {
+    std::string out;
+    for (const Check& k : checksOf(app)) out += (k.ok ? "Fine: " : "Look: ") + k.name + ": " + k.says + "\n";
+    return out;
+  };
+  ai::Skill s;
+  s.id = "live";
+  s.title = "Stage";
+  s.menu = {{"Live", "Stage", "Stage check"}};
+  s.local = [say](const std::string& t) {
+    std::string w;
+    for (const char c : t)
+      if (std::isalpha((unsigned char)c)) w += (char)std::tolower((unsigned char)c);
+    return w == "stagecheck" || w == "readycheck" ? say() : std::string();
+  };
+  frame::Json none = frame::Json::object();
+  none.set("type", "object").set("properties", frame::Json::object());
+  s.tools = {{"stage_check", "What could stop a live set: sound card, late buffers, controllers, missing samples, power. Changes nothing.",
+              none, [say](const frame::Json&) { return say(); }}};
+  app.ai()->skills.add(std::move(s));
 }
 
 }  // namespace fn
