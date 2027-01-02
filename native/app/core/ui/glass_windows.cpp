@@ -121,7 +121,7 @@ const std::vector<GlassGroup>& glassGroups() {
           {"bundle", "Bundle and notes per bar", "Bundle and notes per bar", false},
           {"frames", "CPU and frames", "CPU and frames", false},
           {"performance", "Performance", "Performance", false},
-          {"assistant", "Assistant", "axolotl", false},
+          {"assistant", "Engineers", "axolotl", false},
           {"export", "Export", "Export", false},
           {"about", "About Fortuan", "Fortuan", false},
           {"updates", "Updates", "Updates", false}}}};

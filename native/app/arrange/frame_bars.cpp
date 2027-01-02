@@ -2308,7 +2308,7 @@ void ArrangeScreen::buildBottom() {
   for (auto& k : bar->children()) fBarBuilt.push_back(k.get());
   // what can be hidden and renamed, by the old app's names (bar_menus.cpp)
   barControl("top.samples", "Browser button", smp, 52, false, smp, true);
-  barControl("transport.assistant", "Assistant button", ai, AskButton::kW, false, ai);
+  barControl("transport.assistant", "Engineers button", ai, AskButton::kW, false, ai);
   barControl("transport.locatorLeft", "left locator", fLocL, LocatorLcd::kFlatW);
   barControl("transport.locatorRight", "right locator", fLocR, LocatorLcd::kFlatW);
   barControl("transport.home", "Go to start button", home, 34, false, home, true);

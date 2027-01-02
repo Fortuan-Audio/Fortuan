@@ -50,6 +50,9 @@ struct SongBridge {
   std::function<bool()> undo;
   std::function<bool()> playing;
   std::function<int()> selectedTrack;                                  // -1 = none
+  // what shows as selected: a track, tracks.size() = the Master, -1 = nothing; and selecting it from the assistant's tabs
+  std::function<int()> shownTrack;
+  std::function<void(int)> showTrack;
   // MIDI notes into the song (a new clip on the selected / a new track); returns what happened in words
   std::function<std::string(const std::vector<GNote>&, const std::string& name)> writeNotes;
   // task W1-A: drums, bass and chords as new looped tracks, one undo step; returns what happened in words
@@ -160,6 +163,8 @@ struct AiServices {
   ui::View* assistantView = nullptr;
   ui::View* generateView = nullptr;
   std::shared_ptr<GenMemory> genMemory;
+  std::vector<std::string> tabs;  // track ids of the assistant's tabs (the Master: "__master"), oldest first
+  void songMoved();  // the selection or the song changed: the assistant's tabs and cards follow
 
  private:
   std::set<std::string> fNeeded;  // asked for since the app started
