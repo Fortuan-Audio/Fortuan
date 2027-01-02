@@ -228,6 +228,7 @@ std::vector<SettingTab> build() {
     C("audio.skipSlow", "Skip slow effects while you play", "off", {"off|Off", "3|Over 3 ms", "6|Over 6 ms", "12|Over 12 ms"}, "The track you play or sing on leaves them out, so you hear yourself sooner. Exports and other tracks keep them", "low latency monitoring record plugin delay compensation constrain bypass"),
     A("audio.refresh", "Look for devices again", "New sound cards show up by themselves. This looks again", "", "refresh find"),
     T("audio.checkDevice", "Check output device", true, "Tells you once when sound goes through Bluetooth, a program like eqMac or BlackHole, or a headset in call mode, and offers a better output"),
+    A("audio.speakers", "Speakers…", "Every speaker, where it stands, what it plays and what to move", "Open…", "speaker setup room map placement surround subwoofer channels wattage angle"),
     A("audio.cards", "Several sound cards…", "Plays through more than one at once, in step", "Open…", "multiple outputs interfaces speakers sync together"),
     H("Details"),  // folded on the page (settings_visual.cpp)
     C("audio.directHow", "Straight to DAC works on", "dac", {"dac|DACs", "any|Any device", "mixed|Any, system makes numbers"}, "No sound, but the tick is there? Choose the third one", "exclusive hog integer interface force fallback"),
