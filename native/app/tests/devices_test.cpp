@@ -3258,6 +3258,26 @@ int main(int argc, char** argv) {
           t.s["ksrcT"] = "mine"; asked = 0;
           p->putBack(t);
           check(!asked && p->state().s.at("ksrcT") == "mine", "Voice: a track picked by hand stays");
+          {  // Sing it once: from its own take at once; with none, another track's melody is offered, and a right-click always offers
+            std::vector<std::pair<std::string, std::string>> from = {{"", "Take on this track"}, {"lead", "Lead"}};
+            std::string learned = "none";
+            host.partSources = [&] { return from; };
+            host.learnPart = [&](const std::string& id) { learned = id.empty() ? "take" : id; return std::string("0,1,60"); };
+            ui::Button* b = nullptr;
+            std::function<void(ui::View*)> walk = [&](ui::View* q) {
+              if (!b && q->describe().rfind("Sing it once", 0) == 0) b = static_cast<ui::Button*>(q);
+              for (auto& k : q->children()) walk(k.get());
+            };
+            walk(p);
+            check(b != nullptr, "Voice: Sing it once is there");
+            if (b) {
+              b->onClick();
+              check(learned == "take" && p->state().s.at("part") == "0,1,60", "Voice: Sing it once learns from the take at once");
+              from.erase(from.begin()); learned = "none";
+              b->onClick();
+              check(learned == "none" && !r.win.layers().empty(), "Voice: without a take it asks for a track");
+            }
+          }
           t.s["harm"] = "played";
           const std::optional<PicHandle> lv = has(vo, t, "plev");
           check(lv && !has(vo, t, "nv"), "Voice: as many voices as keys, the number sets how loud they are");
