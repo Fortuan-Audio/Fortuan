@@ -1,8 +1,8 @@
-v1.878 [better Instruments] Volumes read in dB. Levels that showed 0.5 or 50 % now say dB. Songs sound exactly as before.
-v1.878 [better Effects] Calmer device cards. A box another choice switches off leaves its place empty, and long answers are short on buttons.
-v1.878 [better Effects] Plain names. True peak limit, Distort's Algorithm from Soft to Rough, 1/8, and Resonant Matter ratios drag in picture.
-v1.878 [fixed Tracks] Bar numbers you tell assistant are ruler's. In 3/4 or 7/8 song, "bar 9" is bar 9.
-v1.878 [new Help] Ask from a tutorial. Under Still lost, Ask a question: the chat knows which step you are on.
+v1.879 [better Instruments] Volumes read in dB. Levels that showed 0.5 or 50 % now say dB. Songs sound exactly as before.
+v1.879 [better Effects] Calmer device cards. A box another choice switches off leaves its place empty, and long answers are short on buttons.
+v1.879 [better Effects] Plain names. True peak limit, Distort's Algorithm from Soft to Rough, 1/8, and Resonant Matter ratios drag in picture.
+v1.879 [fixed Tracks] Bar numbers you tell assistant are ruler's. In 3/4 or 7/8 song, "bar 9" is bar 9.
+v1.879 [new Help] Ask from a tutorial. Under Still lost, Ask a question: the chat knows which step you are on.
 v1.878 [better Playing] Keys answer sooner. 1 to 2.6 ms less wait on average. Even timing in Settings, Audio keeps the exact spacing you played.
 v1.878 [fixed Browser] One guess at key for all. Sample fit and assistant no longer name two keys under a long held note.
 v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref and close stay in view while notices come and go.
