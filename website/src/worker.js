@@ -4,6 +4,16 @@ import { collect } from './downloads.js';
 import site from './render.cjs';
 import start from '../content.json' with { type: 'json' };
 const HOME = 'fortuan421.com';
+// /install.sh and /install.ps1: the newest release's own scripts, as text anybody can read. If GitHub gives something else, the visitor is sent there
+const SCRIPT = { '/install.sh': '#!/bin/sh', '/install.ps1': '# Installs Fortuan' };
+async function script(path) {
+  const from = 'https://github.com/Fortuan421/Fortuan/releases/latest/download' + path;
+  try {
+    const r = await fetch(from, { signal: AbortSignal.timeout(9000) }), t = r.ok ? await r.text() : '';
+    if (t.startsWith(SCRIPT[path]) && t.length < 60000) return new Response(t, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff' } });
+  } catch { /* below */ }
+  return Response.redirect(from, 302);
+}
 async function known(env) { try { return JSON.parse(await env.STATE.get('downloads')) || start.downloads; } catch { return start.downloads; } }
 export default {
   async scheduled(_, env) {
@@ -14,6 +24,7 @@ export default {
     const u = new URL(req.url);
     if (['www.' + HOME, 'fortuanaudio.com', 'www.fortuanaudio.com'].includes(u.hostname)) return Response.redirect('https://' + HOME + u.pathname + u.search, 301);
     if (u.pathname === '/downloads.json') return Response.json(await known(env), { headers: { 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' } });
+    if (Object.hasOwn(SCRIPT, u.pathname)) return script(u.pathname);
     const g = /^\/get\/([a-z]+)$/.exec(u.pathname);
     if (g) return Object.hasOwn(site.LINK, g[1]) ? Response.redirect(site.LINK[g[1]], 302) : Response.redirect('https://' + HOME + '/#get', 302);
     if (u.pathname === '/' || u.pathname === '/index.html') {

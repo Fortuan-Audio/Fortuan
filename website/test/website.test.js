@@ -31,3 +31,14 @@ test('when GitHub does not answer, the update lists tell the versions', async ()
     assert.deepEqual([d.mac, d.win, d.linux], [{ pkg: '1.878' }, { exe: '1.877', store: '1.871' }, { deb: '1.870', snap: '1.875' }]);
   } finally { globalThis.fetch = was; }
 });
+
+test('the lines for the terminal lead to scripts this site serves, as text', async () => {
+  const h = Site.page(Site.clean(start.site), start.downloads).html, was = globalThis.fetch, lines = [...h.matchAll(/<code>([^<]+)<\/code>/g)].map(m => /https:\/\/\S+/.exec(m[1])[0]);
+  assert.equal(lines.length, 2);
+  try {
+    globalThis.fetch = async u => new Response(u.endsWith('.sh') ? '#!/bin/sh\nx' : '# Installs Fortuan on Windows');
+    for (const u of lines) { const r = await go(u); assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /^text\/plain/); }
+    globalThis.fetch = async () => new Response('<html>busy</html>');
+    for (const u of lines) { const r = await go(u); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), 'https://github.com/Fortuan421/Fortuan/releases/latest/download' + new URL(u).pathname); }
+  } finally { globalThis.fetch = was; }
+});

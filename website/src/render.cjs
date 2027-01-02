@@ -12,6 +12,7 @@ const ic = {
   linux: '<path fill="currentColor" d="M3 4h18v16H3zm1.800 1.800v12.400h14.400V5.800zM6.500 8.600l1.200-1.200L11.400 11l-3.700 3.600-1.200-1.200L8.900 11zM12 13h5v1.700h-5z"/>',
   shield: '<path fill="currentColor" d="M12 2 4 5v6c0 5 3.400 9.300 8 11 4.600-1.700 8-6 8-11V5zm-1.200 14-3.700-3.700 1.400-1.400 2.300 2.300 4.900-4.900 1.400 1.400z"/>',
   ask: '<path fill="currentColor" d="M12 2 4 5v6c0 5 3.400 9.300 8 11 4.600-1.700 8-6 8-11V5zm-1 5h2v6h-2zm0 7.500h2v2h-2z"/>',
+  copy: '<path fill="none" stroke="currentColor" stroke-width="2" d="M9 9h11v11H9zM15 9V4H4v11h5"/>',
   down: '<path fill="none" stroke="currentColor" stroke-width="2.200" d="M12 3v12M6.500 10 12 15.500 17.500 10M4 20.500h16"/>'
 };
 const icon = n => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + ic[n] + '</svg>';
@@ -53,7 +54,7 @@ const P = Object.fromEntries(PARTS.map(p => [p.id, p]));
 // every word of the page. A text Ilja changes in the builder wins.
 const TEXT = {
   'hero.t': 'A studio you play', 'hero.p': 'Fortuan records, writes, mixes and plays live. A complete DAW for Windows, Mac and Linux, with its own sound engine.', 'hero.s': 'Open source. No time limit. Your songs stay with you.',
-  'get.t': 'Get Fortuan', 'get.p': 'Alpha: still in development, with a new version almost every day.',
+  'get.t': 'Get Fortuan', 'get.p': 'Alpha: still in development, with a new version almost every day.', 'get.c': 'Or paste one line',
   'room.t': 'Mix in 3D', 'room.p': 'Every track has a place in a room around you, height included. Pick a booth, a hall or a church, drag a sound closer, or draw a path and it moves through the song.',
   'inst.t': 'Around 50 instruments built in', 'inst.p': 'Advanced synthesis with every part of the sound in view: wavetables, physical models, a singing throat, two black holes on a collision course.',
   'fx.t': 'Effects that show what they do', 'fx.p': 'Around 100 effects and MIDI tools. Each one draws its own sound while it works.',
@@ -95,8 +96,14 @@ const OSUSE = [
   ['Remove it', 'Open the same download in macOS and choose Remove Fortuan OS.']
 ];
 const OSTRIED = ['A test build, for one computer so far: <b>MacBook Pro 15-inch, 2017</b>. It has run on a real one since 28 December 2026: screen, trackpad and Touch Bar work.', 'Not confirmed on a real one yet: Wi-Fi, USB sound cards, Push, updating and removing. The fans can be louder than in macOS. Camera and Touch ID do not work.'];
+// one line for the terminal. The worker serves both scripts from the newest release; they check the SHA-256 of what they fetch
+const TERM = [
+  ['mac linux', 'Mac and Linux', 'Terminal', '$', 'curl -fsSL https://fortuan421.com/install.sh | sh', 'install.sh'],
+  ['win', 'Windows', 'PowerShell', 'PS&gt;', 'irm https://fortuan421.com/install.ps1 | iex', 'install.ps1']
+];
 const FAQ = [
   ['Is the download signed?', 'On Windows, take the Microsoft Store copy: Microsoft signs it, so it opens without a warning. On Linux, the Snap Store checks and signs its copy. The Mac copy is not signed by Apple yet, so macOS asks once before the first start.'],
+  ['Why does the terminal line not ask?', 'Browsers mark what they download, and Windows and macOS stop marked files that nobody signed. A file the terminal fetches has no such mark. It is the same unsigned Fortuan: the line compares its SHA-256 with the one in the release before it installs. Smart App Control in Windows 11 can still block it; then take the Microsoft Store copy.'],
   ['What do I need?', 'Windows 10 (2004) or 11, 64-bit. macOS 12 or newer, Apple Silicon or Intel. Linux on a 64-bit PC, 2022 or newer.'],
   ['What does alpha mean?', 'It is usable and changes fast, so expect rough edges. Fortuan saves by itself and keeps backups.'],
   ['Does it send anything?', 'Your songs stay on your computer. The AI assistant is optional and off until you connect a service with your own key; what you ask it then goes to that service.'],
@@ -161,7 +168,8 @@ function page(S0, D, only) {
       const row = (k, key, name, x, ok, who) => `<tr><td>${icon(k)}${SYS[k].n}</td><td><a href="${LINK[key]}" data-get="${key}">${name}</a></td><td>${esc(x || '')}</td>${v.SG == 3 ? '' : `<td class="${ok ? 'ok' : 'no'}">${icon(ok ? 'shield' : 'ask')}${who}</td>`}</tr>`;
       const body = v.DL == 3 ? `<div class="list"><table><thead><tr><th>System</th><th>File</th><th>Version</th>${v.SG == 3 ? '' : '<th>Signed</th>'}</tr></thead><tbody>${row('win', 'store', 'Microsoft Store', D.win.store, 1, 'By Microsoft') + row('win', 'exe', 'Setup.exe', D.win.exe, 0, 'Not yet') + row('mac', 'mac', 'Installer (.pkg)', D.mac.pkg, 0, 'Not yet') + row('linux', 'snap', 'Snap Store', D.linux.snap, 1, 'By Snap Store') + row('linux', 'deb', '.deb', D.linux.deb, 0, 'No') + row('linux', 'rpm', '.rpm', D.linux.rpm, 0, 'No') + row('linux', 'appimage', 'AppImage', D.linux.appimage, 0, 'No')}</tbody></table></div>${macSteps && '<div class="macnote"><h3>First start on a Mac</h3>' + macSteps + '</div>'}` : `<div class="boxes d${v.DL}">${['win', 'mac', 'linux'].map(box).join('')}</div>`;
       const os = S.off.os ? '' : `<a class="osrow" href="#os">${icon('mac')}<span><b>Fortuan OS</b> for the MacBook Pro 15-inch, 2017: the computer starts straight into Fortuan</span>${ver(D.os.img)}</a>`;
-      return open(p) + head + body + os + shut;
+      const term = `<div class="term">${T('get.c', 'h3')}<p class="small">It fetches the newest Fortuan, checks it and installs it, with no “unknown developer” warning to click through. This does not make it signed. On Linux it needs curl and asks for your password.</p><div class="lines">${TERM.map(t => `<div class="line" data-line="${t[0]}"><div class="bar"><b>${t[1]}</b><span>${t[2]}</span><button type="button" data-copy>${icon('copy')}<span aria-live="polite">Copy</span></button></div><pre tabindex="0" data-ps="${t[3]}"><code>${t[4]}</code></pre><a href="https://fortuan421.com/${t[5]}">Read the script</a></div>`).join('')}</div></div>`;
+      return open(p) + head + body + term + os + shut;
     },
     feat: p => open(p, p.free ? 'nofr' : '') + `<div class="tx">${T(p.id + '.t', 'h2')}${T(p.id + '.p', 'p', 'lead')}</div><div class="${p.free ? 'free' : 'shot'}">${img(p.img, p.alt, p.w, p.h)}</div>` + shut,
     many: p => open(p, 'n' + p.imgs.length) + `<div class="tx">${T(p.id + '.t', 'h2')}${T(p.id + '.p', 'p', 'lead')}</div><div class="grid">${p.imgs.map(i => `<div class="shot">${img(i[0], i[1])}</div>`).join('')}</div>` + shut,
