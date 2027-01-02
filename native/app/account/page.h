@@ -8,7 +8,8 @@ namespace fn::account {
 
 class Page : public ui::View {
  public:
-  explicit Page(std::shared_ptr<Client> c);  // shared: the Settings window may outlive the app's own hold
+  // c is shared: the Settings window may outlive the app's own hold. community: opens that window
+  Page(std::shared_ptr<Client> c, std::function<void()> community);
   ~Page() override;
   void wake(double now) override;
   std::string describe() const override { return "Account"; }
@@ -17,6 +18,8 @@ class Page : public ui::View {
   void build();
   void coming();  // what the account will bring (Ilja's picks, 1 Jan 2027)
   std::shared_ptr<Client> fHold;
+  std::function<void()> fCommunity;
+  bool fOpen = false;  // Community was asked for: Settings goes first, at the next frame
   Client& fC;
   ui::TextField *fMail = nullptr, *fCode = nullptr, *fName = nullptr;
   std::string fTyped, fSentCode, fNameTyped, fNameShown;

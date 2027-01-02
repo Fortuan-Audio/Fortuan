@@ -126,7 +126,9 @@ export async function open(findings, api, repo, run, now = Date.now()) {
   const bugs = prs.filter(p => p.head.ref.startsWith('bug/') && p.head.repo?.full_name === p.base.repo.full_name);
   // a finding is a branch; whoever repairs it opens the pull request. Nobody was on it yet = its newest commit is still the watch's own
   const fresh = [];
-  for (const r of await api('GET', `/repos/${repo}/git/matching-refs/heads/bug/`)) {
+  // no slash at the end: Claude's cloud refuses such a path, and the branches could never be opened from there
+  for (const r of await api('GET', `/repos/${repo}/git/matching-refs/heads/bug`)) {
+    if (!r.ref.startsWith('refs/heads/bug/')) continue;
     const c = await api('GET', `/repos/${repo}/git/commits/${r.object.sha}`);
     if (c.message.includes(OWN)) fresh.push({ ref: r.ref.replace('refs/heads/', ''), at: Date.parse(c.committer.date) });
   }

@@ -52,7 +52,15 @@ def sign(m, key=None, public=None):
         if public:
             raise SystemExit('UPDATE_SIGNING_KEY is missing: installed copies would refuse an unsigned update list')
         return m
-    seed = seed_of(key)
+    try:
+        seed = seed_of(key)
+        public_of(seed)
+    except (SystemExit, ValueError, subprocess.CalledProcessError) as e:
+        if public:
+            raise
+        # the app holds no seal yet: a key that cannot be used must not stop a release
+        print(f'::warning title=Update seal::UPDATE_SIGNING_KEY cannot be used, so this list goes out unsealed: {e}')
+        return m
     if public and public_of(seed) != public:
         raise SystemExit('UPDATE_SIGNING_KEY does not belong to native/app/res/update-key.txt')
     for name in ('macx64', 'win', 'linux'):

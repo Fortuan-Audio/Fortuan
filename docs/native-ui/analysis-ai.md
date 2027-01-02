@@ -125,6 +125,20 @@ Other is the song minus every ticked part.
 - High since 2 Jan 2027 takes vocals, drums and bass from Stem Fission instead of `sw6` and `vox`. Song 1 by Meta's own program, same
   mix and seconds: 14.0, 11.2 and 11.7 dB where High had 13.8, 10.6 and 10.9. The app's path against that program on 8 s of song 3:
   11.4, 12.1, 14.9 against 11.6, 12.3, 15.1. It needs about 2 minutes for every 4 seconds on 3 slow busy cores.
+- Only vocals, drums and bass ticked, 12 s of each song without added horns, the app's own split program (dB; 20 s of sound, 3 cloud cores):
+
+  | | Vocals | Drums | Bass | Took | Peak memory |
+  |---|---|---|---|---|---|
+  | Song 2, Balanced | 18.1 | 14.7 | -1.2 | 2.4 min | 4.0 GB |
+  | Song 2, High | 18.7 | 16.0 | 1.0 | 9 min | 3.3 GB |
+  | Song 3, Balanced | 9.7 | 11.3 | 13.3 | 1.9 min | 4.0 GB |
+  | Song 3, High | 10.2 | 12.0 | 14.7 | 8.5 min | 3.3 GB |
+  | Song 1, High | 15.0 | 11.7 | 12.2 | 8.7 min | 3.3 GB |
+
+  Song 2's bass is low in both because a second deep instrument counts as "other" there.
+- A dial from less leakage to more detail: measured and left out. Giving each bin more to its loudest part, or the quieter or louder of
+  Balanced's and High's answers, moves leakage by 1 to 2 dB, and the part gets no cleaner than High is. The average of both is no gain either
+  (vocals up to 0.4 dB better, bass up to 1 dB worse).
 - The kit out of Drums or out of the song (programmed kits from one-shots in two songs, dB): kick 20.2 and 4.9 against 14.9 and 3.0,
   snare 3.8 and 7.9 against 5.1 and 7.1. Strings (two real string stems in songs): 8.3 after the whole band against 3.1 out of the
   song; the other one failed both ways (0.2 and 0.3). So parts behind More depend on the song, much more than the first seven.

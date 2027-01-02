@@ -16,13 +16,18 @@ workflow:
       variables: { SYSTEM: songs }
     - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-reports"'
       variables: { SYSTEM: reports }
-    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-rtsan"'
+      variables: { SYSTEM: rtsan }
+    # the schedule on main only looks whether a release is due (release-start below); the build it starts is "pipeline"
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main"'
+      variables: { SYSTEM: start }
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "pipeline"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"'
 
 variables:
   SYSTEM:
     value: all
-    options: [all, mac, windows, linux, tests, own-system, bugs, installed, songs, reports]
+    options: [all, mac, windows, linux, tests, own-system, bugs, installed, songs, reports, rtsan]
     description: Choose which release builds to run.
   CCACHE_DIR: $CI_PROJECT_DIR/.ccache
   CCACHE_BASEDIR: $CI_PROJECT_DIR
@@ -114,6 +119,17 @@ linux:
 # The whole test suite (the list is the linux job of native-ui.yml). Nothing ran it after GitHub stopped on 1 Jan 2027.
 # It never holds up a release; tools/release-watch/build_times.py names it when it fails. A commit that passed is not
 # tested again by the timer.
+# Releases start by themselves: every half hour this looks, on the smallest machine, whether main holds a version that
+# is not out, starts its build and numbers main for the next one (tools/release-watch/release_start.py).
+release-start:
+  rules:
+    - if: '$SYSTEM == "start"'
+  tags: [saas-linux-small-amd64]
+  image: python:3.12-slim
+  timeout: 10m
+  script:
+    - python3 tools/release-watch/release_start.py
+
 tests:
   allow_failure: true
   needs: []
@@ -236,6 +252,39 @@ reports:
   artifacts:
     expire_in: 14 days
     paths: [found/]
+
+# The sound thread never waits: clang's RealtimeSanitizer over the engine's own checks and every device
+# (docs/native-ui/stage-safety.md). It fails with the place in the code. It ran on GitHub, which starts nothing now.
+rtsan:
+  allow_failure: true
+  needs: []
+  rules:
+    - if: '$SYSTEM == "rtsan"'
+  tags: [saas-linux-medium-amd64]
+  image: ubuntu:24.04
+  timeout: 1h
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+    CMAKE_C_COMPILER_LAUNCHER: ccache
+    CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  cache:
+    - key: rtsan
+      when: always
+      paths: [.ccache/]
+  script:
+    - apt-get update -q > /dev/null
+    - >
+      apt-get install -y -q clang-20 llvm-20 git curl ca-certificates cmake ninja-build pkg-config ccache
+      python3 python3-numpy libasound2-dev > /dev/null
+    - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
+    - export PATH="$HOME/.cargo/bin:$PATH"
+    - cmake -S native -B build-rt -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DAL_RTSAN=ON > /dev/null
+    - cmake --build build-rt --target alengine albus rt_devices
+    - python3 tools/native-lab/rt_check.py build-rt/alengine build-rt/albus out-rt --slow 4
+  artifacts:
+    when: on_failure
+    expire_in: 14 days
+    paths: [out-rt/*/check.txt, out-rt/*/rt.*]
 
 # The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.
 installed:
@@ -363,9 +412,9 @@ msix:
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
-    - if: $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "songs" || $SYSTEM == "tests" || $SYSTEM == "reports"   # a check's run packs nothing
+    - if: $CI_COMMIT_BRANCH =~ /^check-/ || $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "songs" || $SYSTEM == "tests" || $SYSTEM == "reports" || $SYSTEM == "rtsan" || $SYSTEM == "start"   # a check's run packs nothing
       when: never
-    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger"
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "pipeline"
       when: always   # also when a job before it failed or was cancelled: it only packs what is already released
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"
       when: always

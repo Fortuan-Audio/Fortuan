@@ -24,6 +24,9 @@ Six things, and they are the whole method:
 | `for` | the situation, so another part can see itself in it |
 | `trick`, `why` | what to do, and the reason it works (the reason is what travels) |
 | `needs` | what must be true in a new place |
+| `not_when` | when not to use it: the false matches that look like a fit |
+| `already` | files that do this already, so they stop showing up as candidates |
+| `own` | what the new place sets for itself (limits, the switch back to the old way). Numbers are never copied |
 | `proof` | where it was measured, the number, the date. No number, no card |
 | `traps` | what went wrong on the way |
 | `check` | the test that goes with it to every new place |
@@ -32,7 +35,11 @@ Six things, and they are the whole method:
 | `never` | a pattern the code must not hold any more; it fails `before_merge` |
 | `tried` | every place it was tried: `better`, `worse`, `same` or `open`, with a note. A "worse" says under which conditions, so it can be tried again when they change |
 
-A card with two places where it was better is "proven", with one it is "seen once".
+A card that was better in two places shows first: two examples make the shared rule visible. It is still a guess in a third
+place. With one place it is "seen once".
+
+Two kinds of card, kept apart on purpose. A **win** carries a measured gain to places that may gain the same (`fits`). A
+**fault** carries a repaired bug's pattern so its brothers are found and it cannot come back (`never`). Only a fault stops a merge.
 
 ## How a lesson reaches another task
 
@@ -45,6 +52,35 @@ Nobody is woken and nobody has to search.
   `Lesson: kept-picture used, 9 ms -> 6 ms` or `Lesson: kept-picture does not fit: the grid redraws only what changed already`.
   `match.py --said` lists these answers; whoever touches the cards next writes them into `tried`. A "does not fit" is as useful
   as a gain: it narrows the card.
+
+## Before a try: five questions
+
+From the three views compared on 2 January (Fable, Astra, Grok). One "no" and the card is answered with "does not fit: why".
+
+1. Is the same cause really present here, or do only the words match (a note "slide" is not a sliding picture)?
+2. Does it cost enough here to matter? Measure first.
+3. Can we tell exactly which earlier work is still valid?
+4. Can a wrong result be detected (the card's check)?
+5. Does this place already solve it?
+
+Then: the number is named before the code is written, old and new are measured in turns (card `old-and-new-in-turns`), and the
+old way stays behind a switch until the new one has won.
+
+## The other way round
+
+A slow or broken place can look for a past win: `python3 tools/lessons/match.py --find slow scroll redraw`.
+
+## A second AI
+
+Only for a far move or a card with a large gain, never for an ordinary fix, and never to write the same change twice. Its job is
+small: "three ways this match could be wrong, and the cheapest test for each". It gets the card, two places with file and
+line, and the command that measures. Not the source files, and no search of the whole code. Two AIs agreeing is not proof;
+the measurement is.
+
+## How much
+
+One try at a time per card, two a week at most; a third needs a new fact. After ten tries, count: how many were better, what
+they cost, how much code they added. The system grows only if that count is good.
 
 ## Where new cards come from
 
@@ -60,3 +96,9 @@ Nobody is woken and nobody has to search.
 - Near moves first (the same kind of work in another part). Far moves are few and marked.
 - Few cards. A card nobody could use in a month goes.
 - Looks and taste have their own cards (project memory, taste-cards.md): only Ilja can judge those.
+
+## The next best step for 3D speed
+
+The 3D page keeps its numbers, its tries (failed ones too) and its open steps in the project files, `3d-view/speed/plan.json`.
+`plan.py` there ranks the steps: the chance that this kind of trick helps, from every try so far, times the milliseconds saved,
+divided by the effort. It has no clock: the page's speed gate prints it. A gain that may fit elsewhere becomes a card here.

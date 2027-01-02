@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Ilja V. Jakovliev
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
-// Fortuan Native: the Device Workshop (Ilja, 2 Jan 2027: one place to build anything: instruments, sound effects, note effects).
+// Fortuan Native: the Device Builder (Ilja, 2 Jan 2027: one place to build anything: instruments, sound effects, note effects).
 // What to make, what to start with, and the devices kept on this computer. A click puts the device into the song and opens its
 // editor (devices/grid_view.h). My Devices is a folder of device files (docs/native-ui/device-file.md).
 #include <algorithm>
@@ -196,10 +196,10 @@ void installWorkshop(AppCore& app, Reg& C) {
   dev::deviceMaker().open = [ap](const std::string& text) {
     if (const std::string why = openDeviceText(*ap, text); !why.empty()) ap->ui().notify(why, 2);
   };
-  C("device.workshop", "Device Workshop…", "Insert",
-    "device workshop sdk build make create own instrument synth effect note effect midi max for live reaktor grid patch modules my devices share", [ap] {
+  C("device.workshop", "Device Builder…", "Insert",
+    "device builder workshop sdk build make create own instrument synth effect note effect midi max for live reaktor grid patch modules my devices share", [ap] {
     static Make make = Make::Instrument;  // as it was left
-    Sheet* sh = openSheet(*ap, "workshop", std::make_unique<Sheet>(dev::grid::kWorkshop, 480));
+    Sheet* sh = openSheet(*ap, "workshop", std::make_unique<Sheet>(dev::grid::kBuilder, 480));
     sh->body->gap(8);
     ui::View* kinds = sh->body->add<ui::View>();
     kinds->row().gap(6);

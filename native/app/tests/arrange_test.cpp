@@ -467,11 +467,13 @@ int main(int argc, char** argv) {
       const float open = A->timeline()->frame().height();
       press(B, {20, 10}, 0);
       check(D->folded() && !D->hidden() && W.layers().size() == L0, "devices: a click on the Devices button folds the panel, no menu");
-      check(D->strip()->winRect().isEmpty() || D->frame().height() < 40, "devices: folded, only the button's row is left");
+      check(D->frame().height() < 60, "devices: folded, only the thin strip is left");
       check(A->timeline()->frame().height() > open + 100, "devices: folded, the arrangement takes the room");
+      B = D->foldButton();  // the strip's own
       check(B->winRect().bottom() <= W.size().height() && B->winRect().height() > 10, "devices: folded, the button can still be reached");
       shot("arrange-devices-folded");
-      press(B, {20, 10}, 0);
+      press(B, {10, 10}, 0);
+      B = D->foldButton();
       check(D->shows() && W.layers().size() == L0 && std::fabs(A->timeline()->frame().height() - open) < 1, "devices: another click brings the panel back");
       press(B, {20, 10}, 1);
       check(D->shows() && W.layers().size() == L0 + 1, "devices: a right-click on the button opens its menu");

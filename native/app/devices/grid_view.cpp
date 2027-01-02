@@ -1130,7 +1130,7 @@ GridWindow::GridWindow(std::string title, GridHost host, SkSize size) : fHost(ho
       0, ui::Label::Mut);
   note->lines(1).grow().shrink(1);
   fCableTools.insert(fCableTools.end(), {plus, q, note});
-  fTab = ui::addWinTab(this, head, std::string(kWorkshop) + " \xC2\xB7 " + makeName(fHost.make) + " \xC2\xB7 " + title, [this] { close(); }, [this] {
+  fTab = ui::addWinTab(this, head, std::string(kBuilder) + " \xC2\xB7 " + makeName(fHost.make) + " \xC2\xB7 " + title, [this] { close(); }, [this] {
     ui::MenuItem first{"Show First Steps", [this] { fHelp->guide(!fHelp->guiding()); }};
     first.check = true;
     first.checked = fHelp->guiding();
@@ -1197,7 +1197,7 @@ void GridWindow::heard(const std::vector<NoteIn>& in, float level, bool stopped)
 
 GridWindow::~GridWindow() { if (onGone) onGone(); }
 
-void GridWindow::setTitle(const std::string& t) { fTab->setName(std::string(kWorkshop) + " \xC2\xB7 " + makeName(fHost.make) + " \xC2\xB7 " + t); }
+void GridWindow::setTitle(const std::string& t) { fTab->setName(std::string(kBuilder) + " \xC2\xB7 " + makeName(fHost.make) + " \xC2\xB7 " + t); }
 
 void GridWindow::close() {
   if (!window()) return;
