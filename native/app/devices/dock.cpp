@@ -1530,6 +1530,16 @@ std::string DevicesDock::pidOf(const std::string& id, const std::string& key) co
   return id == "inst" ? "i:" + trackId() + ":" + key : "f:" + trackId() + ":" + id + ":" + key;
 }
 
+std::string DevicesDock::deviceName(SkPoint p) const {
+  for (const DevicePanel* d : fChain->panels()) if (!d->hidden() && d->winRect().contains(p.x(), p.y())) return d->def().name;
+  return {};
+}
+std::string DevicesDock::deviceAt(SkPoint p) const {
+  if (fTrack < 0 || hidden()) return {};
+  for (const DevicePanel* d : fChain->panels()) if (!d->hidden() && d->winRect().contains(p.x(), p.y())) return pidOf(d->state().id, "");
+  return {};
+}
+
 void DevicesDock::voiceChanged(const std::string& id) {
   if (id != trackId()) return;
   if (DevicePanel* p = fChain->panel("inst")) p->voiceChanged(!hidden());

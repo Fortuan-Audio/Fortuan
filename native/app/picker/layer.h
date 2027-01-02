@@ -40,6 +40,12 @@ struct Style {
   float from = 0.6f, scaleFrom = 0.85f, bright = 1.8f;  // where the slots come from; how fast they are seen
   float open = 0.18f, openDamp = 0.86f, light = 0.11f, second = 0.16f, pop = 0.14f;
   double after = 0.014;                       // one by one: so long after the slot before it
+  // what stands along a slot's outer edge: how far inside; a mark per step; the bar of a dial
+  float inside = 6, dot = 3, dots = 6, bar = 3;
+  int mostDots = 6;
+  double each = 0.04, missed = 0.7;           // running, one mark after the other; how long a step that was not done is named
+  float faded = 0.45f, numberText = 13;       // a dial in the hand: the other slots; its number in the middle
+  float under = 20, underMost = 160, mark3 = 3;  // the name of the track or device it was opened over, with its colour
   // the pointed slot: lifted so far out, so much bigger; a band on its edge
   float lift = 5, bigger = 0.07f, band = 3;
   float below = 22, disc = 13;                // the name under the middle; the disc of the tool or the cross
@@ -68,6 +74,9 @@ struct Board {
     const std::vector<float>* each = nullptr;  // one by one: how far each slot is, instead of `open`
     bool picked = false;           // the slot that was taken, on its way: solid, whatever a pointed one looks like
     int only = -1, but = -1;       // one slot alone; all but one
+    int held = -1;                 // its dial is in the hand
+    int ran = -1, lit = 0;         // the slot whose steps run, and how many of them have
+    const std::vector<bool>* done = nullptr;  // which of them could be done
     int sel = -1;                  // the slot that is worked on: a line around it
     bool marks = true;             // the arrows, corners and lamps
     bool hub = true;               // what stands in the middle
@@ -100,9 +109,15 @@ struct Board {
   SkRect middleTag(int i, SkSize z) const;
   void plate(SkCanvas* c, const ui::Ctx& x, float open) const;
   void hub(SkCanvas* c, const ui::Ctx& x, float open) const;
+ public:
+  void ground(SkCanvas* c, const ui::Ctx& x, float open) const;  // dials round the pointer: a dark disc, for they stand over a device full of words
+ private:
   void slot(SkCanvas* c, const ui::Ctx& x, int i, const Pose& pose, float heat) const;
+  void rim(SkCanvas* c, const ui::Ctx& x, int i, const Pose& pose, const std::function<SkPoint(float)>& at, float length) const;
 };
 
+Draw stepsPicture(std::vector<Draw> pics);  // several steps in one slot: the pictures of the first two
+Draw dialPicture(float level);  // a dial of a device: how far it is turned. Below 0 = it is not there
 void drawShape(SkCanvas* c, const SkRect& r, Shape s, bool joined, SkColor col);  // a small drawing of a shape (settings)
 
 // The second picker
@@ -157,6 +172,10 @@ class Layer : public ui::View {
   void slide(int slot, bool on);               // the slider beside a slot
   int slider() const { return fSlide; }        // whose it is, -1 = none
   bool onSlider(SkPoint p) const { return fSlide >= 0 && slideArea().makeOutset(8, 8).contains(p.x(), p.y()); }
+  // what it was opened over: its row in the window (empty = none to outline), its colour and its name
+  void over(const SkRect& row, SkColor col, const std::string& name);
+  void ran(std::vector<bool> done, const std::string& failed);  // after leave(): the marks light up, then it goes
+  SkRect overRect() const { return fUnder; }
   void rest(const std::string& says);          // it stays open: what the middle does now
   void renew();                                // what a slot shows changed
   SkSize room() const { return fRoom; }        // the window it was laid out for
@@ -173,6 +192,7 @@ class Layer : public ui::View {
   SkRect all() const;
   SkRect slideArea() const;
   void paintSlide(SkCanvas* c, const ui::Ctx& x) const;
+  void paintOver(SkCanvas* c, const ui::Ctx& x) const;
   Actions& A;
   Board fB;
   std::shared_ptr<Layer*> fCell;
@@ -189,6 +209,12 @@ class Layer : public ui::View {
   double fRunAt = -1;
   ListBox fBox;
   SkPoint fTo{0, 0};
+  SkRect fOverRow = SkRect::MakeEmpty(), fUnder = SkRect::MakeEmpty();
+  SkColor fOverCol = 0;
+  std::string fOverName, fFailed;
+  std::vector<bool> fRan;
+  double fRanAt = -1;                          // when the first mark lit
+  int fLit = 0;
 };
 
 }  // namespace fn::picker

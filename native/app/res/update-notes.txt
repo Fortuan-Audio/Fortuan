@@ -1,3 +1,5 @@
+v1.881 [new! Mouse and keys] Your own steps in Tool Picker. One slot does up to 12 things in order, with one undo. Press Steps at a slot, or Watch me and do it once.
+v1.881 [better Mouse and keys] Tool Picker knows what you point at. Solo, Mute and Record take the track under the pointer; over a device its first 8 dials stand around you.
 v1.880 [new Look] Closed devices leave a strip. It shows each device's picture, preset and level; click one to open it. Right-click changes its look.
 v1.880 [better Instruments] Device Builder. Device Workshop has its new name. Find it under Window, Device Builder.
 v1.880 [better Mixer] Seven faders are back. Arrow Right, Slim, Flat Cap, Block, Zones, Number Cap and Dots, on a right-click on any fader.

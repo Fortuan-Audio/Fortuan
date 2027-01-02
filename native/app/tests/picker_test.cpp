@@ -18,6 +18,7 @@
 #include "arrange/mouse_tools.h"
 #include "core/app_core.h"
 #include "devices/catalog.h"
+#include "devices/dock.h"
 #include "ease/holds.h"
 #include "frame/settings_backup.h"
 #include "frame/settings_mouse.h"
@@ -31,6 +32,7 @@
 #include "mixer/mixer.h"
 #include "pianoroll/piano_roll.h"
 #include "picker/picker.h"
+#include "picker/watch.h"
 #include "platform/fontmgr.h"
 
 namespace fs = std::filesystem;
@@ -239,6 +241,23 @@ void testJson() {
   check(odd.all.size() == 2 && odd.all[0].shape == Shape::Half && !odd.all[0].hasTrigger() && odd.all[0].size <= 1.6f && odd.all[0].slots.size() == 4 && odd.all[0].slots[0].id == "tool:pencil" &&
             odd.all[0].slots[1].empty() && odd.all[0].slots[2].id == "later:thing" && odd.all[0].id != odd.all[1].id,
         "What it does not know is left as it is, the rest is read");
+  // a set from before there was one for devices
+  Sets old = defaults();
+  old.all.pop_back();
+  for (int i : {0, 1, 3}) old.all[4].slots[(size_t)i].how.clear();
+  frame::Json j = toJson(old);
+  j.set("v", 1);
+  check(defaults().all.back().id == "device" && fromJson(j) == defaults(), "Pickers of 1.880 get the one for devices, and Solo under the pointer in the Mixer");
+  old.all[4].slots[0] = {"cmd:edit.redo", "", "", ""};
+  old.all[4].on = Picker::noTrigger();
+  j = toJson(old);
+  j.set("v", 1);
+  check(fromJson(j) == old, "But nothing the user has set is touched");
+  check(fromJson(toJson(old)) == old, "And one that was removed does not come back");
+  const std::vector<Slot> three = {{"smart:mute", "", "", "this:t2"}, {"turn:vol", "", "", "set:0.25"}, {"cmd:transport.play", "", "", ""}};
+  check(stepsOf(stepsId(three)) == three && stepsOf("steps:").empty() && stepsOf("tool:pencil").empty(), "Steps: written and read again");
+  check(stepsOf(stepsId({{"ui:a\nb\tc", "", "", ""}, {stepsId(three), "", "", ""}, {}})).size() == 1, "Steps: no line break gets in, no steps in steps, no empty one");
+  check(stepsOf(stepsId(std::vector<Slot>(40, three[0]))).size() == (size_t)kMostSteps, "Steps: 12 at most");
   Picker p = defaults().all[0];
   const auto five = p.slots;
   setShape(p, Shape::Circle);
@@ -945,7 +964,7 @@ void testMap(Rig& R) {
   for (int way = 0; way < 3; ++way) {
     cable(mid(spotOf(R, "track:solo:@t2")));
     click(R, mid(spotOf(R, "track:solo:@t2")));
-    check(solos() == "0000" && slot0().id == "smart:solo" && E->asking() && E->ways().size() == 3, "A click maps it and does not press it; the question comes");
+    check(solos() == "0000" && slot0().id == "smart:solo" && E->asking() && E->ways().size() == 4, "A click maps it and does not press it; the question comes");
     if (!E->asking()) break;
     const SkRect q = E->askRect(way);
     const std::string how = E->ways()[(size_t)way].id;
@@ -1072,6 +1091,215 @@ SkRect named(ui::View* v, const std::string& what) {
   if (v->describe() == what) return v->winRect();
   for (auto& k : v->children()) if (const SkRect r = named(k.get(), what); !r.isEmpty()) return r;
   return SkRect::MakeEmpty();
+}
+
+// the user's own macro: several things in one slot, one undo step
+void testSteps(Rig& R) {
+  using picker::Slot;
+  R.fresh();
+  const SkPoint c = R.middle();
+  auto undos = [&] { return R.S()->history().undoSteps().size(); };
+  auto run = [&](const std::vector<Slot>& v) {
+    R.give([&](picker::Sets& s) { s.all[0].slots[0] = {picker::stepsId(v), "My macro", "", ""}; });
+    R.hold(c); R.up(R.slot(0)); R.settle(.3);
+  };
+  R.A->selectTrack(1);
+  size_t u = undos();
+  run({{"smart:mute", "", "", "this:t1"}, {"knob:hd:t2", "", "", "set:0.2500"}, {"smart:solo", "", "", "selected"}, {"tool:pencil", "", "", ""}});
+  check(R.S()->tracks[0].mute && R.S()->tracks[1].solo && std::fabs(R.P().actions().ground().model->place("hd:t2") - 0.25) < 0.01 && R.A->tool == T::Pencil && !R.P().open(), "Steps: mute one, set a volume, solo another, take the Pencil");
+  check(undos() == u + 1, "All of it is one undo step: " + std::to_string(undos() - u));
+  R.A->undo(); R.settle(.1);
+  check(!R.S()->tracks[0].mute && !R.S()->tracks[1].solo && std::fabs(R.S()->tracks[1].vol - 0.8) < 1e-6, "And undo takes all of it back");
+  R.A->redo(); R.settle(.1);
+  check(R.S()->tracks[0].mute && R.S()->tracks[1].solo, "Redo brings all of it again");
+  R.A->undo();
+  u = undos();
+  run({{"smart:mute", "", "", "this:gone"}, {"later:thing", "", "", ""}, {"smart:mute", "", "", "this:t3"}});
+  check(R.S()->tracks[2].mute && undos() == u + 1, "A step for a track that is gone is passed over, the others work");
+  R.A->undo();
+  const bool was = R.S()->loopOn;
+  run({{"cmd:transport.loop", "", "", "on"}, {"cmd:transport.loop", "", "", "on"}});
+  check(R.S()->loopOn, "On stays on, however often");
+  run({{"cmd:transport.loop", "", "", "off"}});
+  check(!R.S()->loopOn, "Off is off");
+  if (was) R.A->toggleLoop();
+  const int songs = R.A->songsOpened();
+  run({{"cmd:app.settings", "", "", ""}, {"smart:mute", "", "", "this:t1"}});
+  check(R.A->songsOpened() == songs && !R.S()->tracks[0].mute == R.app->ui().dialogOpen(), "A question on the screen stops the steps after it");
+  for (ui::View* l : R.app->ui().layers()) R.app->ui().closeLayer(l);
+  R.clean();
+
+  // the marks light up one after the other, then it goes; what could not be done is named
+  R.give([&](picker::Sets& s) { s.all[0].slots[0] = {picker::stepsId({{"smart:mute", "", "", "this:t1"}, {"later:thing", "", "", ""}, {"smart:mute", "", "", "this:t3"}}), "My macro", "", ""}; });
+  R.hold(c); R.up(R.slot(0)); R.settle(.1);
+  check(!R.P().open() && !R.app->ui().layers().empty() && R.S()->tracks[2].mute, "Done at once, while its marks still light up");
+  R.shot("steps-run", SkRect::MakeXYWH(c.x() - 160, c.y() - 130, 320, 220));
+  R.settle(1.2);
+  check(R.app->ui().layers().empty(), "And then it is gone");
+  R.clean();
+
+  // made in edit mode
+  R.fresh();
+  R.give([](picker::Sets& s) { s.all[0].slots[0] = {"smart:mute", "", "", "selected"}; });
+  picker::Editor* E = R.P().edit("tools", c, 0);
+  R.settle();
+  auto steps = [&] { return picker::stepsOf(R.P().sets().all[0].slots[0].id); };
+  click(R, mid(E->buttonRect("steps")));
+  check(steps().size() == 1 && steps()[0].id == "smart:mute" && steps()[0].how == "selected", "Steps: what the slot did is the first one");
+  click(R, mid(E->chipRect("cmd:transport.play")));
+  check(steps().size() == 2 && steps()[1].id == "cmd:transport.play", "A click in the tray adds a step");
+  R.A->selectTrack(1);
+  drag(R, mid(E->chipRect("turn:vol")), E->board().L.spots[0].c());
+  check(steps().size() == 3 && steps()[2].how.rfind("set:", 0) == 0, "Dragged onto it: a step too, a dial to what it is now");
+  click(R, mid(E->chipRect("smart:color")));
+  check(steps().size() == 3, "What opens a list is no step");
+  click(R, mid(E->buttonRect("map")));
+  const SkPoint solo = mid(spotOf(R, "track:solo:@t3"));
+  R.mv(solo); R.frame(); click(R, solo);
+  check(steps().size() == 4 && steps()[3] == Slot{"smart:solo", "", "", "this:t3"} && !E->asking() && !R.S()->tracks[2].solo, "Map adds a step: that button of that track");
+  R.shot("steps-edit");
+  bool seen = true;
+  const SkSize win = R.app->ui().size();
+  for (const char* b : {"step.cut.0", "step.take.2", "step.way.3", "map", "name", "clear"}) {
+    const SkRect r = E->buttonRect(b);
+    seen &= !r.isEmpty() && r.left() >= 0 && r.top() >= 0 && r.right() <= win.width() && r.bottom() <= win.height() && !SkRect::Intersects(r, E->tray());
+  }
+  check(seen, "Its buttons are on the screen, beside the tray");
+  drag(R, mid(E->stepRect(3)), mid(E->stepRect(2)) + SkPoint{0, -6});
+  check(steps()[2].id == "smart:solo" && steps()[3].id == "turn:vol", "Its number dragged: another place");
+  {
+    const SkPoint a = mid(E->buttonRect("step.way.3"));
+    const double v = std::atof(steps()[3].how.c_str() + 4);
+    R.mv(a); R.dn(a, 0); R.mv(a + SkPoint{-10, 0}); R.frame(); R.mv(a + SkPoint{-44, 0}); R.frame(); R.shot("steps-value"); R.up(a + SkPoint{-44, 0}, 0); R.settle(.1);
+    check(std::fabs(std::atof(steps()[3].how.c_str() + 4) - (v - 0.2)) < 0.01, "Its value dragged sideways: " + steps()[3].how);
+    R.key(Key::Z, true, kPrimary); R.settle(.1);
+    check(std::fabs(std::atof(steps()[3].how.c_str() + 4) - v) < 0.001, "One undo for all of that drag");
+    R.key(Key::Z, true, kPrimary | kShift); R.settle(.1);
+    click(R, mid(E->buttonRect("step.take.3")));
+    check(std::fabs(std::atof(steps()[3].how.c_str() + 4) - v) < 0.001, "And the value the dial has now");
+  }
+  click(R, mid(E->buttonRect("step.way.0")));
+  check(steps()[0].how == "here", "Its way: the next one: " + steps()[0].how);
+  click(R, mid(E->buttonRect("step.way.3")));
+  check(steps()[3].how == "reset", "A dial: to what it is now, or reset");
+  click(R, mid(E->buttonRect("step.cut.1")));
+  check(steps().size() == 3 && steps()[1].id == "smart:solo", "And one away");
+  R.key(Key::Z, true, kPrimary); R.settle(.1);
+  check(steps().size() == 4, "Undo brings it back");
+  click(R, mid(E->buttonRect("name"))); R.settle(.3);
+  for (char ch : std::string("Drop")) R.app->text({std::string(1, ch)});
+  R.settle(.1); R.shot("steps-name");
+  R.key(Key::Enter, true); R.settle(.3);
+  check(R.P().editor() == E && R.P().sets().all[0].slots[0].label == "Drop", "Its name: " + R.P().sets().all[0].slots[0].label);
+  for (int i = 0; i < 12; ++i) click(R, mid(E->chipRect("cmd:transport.stop")));
+  check(steps().size() == 12, "12 steps and no more");
+  const SkRect last = E->buttonRect("map"), cut = E->buttonRect("step.cut.11");
+  check(E->buttonRect("step.cut.0").top() >= 0 && last.bottom() <= win.height() && !cut.isEmpty(), "Twelve of them are on the screen");
+  click(R, mid(E->buttonRect("clear")));
+  check(R.P().sets().all[0].slots[0].empty(), "The cross empties the slot");
+  click(R, mid(E->chipRect("steps:")));
+  check(R.P().sets().all[0].slots[0].id == "steps:" && !E->buttonRect("map").isEmpty(), "Steps from the tray: empty ones, with their card");
+  // Watch me
+  click(R, mid(E->buttonRect("watch"))); R.settle(.2);
+  check(!R.P().editor() && R.P().watching(), "Watch me: edit mode goes, the app is there");
+  if (picker::Watch* w = R.P().watching()) {
+    click(R, mid(spotOf(R, "track:mute:@t1")));
+    check(R.S()->tracks[0].mute && w->steps().size() == 1 && w->steps()[0] == Slot{"smart:mute", "", "", "this:t1"}, "Mute pressed: it is muted, and a step");
+    R.app->frame().cmds.run("transport.loop"); R.settle(.1);
+    check(w->steps().size() == 2 && w->steps()[1].id == "cmd:transport.loop" && w->steps()[1].how == (R.S()->loopOn ? "on" : "off"), "Loop: a step that puts it where it is now");
+    R.A->noteKnob("t:t2:pan"); R.P().actions().ground().model->setParam("t:t2:pan", 0.3); R.P().actions().ground().model->gestureEnd("t:t2:pan");
+    R.up({5, 5}, 0); R.settle(.2);
+    check(w->steps().size() == 3 && w->steps()[2].id == "knob:t:t2:pan" && std::fabs(std::atof(w->steps()[2].how.c_str() + 4) - 0.3) < 0.02, "A dial: to where it was put");
+    R.A->setTool(T::Pencil); R.up({5, 5}, 0); R.settle(.2);
+    check(w->steps().size() == 4 && w->steps()[3].id == "tool:pencil", "A tool");
+    R.shot("steps-watch");
+    R.app->frame().cmds.run("edit.undo"); R.settle(.1);
+    check(w->steps().size() == 3, "Undo takes the last one away");
+    R.settle(6);  // the notice of the undo goes
+    const int d = R.drawn;
+    R.settle(1);
+    check(R.drawn - d < 3, "It asks for no frames by itself: " + std::to_string(R.drawn - d));
+    click(R, mid(w->stopRect())); R.settle(.3);
+  }
+  check(!R.P().watching() && R.P().editor() && steps().size() == 3 && R.P().editor()->chosen() == 0, "Stop: edit mode again, the steps are in the slot: " + std::to_string(steps().size()));
+  E = R.P().editor();
+  if (!E) return;
+  R.give([](picker::Sets& s) { s.all[0].slots[0] = {"steps:", "", "", ""}; }); R.settle(.1);
+  E->done(); R.settle();
+  R.hold(c); R.up(R.slot(0)); R.settle();
+  check(R.P().editor() && R.P().editor()->chosen() == 0, "Let go on empty steps: edit mode opens there");
+  if (R.P().editor()) R.P().editor()->done();
+  R.settle();
+  R.give([](picker::Sets&) {});
+  R.clean();
+}
+
+// Solo and the like of the track under the pointer, and the ring over a device
+void testHere(Rig& R) {
+  R.fresh();
+  auto solos = [&] { std::string s; for (auto& t : R.S()->tracks) s += t.solo ? '1' : '0'; return s; };
+  R.give([](picker::Sets& s) { s.all[0].slots = {{"smart:solo", "", "", "here"}, kPencil, {"smart:arm", "", "", "here"}}; });
+  R.A->selectTrack(0);
+  const SkRect tl = R.A->timeline()->winRect();
+  SkRect row;
+  SkPoint over{tl.centerX(), 0};
+  for (float y = tl.top(); y < tl.bottom() && over.y() == 0; y += 4) if (R.A->trackUnder({tl.centerX(), y}, row) == 2) over.fY = y + 10;
+  R.hold(over);
+  check(R.P().layer() && R.P().layer()->board().faces[0].value == "Pad", "Over a track: Solo says which one");
+  check(R.P().layer() && !R.P().layer()->overRect().isEmpty(), "And its name stands under the picker");
+  R.shot("here");
+  R.up(R.slot(0)); R.settle();
+  check(solos() == "0010" && !R.P().open(), "Let go on it: that track is solo at once, " + solos());
+  R.A->clearSolos();
+  R.hold(over); R.mv(R.slot(0)); R.settle(.4);
+  check(R.rows() == 4, "Rested on it: all tracks, as before");
+  R.up(R.slot(0)); R.settle();
+  check(solos() == "0010" && !R.P().open(), "And let go on the slot itself: still that track");
+  R.A->clearSolos();
+  R.hold(over); R.mv(R.slot(0)); R.settle(.4); R.mv(R.row(1)); R.up(R.row(1)); R.settle();
+  check(solos() == "0100", "Let go on another track: that one");
+  R.A->clearSolos();
+  const SkPoint none{tl.centerX(), tl.top() - 20};
+  R.hold(none);
+  if (R.P().held()) { R.up(R.slot(0)); R.settle(.3); check(R.P().open() && R.rows() == 4 && solos() == "0000", "Over no track: the list"); }
+  R.clean();
+  R.give([](picker::Sets&) {});
+
+  R.app->frame().cmds.run("view.mixer"); R.settle(.8);
+  const SkRect m = R.A->mixer()->winRect();
+  SkPoint strip{0, 0};
+  for (float x = m.left(); x < m.right() && strip.x() == 0; x += 8) if (R.A->mixer()->trackUnder({x, m.centerY()}) == 1) strip = {x + 12, m.centerY()};
+  R.hold(strip); R.up(R.slot(1)); R.settle();
+  check(R.S()->tracks[1].mute && !R.P().open(), "Over a channel of the Mixer: Mute is that channel");
+  R.shot("here-mixer");
+  R.app->frame().cmds.run("view.mixer"); R.settle(.8);
+
+  // a device
+  R.A->selectTrack(1); R.settle(.3);
+  if (!R.app->devicesDock()->shows()) { R.app->frame().cmds.run("view.devices"); R.settle(.8); }
+  const auto panels = R.app->devicesDock()->chain()->panels();
+  check(!panels.empty(), "The Pluck stands in the dock");
+  if (panels.empty()) return;
+  const SkRect p = panels[0]->winRect();
+  const SkPoint on{p.centerX(), p.centerY()};
+  R.hold(on);
+  check(R.P().layer() && R.P().layer()->board().p.id == "device" && !R.P().layer()->board().faces[0].dim && R.P().layer()->board().faces[0].text.rfind("Dial", 0) != 0,
+        "Over a device: a ring of its own dials, " + (R.P().layer() ? R.P().layer()->board().faces[0].text + " " + R.P().layer()->board().faces[0].value : ""));
+  R.mv(R.slot(1)); R.settle(.4);
+  R.shot("device");
+  const std::string pid = R.P().actions().ground().model->devices(1)[1].params[1];
+  const double was = R.A->knobNow(pid);
+  const size_t u = R.S()->history().undoSteps().size();
+  const SkPoint k = R.slot(1);
+  const float by = was > 0.5 ? 40.f : -40.f;
+  R.mv(k + SkPoint{0, by / 2}); R.mv(k + SkPoint{0, by}); R.settle(.3); R.shot("device-held"); R.up(k + SkPoint{0, by}); R.settle(.8);
+  check(std::fabs(R.A->knobNow(pid) - was) > 0.05 && R.S()->history().undoSteps().size() == u + 1 && !R.P().open(), "Pulled up or down right there: " + pid + ", one undo step");
+  R.give([](picker::Sets& s) { s.all[5].on = picker::Picker::noTrigger(); });
+  R.hold(on);
+  check(R.P().layer() && R.P().layer()->board().p.id == "tools", "Without it: the one for everywhere");
+  R.clean();
+  R.give([](picker::Sets&) {});
+  R.clean();
 }
 
 void testPage(Rig& R) {
@@ -1316,7 +1544,7 @@ void pictures(Rig& R) {
 
 int main(int argc, char** argv) {
   gOut = "picker-out";
-  std::string only;  // --only pictures
+  std::string only;  // --only pictures, --only own (steps, the track and the device under the pointer)
   for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--only") only = argv[i + 1];
   for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--out" && i + 1 < argc) gOut = argv[++i];
   std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -1325,10 +1553,8 @@ int main(int argc, char** argv) {
   gOut = fs::absolute(gOut).string();
   ease::holdClock = [] { return gClock; };
   picker::clock = [] { return gClock; };
-  if (only.empty()) {
-    testGeometry();
-    testJson();
-  }
+  if (only.empty()) testGeometry();
+  if (only.empty() || only == "own") testJson();
   {
     Rig R(gOut + "/app");
     if (only.empty()) {
@@ -1342,10 +1568,13 @@ int main(int argc, char** argv) {
       testWays(R);
       testEdit(R);
       testMap(R);
+      testSteps(R);
+      testHere(R);
       testPage(R);
       testIdle(R);
     }
-    pictures(R);
+    if (only == "own") { testSteps(R); testHere(R); }
+    else pictures(R);
     R.fresh();
     R.hold(R.middle());  // the app ends while it is in the hand
   }
