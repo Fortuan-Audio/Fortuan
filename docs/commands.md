@@ -122,7 +122,8 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Push window |  | `view.push` |
 | Live setup: your songs, parts and dials for the Push |  | `push.liveSetup` |
 | Shapeshift: play a song on Push |  | `push.song` |
-| Shapeshift: use this song |  | `push.ownSong` |
+| Shapeshift: keep my timing in the song |  | `push.ownTiming` |
+| Shapeshift: use this whole song |  | `push.ownSong` |
 | Shapeshift window: the Push in 3D |  | `push.window3d` |
 | Push: light check |  | `push.lightCheck` |
 | Push editor (what the buttons do and how they light) |  | `ctl.pushEditor` |
