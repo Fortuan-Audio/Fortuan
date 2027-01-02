@@ -77,6 +77,7 @@ class ClipsCanvas : public View {
   bool scroll(const ScrollEvent& e, SkPoint p) override;
   bool key(const KeyEvent& e) override;      // arrows move the box, Enter plays (Shift: the scene), Delete empties the slot
   bool keyUp(const KeyEvent& e) override;
+  void laidOut() override { if (fShown) bring(); }
   bool canFocus() const override { return true; }
   void select(const std::string& track, const std::string& scene);
   void show(const std::string& track, const std::string& scene);  // selects it and scrolls it into view
@@ -117,6 +118,8 @@ class ClipsCanvas : public View {
   int fOverCol = -1, fOverRow = -1;
   SkPoint fDown{0, 0}, fAt{0, 0};
   bool fDragging = false;
+  void bring();
+  bool fShown = false;               // show() was the last to scroll: the clip box opens over the grid's foot after it
 };
 
 // where Arrange / Clips / Live stand, over the ruler and the Clips bar: the same place in all three views (Ilja, 23 Dec 2026)
