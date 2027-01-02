@@ -33,6 +33,7 @@ void Push1::showGrow(bool on) {
     fArp.setOn(false, fHub.now());
     fGrow = std::make_unique<GrowPads>(fM);
     if (const std::string why = fGrow->open(sel); !why.empty()) { fGrow.reset(); sayLine(why); }
+    else if (const std::string heard = fGrow->heard(); !heard.empty()) sayLine(heard);
   } else {
     fGrow->close();
   }

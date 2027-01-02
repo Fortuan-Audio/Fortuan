@@ -3,7 +3,9 @@
 
 windows.h turns the words near and far into nothing, so `float near = 1;` builds on Mac and Linux and stops the Windows
 build, which is found out an hour later (twice: pull requests 2090 and 2152). This follows the #include lines of every
-source file the Windows app is made of and names each use in a file that reaches windows.h. Takes a second.
+source file the Windows app is made of and names each use in a file that reaches windows.h, and in a header that is read by
+such a file (perform/grow.h, 2 Jan 2027: the header itself had no windows.h, the file that read it did). Also finds a file's time
+made into text without a cast: on the Mac it counts in a type std::to_string does not take. Takes a few seconds.
 
   python3 tools/checks/check_windows_names.py [folder]"""
 import os, re, sys
@@ -14,6 +16,7 @@ SKIP = ('third_party', 'linux', 'mac', 'build')
 SYSTEM = re.compile(r'^(windows|winsock2?|ws2tcpip|objbase|shlobj|shellapi|d3d\w*|dxgi\w*|mmsystem|mmdeviceapi|audioclient)\.h$', re.I)
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]', re.M)
 WORD = re.compile(r'(?<![\w])(near|far)(?![\w])')
+TIME = re.compile(r'to_string\(\s*(?:std::|fs::|filesystem::)*last_write_time\(.*?\)\.time_since_epoch\(\)\.count\(\)')
 CODE = re.compile(r'//[^\n]*|/\*.*?\*/|R"(\w*)\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])+\'', re.S)
 
 
@@ -32,7 +35,7 @@ def check(root):
             if os.path.isfile(p):
                 return p
 
-    reach, heads = {}, {}
+    reach, heads, beside = {}, {}, set()  # beside: read by a source file that reads windows.h too
 
     def includes(path):
         if path not in heads:
@@ -57,18 +60,35 @@ def check(root):
         reach[path] = False
         return False
 
-    out = []
+    paths = []
     for d, folders, files in os.walk(os.path.join(root, 'native')):
         folders[:] = [f for f in folders if f not in SKIP and os.path.join(d, f) != os.path.join(root, 'native', 'tests')]  # not in the Windows app
-        for f in files:
-            p = os.path.join(d, f)
-            if not f.endswith(('.cpp', '.c', '.h')):
-                continue
+        paths += [os.path.join(d, f) for f in files if f.endswith(('.cpp', '.c', '.h', '.inc'))]
+
+    def all_read(path):
+        seen, todo = {path}, [path]
+        while todo:
+            p = todo.pop()
+            for name in includes(p):
+                q = find(name, os.path.dirname(p))
+                if q and q not in seen:
+                    seen.add(q)
+                    todo.append(q)
+        return seen
+
+    for p in paths:
+        if p.endswith(('.cpp', '.c')) and reaches(p):
+            beside |= all_read(p)
+
+    out = []
+    for p in paths:
             t = text(p)
+            if TIME.search(t):
+                out.append(f'{os.path.relpath(p, root)}:{t[:TIME.search(t).start()].count(chr(10)) + 1}: a file\'s time in to_string stops the Mac build: put (long long) before it')
             if not WORD.search(t):
                 continue
             code = CODE.sub(lambda m: '\n' * m[0].count('\n') or ' ', t)
-            if re.search(r'#\s*undef\s+near', code) or not WORD.search(code) or not reaches(p):
+            if re.search(r'#\s*undef\s+near', code) or not WORD.search(code) or not (p in beside or reaches(p)):
                 continue
             for i, line in enumerate(code.split('\n'), 1):
                 m = WORD.search(line)

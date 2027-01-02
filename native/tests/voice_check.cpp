@@ -151,6 +151,20 @@ int main() {
         run(VP({{"ch", "\"woman\""}, {"amt", "0"}}), L, R, v, 128);
         { const double f = strongest(L, 210, 245, b0, b1); check("new voice at 0: the singer's own pitch (Hz)", std::fabs(f - 227) < 1.5, f); }
     }
+    {   // ---- doubles say s and t with the lead ----
+        std::vector<float> t((size_t)SR, 0.f); uint32_t sd = 9; const size_t from = 24000, to = 24000 + 2400;   // 50 ms of "s"
+        float last = 0;
+        for (size_t i = from; i < to; i++) { sd ^= sd << 13; sd ^= sd >> 17; sd ^= sd << 5; const float w = (float)(.2 * ((double)sd / 4294967296.0 - .5)); t[i] = w - last; last = w; }
+        for (const char* live : {"false", "true"}) {
+            run(VP({{"dbl", "100"}, {"wd", "100"}, {"live", live}}), L, R, t, 128);
+            const size_t lat = live[0] == 't' ? (size_t)vox::Voice::fastLatOf(SR) : (size_t)D;
+            size_t end = 0; for (size_t i = 0; i < t.size(); i++) if (std::fabs(L[i]) > .01 || std::fabs(R[i]) > .01) end = i;
+            const double late = ((double)end - (double)(to - 1 + lat)) * 1000 / SR;
+            check(std::string("doubles, live ") + live + ": an s ends with the lead's, not 11 to 19 ms after (ms)", finite(L) && end > from && late < 5, late);
+            const double lv = db(rms(L, from + lat + 480, to + lat)) - db(rms(t, from + 480, to));
+            check(std::string("doubles, live ") + live + ": an s keeps about its level (dB vs dry)", std::fabs(lv) < 4, lv);
+        }
+    }
     {   // ---- low delay (live) ----
         const auto q = VP({{"corr", "100"}, {"spd", "0"}, {"live", "true"}});
         for (double hz : {90.0, 227.0, 600.0}) {

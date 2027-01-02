@@ -1,3 +1,4 @@
+v1.877 [better Effects] Tighter doubles. With Double on Voice Effects, s and t land with your voice, vowels stay wide.
 v1.877 [new Sound] Best sound or Playing live. One choice on top of Settings, Audio sets the rest for your sound card, and brings your own back.
 v1.877 [new Sound] Compare two filters blind. Your own song, equally loud. It tells you if you really hear a difference.
 v1.877 [new Sound] Listening level. Save it once under Output volume: a mark on the slider, and one click brings you back.
@@ -9,6 +10,7 @@ v1.877 [better Look] Notices. They come out under the bell at the top right; on 
 v1.877 [better Playing] Effects that see the band coming. A Ducker, Compressor or Gate that listens to another track no longer delays you live.
 v1.877 [better Instruments] Cicadas. A new one starts with ticks and a buzz, on your chords.
 v1.876 [new Controllers] Grow. Shift + Double puts variations of a clip on the Push pads: eight ways, seven steps each, and a Live setting that adds nothing you did not play.
+v1.877 [better Controllers] Grow hears the song. A bass line stays with the kick, drum fills land where phrases and sections end.
 v1.876 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers in its Spectrum view: hide one, or move a sound to another.
 v1.876 [fixed Clips] Spectral edits. They stay on their sound after a trim or a tempo change; Extract takes only what you marked.
 v1.876 [new Sound] Look ahead. Loudness window and Map show clipped bars before you play. Waits while you play. Settings, Performance.
