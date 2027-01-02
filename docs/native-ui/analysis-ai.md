@@ -107,6 +107,12 @@ Other is the song minus every ticked part.
 | Song 3, Balanced | 8.9 | 11.0 | 13.2 | 13.8 | 7.5 |
 | Song 3, High | 9.6 | 11.0 | 13.4 | 13.8 | 7.6 |
 
+- High since 2 Jan 2027 takes vocals, drums and bass from Stem Fission instead of `sw6` and `vox`. Song 1 by Meta's own program, same
+  mix and seconds: 14.0, 11.2 and 11.7 dB where High had 13.8, 10.6 and 10.9. The app's path against that program on 8 s of song 3:
+  11.4, 12.1, 14.9 against 11.6, 12.3, 15.1. It needs about 2 minutes for every 4 seconds on 3 slow busy cores.
+- The kit out of Drums or out of the song (programmed kits from one-shots in two songs, dB): kick 20.2 and 4.9 against 14.9 and 3.0,
+  snare 3.8 and 7.9 against 5.1 and 7.1. Strings (two real string stems in songs): 8.3 after the whole band against 3.1 out of the
+  song; the other one failed both ways (0.2 and 0.3). So parts behind More depend on the song, much more than the first seven.
 - Tried and left out: Kim's vocals before the band (worse than Balanced), left and right swapped and averaged (0.05 dB for twice the
   time), the horns once more after the second pass (0.5 to 0.6 dB worse). Three short clips are few: measure again before
   trusting a difference under half a dB. Nobody has judged it by ear yet.
