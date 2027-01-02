@@ -97,6 +97,19 @@ int main() {
   }
   check(std::fabs(loudest(88, 100, 2, 0) - 102) < 0.1 && std::fabs(loudest(88, 100, 2, -12) - 90) < 0.1, "how loud at the seat", loudest(88, 100, 2, 0));
   check(most(100, 50) == 0 && std::fabs(most(50, 200) + 9.02) < 0.01, "an amplifier stronger than the speaker is held back", most(50, 200));
+  {  // a speaker of two drivers, each on its own amplifier: one thing on the map
+    Room r = pair(3.4, 4.1);
+    const double alone = cost(r);
+    for (int i = 0; i < 2; ++i) { Speaker t = r.speakers[(size_t)i]; t.kind = "tweeter"; r.speakers.insert(r.speakers.begin(), t); }
+    check(std::fabs(cost(r) - alone) < 0.01 && kind(r.speakers[(size_t)first(r, Left)].kind).least == 0, "a tweeter changes nothing in the bass, and is not the one that is moved", cost(r), alone);
+    Move m;
+    m.what = Move::Pair; m.dx = 0.1; m.dy = 0.2;
+    const Room t = moved(r, m);
+    bool all = true;
+    for (size_t i = 0; i < r.speakers.size(); ++i) all = all && std::fabs(t.speakers[i].at.y - r.speakers[i].at.y - 0.2) < 1e-9 && std::fabs(t.speakers[i].at.x - r.speakers[i].at.x - (r.speakers[i].job == Left ? -0.1 : 0.1)) < 1e-9;
+    check(all, "its drivers move together, once");
+    for (const Kind& k : kinds()) if (k.driver && std::string(k.id) == "tweeter") check(k.least >= 1000 && k.from >= k.least, "a tweeter never starts without its lower end", k.from);
+  }
   check(!best(Room()), "no speakers, no advice");
   std::printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

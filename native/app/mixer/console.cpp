@@ -762,6 +762,7 @@ void MixerStrip::paintOut(SkCanvas* c, const Ctx& x) {
   if (t && !t->out.empty() && t->out != "master") ti = S->trackIndex(t->out);
   else if (t && t->out.empty() && !t->grp.empty()) ti = S->trackIndex(t->grp);
   if (ti >= 0) { to = S->tracks[ti].name; dot = shownCol(S->tracks[ti].color); }
+  if (t && !t->speaker.empty()) to = "Speaker " + t->speaker;  // alone there (core/speaker_set.h)
   c->drawCircle(fOut.left() + 7, fOut.centerY(), 2.5f, fillP(dot));
   drawTxt(c, x, to, fOut.left() + 13, fOut.centerY() + 3.4f, 9.5f, labC(), fOut.width() - 25);
   tri(c, fOut.right() - 7, fOut.centerY(), 2.6f, true, pageC(0xff8a8e9b));

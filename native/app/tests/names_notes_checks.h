@@ -191,8 +191,21 @@ void testScreens(Rig& R) {
   press(R, Key::Num3, kAlt);
   R.settle(.5);
   check(A->pianoRoll()->isOpen() && R.app->devicesDock()->browserOpen() && R.app->devicesDock()->browser()->tab() == dev::BrowserDrawer::Presets, "with the note editor and the Browser's tab");
-  press(R, Key::Num1, kAlt);
+  auto* editor = A->pianoRoll();
+  const auto beforeDrag = R.S->clipValue("m1");
+  if (!editor->notes.empty()) {
+    auto* canvas = editor->canvas();
+    canvas->fit();
+    const SkRect box = canvas->noteBox(editor->notes.front()), bounds = canvas->winRect();
+    const float x = bounds.left() + box.centerX(), y = bounds.top() + box.centerY();
+    R.at(PointerEvent::Move, x, y);
+    R.at(PointerEvent::Down, x, y);
+    R.at(PointerEvent::Move, x + box.width() * 0.6f, y);
+  }
+  check(editor->dragging() && fm::equal(beforeDrag, R.S->clipValue("m1")), "note drag is still in progress before recalling a screen");
+  R.app->frame().cmds.run("view.screen1");
   R.settle(.5);
+  check(!fm::equal(beforeDrag, R.S->clipValue("m1")), "recalling a screen commits the note drag before closing the editor");
   check(!A->pianoRoll()->isOpen() && !R.app->devicesDock()->browserOpen(), "and a screen without them closes them");
   const float ppb = (float)A->view().ppb;
   press(R, Key::Num9, kAlt);
@@ -276,6 +289,20 @@ void testAgain(Rig& R) {
   R.app->key({true, false, Key::R, kAlt});
   R.settle(.1);
   check(R.S->clipNotes("m1")[0].p == p0 + 2 && R.S->clipNotes("m1")[1].p == p1, "with notes selected: only those");
+  auto* editor = A->pianoRoll();
+  editor->joinClip("m2");
+  int other = -1;
+  for (size_t i = 0; i < editor->notes.size(); ++i)
+    if (editor->partAt(editor->notes[i].part).clipId == "m2") { other = (int)i; break; }
+  check(editor->several() && other >= 0, "edit both note clips together");
+  if (other >= 0) {
+    const auto first = R.S->clipValue("m1");
+    const int pitch = R.S->clipNotes("m2")[0].p;
+    editor->selectIdx({other}, false);
+    again();
+    check(fm::equal(first, R.S->clipValue("m1")) && R.S->clipNotes("m2")[0].p == pitch + 2,
+          "Repeat changes only the picked note in the second clip");
+  }
   A->pianoRoll()->close();
   R.settle(.2);
   // tracks

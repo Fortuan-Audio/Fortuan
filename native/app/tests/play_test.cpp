@@ -54,6 +54,25 @@
 namespace thal { bool resting(); }
 
 namespace {
+int quitPluginCommand(const char* argv0) {
+  fn::song::useThalamus(argv0);
+  auto engine = fn::song::makeEngine();
+  const std::string list = R"({"cmd":"editor","action":"list"})";
+  bool ready = false, windows = false;
+  engine->send(list, [&](const std::string& reply) {
+    windows = reply.find("\"windows\":true") != std::string::npos;
+    ready = true;
+  });
+  if (!engine->waitFor([&] { return ready; }, 5) || !windows) {
+    std::fprintf(stderr, "FAIL plug-in UI thread was not attached\n");
+    return 1;
+  }
+  engine->send(list, {});
+  engine.reset();  // the queued command needs the UI thread during destruction
+  std::puts("ok   quit with a plug-in UI command queued");
+  return 0;
+}
+
 // task NUI13: the plug-in path through the linked engine: scan (child processes = this program), load the first plug-in
 // found as a track's instrument or effect, read its parameters, set one, load a preset, ask for its window
 int pluginsCheck(const char* argv0, const std::string& folder) {
@@ -1253,6 +1272,7 @@ int main(int argc, char** argv) {
   if (argc > 2 && (std::string(argv[1]) == "--ara" || std::string(argv[1]) == "--ara-again")) return araCheck(argv[0], argv[2], std::string(argv[1]) == "--ara-again");
   if (argc > 2 && std::string(argv[1]) == "--plugins-apart") return pluginsApart(argv[0], argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--plugins") return pluginsCheck(argv[0], argv[2]);
+  if (argc > 1 && std::string(argv[1]) == "--quit-plugin-command") return quitPluginCommand(argv[0]);
   if (argc > 1 && std::string(argv[1]) == "--reductions") return reductionsCheck();
   if (argc > 2 && std::string(argv[1]) == "--pads") return padsCheck(argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--own") return ownCheck(argv[2], argc > 3 ? argv[3] : "part");
@@ -1489,7 +1509,7 @@ int main(int argc, char** argv) {
       int a, b;
       s.findClip(id, a, b);
       std::string key, raw = dir + "/w.raw", wav = dir + "/w.wav";
-      std::string job = s.warpJob(s.tracks[a].clips[b], dir + "/audio", raw, key);
+      std::string job = s.warpJob(s.tracks[a].clips[b], raw, key);
       if (job.empty()) continue;
       auto w0 = std::chrono::steady_clock::now();
       std::string r = e->runJob(job);

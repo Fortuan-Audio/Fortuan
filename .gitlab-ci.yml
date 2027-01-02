@@ -318,10 +318,12 @@ rtsan:
   script:
     - apt-get update -q > /dev/null
     - >
-      apt-get install -y -q build-essential clang llvm git curl ca-certificates unzip cmake ninja-build pkg-config ccache
+      apt-get install -y -q build-essential clang llvm lld libclang-rt-18-dev git curl ca-certificates unzip cmake ninja-build pkg-config ccache
       python3 python3-numpy python3-yaml python3-pip nodejs libasound2-dev libx11-dev libxext-dev libfontconfig1-dev > /dev/null
     - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
     - export PATH="$HOME/.cargo/bin:$PATH"
+    # ThreadSanitizer stops at start ("unexpected memory mapping") when addresses are spread as widely as on these machines
+    - echo 28 > /proc/sys/vm/mmap_rnd_bits || echo 'Address spread unchanged'
     - python3 tools/release-watch/gh_job.py $GH_JOB
   artifacts:
     when: on_failure
@@ -373,6 +375,7 @@ login:
   timeout: 15m
   cache: []
   script:
+    - apt-get update -q > /dev/null; apt-get install -y -q ca-certificates > /dev/null   # workerd needs the system's list
     - cd login && npm ci && npm test
 
 # The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.

@@ -144,6 +144,7 @@ static void bounceRender(BounceRun& r, int threads, bool bg, BounceShare& share)
     r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
 }
 static std::string bounceStart(const Msg& m, const std::string& re) {
+    if (NPK.calibrating.load()) return "\"ok\":false,\"error\":\"speaker calibration is running\"";
     const bool seal = !m.str("seal").empty(); const std::string measure = seal ? m.str("seal") : m.str("measure"); const bool bg = m.flag("bg");   // tasks NTE and W1-E: made while the song stands; whatever the user does next wins
     if (bg && (E.playing.load() || E.recRun.load() || E.monLive.load() || (!m.flag("soon") && steadyNs() - E.liveLastNs.load() < 3000000000LL)))
         return "\"ok\":false,\"playing\":true,\"busy\":true,\"error\":\"playing\"";

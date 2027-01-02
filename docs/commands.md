@@ -930,6 +930,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Live: ready check, then go live |  | `live.ready` |
 | Room correction |  | `room.correct` |
 | Headphone correction |  | `head.correct` |
+| Listening microphone |  | `live.listenAlong` |
 
 ## Mixer
 

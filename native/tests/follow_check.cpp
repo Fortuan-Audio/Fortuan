@@ -73,5 +73,21 @@ int main() {
         for (size_t i = (size_t)(kSlot * rate); i < (size_t)(2 * kSlot * rate); i++) rec[i] = (float)N(g);
         int which = -1; const bool none = lineUp(rec, rate, 3, &which).empty(); check(none && which == 1, "a card that is not heard is named", which);
     }
+    {   // the three drivers of one speaker, each its part: the filter's own delay and missing notes are not theirs
+        const double rate = 48000, late[3] = {.0100, .0095, .0104}, gain[3] = {1, .5, -.7}; const std::vector<al::dsp::Band> part = {{0, 400}, {400, 3000}, {3000, 0}};
+        std::mt19937 g(5); std::normal_distribution<double> N(0, .0003); std::vector<float> rec((size_t)(rate * (kSlot * 4 + .5)));
+        for (auto& v : rec) v = (float)N(g);
+        for (int k = 0; k < 4; k++) {
+            std::vector<float> c((size_t)(rate * .05), 0.f); for (float v : chirp(rate, .05)) c.push_back(v);
+            c.resize(c.size() + 4800, 0.f); al::dsp::BandPass f; f.run(c.data(), (int)c.size(), part[(size_t)(k % 3)], rate);
+            const size_t at = (size_t)std::llround((k * kSlot + late[k % 3]) * rate);
+            for (size_t i = 2400; i < c.size(); i++) { rec[at + i - 2400] += (float)(gain[k % 3] * c[i]); rec[at + i - 2400 + 400] += (float)(.5 * gain[k % 3] * c[i]); }   // and a wall behind it
+        }
+        std::vector<double> db; std::vector<int> sign; const auto t = lineUp(rec, rate, 3, nullptr, &db, &sign, part);
+        check(t.size() == 3 && std::fabs(t[1] + .0005) < .0001 && std::fabs(t[2] - .0004) < .0001, "woofer, mid and tweeter: when each arrives, ms after the woofer", t.size() == 3 ? t[1] * 1000 : -1, t.size() == 3 ? t[2] * 1000 : -1);
+        check(db.size() == 3 && std::fabs(db[1] - db[0] + 6.02) < 1 && std::fabs(db[2] - db[0] + 3.1) < 1, "and how loud each is in its own part, dB", db.size() == 3 ? db[1] - db[0] : 0, db.size() == 3 ? db[2] - db[0] : 0);
+        check(sign == std::vector<int>{1, 1, -1}, "and the tweeter with its cable the wrong way round", sign.size() == 3 ? sign[2] : 0);
+        const auto plain = lineUp(rec, rate, 3, nullptr, &db, &sign); printf("     without knowing the parts: %s\n", plain.size() == 3 ? (std::to_string(plain[1] * 1000) + " " + std::to_string(plain[2] * 1000) + " ms, " + std::to_string(db[1] - db[0]) + " " + std::to_string(db[2] - db[0]) + " dB").c_str() : "one is not heard");
+    }
     printf("%d failed\n", bad); return bad != 0;
 }

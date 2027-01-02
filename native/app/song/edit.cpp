@@ -978,20 +978,17 @@ bool Song::cropClips(const std::vector<std::string>& all, double a, double b) {
     for (Value c : cl) {
       if (std::find(ids.begin(), ids.end(), text(c.get("id"))) == ids.end()) { out.push_back(c); continue; }
       double s = num(c.get("start")), e = s + num(c.get("len"), 4), ns = std::max(s, a), ne = std::min(e, b);
+      if (ne > ns && ne - ns < 1 / 64.0) { out.push_back(c); continue; }
       ch = true;
-      if (const std::string rg = text(c.get("rg")); !rg.empty()) {  // a repeated clip stays one inside the range
-        rgs.insert(rg);
-        if (ne - ns < 1 / 64.0) continue;
-        const Value id = c.get("id");
-        Value l, r;
-        if (ne < e - 1e-6) { cutRepeatBy(c, ne - s, l, r, tempo); c = l; }
-        if (ns > s + 1e-6) { cutRepeatBy(c, ns - s, l, r, tempo); c = with(r, "id", id); }
-        out.push_back(c);
-        continue;
-      }
-      if (ne - ns < 1 / 64.0) continue;  // nothing of it inside the range
-      c = with(with(with(c, "start", N(ns)), "len", N(ne - ns)), "off", N(num(c.get("off")) + ns - s));
-      out.push_back(unchained(c));
+      const std::string rg = text(c.get("rg"));
+      if (!rg.empty()) rgs.insert(rg);
+      if (ne <= ns) continue;  // nothing of it inside the range
+      const Value id = c.get("id");
+      const auto cut = rg.empty() ? cutClipBy : cutRepeatBy;
+      Value l, r;
+      if (ne < e - 1e-6) { cut(c, ne - s, l, r, tempo); c = l; }
+      if (ns > s + 1e-6) { cut(c, ns - s, l, r, tempo); c = with(r, "id", id); }
+      out.push_back(rg.empty() ? unchained(c) : c);
     }
     settleChains(out, rgs, tempo);
     if (ch) { t.set(clipsP((int)i), fm::makeArr(std::move(out))); any = true; }

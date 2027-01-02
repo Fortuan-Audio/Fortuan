@@ -12,6 +12,7 @@
 #include "arrange/draw_util.h"
 #include "arrange/live_row.h"
 #include "arrange/loop_hand.h"
+#include "song/structure.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkRRect.h"
 
@@ -115,7 +116,14 @@ class PlacesList::Rows : public View {
 };
 
 PlacesList::PlacesList(ArrangeScreen* s) : fS(s) {
-  if (s->song()) fRows = placesOf(*s->song());
+  if (s->song()) {
+    fRows = placesOf(*s->song());
+    const song::Structure j = song::judge(s->song()->sections);
+    if (j.score >= 0) {
+      fJudged = "Song structure " + std::to_string(j.score) + " of 100";
+      fHints = j.hints;
+    }
+  }
   size_t name = 8, bars = 1, what = 1, time = 1;
   for (const Place& p : fRows) {
     name = std::max(name, letters(p.name));
@@ -129,10 +137,11 @@ PlacesList::PlacesList(ArrangeScreen* s) : fS(s) {
   outset = 12;
   movable = false;
   width(fRows.empty() ? 260 : 2 * kPad + 35 + std::min<size_t>(name, 28) * 6.8f + fBarsW + fWhatW + fTimeW + 3 * Rows::kGap + barRoom());
-  height(2 * kPad + std::clamp<size_t>(fRows.size(), 1, kMost) * kRow);
+  const float listH = std::clamp<size_t>(fRows.size(), 1, kMost) * kRow, foot = fJudged.empty() ? 0 : 10 + kLine * (1 + fHints.size());
+  height(2 * kPad + listH + foot);
   padding(kPad);
   fScroll = add<ScrollView>();
-  fScroll->grow();
+  fScroll->height(listH);
   fList = fScroll->content()->add<Rows>(this);
 }
 
@@ -146,6 +155,11 @@ void PlacesList::paint(SkCanvas* c, const Ctx& x) {  // the face of the app's me
   SkPaint e = lineP(t.flat ? t.tipEdge : withAlpha(t.ink, t.light ? 0.18f : 0.12f));
   e.setAntiAlias(true);
   c->drawRRect(SkRRect::MakeRectXY(r.makeInset(0.5f, 0.5f), rad, rad), e);
+  if (fJudged.empty()) return;
+  float y = r.bottom() - kPad - kLine * (1 + fHints.size());
+  c->drawRect(SkRect::MakeXYWH(kPad + 4, y - 5, r.width() - 2 * kPad - 8, 1), fillP(withAlpha(t.ink, 0.14f)));
+  textAt(c, x, fJudged, kPad + 9, y + 11, 12, t.ink);
+  for (const std::string& h : fHints) textAt(c, x, cutTo(x, h, 11, r.width() - 2 * kPad - 14), kPad + 9, (y += kLine) + 11, 11, t.mut);
 }
 
 SkRect PlacesList::rowRect(int i) const {

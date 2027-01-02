@@ -37,6 +37,7 @@
 #include "rest/filter_test.h"
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
+#include "core/show_ear.h"
 #include "core/speaker_set.h"
 #include "core/sound_page.h"
 #include "core/ui/resources.h"
@@ -100,43 +101,40 @@ void pruneFiles(const fs::path& dir, const std::string& stem, int keep) {
   for (size_t i = 0; i + (size_t)keep < all.size(); ++i) fs::remove(all[i], ec);
 }
 
+// src as a dated file in `dir`, of which the newest `keep` stay. It is whole or not there, and an older one goes only once it is: on a
+// full disk every save would else put a torn file in the place of a good backup
+bool datedCopy(const fs::path& src, const std::string& name, const fs::path& dir, int keep) {
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  const std::time_t t = std::time(nullptr);
+  char d[32];
+  std::strftime(d, sizeof d, "%Y-%m-%d %H.%M.%S", std::localtime(&t));
+  const std::string stem = name + " backup ";
+  fs::path to = dir / u8(stem + d + str(src.extension()));
+  // a second save in the same second must not write over the state from before the first ('_' sorts after '.': newer)
+  for (int n = 2; fs::exists(to, ec) && n < 1000; ++n) to = dir / u8(stem + d + "_" + std::to_string(n) + str(src.extension()));
+  const fs::path part = dir / u8("." + str(to.filename()) + ".part");
+  const bool whole = fs::copy_file(src, part, fs::copy_options::overwrite_existing, ec) && !ec;
+  if (whole) fs::rename(part, to, ec);
+  const bool ok = whole && !ec;
+  if (ok) pruneFiles(dir, stem, keep);
+  else fs::remove(part, ec);
+  return ok;
+}
+
 // the song file goes into "song backups" beside it before a save writes over it. from: another state of the song than its file
 bool backup(const std::string& path, int keep, const std::string& appDir, const std::string& from = "") {
   std::error_code ec;
   const fs::path p = u8(path), src = from.empty() ? p : u8(from);
   if (keep <= 0 || !fs::exists(src, ec)) return false;
-  const fs::path dir = appDir.empty() ? p.parent_path() / "song backups" : u8(appDir);
-  fs::create_directories(dir, ec);
-  const std::time_t t = std::time(nullptr);
-  char d[32];
-  std::strftime(d, sizeof d, "%Y-%m-%d %H.%M.%S", std::localtime(&t));
-  const std::string stem = str(p.stem()) + " backup ";
-  fs::path to = dir / u8(stem + d + str(src.extension()));
-  // a second save in the same second must not write over the state from before the first ('_' sorts after '.': newer)
-  for (int n = 2; fs::exists(to, ec) && n < 1000; ++n) to = dir / u8(stem + d + "_" + std::to_string(n) + str(src.extension()));
-  const bool ok = fs::copy_file(src, to, ec) && !ec;
-  if (ok || from.empty()) pruneFiles(dir, stem, keep);
-  return ok;
+  return datedCopy(src, str(p.stem()), appDir.empty() ? p.parent_path() / "song backups" : u8(appDir), keep);
 }
 
 // The second backup folder, best on another drive: a copy of what was just saved. On its own thread, so that a slow or
-// sleeping disk never holds the screen. A copy is whole or not there.
+// sleeping disk never holds the screen.
 void copyTo(const std::string& path, const fs::path& dir, int keep) {
-  std::error_code ec;
-  fs::create_directories(dir, ec);
   const fs::path src = u8(path);
-  const std::time_t t = std::time(nullptr);
-  char d[32];
-  std::strftime(d, sizeof d, "%Y-%m-%d %H.%M.%S", std::localtime(&t));
-  const std::string stem = str(src.stem()) + " backup ";
-  fs::path to = dir / u8(stem + d + str(src.extension()));
-  for (int n = 2; fs::exists(to, ec) && n < 1000; ++n) to = dir / u8(stem + d + "_" + std::to_string(n) + str(src.extension()));
-  const fs::path part = dir / u8("." + str(to.filename()) + ".part");
-  if (fs::copy_file(src, part, fs::copy_options::overwrite_existing, ec) && !ec) {
-    fs::rename(part, to, ec);
-    if (!ec) pruneFiles(dir, stem, keep);
-  }
-  fs::remove(part, ec);
+  datedCopy(src, str(src.stem()), dir, keep);
 }
 
 }  // namespace
@@ -768,7 +766,8 @@ void AppCore::wireSettings() {
   rest::installFilterTest(*this);
   fCards = std::make_unique<SoundCards>(*this);
   fSpeakers = std::make_unique<SpeakerSet>(*this);
-  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") == "speakerline") fSpeakers->event(j); else fCards->event(j); };
+  fEar = std::make_unique<ShowEar>(*this);
+  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") == "showwatch") fEar->event(j); else if (j.get("ev") != "cardline") fSpeakers->event(j); else fCards->event(j); };
   fSound->onRoom = [this](const frame::Json& j) {
     if (headIf() && headIf()->measuring()) headIf()->event(j);
     else fRoom->event(j);

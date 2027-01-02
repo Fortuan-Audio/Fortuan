@@ -239,8 +239,25 @@ bool ArrangeScreen::rangeCopy(bool cut) {
   return true;
 }
 
-void ArrangeScreen::keepTimeMarks(double a, double b) { if (fSong) fTimeMarks = fSong->copyMarks(a, b); }
-bool ArrangeScreen::pasteTimeMarks(double at) { return fSong && fSong->pasteMarks(fTimeMarks, at); }
+void ArrangeScreen::copyTime(double a, double b) {
+  song::RangeSel range{a, b, {}, {}};
+  fRangeClipTop = 1 << 30;
+  for (size_t i = 0; i < fSong->tracks.size(); ++i) {
+    if (!fSong->tracks[i].hidden) fRangeClipTop = std::min(fRangeClipTop, (int)i);
+    if (fSong->tracks[i].sound()) range.tracks.push_back((int)i);
+  }
+  for (const auto& [id, points] : fSong->pauto) if (!points.empty()) range.pids.push_back(id);
+  fRangeClip = {fSong->copyRange(range)};
+  fRangeClipAt = a;
+  fTimeMarks = fSong->copyMarks(a, b);
+}
+bool ArrangeScreen::pasteTime(double at) {
+  if (!fSong || !fSong->pasteTime(fRangeClip, fTimeMarks, at, rangeClipLen())) return false;
+  setRange({});
+  sel.clear();
+  edited(true);
+  return true;
+}
 
 double ArrangeScreen::rangeClipLen() const {
   double len = 0;

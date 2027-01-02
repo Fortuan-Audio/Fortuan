@@ -701,6 +701,7 @@ void FocusPane::paint(SkCanvas* c, const Ctx& x) {
       if (!t->out.empty() && t->out != "master") ti = S->trackIndex(t->out);
       else if (t->out.empty() && !t->grp.empty()) ti = S->trackIndex(t->grp);
       to = "to " + (ti >= 0 ? S->tracks[(size_t)ti].name : std::string("Master"));
+      if (!t->speaker.empty()) to = "to speaker " + t->speaker;
       if (t->kind == "group") {
         int n = 0;
         for (const song::Track& k : S->tracks) n += k.grp == t->id;

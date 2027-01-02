@@ -154,6 +154,7 @@ const std::map<std::string, Icon>& icons() {
       {"audio.headroom", [](const P& p) { ceilingAt(p, 1, p.lo); p.arrow(0, -2, 0, -11, p.acc); }},
       {"general.dailyRunCount", [](const P& p) { p.frame(-16, -10, 20, 20, p.hi, 2); p.text("1", -6, 5, 13, p.acc, true); p.arrow(7, 0, 16, 0, p.lo, 2.4f); }},
       {"head.correct", [](const P& p) { p.arc(0, 0, 13, 180, 180, p.hi); p.frame(-16, -1, 8, 14, p.acc, 1); p.frame(8, -1, 8, 14, p.acc, 1); }},
+      {"live.listenAlong", [](const P& p) { p.mic(-9, 0, 7, p.hi); for (float r : {5.f, 9.f, 13.f}) p.arc(-3, 0, r, -40, 80, p.acc); }},
       {"room.correct", [](const P& p) { p.frame(-17, -11, 34, 22, p.lo, 1); p.speaker(-14, 0, 9, p.hi); for (float r : {4.f, 8.f}) p.arc(-7, 0, r, -45, 90, p.acc); p.mic(11, 0, 7, p.hi); }},
       {"capture.sound", [](const P& p) { p.bars(-17, 0, 6, 4, 2.4f, p.hi, 14); p.ring(13, 0, 4.5f, p.rec); p.dot(13, 0, 2.2f, p.rec); }},
       // ---- plug-ins, midi
