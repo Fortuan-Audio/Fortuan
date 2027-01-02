@@ -40,11 +40,12 @@ def read(text):
 def run(group, number, logs):
     _, _, script, env = group
     start = time.time()
-    with open(os.path.join(logs, f'{number}.log'), 'wb') as out:
+    # a folder for passing files of its own: a test that looks for forgotten ones must not find a neighbour's
+    with open(os.path.join(logs, f'{number}.log'), 'wb') as out, tempfile.TemporaryDirectory(prefix='check-', ignore_cleanup_errors=True) as own:
         try:
             code = subprocess.run(['bash', '-eo', 'pipefail', '-c', script], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT,
                                   stdin=subprocess.DEVNULL, timeout=3600,
-                                  env=dict(os.environ, GITHUB_STEP_SUMMARY=os.path.join(logs, f'{number}.md'), **env)).returncode
+                                  env=dict(os.environ, TMPDIR=own, GITHUB_STEP_SUMMARY=os.path.join(logs, f'{number}.md'), **env)).returncode
         except subprocess.TimeoutExpired:
             code = 'no end after an hour'
     return number, code, time.time() - start
