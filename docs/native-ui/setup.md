@@ -22,8 +22,27 @@ Before the questions, up to three pages (`Setup::kWho`, `kKnow`, `kHear`):
 2. "What do you already know?" Play an instrument, read music, comfortable with computers, DJ (`you.knows`).
 3. "Press a pad. Do you hear it?" Eight drum pads, also on the letter keys. "No sound" shows the output choice and Test.
 
-"I hear it" skips the four questions: compact header, example song kept, and the tutorial "Your first sound"
+"I hear it" leads to the small signs (below), and their "Start" skips the four questions: compact header, example song kept, and the tutorial "Your first sound"
 (`lm.firstSound`) starts. "Set up again…" never shows these pages.
+
+## Small signs (first start, 2 Jan 2027)
+
+One page, "Small signs to know" (`Setup::kSigns`, `setup/signs.cpp`): what the app says without words. Each row is a real
+control of the app, so it does here what it does everywhere, and a row one has tried gets a tick (its place is there from
+the start; nothing has to be tried).
+
+| Sign | What one can do on the page |
+|---|---|
+| Corner mark | Right-click the button (a trackpad alone: "Two-finger click"): a real menu opens and says what it is |
+| Small arrow | Click: a real list opens, the pick stands on the button |
+| Dials and numbers | Drag up or down, Shift for fine, double-click puts it back, a click on the number types it |
+| Hint line | Point at any sign: the small line reads it, as the grey line of the top bar does |
+| Dashed and grey | What is planned (soon.md) |
+| Undo | Its key as it is set now |
+
+When it shows: somebody new gets it after "I hear it" (sound first), and its "Start" begins the first tutorial. A DAW user
+gets it right after "Yes, I use a DAW", before the questions. The last page has "Small signs" to see it again, also in
+"Set up again". A new sign is a row in `Signs::Signs`; keep the page without scrolling (`setup_test` holds that).
 
 ## The first start
 

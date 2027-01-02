@@ -23,6 +23,7 @@ void install(AppCore& app);  // the commands and the first start
 
 class Tiles;
 class Stage;
+class Signs;
 class Setup;
 Setup* openSetup(AppCore& app, bool first, bool unasked = false);  // first: with the example song and the covers; else "Set up again"
 Setup* current();                            // the open one, or null
@@ -34,19 +35,21 @@ class Setup : public ui::View {
 
   static constexpr int kAgain = -1, kLast = 4;
   static constexpr int kWho = -2, kKnow = -3, kHear = -4;  // the pages before the questions, on a first start
+  static constexpr int kSigns = -5;                       // the small signs (signs.h): after the first sound, or before the questions
   static constexpr int kNone = -100;                       // no page is waited for
   bool welcome() const { return fStep <= kWho; }
   void level(const std::string& v);                        // "never", "little" or "daw"
   void knows(const std::string& what, bool on);            // "play", "read", "tech", "dj"
   void pad(int i, bool down);                              // a pad of the sound page: the example song's drums
   int padsHeard() const { return fPads; }
+  Signs* signs() const { return fSigns; }                  // the page of small signs, while it shows
   int step() const { return fStep; }                 // kAgain, 0..3 the questions, kLast the last page
   bool first() const { return fFirst; }
   bool moreOpen() const { return fMore; }
   const Step& now() const { return steps()[(size_t)fStep]; }
   AppCore& app() const { return fApp; }
 
-  enum Do { None, Next, Back, More, Close, Finish, Tour, Rebuild, Heard };
+  enum Do { None, Next, Back, More, Close, Finish, Tour, Rebuild, Heard, SeeSigns };
   void act(Do a) { fDo = a; wakeAt(window()->now()); }  // on the next frame, never inside a button's own click
   void go(int step) { fTo = step; act(Rebuild); }
   void wearLook(const std::string& program);
@@ -111,6 +114,8 @@ class Setup : public ui::View {
   int fLookAsked = -1;  // "Its look and mixer too": -1 = not switched yet, else 0 / 1
   int fStep = 0, fTo = kNone, fObs = 0;
   int fPads = 0;
+  Signs* fSigns = nullptr;
+  int fSignsFrom = kWho;  // the page the signs came after: kWho (a DAW user), kHear (somebody new) or kLast (asked for)
   bool fNoSound = false;  // "No sound" on the sound page: the speakers are listed
   Do fDo = None;
   std::string fPointed;

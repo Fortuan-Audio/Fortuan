@@ -26,6 +26,7 @@
 #include "pianoroll/piano_roll.h"
 #include "rest/rest_util.h"
 #include "setup/example.h"
+#include "setup/signs.h"
 #include "setup/stage.h"
 #include "yoga/Yoga.h"
 
@@ -772,7 +773,8 @@ void Setup::buildLast() {
 
 void Setup::level(const std::string& v) {
   fApp.frame().prefs.set("you.level", Json(v));
-  go(v == "daw" ? 0 : kKnow);
+  if (v == "daw") fSignsFrom = kWho;
+  go(v == "daw" ? kSigns : kKnow);  // a DAW user: what differs here first, then the questions
 }
 
 void Setup::knows(const std::string& what, bool on) {
@@ -810,6 +812,9 @@ void Setup::buildWelcome() {
       r->add<Toggle>(has.find(" " + std::string(id) + " ") != std::string::npos, [this, id = std::string(id)](bool on) { knows(id, on); });
       r->add<Label>(name, 2, Label::Ink)->oneLine();
     }
+  } else if (fStep == kSigns) {
+    t->add<Label>("Try them here. They work like this everywhere", 1, Label::Lab)->oneLine();
+    fSigns = t->add<Signs>(*window());
   } else {
     t->add<Label>("Click the pads, or press any letter", 1, Label::Lab)->oneLine();
     t->add<Pads>(this);
@@ -850,7 +855,7 @@ void Setup::build() {
   title->row().alignItems(1).gap(7);
   if (ask) title->add<Label>(std::to_string(fStep + 1), 1, Label::Mut, 600)->oneLine();
   title->add<Label>(ask ? now().ask : fStep == kAgain ? "Keep your settings?" : fStep == kWho ? "Made music on a computer before?" : fStep == kKnow ? "What do you already know?"
-                    : fStep == kHear ? "Press a pad. Do you hear it?" : "Ready", 4, Label::Ink, 600)->oneLine();
+                    : fStep == kHear ? "Press a pad. Do you hear it?" : fStep == kSigns ? "Small signs to know" : "Ready", 4, Label::Ink, 600)->oneLine();
   if (fStep == kAgain) fCard->add<Label>("These differ from standard", 2, Label::Lab)->oneLine();
   fScroll = fCard->add<ScrollView>();
   fScroll->shrink(1);
@@ -861,6 +866,7 @@ void Setup::build() {
     fHand = {std::clamp(fHand.x(), 12.f, std::max(12.f, W.width() - fStands.width() - 12)), std::clamp(fHand.y(), 4.f, std::max(4.f, W.height() - fStands.height() - 4))};
   }
   fStage = nullptr;
+  fSigns = nullptr;
   fRemember = nullptr;
   fCols = 1;
   fFlow = fScroll->content();
@@ -876,18 +882,19 @@ void Setup::build() {
   };
   auto lead = [&](const char* text, Do a) { foot->add<FaceButton>(FaceButton::Main, "", text, [this, a] { act(a); }); };
   if (welcome()) {
-    if (fStep == kWho) button("Skip", Close); else button("Back", Back);
+    if (fStep == kWho) button("Skip", Close); else if (fStep != kSigns || fSignsFrom != kLast) button("Back", Back);
     if (fStep == kHear) button("No sound", Rebuild)->onClick = [this] { fNoSound = true; act(Rebuild); };
     foot->add<View>()->grow();
     if (fStep == kKnow) lead("Next", Next);
     if (fStep == kHear) lead("I hear it", Heard);
+    if (fStep == kSigns) lead(fSignsFrom == kHear ? "Start" : fSignsFrom == kLast ? "Back" : "Next", Next);
   }
   else if (fStep == kAgain) {  // opened by itself: one button and done; asked for: on to the questions
     foot->add<View>()->grow();
     if (fUnasked) lead("Done", Next); else { button("Cancel", Close); lead("Next", Next); }
   }
   else if (!ask) {
-    button("Back", Back); button("Look around", Tour); foot->add<View>()->grow();
+    button("Back", Back); button("Look around", Tour); button("Small signs", SeeSigns); foot->add<View>()->grow();
     // sharing what is learned (share/learned.h): a small tick beside Done that starts ticked (Ilja, 31 Dec); Done is what says yes
     foot->add<Toggle>(shareTicked(), [this](bool on) { fShare = on; });
     foot->add<Label>("Share what it learns", 1, Label::Ink)->oneLine();
@@ -1102,11 +1109,20 @@ void Setup::wake(double t) {
     case Rebuild: build(); return;
     case More: fMore = !fMore; build(); return;
     case Close: end(false); return;
-    case Heard: newcomer(); return;
+    case Heard:  // their first sound is made: the small signs, then round 1
+      if (ui::KeyPiano* K = fApp.keyPiano()) for (int i = 0; i < 8; ++i) K->release(9000 + i);
+      fSignsFrom = kHear; fStep = kSigns; build(); return;
+    case SeeSigns: fSignsFrom = kLast; fStep = kSigns; build(); return;
     case Finish: shareChosen(); end(false); return;
     case Tour: shareChosen(); end(true); return;
     case Next: case Back:
       toneOff();
+      if (fStep == kSigns) {
+        if (a == Next && fSignsFrom == kHear) { newcomer(); return; }
+        fStep = fSignsFrom == kLast ? (int)kLast : a == Next ? 0 : fSignsFrom;
+        build();
+        return;
+      }
       if (welcome()) {
         fStep = fStep == kKnow ? (a == Next ? kHear : kWho) : kKnow;
         build();
@@ -1179,7 +1195,7 @@ bool Setup::key(const KeyEvent& e) {
   if (fStep == kHear) {  // any letter or number plays a pad
     if (const int p = ui::kp::placeOf(e); p > 0 && !(e.mods & (kCmd | kCtrl | kAlt))) { if (!e.repeat) pad(p % 8, e.down); return true; }
   }
-  if (e.key == Key::Enter) { if (!welcome()) act(fStep == kLast ? Finish : Next); else if (fStep == kKnow) act(Next); return true; }
+  if (e.key == Key::Enter) { if (!welcome()) act(fStep == kLast ? Finish : Next); else if (fStep == kKnow || fStep == kSigns) act(Next); return true; }
   return !(e.mods & (kCmd | kCtrl));  // the song under it gets no keys; quitting, the size and the like still work
 }
 
