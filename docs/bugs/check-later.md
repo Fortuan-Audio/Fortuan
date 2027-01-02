@@ -26,3 +26,4 @@ One line each: date, the claim, where it came from, what proof is missing. A cla
 - 2027-01-02: numbers in settings and sample files are read with the system's decimal sign (`atof`). Gemini 87 and 92. Need a system where the app sets that.
 - 2027-01-02: fixes in the assistant that count 4 beats to a bar land wrong in 3/4, and volume rides after a tempo change. Gemini 96, `beatOfBar` in `native/app/ai/skills_arrange.cpp`, `ride` in `skills_checks.cpp`. Need the two songs as tests.
 - 2027-01-02: TourBox greeting in pieces is read as button presses; Loupedeck answers in pieces wait 500 ms. Gemini 90, `native/app/decks/proto.cpp`, `link.cpp`. Need the real devices.
+- 2 Jan 2027: `fortuan_native_reach_test` ends in a segfault on Linux in the pass with a clip open (PianoRoll::winFit, native/app/pianoroll/window_host.cpp:184, View::winRect, from command view.noteEditor). Happens with and without community.open; not yet tried on a clean main.

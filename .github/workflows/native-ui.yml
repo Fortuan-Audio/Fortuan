@@ -585,6 +585,11 @@ jobs:
           set -o pipefail
           build/fortuan_native_splice_test --out nui-out/splice | tee splice.txt
           { echo "### Linux Splice tab"; echo; echo '```'; grep -v '^ok' splice.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The Community window (with a stand-in for the server)
+        run: |
+          set -o pipefail
+          build/fortuan_native_community_test --out nui-out/community | tee community.txt
+          { echo "### Linux Community"; echo; echo '```'; grep -v '^ok' community.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Similar sounds (swap a pad, a kit, a preset, a sample or a clip for one that sounds alike)
         run: |
           set -o pipefail

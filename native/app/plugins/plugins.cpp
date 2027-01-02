@@ -1860,6 +1860,7 @@ void windowLine(SkCanvas* c, const Ctx& x, const SkRect& b) {
 
 class Row : public View {  // one line of the list: name, small text on the right, optional button
  public:
+  int trouble = 0;  // 1: late, 2: it stopped. Its dot says so in the theme's colours
   Row(const std::string& name, const std::string& right, SkColor dot) : fDot(dot) {
     row().alignItems(1).height(30).padding(0, 8).gap(8);
     auto* n = add<Label>(name, 2, Label::Ink);
@@ -1870,7 +1871,7 @@ class Row : public View {  // one line of the list: name, small text on the righ
     SkPaint p;
     p.setAntiAlias(true);
     if (hovered()) { p.setColor(withAlpha(x.th.ink, 0.06f)); c->drawRRect(SkRRect::MakeRectXY(bounds(), ui::ctlCorner(4), ui::ctlCorner(4)), p); }
-    if (fDot) { p.setColor(fDot); c->drawCircle(3, bounds().centerY(), 2.5f, p); }
+    if (fDot || trouble) { p.setColor(trouble == 2 ? x.th.over : trouble ? x.th.warn : fDot); c->drawCircle(3, bounds().centerY(), 2.5f, p); }
   }
 
  private:
@@ -1947,7 +1948,11 @@ void PluginsWindow::rebuild(const std::vector<Loaded>& loaded, const std::string
   for (auto& p : L.plugins) if (const auto h = fH.health(p.path, p.uid); h.poor()) poor.push_back({h, &p});
   std::stable_sort(poor.begin(), poor.end(), [](auto& a, auto& b) { return std::pair(a.first.stops, a.first.late) > std::pair(b.first.stops, b.first.late); });
   if (!poor.empty()) c->add<Label>("Trouble in last 30 days", 1, Label::Lab, 600);
-  for (auto& [h, p] : poor) c->add<Row>(p->name, PluginHost::healthText(h), h.stops ? 0xffd06a5a : 0xfff2c94c)->tip = h.stops ? "It ended while you worked. It runs on its own now" : "It needed longer than a block now and then. A larger buffer or freezing its track helps";
+  for (auto& [h, p] : poor) {
+    auto* r = c->add<Row>(p->name, PluginHost::healthText(h), 0);
+    r->trouble = h.stops ? 2 : 1;
+    r->tip = h.stops ? "It ended while you worked. It runs on its own now" : "It needed longer than a block now and then. A larger buffer or freezing its track helps";
+  }
   c->add<Label>("Found on this computer", 1, Label::Lab, 600);
   for (auto& p : L.plugins) {
     std::string kind = std::string(formatName(formatOf(p.path))) + "  \xC2\xB7  " + (p.inst ? "instrument" : "effect");
