@@ -1,3 +1,5 @@
+v1.880 [new Help] Coming from another program? One page: their words, your keys, and opening your old projects.
+v1.880 [new Help] Say it back. A friend's own sentence from a tutorial can become a card, in Tutorial report.
 v1.880 [new Help] Ask by voice. Press Speak in assistant, say your question, then Send. Speech model downloads once; your voice stays on your computer.
 v1.880 [new Help] Warm-up next day. Words I've Met, pauses and Quiet view too, in Tutorials list.
 v1.880 [new Clips] Other Ways. Mark a part and hear it differently: back later, thinner, jumps or swapped hits. Your own stays.
