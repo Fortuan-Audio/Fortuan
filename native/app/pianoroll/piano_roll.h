@@ -340,6 +340,7 @@ class PianoRoll : public View {
   bool key(const KeyEvent& e) override;
   std::function<bool(const KeyEvent&)> areaKey;  // task EASE: the registry's keys of the note editor (ease/keys.cpp)
   bool keyUp(const KeyEvent& e) override;
+  void releaseKeys();
   bool canFocus() const override { return true; }
   std::vector<int> heldPitches() const;
   std::vector<int> shaped(const std::vector<int>& played) const;  // the transport bar's keyboard piano through this editor's scale lock and chords

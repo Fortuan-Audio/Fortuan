@@ -2239,7 +2239,12 @@ int main(int argc, char** argv) {
     };
     check(tap(37, Key::Z) == 1 && q.late == 0, "the computer's keys sound before the window has them");
     check(R->played.size() == n0 + 1, "and are remembered once");
+    auto& engine = A->engine();
+    const int on = engine.notesOn, off = engine.notesOff;
+    app.key({true, false, Key::Z, 0, 37});  // only the window saw the press
+    check(engine.notesOn == on + 1 && !K->lit().empty(), "the window plays a key when the quick route did not");
     app.keysLost();
+    check(engine.notesOff == off + 1 && K->lit().empty(), "focus loss releases the key the window started");
     auto silent = [&] { const uint32_t a = q.first; q.key(37, true); q.key(37, false); return q.first == a; };
     check(silent(), "another program is in front: silent");
     app.sayKeys();
@@ -2262,7 +2267,9 @@ int main(int argc, char** argv) {
     std::vector<int> h = R->heldPitches();
     check(h.size() == 3 && h[0] == 60 && h[1] == 64 && h[2] == 67, "scale lock + chords: W plays the C major chord");
     shot("pianoroll-keys-scale");
-    app.key({false, false, Key::W, 0});
+    const int off = A->engine().notesOff;
+    app.keysLost();
+    check(A->engine().notesOff == off + 3 && R->heldPitches().empty(), "focus loss releases every pitch of the held chord");
     R->keysOn = false; R->chords = false; R->scaleLock = false;
     R->refreshBar();
   }

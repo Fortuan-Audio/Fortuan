@@ -92,6 +92,7 @@ class KeyPiano : public View {
   const KeyboardInfo& keyboard() const { return fKb; }
   std::function<bool(const KeyEvent&)> onSilent;  // a key without a note was pressed; true = the user was told, don't ask again
   void releaseAll();
+  void keysLost();
   std::vector<int> lit() const;
   std::string settings() const;
   void apply(const std::string& json);

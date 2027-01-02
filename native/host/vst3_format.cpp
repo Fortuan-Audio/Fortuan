@@ -224,7 +224,7 @@ public:
     Handler handler;
     Frame frame;
     HostProcessData data;
-    EventList events{512};
+    EventList events{4 * kMaxPluginNotes};   // a finger's note-on may also emit three expressions
     ParameterChanges inChanges{64}, outChanges{64};
     // task NB, live notes: the plug-in's parameters for MIDI controllers on channel 1 (IMidiMapping), read at prepare
     // (not on the audio thread): index 0..127 the controllers, 128 channel pressure, 129 pitch bend; kNoParamId: none
@@ -522,7 +522,7 @@ public:
     }
 
     bool process(const float* const* in, int inCh, float** out, int outCh, int frames, const NoteEvent* notes, int noteCount, const al::ProcessContext& c) override {
-        if (!active || frames > maxBlock || !blockLock.try_lock()) return false;
+        if (!active || frames > maxBlock || noteCount > kMaxPluginNotes || !blockLock.try_lock()) return false;
         std::lock_guard<std::mutex> one(blockLock, std::adopt_lock);
         for (int i = 0; i < noteCount; i++) {
             Event e{};

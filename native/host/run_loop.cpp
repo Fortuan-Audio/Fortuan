@@ -9,8 +9,10 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -25,6 +27,19 @@ struct Loop {
     std::function<void(std::function<void()>)> post;
     int last = 0, wake = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     bool running = false, busy = false;   // busy: the main thread has not come to the last calls yet
+
+    struct Batch {
+        explicit Batch(Loop& owner) : loop(owner) {}
+        ~Batch() { finish(); }   // the window loop can discard a post while it is unavailable
+        void finish() {
+            if (finished.exchange(true)) return;
+            std::lock_guard<std::mutex> g(loop.m);
+            loop.busy = false;
+            loop.poke();
+        }
+        Loop& loop;
+        std::atomic<bool> finished{false};
+    };
 
     void poke() const { const uint64_t one = 1; const ssize_t n = write(wake, &one, sizeof one); (void)n; }
     void remove(int id) { std::lock_guard<std::mutex> g(m); items.erase(id); poke(); }   // POLLNVAL: closed without a word
@@ -60,14 +75,17 @@ struct Loop {
             if (due.empty() || !post) continue;
             busy = true;
             const auto p = post; g.unlock();
-            p([this, due] {
+            const auto batch = std::make_shared<Batch>(*this);
+            p([this, due, batch] {
                 for (auto& [id, ev] : due) {   // one may take another away while it is called
                     std::function<void(short)> onFd; std::function<void()> onTime;
                     { std::lock_guard<std::mutex> l(m); auto it = items.find(id); if (it == items.end()) continue; onFd = it->second.onFd; onTime = it->second.onTime; }
                     if (onFd) onFd(ev); else if (onTime) onTime();
                 }
-                std::lock_guard<std::mutex> l(m); busy = false; poke();
+                batch->finish();
             });
+            if (batch.use_count() == 1 && !batch->finished.load())
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));   // a readable descriptor would retry at once
         }
     }
 };

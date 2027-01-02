@@ -38,7 +38,10 @@ inline bool mpeByName(const std::string& name) {
 // E: the format's NoteEvent, Q: the list the events of this block go into (push_back, size, operator[]), never past `most`
 template <class E, class Q> class Fingers {
 public:
+    // The shared queue must be able to end every plain note and finger, and lift sustain.
+    static constexpr size_t releaseRoom = 128 + FingerCtl::COUNT + 1;
     explicit Fingers(Q& q, size_t most) : q_(q), most_(most) { clear(); }
+    bool roomForMore(size_t count = 1) const { return q_.size() + count + releaseRoom <= most_; }
     void mpe(bool on) { if (on != mpe_) { mpe_ = on; clear(); } }
     bool mpe() const { return mpe_; }
     void takeFrom(const Fingers& o) {   // the fingers that are down go along to another wrapper of the same plug-in
@@ -69,6 +72,8 @@ public:
     bool noteOn(int pitch, double vel, double tune = 0) {
         const int f = on_[pitch]; if (f < 0) return false;
         on_[pitch] = -1; F& x = f_[f]; end(f);
+        // A strike can steal a channel, then add three expressions and the actual note.
+        if (!roomForMore(5)) return true;
         x.pitch = pitch; x.age = ++clock_; x.tune = mpe_ ? (float)tune : 0;
         if (mpe_) {
             x.ch = freeChannel(f); ch_[x.ch] = {f, clock_};
@@ -122,7 +127,7 @@ private:
             if (e.kind == kind && (kind != 1 || e.pitch == num)) { e.velocity = v; return; }
             if (e.kind == 0 && !e.on) break;
         }
-        if (q_.size() >= most_) return;
+        if (!roomForMore()) return;
         E e; e.offset = 0; e.kind = kind; e.channel = ch; e.pitch = num; e.velocity = v; q_.push_back(e);
     }
     Q& q_; size_t most_; bool mpe_ = false; uint64_t clock_ = 0; float press_ = 0;

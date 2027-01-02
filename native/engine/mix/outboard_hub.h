@@ -146,9 +146,10 @@ struct Hub {
     int portOf(const std::string& name) { std::lock_guard<std::mutex> g(portM); for (size_t i = 0; i < ports.size(); i++) if (ports[i] == name) return (int)i; ports.push_back(name); return (int)ports.size() - 1; }   // loading threads
     std::string portName(int i) { std::lock_guard<std::mutex> g(portM); return i >= 0 && i < (int)ports.size() ? ports[(size_t)i] : std::string(); }
     int64_t timeOf(int off) const { return outLast + (int64_t)(((double)quantumAt + off) / std::max(1.0, sr) * 1e9) + LEAD; }
-    void play(int64_t ns, int port, uint8_t a, uint8_t b, uint8_t c) {
-        const uint64_t k = nw.load(std::memory_order_relaxed); if (k - nr.load(std::memory_order_acquire) >= NOTES) return;
+    bool play(int64_t ns, int port, uint8_t a, uint8_t b, uint8_t c) {
+        const uint64_t k = nw.load(std::memory_order_relaxed); if (k - nr.load(std::memory_order_acquire) >= NOTES) return false;
         Note& x = note[k % NOTES]; x.ns = ns; x.port = port; x.b[0] = a; x.b[1] = b; x.b[2] = c; nw.store(k + 1, std::memory_order_release);
+        return true;
     }
     void bye(const Note& n) { std::lock_guard<std::mutex> g(portM); byes.push_back(n); }   // an instrument that goes away: its keys end (any thread but the audio's)
     size_t take(std::vector<Note>& v) {                  // the app's thread

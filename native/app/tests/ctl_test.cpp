@@ -1900,10 +1900,25 @@ int main(int argc, char** argv) {
   check(!model.notes.empty() && model.notes.back().p == 60, "keyboard keys play the selected track");
   model.vals["fx:t0:0:Drive"] = 0.4;
   hub.maps().learnOne("fx:t0:0:Drive");
+  m.inject("in:kb", {0x80, 60, 32});
+  check(model.notes.size() == 2 && !model.notes.back().on && model.notes.back().p == 60 &&
+        model.notes.back().t == model.notes.front().t && hub.maps().learnOn(),
+        "MIDI learn releases the held key on its original track and keeps waiting");
   m.inject("in:kb", {0xB0, 21, 5});
   check(hub.maps().all().size() == 1 && !hub.maps().learnOn(), "MIDI learn: the next control moved is bound");
   for (int v : {40, 60, 90, 127}) m.inject("in:kb", {0xB0, 21, (uint8_t)v});
   check(std::fabs(model.vals["fx:t0:0:Drive"] - 1.0) < 1e-6, "the learned knob moves Drive");
+  if (hub.maps().all().size() == 1) {
+    const auto id = hub.maps().all().front().id;
+    model.notes.clear();
+    m.inject("in:kb", {0x90, 61, 64});
+    hub.maps().relearn(id);
+    m.inject("in:kb", {0x90, 61, 0});
+    check(model.notes.size() == 2 && !model.notes.back().on && model.notes.back().p == 61 &&
+          model.notes.back().t == model.notes.front().t && hub.maps().relearning() == id,
+          "MIDI Learn Again also releases a held key and keeps waiting");
+    hub.maps().relearn(id);
+  }
 
   // ---- the tabs of the Push window and its knobs
   {

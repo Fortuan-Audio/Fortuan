@@ -150,7 +150,8 @@ static int cmdRun(int argc, char** argv) {
     PluginInfo want; want.format = "vst3"; want.path = opt(o, "plugin"); want.name = opt(o, "name");
     std::string outdir = opt(o, "outdir", "."), tag = opt(o, "tag", "plugin");
     double sr = atof(opt(o, "sr", "48000").c_str()), seconds = atof(opt(o, "seconds", "4").c_str());
-    int block = atoi(opt(o, "block", "128").c_str());
+    int block = parseRenderBlock(opt(o, "block", "128").c_str());
+    if (const char* why = renderDimensionError(sr, block, seconds)) { std::fprintf(stderr, "%s\n", why); return 1; }
     std::string js = "{\"bundle\":" + jstr(want.path) + ",\"archs\":" + jstr(bundleArchs(want.path)) + ",\"hostArch\":" + jstr(hostArch());
     auto finish = [&](int code) { js += "}\n"; FILE* fp = fopen((outdir + "/" + tag + ".json").c_str(), "wb"); if (fp) { fputs(js.c_str(), fp); fclose(fp); } fputs(js.c_str(), stdout); return code; };
     std::string err;
@@ -226,7 +227,8 @@ static int cmdDiag(int argc, char** argv) {
     PluginInfo want; want.format = "vst3"; want.path = opt(o, "plugin"); want.name = opt(o, "name");
     std::string outdir = opt(o, "outdir", "."), tag = opt(o, "tag", "plugin");
     double sr = atof(opt(o, "sr", "48000").c_str()), seconds = atof(opt(o, "seconds", "2").c_str());
-    int block = atoi(opt(o, "block", "512").c_str());
+    int block = parseRenderBlock(opt(o, "block", "512").c_str());
+    if (const char* why = renderDimensionError(sr, block, seconds)) { std::fprintf(stderr, "%s\n", why); return 1; }
     std::string err;
     auto p = vst3Format()->create(want, err);
     if (!p) { fprintf(stderr, "could not load: %s\n", err.c_str()); return 1; }

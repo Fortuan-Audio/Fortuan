@@ -309,6 +309,7 @@ struct CanMod {
 
 class VstInstrument : public inst::Instrument {
 public:
+    static_assert(kMaxEvents == kMaxPluginNotes);
     bool restsExact() const override { return false; }   // a plug-in may play by itself
     // mpe: what the user chose for this plug-in ("on", "off"); anything else: on when the plug-in can do it
     VstInstrument(std::shared_ptr<PluginInstance> p, const std::string& mpe) : p_(std::move(p)), can_(*p_) {
@@ -326,8 +327,16 @@ public:
     // task NB, live notes: controllers go to the plug-in (its IMidiMapping); sustain too, when the plug-in maps it
     bool control(int kind, int num, double v) override {
         if (FingerCtl::is(kind)) { fingers_.control(kind, v); return true; }
-        if (kind < 1 || kind > 3 || notes_.size() >= kMaxEvents) return false;
-        if (kind == 1 && num == 64 && !p_->mapsController(64)) return false;
+        if (kind < 1 || kind > 3) return false;
+        const bool pedal = kind == 1 && num == 64;
+        if (pedal && !p_->mapsController(64)) return false;
+        if (!fingers_.roomForMore()) {
+            if (!pedal || v >= .5) return false;
+            // There is room for one pedal-up. Repeated ups can share it until a new down is accepted.
+            const auto prior = std::find_if(notes_.rbegin(), notes_.rend(), [](const NoteEvent& e) { return e.kind == 1 && e.pitch == 64 && e.channel == 0; });
+            if (prior != notes_.rend() && prior->velocity < .5f) return true;
+            if (notes_.size() >= kMaxEvents) return false;
+        }
         NoteEvent e; e.offset = 0; e.kind = kind; e.pitch = num & 127; e.velocity = (float)v; notes_.push_back(e);
         return true;
     }
@@ -380,7 +389,9 @@ protected:
         seam_.run(L, R, n, ok);
         if (heard || p_->tookNotes()) { notes_.clear(); seen_ = 0; missed_ = 0; } else {
             // it is being set up at this moment (or has stopped): what it did not hear comes with the next block; after a few, only the releases
-            if (++missed_ > 8) notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const NoteEvent& e) { return e.kind != 0 || e.on; }), notes_.end());
+            if (++missed_ > 8) notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const NoteEvent& e) {
+                return e.kind == 0 ? e.on : e.kind != 1 || e.pitch != 64 || e.velocity >= .5f;
+            }), notes_.end());
             for (NoteEvent& e : notes_) e.offset = 0;
             seen_ = notes_.size();
         }
@@ -405,7 +416,7 @@ private:
         for (Voice& v : voices_) if (v.id >= 0 && v.off >= 0 && pos_ - v.off > (int64_t)(30 * sr_)) v.id = -1;
     }
     void note(bool on, int pitch, double vel) {
-        if (pitch < 0 || pitch > 127 || notes_.size() >= (on ? kMaxEvents - 128 : kMaxEvents)) return;   // room for every key's release
+        if (pitch < 0 || pitch > 127 || (on ? !fingers_.roomForMore() : notes_.size() >= kMaxEvents)) return;
         if (!on && !held_[pitch]) return;
         held_[pitch] = on;
         NoteEvent e; e.offset = 0; e.on = on; e.pitch = pitch; e.velocity = (float)vel; notes_.push_back(e);

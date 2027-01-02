@@ -28,7 +28,10 @@ struct P {
     double all = 0;                                  // what modulates Level beside its value, for every note
     struct Note { int32_t id = -1; int key = 0; double own = 0; bool has = false; int64_t ends = -1; } notes[64]; int nNotes = 0; int64_t at = 0, steady = -1;   // the notes with a name
     uint32_t most = 0; bool active = false;
+    bool rescanned = false;
+    char levelCookies[2]{};
     double sr = 48000, phase = 0; int key = -1; bool started = false;
+    bool pedal = false, released = false;
     std::atomic<int> called{0}, ticks{0};
     std::string told;
     const clap_host_thread_pool_t* pool = nullptr; const clap_process_t* now = nullptr; float g = 1; std::atomic<int> pieces{0}, wrong{0}; int64_t yes = 0, no = 0;   // clap.thread-pool
@@ -57,13 +60,14 @@ void event(P* p, const clap_event_header_t* h) {
     if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) return;
     if (h->type == CLAP_EVENT_PARAM_VALUE) {
         auto* v = (const clap_event_param_value_t*)h; const bool l = v->param_id == 7;
-        rule(l || v->param_id == 9, "value for a parameter that is not there"); rule(v->cookie == &cookies[l ? 0 : 1], "cookie");
-        rule(std::isfinite(v->value) && v->value >= (l ? -60 : 0) && v->value <= (l ? 0 : 4), "value out of range");
+        if (l && v->cookie && v->cookie != &p->levelCookies[p->rescanned]) return;   // from before a rescan
+        rule(l || v->param_id == 9, "value for a parameter that is not there"); rule(v->cookie == (l ? (const void*)&p->levelCookies[p->rescanned] : (const void*)&cookies[1]), "cookie");
+        rule(std::isfinite(v->value) && v->value >= (l ? (p->rescanned ? -120 : -60) : 0) && v->value <= (l ? 0 : 4), "value out of range");
         say("value p %d v %.5f at %lld\n", (int)v->param_id, v->value, (long long)p->at);
     }
     if (h->type == CLAP_EVENT_PARAM_MOD) {
         auto* m = (const clap_event_param_mod_t*)h; P::Note* n = nullptr;
-        rule(m->param_id == 7 && std::isfinite(m->amount) && std::fabs(m->amount) <= 60, "modulation"); rule(m->cookie == &cookies[0], "cookie");
+        rule(m->param_id == 7 && std::isfinite(m->amount) && std::fabs(m->amount) <= 60, "modulation"); rule(m->cookie == &p->levelCookies[p->rescanned], "cookie");
         for (int i = 0; i < p->nNotes; i++) if (p->notes[i].id == m->note_id) n = &p->notes[i];
         rule(m->note_id < 0 || (p->tone && n && (m->key < 0 || m->key == n->key)), "modulation of a note that does not sound");
         if (n) { n->own = m->amount; n->has = true; } else if (m->note_id < 0) p->all = m->amount;
@@ -86,8 +90,18 @@ void event(P* p, const clap_event_header_t* h) {
             if (h->type == CLAP_EVENT_NOTE_EXPRESSION) std::fprintf(o, "expr type %d id %d v %.5f\n", (int)e->expression_id, (int)e->note_id, e->value);
             std::fclose(o);
         }
-    if (h->type == CLAP_EVENT_NOTE_ON) p->key = ((const clap_event_note_t*)h)->key;
-    if (h->type == CLAP_EVENT_NOTE_OFF && ((const clap_event_note_t*)h)->key == p->key) p->key = -1;
+    if (h->type == CLAP_EVENT_NOTE_ON) { p->key = ((const clap_event_note_t*)h)->key; p->released = false; }
+    if (h->type == CLAP_EVENT_NOTE_OFF && ((const clap_event_note_t*)h)->key == p->key) {
+        p->released = true;
+        if (!p->pedal) p->key = -1;
+    }
+    if (h->type == CLAP_EVENT_MIDI) {
+        const auto* m = (const clap_event_midi_t*)h;
+        if ((m->data[0] & 0xf0) == 0xb0 && m->data[1] == 64) {
+            p->pedal = m->data[2] >= 64;
+            if (!p->pedal && p->released) p->key = -1;
+        }
+    }
 }
 
 const clap_plugin_audio_ports_t ports = {
@@ -95,16 +109,33 @@ const clap_plugin_audio_ports_t ports = {
     [](const clap_plugin_t*, uint32_t, bool, clap_audio_port_info_t* i) { *i = {}; std::snprintf(i->name, sizeof i->name, "Main"); i->channel_count = 2; i->flags = CLAP_AUDIO_PORT_IS_MAIN; i->port_type = CLAP_PORT_STEREO; i->in_place_pair = CLAP_INVALID_ID; return true; }};
 const clap_plugin_note_ports_t notes = {
     [](const clap_plugin_t* p, bool in) -> uint32_t { return in && me(p)->tone ? 1 : 0; },
-    [](const clap_plugin_t*, uint32_t, bool, clap_note_port_info_t* i) { *i = {}; i->supported_dialects = i->preferred_dialect = CLAP_NOTE_DIALECT_CLAP; return true; }};
+    [](const clap_plugin_t*, uint32_t, bool, clap_note_port_info_t* i) {
+        *i = {};
+        i->supported_dialects = i->preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
+        if (std::getenv("FORTUAN_TEST_SUSTAIN")) i->supported_dialects |= CLAP_NOTE_DIALECT_MIDI;
+        return true;
+    }};
 const clap_plugin_params_t params = {
     [](const clap_plugin_t*) -> uint32_t { return 2; },
-    [](const clap_plugin_t*, uint32_t k, clap_param_info_t* i) {
-        *i = {}; i->id = k ? 9 : 7; i->flags = CLAP_PARAM_IS_AUTOMATABLE | (k ? CLAP_PARAM_IS_STEPPED : CLAP_PARAM_IS_MODULATABLE | CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID); i->cookie = &cookies[k];
-        std::snprintf(i->name, sizeof i->name, k ? "Steps" : "Level"); i->min_value = k ? 0 : -60; i->max_value = k ? 4 : 0; i->default_value = k ? 2 : -12; return true; },
+    [](const clap_plugin_t* p, uint32_t k, clap_param_info_t* i) {
+        P* x = me(p);
+        *i = {}; i->id = k ? 9 : 7; i->flags = CLAP_PARAM_IS_AUTOMATABLE | (k ? CLAP_PARAM_IS_STEPPED : CLAP_PARAM_IS_MODULATABLE | CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID); i->cookie = &cookies[1];
+        if (!k) i->cookie = &x->levelCookies[x->rescanned];
+        std::snprintf(i->name, sizeof i->name, k ? "Steps" : "Level");
+        i->min_value = k ? 0 : (x->rescanned ? -120 : -60); i->max_value = k ? 4 : 0; i->default_value = k ? 2 : -12; return true; },
     [](const clap_plugin_t* p, clap_id id, double* v) { *v = id == 7 ? me(p)->level.load() : me(p)->steps.load(); return true; },
     [](const clap_plugin_t*, clap_id id, double v, char* b, uint32_t n) { std::snprintf(b, n, id == 7 ? "%.1f dB" : "%.0f", v); return true; },
     [](const clap_plugin_t*, clap_id, const char*, double*) { return false; },
-    [](const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t*) { for (uint32_t i = 0; i < in->size(in); i++) event(me(p), in->get(in, i)); }};
+    [](const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t*) {
+        P* x = me(p);
+        for (uint32_t i = 0; i < in->size(in); i++) event(x, in->get(in, i));
+        if (!x->rescanned && std::getenv("FORTUAN_TEST_RESCAN")) {
+            if (auto* h = (const clap_host_params_t*)x->host->get_extension(x->host, CLAP_EXT_PARAMS)) {
+                x->rescanned = true;
+                h->rescan(x->host, CLAP_PARAM_RESCAN_ALL);
+            }
+        }
+    }};
 const clap_plugin_state_t state = {   // written and read a few bytes at a time, as a host has to allow
     [](const clap_plugin_t* p, const clap_ostream_t* s) { double v[2] = {me(p)->level, me(p)->steps}; for (size_t i = 0; i < sizeof v; i += 4) if (s->write(s, (char*)v + i, 4) != 4) return false; return true; },
     [](const clap_plugin_t* p, const clap_istream_t* s) { double v[2]; size_t n = 0; while (n < sizeof v) { const int64_t k = s->read(s, (char*)v + n, sizeof v - n); if (k <= 0) return false; n += (size_t)k; } me(p)->level = v[0]; me(p)->steps = v[1]; return true; }};

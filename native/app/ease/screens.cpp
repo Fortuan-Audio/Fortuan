@@ -57,6 +57,7 @@ Json shown(AppCore* ap) {
 void bring(AppCore* ap, const Json& s) {
   ap->ui().endPress();
   Screen* A = ap->arrangement();
+  ap->ui().endPress();  // let the current view release its notes before it can be hidden
   ap->showArrangement(true);
   if (const int m = std::clamp((int)s.getNum("mode"), 0, 2); m != (int)A->mode()) A->setMode((Screen::Mode)m);
   // the note editor first: opening it moves the view

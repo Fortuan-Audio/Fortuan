@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // task NB N3 W4: child processes on Windows for the VST3 scanner and the probe (see proc_win.h).
 #include "proc_win.h"
+#include "scan_limits.h"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -11,10 +12,9 @@
 #include <io.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <mutex>
-#include <thread>
 
 namespace alwinproc {
 
@@ -63,26 +63,40 @@ ChildResult run(const std::string& exe, const std::vector<std::string>& args, in
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     if (!ok) { if (rd) CloseHandle(rd); return r; }
     r.started = true;
-    std::atomic<bool> readDone{false};
-    std::thread reader;
-    if (captureOut) reader = std::thread([&]() {
-        char buf[4096]; DWORD n = 0;
-        while (ReadFile(rd, buf, sizeof buf, &n, nullptr) && n > 0) r.out.append(buf, n);
-        readDone = true;
-    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
     DWORD w = WAIT_TIMEOUT;
-    if (!stopped) w = WaitForSingleObject(pi.hProcess, timeoutSeconds > 0 ? (DWORD)timeoutSeconds * 1000u : INFINITE);
-    else for (int i = 0; w == WAIT_TIMEOUT && (timeoutSeconds <= 0 || i < timeoutSeconds * 20) && !stopped(); i++) w = WaitForSingleObject(pi.hProcess, 50);
-    if (w == WAIT_TIMEOUT) { r.timedOut = true; TerminateProcess(pi.hProcess, 0xA1A1); WaitForSingleObject(pi.hProcess, 5000); }
+    if (!rd && !stopped) {
+        w = WaitForSingleObject(pi.hProcess, timeoutSeconds > 0 ? (DWORD)timeoutSeconds * 1000u : INFINITE);
+    } else {
+        while (true) {
+            w = WaitForSingleObject(pi.hProcess, 0);
+            if (w == WAIT_FAILED) break;
+            // Read only available bytes. A helper can still hold stdout when the scanner exits.
+            DWORD ready = 0, n = 0;
+            char buf[4096];
+            if (rd && PeekNamedPipe(rd, nullptr, 0, nullptr, &ready, nullptr) && ready)
+                ReadFile(rd, buf, (std::min)(ready, (DWORD)sizeof buf), &n, nullptr);
+            if (n) {
+                if (r.out.size() + n > al::kScannerOutputBytes) { r.outputTooLarge = true; r.out.clear(); break; }
+                r.out.append(buf, n);
+            } else if (w == WAIT_OBJECT_0) {
+                break;
+            }
+            if ((timeoutSeconds > 0 && std::chrono::steady_clock::now() >= deadline) || (stopped && stopped())) {
+                w = WAIT_TIMEOUT;
+                break;
+            }
+            if (!n && w != WAIT_OBJECT_0 && WaitForSingleObject(pi.hProcess, rd ? 10 : 50) == WAIT_FAILED) {
+                w = WAIT_FAILED;
+                break;
+            }
+        }
+    }
+    r.timedOut = w == WAIT_TIMEOUT && !r.outputTooLarge;
+    if (w != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 0xA1A1); WaitForSingleObject(pi.hProcess, 5000); }
     DWORD code = 0; GetExitCodeProcess(pi.hProcess, &code); r.exitCode = code;
     r.crashed = !r.timedOut && code >= 0xC0000000u;   // an exception; abort() ends with 3, which the caller tells apart
-    if (captureOut) {
-        // a helper the plug-in started may still hold the pipe: give the reader 2 s, then cancel its read
-        for (int i = 0; i < 200 && !readDone; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        if (!readDone) CancelIoEx(rd, nullptr);
-        reader.join();
-        CloseHandle(rd);
-    }
+    if (rd) CloseHandle(rd);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     std::string clean; clean.reserve(r.out.size());
     for (char c : r.out) if (c != '\r') clean += c;

@@ -170,8 +170,7 @@ void PianoRoll::close() {
   closeSing();  // a running take goes into the clip first
   if (fQWin && window()) { window()->closeLayer(fQWin); fQWin = nullptr; fQRefresh = nullptr; }
   for (int i = 0; i < kWins; ++i) if (fWin[i] && window()) { window()->closeLayer(fWin[i]); fWin[i] = nullptr; fWinRefresh[i] = nullptr; }
-  for (auto& h : fHeld) for (int p : h.second) preview(p, 0, false);
-  fHeld.clear();
+  releaseKeys();
   clipId.clear();
   parts.clear();
   into = 0;
@@ -889,6 +888,14 @@ bool PianoRoll::keyUp(const KeyEvent& e) {
       return true;
     }
   return false;
+}
+
+void PianoRoll::releaseKeys() {
+  while (!fHeld.empty()) {
+    KeyEvent e{};
+    e.key = fHeld.back().first;
+    keyUp(e);
+  }
 }
 
 // =====================================================================================================================

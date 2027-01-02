@@ -410,6 +410,12 @@ if(FN_ENGINE)
   # a song played through the linked engine (null device on Linux CI): load, play, playhead, meters
   add_executable(fortuan_native_play_test tests/play_test.cpp)
   target_link_libraries(fortuan_native_play_test PRIVATE fn_engine_check)
+  if(TARGET alhost)
+    target_compile_definitions(fortuan_native_play_test PRIVATE FN_TEST_PLUGIN_HOST=1)
+    if(UNIX AND NOT APPLE)
+      target_include_directories(fortuan_native_play_test PRIVATE ../third_party/lv2)
+    endif()
+  endif()
   if(TARGET al-clap-test)
     add_dependencies(fortuan_native_play_test al-clap-test)  # the instrument of its --plugins-apart, in CLAP/
   endif()

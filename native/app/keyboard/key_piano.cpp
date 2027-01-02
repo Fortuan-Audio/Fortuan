@@ -574,6 +574,17 @@ void KeyPiano::release(int id) {
 
 void KeyPiano::releaseAll() { while (!fHeld.empty()) release(fHeld.back().id); }
 
+void KeyPiano::keysLost() {
+  while (!fHeld.empty()) {
+    const int id = fHeld.back().id;
+    quickKeys().key(id, false);
+    const auto said = quickKeys().took(id, false);
+    ctl::MidiSoundedBy by(said.get());
+    release(id);
+  }
+  sayKeys(false);
+}
+
 std::vector<int> KeyPiano::lit() const {
   std::vector<int> r;
   for (auto& h : fHeld) r.insert(r.end(), h.pitches.begin(), h.pitches.end());

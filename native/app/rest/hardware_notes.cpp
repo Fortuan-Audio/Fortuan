@@ -21,22 +21,22 @@
 #include "ctl/hub.h"
 #include "ctl/midi.h"
 #include "devices/dock.h"
+#include "rest/hardware_notes.h"
 #include "rest/rest.h"
 #include "rest/rest_util.h"
 #include "song/engine.h"
 
 namespace fn::rest {
 namespace {
-struct Out { std::function<void(const unsigned char*, int)> send; std::function<bool(const unsigned char*, int, int64_t)> early = nullptr; };
-using Ports = std::map<std::string, Out>;
 int64_t nowNs() { return (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct NoteSender {
   std::atomic<bool> run{false};
   std::thread th;
   std::mutex m;
-  std::shared_ptr<const Ports> ports = std::make_shared<Ports>();
-  void set(Ports p) { std::lock_guard<std::mutex> g(m); ports = std::make_shared<const Ports>(std::move(p)); }
+  std::shared_ptr<const HardwarePorts> ports = std::make_shared<HardwarePorts>();
+  HardwareDelivery delivery;
+  void set(HardwarePorts p) { std::lock_guard<std::mutex> g(m); ports = std::make_shared<const HardwarePorts>(std::move(p)); }
   void start(song::Engine* eng) {
     if (run) return;
     run = true;
@@ -44,23 +44,10 @@ struct NoteSender {
       std::vector<song::Engine::HardwareNote> wait;
       while (run) {
         if (eng->hardwareDrain(wait)) std::stable_sort(wait.begin(), wait.end(), [](const auto& a, const auto& b) { return a.ns < b.ns; });
-        if (!wait.empty()) {
-          std::shared_ptr<const Ports> ps;
+        if (!wait.empty() || delivery.waiting()) {
+          std::shared_ptr<const HardwarePorts> ps;
           { std::lock_guard<std::mutex> g(m); ps = ports; }
-          const int64_t now = nowNs();
-          // in order for each output, so a note never passes the one before it
-          std::vector<std::string> behind;
-          std::erase_if(wait, [&](const song::Engine::HardwareNote& n) {
-            if (std::find(behind.begin(), behind.end(), n.port) != behind.end()) return false;
-            const bool due = n.ns <= now + 200000 || n.ns >= now + 2000000000LL;  // (a time further away is a broken stamp: at once)
-            const auto it = ps->find(n.port);
-            const int len = (n.b[0] & 0xe0) == 0xc0 ? 2 : 3;  // program and pressure are two bytes long
-            if (it == ps->end()) return due;
-            if (n.ns > now && n.ns < now + 20000000LL && it->second.early && it->second.early(n.b, len, n.ns)) return true;
-            if (!due) { behind.push_back(n.port); return false; }
-            it->second.send(n.b, len);
-            return true;
-          });
+          delivery.send(wait, *ps, nowNs());
         }
         std::this_thread::sleep_for(std::chrono::microseconds(500));
       }
@@ -94,16 +81,16 @@ class NotePump : public ui::View {  // owns the thread's life, and looks once a 
     const std::vector<std::string> names = A ? wanted(fApp) : std::vector<std::string>();
     if (names.empty()) { notes().stop(); fSeen.clear(); return; }
     std::vector<std::string> seen;
-    Ports use;
+    HardwarePorts use;
     ctl::MidiSystem* M = midiOf(fApp);
     if (M) for (auto& p : M->ports()) {
       if (p.input || use.count(p.name) || std::find(names.begin(), names.end(), p.name) == names.end()) continue;
-      seen.push_back(p.id);
       if (!M->open(p.id)) continue;
-      use[p.name] = {[M, id = p.id](const unsigned char* b, int n) { M->send(id, b, (size_t)n); },
+      seen.push_back(p.id);
+      use[p.name] = {[M, id = p.id](const unsigned char* b, int n) { return M->send(id, b, (size_t)n); },
                      [M, id = p.id](const unsigned char* b, int n, int64_t at) { return M->sendAt(id, b, (size_t)n, at); }};
     }
-    for (auto& sp : syncPorts()) if (sp.send) use[sp.name] = {[send = sp.send](const unsigned char* b, int n) { send(b, n, 0); }};  // tests
+    for (auto& sp : syncPorts()) if (sp.send) use[sp.name] = {[send = sp.send](const unsigned char* b, int n) { send(b, n, 0); return true; }};  // tests
     if (seen != fSeen || !notes().run) { fSeen = seen; notes().set(std::move(use)); }
     notes().start(&A->engine());
     wakeAt(fNow + 1);

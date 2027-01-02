@@ -14,6 +14,7 @@ struct ChildResult {
     bool started = false;     // false: the program could not be started
     bool timedOut = false;    // it ran longer than the limit and was stopped
     bool crashed = false;     // it ended by an exception (an exit code from 0xC0000000 up) or by abort()
+    bool outputTooLarge = false;
     unsigned long exitCode = 0;
     std::string out;          // what it printed (when asked for), \r removed
 };

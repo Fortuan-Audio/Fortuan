@@ -242,8 +242,8 @@ bool Maps::uses(const std::string& dev, char type, int ch, int num) const {
 }
 
 bool Maps::input(const std::string& dev, char type, int ch, int num, int raw) {
+  if (type == 'n' && raw == 0 && (fMode || !fRe.empty())) return false;  // the surface still owns the held note
   if (!fRe.empty()) {  // "Learn again" in the list
-    if (type == 'n' && raw == 0) return true;
     const std::string id = fRe;
     fRe.clear();
     const Mapping* had = find(id);
@@ -265,7 +265,6 @@ bool Maps::input(const std::string& dev, char type, int ch, int num, int raw) {
   }
   if (fMode) {
     if (type != 'c' && fPick.empty()) return false;  // notes play on until a control is chosen
-    if (type == 'n' && raw == 0) return true;        // a key's release
     const std::string target = fPick.empty() ? last : fPick;
     if (target.empty()) return true;
     const bool proj = fPickProject >= 0 ? fPickProject == 1 : (fPrefs && fPrefs->text("midi.keep") == "project");

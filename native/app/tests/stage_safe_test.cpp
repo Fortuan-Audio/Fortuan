@@ -7,6 +7,7 @@
 //  - Settings > Audio says the way of the sound in one line.
 // fortuan_native_stage_safe_test --out <folder>. (--record <folder> is the app that gets killed.)
 #include "killed_app.h"
+#include "rest/hardware_notes.h"
 
 namespace {
 int soundTracks(const song::Song& s) {
@@ -37,6 +38,46 @@ int recordUntilKilled(const std::string& dir, bool saved) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  {
+    rest::HardwareDelivery delivery;
+    rest::HardwarePorts ports;
+    std::vector<std::vector<unsigned char>> received;
+    const auto receive = [&](const unsigned char* bytes, int n) {
+      received.emplace_back(bytes, bytes + n);
+      return true;
+    };
+    const rest::HardwarePort port{receive};
+    const int64_t now = 1000000000;
+    std::vector<song::Engine::HardwareNote> wait{{now, "Desk", {0x92, 60, 90}}};
+    ports["Desk"] = port;
+    delivery.send(wait, ports, now);
+    ports.clear();
+    wait = {{now, "Desk", {0x82, 60, 20}}, {now, "Desk", {0x92, 60, 0}}, {now, "Desk", {0x92, 61, 90}}};
+    delivery.send(wait, ports, now);
+    check(wait.empty() && received.size() == 1, "an unplugged MIDI output keeps the release without sending to another output");
+    ports["Desk"] = port;
+    wait = {{now, "Desk", {0x92, 60, 80}}};
+    delivery.send(wait, ports, now);
+    check(received == std::vector<std::vector<unsigned char>>{{0x92, 60, 90}, {0x82, 60, 0}, {0x92, 60, 80}},
+          "the reconnected output gets one release before it plays the key again");
+
+    int refused = 0;
+    ports["Desk"] = {[&](const unsigned char* bytes, int n) {
+      if (bytes[0] == 0x82 && refused < 2) { ++refused; return false; }
+      return receive(bytes, n);
+    }};
+    wait = {{now, "Desk", {0x82, 60, 20}}};
+    delivery.send(wait, ports, now);
+    check(delivery.waiting(), "a port that still appears open can refuse the release");
+    wait = {{now, "Desk", {0x92, 60, 70}}};
+    delivery.send(wait, ports, now);
+    check(delivery.waiting() && received.size() == 3, "a refused retry keeps the release ahead of another strike");
+    wait = {{now, "Desk", {0x92, 60, 60}}};
+    delivery.send(wait, ports, now);
+    check(!delivery.waiting() && received == std::vector<std::vector<unsigned char>>{
+          {0x92, 60, 90}, {0x82, 60, 0}, {0x92, 60, 80}, {0x82, 60, 0}, {0x92, 60, 60}},
+          "the output accepts the pending release before it plays again");
+  }
   std::string only, out = "stage-safe-out", record;
   bool saved = false;
   for (int i = 1; i + 1 < argc; i += 2) {

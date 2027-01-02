@@ -19,7 +19,6 @@
 #include "lv2/atom/util.h"
 #include "lv2/buf-size/buf-size.h"
 #include "lv2/data-access/data-access.h"
-#include "lv2/event/event.h"
 #include "lv2/instance-access/instance-access.h"
 #include "lv2/log/log.h"
 #include "lv2/options/options.h"
@@ -50,6 +49,8 @@
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"   // the way before atoms is spoken too
 #endif
+
+#include "lv2_sequence.h"
 
 namespace al {
 namespace {
@@ -190,40 +191,6 @@ struct Dial {
     }
 };
 
-// ---- a list of events for a port
-struct Seq {
-    const Port* p = nullptr; std::vector<uint64_t> mem; uint32_t cap = 0;
-    LV2_Event_Buffer old{};   // the way before atoms
-    LV2_Atom_Sequence* s() { return (LV2_Atom_Sequence*)mem.data(); }
-    const LV2_Atom_Sequence* s() const { return (const LV2_Atom_Sequence*)mem.data(); }
-    void size(uint32_t n) { cap = n; mem.assign(n / 8 + 1, 0); }
-    void* where() { return p->kind == Port::Event ? (void*)&old : (void*)mem.data(); }
-    void clear() {
-        if (p->kind == Port::Event) { old = {}; old.data = (uint8_t*)mem.data(); old.header_size = sizeof old; old.capacity = cap; return; }
-        s()->atom.type = Ids::get().Sequence; s()->atom.size = sizeof(LV2_Atom_Sequence_Body); s()->body.unit = 0; s()->body.pad = 0;
-    }
-    void offer() {   // to be written
-        if (p->kind == Port::Event) { clear(); return; }
-        s()->atom.type = Ids::get().Chunk; s()->atom.size = cap - (uint32_t)sizeof(LV2_Atom); s()->body.unit = 0; s()->body.pad = 0;
-    }
-    bool add(int64_t frame, uint32_t type, uint32_t n, const void* body) {
-        if (p->kind == Port::Event) {
-            const uint32_t all = (uint32_t)(sizeof(LV2_Event) + n + 7) & ~7u;
-            if (type > 65535 || n > 65535 || old.size + all > cap) return false;
-            LV2_Event e{}; e.frames = (uint32_t)frame; e.type = (uint16_t)type; e.size = (uint16_t)n;
-            memcpy(old.data + old.size, &e, sizeof e); memcpy(old.data + old.size + sizeof e, body, n);
-            old.size += all; old.event_count++;
-            return true;
-        }
-        const uint32_t at = (uint32_t)sizeof(LV2_Atom) + s()->atom.size, all = ((uint32_t)sizeof(LV2_Atom_Event) + n + 7) & ~7u;
-        if (at + (size_t)all > cap) return false;
-        uint8_t* q = (uint8_t*)mem.data() + at; LV2_Atom_Event e{}; e.time.frames = frame; e.body.size = n; e.body.type = type;
-        memcpy(q, &e, sizeof e); if (n) memcpy(q + sizeof e, body, n);
-        s()->atom.size += all;
-        return true;
-    }
-};
-
 // a small object as an atom, made without memory of its own
 struct Object {
     alignas(8) uint8_t b[512]; uint32_t n = 8;
@@ -269,6 +236,7 @@ public:
                 if (!p.in && p.kind == Port::Atom && says_ < 0) says_ = (int)p.index;
             }
         }
+        if (notes_) notes_->size(notes_->cap + notes_->midiBytes(kMaxPluginNotes));
         if (hears_) for (const Param& p : d.params) dialOf(p);
         for (Dial& x : dials_) index_[x.id] = &x;
         twice_ = audioIn_.size() == 1 && audioOut_.size() == 1;
@@ -336,7 +304,7 @@ public:
         return true;
     }
     bool process(const float* const* in, int inCh, float** out, int outCh, int frames, const NoteEvent* notes, int noteCount, const ProcessContext& c) override {
-        if (!active_ || frames > block_ || frames < 1) return false;
+        if (!active_ || frames > block_ || frames < 1 || noteCount > kMaxPluginNotes) return false;
         if (!procM_.try_lock()) return false;   // it is being set up right now
         std::lock_guard<std::mutex> g(procM_, std::adopt_lock);
         const size_t bytes = sizeof(float) * (size_t)frames;
@@ -350,8 +318,10 @@ public:
             if (inCh > 0 && k < 2) memcpy(audio_[audioIn_[k]], from((int)k), bytes); else memset(audio_[audioIn_[k]], 0, bytes);
         }
         for (Seq& s : seqs_) if (s.p->in) s.clear();
+        if (notes_) notes_->reserved = notes_->midiBytes(std::max(0, noteCount));
         place(c, frames);
         messages();
+        if (notes_) notes_->reserved = 0;
         for (int i = 0; i < noteCount; i++) note(notes[i], frames);
         run(frames, c, false);
         blocks_++; lastNs_ = (int64_t)nowNs();

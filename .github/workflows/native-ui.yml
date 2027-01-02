@@ -91,7 +91,7 @@ jobs:
           for i in 1 2 3; do git clone --quiet --depth 1 --branch v3.8.1_build_84 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk" && break; rm -rf "$RUNNER_TEMP/vst3sdk"; sleep $((i * 20)); done
           cmake -S native/app -B build -G Ninja -DSKIA_DIR="$SK" -DVST3_SDK_ROOT="$RUNNER_TEMP/vst3sdk" -DAL_SDK_EXAMPLES=ON
           cmake --build build
-          cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck allatecheck alshieldcheck alrestcheck albufsrccheck > /dev/null
+          cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck allatecheck alshieldcheck alrestcheck albufsrccheck aloutboardcheck alvst3 > /dev/null
       - name: Measure DAC render residual
         run: |
           report=$(build/engine-lab/aldacrendercheck)
@@ -224,6 +224,19 @@ jobs:
           build/fortuan_native_play_test --plugins build/VST3/Release | tee plugins-e2e.txt
           build/fortuan_native_play_test --plugins build/CLAP | tee plugins-clap.txt
           build/fortuan_native_play_test --plugins build/LV2 | tee plugins-lv2.txt
+          build/fortuan_native_play_test --scanner-bounds
+          build/fortuan_native_play_test --probe-dimensions
+          for command in run diag; do
+            if build/engine-lab/alvst3 "$command" --block 0 > block-size.txt 2>&1; then exit 1; fi
+            grep -q 'Block size must be a positive whole number' block-size.txt
+          done
+          build/fortuan_native_play_test --clap-note-capacity build/CLAP
+          build/fortuan_native_play_test --clap-rescan build/CLAP
+          build/fortuan_native_play_test --clap-release-queue build/CLAP
+          build/fortuan_native_play_test --vst3-note-capacity build/VST3/Release
+          build/fortuan_native_play_test --lv2-note-capacity
+          build/fortuan_native_play_test --plugin-loop-retry
+          build/engine-lab/aloutboardcheck
           build/fortuan_native_play_test --plugin-lanes build/CLAP | tee plugins-lanes.txt
           # kept apart: the same sound, a killed process, back again; and the recordings that stand in
           mkdir -p strict && cp -rL build/VST3/Release/al-strict-synth.vst3 strict/
@@ -829,6 +842,7 @@ jobs:
           build/Release/fortuan_native_plugins_test.exe --out nui-out/plugins || bad="$bad plugins"
           # plug-ins in processes of their own (docs/native-ui/plugins.md): one that ends takes nothing with it
           build/Release/fortuan_native_play_test.exe --plugins-apart "$PWD/build/CLAP" || bad="$bad plugins-apart"
+          build/Release/fortuan_native_play_test.exe --scanner-bounds || bad="$bad scanner-bounds"
           build/Release/fortuan_native_plug_pics_test.exe --out nui-out/plug-pics || bad="$bad plug_pics"
           build/Release/fortuan_native_plug_presets_test.exe --out nui-out/plug-presets || bad="$bad plug_presets"
           FN_VERBOSE=1 build/Release/fortuan_native_ai_test.exe --out nui-out/ai || bad="$bad ai"
@@ -1097,6 +1111,8 @@ jobs:
           run plugins
           # plug-ins in processes of their own: one that ends takes nothing with it
           $TB/fortuan_native_play_test --plugins-apart "$PWD/$TB/CLAP"
+          $TB/fortuan_native_play_test --scanner-bounds
+          $TB/fortuan_native_play_test --quit-with-editor-call
           ( set -o pipefail; $TB/fortuan_native_crash_test --out nui-out/crash | grep -v '^ok' )
           run mixer --song tools/test-songs/Fractals_remake.audiolab
           run pianoroll --song tools/test-songs/Fractals_remake.audiolab

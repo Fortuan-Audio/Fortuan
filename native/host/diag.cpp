@@ -8,6 +8,8 @@
 #include "plugin_api.h"
 #include "../common/json.h"
 #include <chrono>
+#include <cerrno>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +28,21 @@
 #endif
 
 namespace al {
+
+int parseRenderBlock(const char* text) {
+    char* end = nullptr;
+    errno = 0;
+    const long n = std::strtol(text, &end, 10);
+    return errno != ERANGE && end != text && !*end && n > 0 && n <= INT_MAX ? (int)n : 0;
+}
+
+const char* renderDimensionError(double sampleRate, int block, double seconds) {
+    if (block <= 0) return "Block size must be a positive whole number";
+    if (!std::isfinite(sampleRate) || sampleRate < 4 || sampleRate > INT_MAX) return "Sample rate is outside the render range";
+    const double frames = seconds * sampleRate;
+    if (!std::isfinite(frames) || frames < 1 || frames >= (double)std::vector<float>().max_size()) return "Render duration is outside the sample range";
+    return nullptr;
+}
 
 static std::string db(double v) { if (v <= 0) return "silent (0)"; char b[32]; snprintf(b, sizeof b, "%.1f dB", 20 * std::log10(v)); return b; }
 static const char* rcName(int r) {
@@ -54,6 +71,7 @@ std::string diagText(const std::string& name, const HostDiag& d) {
 }
 
 std::vector<ProbeVariant> probeSilence(const PluginInfo& info, double sr, int block, double seconds, bool withPreset, const std::function<void(double)>& idle) {
+    if (const char* why = renderDimensionError(sr, block, seconds)) return {{"dimensions", "Probe settings", false, why}};
     struct V { const char* key; const char* what; HostOptions o; bool playing; bool preset; };
     HostOptions h5;
     std::vector<V> vs;
@@ -162,8 +180,13 @@ std::string probeJson(const PluginInfo& info, double sr, int block, const std::v
 bool probeChildMain(int argc, char** argv, int& exitCode, const std::function<void(double)>& idle) {
     if (argc < 7 || strcmp(argv[1], "--al-probe")) return false;
     PluginInfo pi; pi.format = "vst3"; pi.path = argv[2]; pi.uid = argv[3];
-    double sr = atof(argv[4]); int block = atoi(argv[5]);
+    double sr = atof(argv[4]); int block = parseRenderBlock(argv[5]);
     std::string outFile = argv[6];
+    if (const char* why = renderDimensionError(sr, block, 2)) {
+        std::fprintf(stderr, "%s\n", why);
+        exitCode = 2;
+        return true;
+    }
 #ifdef _WIN32
     alwinproc::quietChild();   // task NB N3 W4: the parent stops a probe that hangs
 #else
@@ -182,6 +205,7 @@ bool probeChildMain(int argc, char** argv, int& exitCode, const std::function<vo
 }
 
 std::string probeOutOfProcess(const std::string& selfExe, const PluginInfo& info, double sr, int block, const std::string& outFile, int timeoutSeconds, std::string& err) {
+    if (const char* why = renderDimensionError(sr, block, 2)) { err = why; return ""; }
 #ifdef _WIN32
     // task NB N3 W4: the same child (--al-probe) through CreateProcess
     { std::error_code ec; std::filesystem::remove(outFile + ".txt", ec); }

@@ -12,17 +12,22 @@
 //   fortuan_native_play_test --plugins-apart <folder with an instrument>   (kept apart, a crash, the recording that takes over)
 // Loads the song's scene into the in-process engine (null device on Linux CI), plays, and checks that the playhead
 // moves at the song's tempo and that meters come for the song's tracks. Prints one JSON line; exit 0 = all held.
-#ifndef _WIN32
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <signal.h>
 #include <unistd.h>
 #endif
 #include <chrono>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <thread>
+#include <utility>
 
 #include "devices/song_link.h"
 #include "devices/track_pick.h"
@@ -41,6 +46,20 @@
 #include "devices/plug_face.h"
 #include "song/knobs.h"
 #include "song/song.h"
+#ifdef FN_TEST_PLUGIN_HOST
+#include "engine/plug/fingers.h"
+#include "engine/plug/plug_hooks.h"
+#include "engine/plug/vst3_nodes.h"
+#include "host/plugin_api.h"
+#include "host/scan_limits.h"
+#ifdef __linux__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#include "host/lv2_sequence.h"
+#pragma GCC diagnostic pop
+#include "host/run_loop.h"
+#endif
+#endif
 
 namespace thal { bool resting(); }
 
@@ -1028,7 +1047,285 @@ int dialCheck(const std::string& path) {
   return ok ? 0 : 1;
 }
 
+#ifdef FN_TEST_PLUGIN_HOST
+#ifdef __linux__
+static int lv2NoteCapacity() {
+  for (const auto kind : {al::lv2::Port::Atom, al::lv2::Port::Event}) {
+    al::lv2::Port port;
+    port.kind = kind;
+    al::lv2::Seq seq;
+    seq.p = &port;
+    seq.size(112);
+    seq.clear();
+    seq.reserved = seq.midiBytes(2);
+    const unsigned char message[32]{};
+    int messages = 0;
+    while (seq.add(0, 1, sizeof message, message)) ++messages;
+    seq.reserved = 0;
+    const unsigned char on[]{0x90, 60, 100}, off[]{0x80, 60, 0};
+    if (!messages || !seq.add(0, 2, sizeof on, on) || !seq.add(1, 2, sizeof off, off)) {
+      std::puts("FAIL LV2 UI messages filled the space a note release needs");
+      return 1;
+    }
+  }
+  std::puts("ok LV2 reserves space for the MIDI batch alongside UI messages");
+  return 0;
+}
+
+static int pluginLoopRetry() {
+  struct State {
+    std::mutex mutex;
+    std::function<void()> pending;
+    int posts = 0, calls = 0;
+  };
+  const auto state = std::make_shared<State>();
+  al::RunLoop::setPost([state](std::function<void()> call) {
+    std::lock_guard<std::mutex> g(state->mutex);
+    if (++state->posts > 1) state->pending = std::move(call);
+  });
+  const int timer = al::RunLoop::addTimer(10, [state] { ++state->calls; });
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (!state->calls && std::chrono::steady_clock::now() < end) {
+    std::function<void()> pending;
+    { std::lock_guard<std::mutex> g(state->mutex); pending.swap(state->pending); }
+    if (pending) pending();
+    else std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  al::RunLoop::remove(timer);
+  al::RunLoop::setPost({});
+  { std::lock_guard<std::mutex> g(state->mutex); state->pending = {}; }
+  std::printf("%s plug-in timers resume after a discarded UI post\n", state->calls ? "ok" : "FAIL");
+  return state->calls ? 0 : 1;
+}
+#endif
+
+static int scannerBounds(const std::string& self) {
+  const auto flood = al::scanOutOfProcess(self, "test-output-flood.clap", 20);
+  const bool capped = !flood.ok && !flood.timedOut && flood.error == al::kScannerOutputTooLarge;
+  std::printf("%s scanner caps its captured output\n", capped ? "ok" : "FAIL");
+  const auto slow = al::scanOutOfProcess(self, "test-no-answer.clap", 1);
+  const bool timed = slow.timedOut && slow.seconds < 4;
+  std::printf("%s scanner enforces its own deadline\n", timed ? "ok" : "FAIL");
+  const auto held = al::scanOutOfProcess(self, "test-held-stdout.clap", 4);
+  const bool answered = held.ok && held.seconds < 1.8;
+  std::printf("%s scanner reads a complete answer while a helper still holds stdout\n", answered ? "ok" : "FAIL");
+  return capped && timed && answered ? 0 : 1;
+}
+
+#ifndef _WIN32
+static int pluginReleaseQueue(const al::PluginInfo& info) {
+  setenv("FORTUAN_TEST_SUSTAIN", "1", 1);
+  al::vst3Install();
+  al::JValue spec;
+  spec.t = al::JValue::Object;
+  for (const auto& [key, value] : {std::pair{"path", info.path}, std::pair{"uid", info.uid}}) {
+    al::JValue v;
+    v.t = al::JValue::String;
+    v.s = value;
+    spec.o.emplace_back(key, std::move(v));
+  }
+  std::string err;
+  auto inst = al::plugHooks().makeInst(spec, 48000, err);
+  unsetenv("FORTUAN_TEST_SUSTAIN");
+  if (!inst) { std::printf("FAIL could not make the plug-in instrument: %s\n", err.c_str()); return 1; }
+  inst->prepare(48000);
+  auto audible = [&] {
+    float left[128]{}, right[128]{};
+    inst->process(left, right, 128);
+    return std::any_of(left, left + 128, [](float v) { return v != 0; });
+  };
+  auto fill = [&] { for (int i = 0; i < al::kMaxPluginNotes; ++i) inst->ctl(1, 1, .5); };
+  inst->ctl(al::FingerCtl::of(0, al::FingerCtl::On), 0, 69);
+  inst->noteOn(0, 69, .8);
+  const bool fingerSounded = audible();
+  fill();
+  inst->ctl(al::FingerCtl::of(0, al::FingerCtl::Off), 0, 69);
+  inst->noteOff(0, 69);
+  const bool fingerEnded = fingerSounded && !audible();
+  std::printf("%s controller bursts leave room for an MPE note-off\n", fingerEnded ? "ok" : "FAIL");
+
+  inst->noteOn(0, 69, .8);
+  const bool held = inst->ctl(1, 64, 1) && audible();
+  inst->noteOff(0, 69);
+  const bool sustained = audible();
+  fill();
+  const bool pedalUp = inst->ctl(1, 64, 0);
+  const bool pedalEnded = held && sustained && pedalUp && !audible();
+  std::printf("%s controller bursts leave room for a mapped sustain-up\n", pedalEnded ? "ok" : "FAIL");
+  inst.reset();
+  al::vst3AraShutdown();
+  return fingerEnded && pedalEnded ? 0 : 1;
+}
+#endif
+
+static int pluginNoteCapacity(const std::string& self, const std::string& folder, al::PluginFormat& format, const std::string& check = {}) {
+  for (const auto& bundle : format.findBundles({folder})) {
+    const auto scan = al::scanOutOfProcess(self, bundle, 20);
+    for (const auto& info : scan.plugins) {
+      if (!info.isInstrument) continue;
+#ifndef _WIN32
+      if (check == "releases") return pluginReleaseQueue(info);
+#endif
+      std::string err;
+      auto plugin = format.create(info, err);
+#ifndef _WIN32
+      if (check == "rescan" && plugin) {
+        struct Posts { std::mutex mutex; std::vector<std::function<void()>> jobs; bool dropped = false; };
+        const auto posted = std::make_shared<Posts>();
+        al::setPluginMainPost([posted](std::function<void()> job) {
+          std::lock_guard<std::mutex> g(posted->mutex);
+          if (!std::exchange(posted->dropped, true)) return;
+          posted->jobs.push_back(std::move(job));
+        });
+        alarm(20);
+        const auto rescan = [](al::PluginInstance& p) {
+          setenv("FORTUAN_TEST_RESCAN", "1", 1);
+          p.setParam(7, 0.5);   // an inactive flush changes the level range and cookie
+          unsetenv("FORTUAN_TEST_RESCAN");
+        };
+        const auto updated = [](al::PluginInstance& p) {
+          return p.paramText(7, 0.25) == "-90.0 dB" && p.getParam(7) == 0.25;
+        };
+        rescan(*plugin);
+        plugin->setParam(7, 0.25);   // flush again before running any Pulse jobs
+        const bool flushed = updated(*plugin);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!plugin->editStats().restarts && std::chrono::steady_clock::now() < until) {
+          std::vector<std::function<void()>> jobs;
+          { std::lock_guard<std::mutex> g(posted->mutex); jobs.swap(posted->jobs); }
+          for (auto& job : jobs) job();
+          std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        const bool notified = plugin->editStats().restarts > 0;
+        plugin.reset();
+        plugin = format.create(info, err);
+        bool processed = false;
+        if (plugin) {
+          rescan(*plugin);
+          if (plugin->prepare(48000, 128, false, err)) {
+            float left[128]{}, right[128]{};
+            float* out[] = {left, right};
+            plugin->automate(7, 0.25);
+            processed = plugin->process(nullptr, 0, out, 2, 128, nullptr, 0, al::ProcessContext{}) && updated(*plugin);
+          }
+        }
+        plugin.reset();
+        al::setPluginMainPost({});
+        std::printf("%s CLAP uses refreshed parameters on the next inactive flush\n", flushed ? "ok" : "FAIL");
+        std::printf("%s CLAP reports a rescan after a discarded UI post\n", notified ? "ok" : "FAIL");
+        std::printf("%s CLAP uses refreshed parameters when processing starts\n", processed ? "ok" : "FAIL");
+        alarm(0);
+        return flushed && notified && processed ? 0 : 1;
+      }
+#endif
+      if (!plugin || !plugin->prepare(48000, 128, false, err)) {
+        std::printf("FAIL could not prepare %s: %s\n", info.name.c_str(), err.c_str());
+        return 1;
+      }
+      std::vector<al::NoteEvent> notes(al::kMaxPluginNotes);
+      for (auto& note : notes) { note.channel = 1; note.pitch = 69; }
+      notes.back().on = false;
+      float left[128]{}, right[128]{};
+      float* out[] = {left, right};
+      al::ProcessContext context;
+      const bool clap = format.name() == "clap";
+      const bool sounded = !clap || (plugin->process(nullptr, 0, out, 2, 128, notes.data(), 1, context) &&
+          std::any_of(left, left + 128, [](float v) { return v != 0; }));
+      const bool processed = plugin->process(nullptr, 0, out, 2, 128, notes.data(), (int)notes.size(), context);
+      const auto diag = plugin->diag();
+      const bool ended = clap
+          ? std::all_of(left, left + 128, [](float v) { return v == 0; })
+          : diag.noteOffs == 1 && diag.eventsRejected == 0;
+      std::printf("%s %s accepts the release at the end of a full note batch\n", sounded && processed && ended ? "ok" : "FAIL", info.name.c_str());
+      return sounded && processed && ended ? 0 : 1;
+    }
+  }
+  std::printf("FAIL no %s test instrument in %s\n", format.name().c_str(), folder.c_str());
+  return 1;
+}
+
+#ifdef __APPLE__
+static int shutdownWithEditorCall(const char* self) {
+  unsetenv("AL_ENGINE_NO_UI");
+  fn::song::useThalamus(self);
+  alarm(20);
+  auto engine = fn::song::makeEngine();
+  bool windows = false;
+  engine->send(R"({"cmd":"editor","action":"list"})", [&](const std::string& answer) {
+    windows = answer.find("\"windows\":true") != std::string::npos;
+  });
+  if (!engine->waitFor([&] { return windows; }, 5)) {
+    std::puts("FAIL linked plug-in UI is unavailable");
+    return 1;
+  }
+  // This command synchronously calls the main thread. Quit must finish it even if it is still queued.
+  engine->send(R"({"cmd":"editor","action":"list"})", {});
+  engine.reset();
+  alarm(0);
+  std::puts("ok quit serviced the pending plug-in UI call");
+  return 0;
+}
+#endif
+#endif
+
 int main(int argc, char** argv) {
+#ifdef FN_TEST_PLUGIN_HOST
+  if (argc > 1 && std::strcmp(argv[1], "--probe-dimensions") == 0) {
+    const auto probe = al::probeSilence({}, 48000, 0, 2, false, [](double) {});
+    const bool refused = probe.size() == 1 && !probe.front().ran && probe.front().error == "Block size must be a positive whole number";
+    std::printf("%s probe rejects a zero block size before loading a plug-in\n", refused ? "ok" : "FAIL");
+    return refused ? 0 : 1;
+  }
+#ifdef __linux__
+  if (argc > 1 && std::strcmp(argv[1], "--lv2-note-capacity") == 0) return lv2NoteCapacity();
+  if (argc > 1 && std::strcmp(argv[1], "--plugin-loop-retry") == 0) return pluginLoopRetry();
+#endif
+  if (argc > 1 && std::strcmp(argv[1], "--scanner-bounds") == 0)
+    return scannerBounds(std::filesystem::absolute(argv[0]).string());
+#ifdef _WIN32
+  if (argc > 1 && std::strcmp(argv[1], "--hold-scanner-stdout") == 0) {
+    std::this_thread::sleep_for(std::chrono::seconds(5));
+    return 0;
+  }
+#endif
+  if (argc > 2 && std::strcmp(argv[1], "--clap-note-capacity") == 0)
+    return pluginNoteCapacity(std::filesystem::absolute(argv[0]).string(), argv[2], *al::clapFormat());
+  if (argc > 2 && std::strcmp(argv[1], "--vst3-note-capacity") == 0)
+    return pluginNoteCapacity(std::filesystem::absolute(argv[0]).string(), argv[2], *al::vst3Format());
+#ifndef _WIN32
+  if (argc > 2 && std::strcmp(argv[1], "--clap-rescan") == 0)
+    return pluginNoteCapacity(std::filesystem::absolute(argv[0]).string(), argv[2], *al::clapFormat(), "rescan");
+  if (argc > 2 && std::strcmp(argv[1], "--clap-release-queue") == 0)
+    return pluginNoteCapacity(std::filesystem::absolute(argv[0]).string(), argv[2], *al::clapFormat(), "releases");
+#endif
+  if (argc > 2 && std::strcmp(argv[1], "--al-scan-one") == 0) {
+    const std::string bundle = argv[2];
+    if (bundle == "test-output-flood.clap") {
+      std::puts("END");
+      const std::string line(4095, 'x');
+      for (int i = 0; i < 1280; ++i) if (std::puts(line.c_str()) < 0) return 3;
+      return 0;
+    }
+    if (bundle == "test-no-answer.clap") {
+      std::this_thread::sleep_for(std::chrono::seconds(5));
+      return 3;
+    }
+    if (bundle == "test-held-stdout.clap") {
+#ifdef _WIN32
+      if (_spawnl(_P_NOWAIT, argv[0], argv[0], "--hold-scanner-stdout", static_cast<char*>(nullptr)) == -1) return 3;
+#else
+      const pid_t helper = fork();
+      if (helper < 0) return 3;
+      if (helper == 0) { sleep(5); _exit(0); }
+#endif
+      std::puts("END");
+      return 0;
+    }
+  }
+#ifdef __APPLE__
+  if (argc > 1 && std::strcmp(argv[1], "--quit-with-editor-call") == 0) return shutdownWithEditorCall(argv[0]);
+#endif
+#endif
   {
     int code = 0;
     if (fn::song::pluginScannerChild(argc, argv, code)) return code;

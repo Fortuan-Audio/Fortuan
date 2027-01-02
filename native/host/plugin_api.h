@@ -41,6 +41,7 @@ struct ParamInfo {
 // task NB, live notes: kind 0 a note (on/off, pitch, velocity); 1 a MIDI controller (pitch = its number, velocity =
 // its value 0..1: 1 the mod wheel, 64 sustain, ...); 2 pitch bend (velocity -1..1); 3 channel pressure (velocity 0..1)
 struct NoteEvent { int offset = 0; bool on = true; int channel = 0, pitch = 60; float velocity = 0.8f; int kind = 0; int32_t id = -1; };   // id: a note's own name (kind 0, on), for modulation of that note alone; -1: none
+inline constexpr int kMaxPluginNotes = 1024;   // the engine and plug-in processes send at most this many events in a block
 
 // Modulation beside a parameter's value: the plug-in plays value + amount, its knob and its saved settings stay where they are (CLAP).
 struct ModVal {
@@ -270,6 +271,8 @@ std::string hostArch();
 // one thing changed at a time), with notes, and measures each. idle() is called between blocks so the caller can pump
 // its main run loop (plug-ins that do work there). Runs in the calling thread, which must be the main thread.
 struct ProbeVariant { std::string key, what; bool ran = false; std::string error; HostDiag d; double peak = 0; int firstSoundBlock = -1; };
+int parseRenderBlock(const char* text);
+const char* renderDimensionError(double sampleRate, int block, double seconds);
 std::vector<ProbeVariant> probeSilence(const PluginInfo& info, double sampleRate, int block, double seconds, bool withPreset, const std::function<void(double)>& idle);
 std::string probeJson(const PluginInfo& info, double sampleRate, int block, const std::vector<ProbeVariant>& v);
 std::string probeText(const std::string& name, const std::vector<ProbeVariant>& v);   // plain lines for a report

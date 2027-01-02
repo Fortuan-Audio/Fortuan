@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Outboard without a sound card (mix/outboard_hub.h, core/dev_outboard.h, instruments/outbi.cpp): two streams with clocks of their own
 // that start at any moment, a cable that takes a while, and a synth that answers notes.
+#include <algorithm>
 #include <cstdio>
 #include "../engine/core/graph.h"
 #include "../engine/core/dev_outboard.h"
@@ -79,6 +80,21 @@ int main() {
         size_t on = from; while (on < card.mL.size() && std::fabs(card.mL[on]) < .05) on++;
         check(std::fabs((double)(on - from) - (50 * Q + 77 + i->latency())) < Q + 12, "a note sounds in time, samples off", (double)(on - from) - (50 * Q + 77 + i->latency()));
         check(card.got.size() == 2 && std::fabs((double)(card.got[1].ns - card.got[0].ns) * 1e-9 * SR - (40 * Q - 72)) < 20, "it is as long as in the clip, samples off", card.got.size() == 2 ? (double)(card.got[1].ns - card.got[0].ns) * 1e-9 * SR - (40 * Q - 72) : -1);
+        i->noteOn(0, 59, .5);
+        card.run(.02, play);
+        bool filled = false;
+        const int desk = H.portOf("Desk");
+        card.run(.02, [&](float* L, float* R) {
+            if (!filled) {
+                for (int k = 0; k < 2048; ++k) H.play(H.timeOf(0), desk, 0xb2, 1, 0);
+                i->noteOff(0, 59);
+                filled = true;
+            }
+            play(L, R);
+        });
+        check(std::count_if(card.got.begin(), card.got.end(), [&](const auto& event) {
+            return event.b[0] == 0x82 && event.b[1] == 59 && event.port == desk;
+        }) == 1, "a full MIDI queue delays the release and sends it once to its original output");
         card.got.clear(); i->noteOn(0, 60, .5); card.run(.1, play); i.reset(); std::vector<outb::Hub::Note> v; H.take(v); check(v.size() == 1 && v[0].b[0] == 0x82 && v[0].b[1] == 60, "a key that is down ends when the track goes", (double)v.size());
     }
     printf("%d of %d passed\n", good, good + bad); return bad != 0;

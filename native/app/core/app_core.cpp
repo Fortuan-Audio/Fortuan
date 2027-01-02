@@ -2872,9 +2872,10 @@ void AppCore::playFinger(int finger, float x, float y, bool down) {
 
 void AppCore::keysLost() {
   if (fPlayable) fPlayable->release();
-  if (fKeys) fKeys->sayKeys(false);
+  if (fKeys) fKeys->keysLost();
   if (fPicker) fPicker->lost();
   fUi.keysLost();  // the press in the hand first: it ends with the tool it began with
+  if (fArr && fArr->pianoRoll()) fArr->pianoRoll()->releaseKeys();
   if (heldLost) heldLost();
   if (std::exchange(fFillKey, false) && fArr) fArr->setFill(false);
 }

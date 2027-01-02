@@ -4,6 +4,7 @@
 // Scanning plug-ins in a separate process (task NM1). The child loads one bundle and prints what it found as
 // plain lines; the parent reads them with a time limit. If the bundle crashes or hangs, only the child dies.
 #include "plugin_api.h"
+#include "scan_limits.h"
 #include "../common/json.h"
 #include <chrono>
 #include <cstdio>
@@ -19,6 +20,8 @@
 #ifdef _WIN32
 #include "proc_win.h"   // task NB N3 W4: the scanner child through CreateProcess
 #else
+#include <cerrno>
+#include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -171,32 +174,72 @@ ScanResult scanOutOfProcess(const std::string& selfExe, const std::string& bundl
     // task NB N3 W4: the same child (--al-scan-one) through CreateProcess; the same lines back
     auto c = alwinproc::run(selfExe, {"--al-scan-one", bundle, std::to_string(timeoutSeconds)}, timeoutSeconds, true);
     r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    std::string text = c.out;
+    if (c.outputTooLarge) { r.error = kScannerOutputTooLarge; return r; }
+    std::string text = std::move(c.out);
 #else
     int fd[2];
+    const int limit = timeoutSeconds > 0 ? timeoutSeconds : 30;
+    const std::string timeout = std::to_string(limit);
     static std::mutex start;   // several files are looked at side by side: no child may keep another one's pipe open
     start.lock();
     if (pipe(fd) != 0) { start.unlock(); r.error = "could not start the scanner"; return r; }
     fcntl(fd[0], F_SETFD, FD_CLOEXEC); fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+    if (fcntl(fd[0], F_SETFL, O_NONBLOCK) < 0) {
+        close(fd[0]); close(fd[1]); start.unlock(); r.error = "could not open the scanner output"; return r;
+    }
     pid_t pid = fork();
     if (pid != 0) start.unlock();
     if (pid < 0) { close(fd[0]); close(fd[1]); r.error = "could not start the scanner"; return r; }
     if (pid == 0) {
-        dup2(fd[1], 1); close(fd[0]); close(fd[1]);
-        int nul = open("/dev/null", 1); if (nul >= 0) dup2(nul, 2);
-        std::string t = std::to_string(timeoutSeconds);
-        execl(selfExe.c_str(), selfExe.c_str(), "--al-scan-one", bundle.c_str(), t.c_str(), (char*)nullptr);
+        close(fd[0]);
+        if (fd[1] == STDOUT_FILENO) fcntl(fd[1], F_SETFD, 0);
+        else { dup2(fd[1], STDOUT_FILENO); close(fd[1]); }
+        int nul = open("/dev/null", O_WRONLY);
+        if (nul >= 0 && nul != STDERR_FILENO) { dup2(nul, STDERR_FILENO); close(nul); }
+        execl(selfExe.c_str(), selfExe.c_str(), "--al-scan-one", bundle.c_str(), timeout.c_str(), (char*)nullptr);
         _exit(127);
     }
     close(fd[1]);
-    std::string text; char buf[4096]; ssize_t n;
-    // what a plug-in prints while it loads comes here too: read to the end, so it is not left waiting, and keep no more than this
-    bool tooMuch = false;
-    while ((n = read(fd[0], buf, sizeof buf)) > 0) { if (text.size() < (8u << 20)) text.append(buf, (size_t)n); else tooMuch = true; }
+    const auto deadline = t0 + std::chrono::seconds(limit);
+    std::string text;
+    bool exited = false, eof = false;
+    int status = 0;
+    while (true) {
+        if (!exited) {
+            const pid_t waited = waitpid(pid, &status, WNOHANG);
+            if (waited < 0 && errno == EINTR) continue;
+            if (waited < 0) { exited = true; r.error = "could not wait for the scanner"; break; }
+            exited = waited == pid;
+        }
+        // A helper may inherit stdout. Read available bytes after the scanner itself has exited.
+        char buf[4096];
+        const ssize_t n = eof ? 0 : read(fd[0], buf, sizeof buf);
+        if (n > 0) {
+            if (text.size() + (size_t)n > kScannerOutputBytes) { r.error = kScannerOutputTooLarge; break; }
+            text.append(buf, (size_t)n);
+        } else if (n == 0) {
+            eof = true;
+        } else if (errno != EAGAIN && errno != EINTR) {
+            r.error = "could not read the scanner output"; break;
+        }
+        if (exited && (eof || (n < 0 && errno == EAGAIN))) break;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            r.timedOut = true;
+            r.error = "took longer than " + timeout + " seconds to load";
+            break;
+        }
+        if (n <= 0) {
+            pollfd ready{fd[0], POLLIN, 0};
+            poll(&ready, eof ? 0 : 1, 10);
+        }
+    }
     close(fd[0]);
-    int status = 0; waitpid(pid, &status, 0);
+    if (!exited) {
+        kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    }
     r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    if (tooMuch) { r.error = "the scanner said too much"; return r; }
+    if (!r.error.empty()) return r;
 #endif
     bool ended = false;
     size_t pos = 0;
@@ -227,7 +270,7 @@ ScanResult scanOutOfProcess(const std::string& selfExe, const std::string& bundl
 #else
     if (WIFSIGNALED(status)) {
         int sig = WTERMSIG(status);
-        if (sig == SIGALRM) { r.timedOut = true; r.error = "took longer than " + std::to_string(timeoutSeconds) + " seconds to load"; }
+        if (sig == SIGALRM) { r.timedOut = true; r.error = "took longer than " + timeout + " seconds to load"; }
         else { r.crashed = true; r.error = "crashed while loading (signal " + std::to_string(sig) + ")"; }
         r.plugins.clear();
     } else if (WIFEXITED(status) && WEXITSTATUS(status) == 127) r.error = "the scanner could not be started";
