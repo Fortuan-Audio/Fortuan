@@ -24,6 +24,7 @@
 #include <unordered_map>
 
 #include "arrange/arrange.h"
+#include "scene.h"
 #include "video/film_row.h"
 #include "pianoroll/piano_roll.h"
 #include "arrange/bar_buttons.h"
@@ -2089,7 +2090,7 @@ void ArrangeScreen::buildBottom() {
     fSong->endGesture();
     fTempo->setValue(tempoShown(fBeat));
   };
-  fTempo->tip = "Tempo. − and +: next whole BPM. Drag the whole number or the decimals, or double-click to type. Right-click: tap tempo, tempo changes, time signature, skip a part";
+  fTempo->tip = "Tempo. − and +: next whole BPM. Drag the whole number or the decimals, or double-click to type. Right-click: tap tempo, tempo changes, time signature, song swing, skip a part";
   tempo->onMenu = [this](SkPoint) {
     std::vector<MenuItem> m;
     if (fSong) {
@@ -2104,6 +2105,20 @@ void ArrangeScreen::buildBottom() {
       m.push_back(std::move(tap));
       MenuItem l0; l0.label = "-"; m.push_back(l0);
       for (auto& i : tempoItems(fBeat)) m.push_back(std::move(i));
+      MenuItem sw;  // one swing for the song: the arpeggiators and the drums the assistant writes follow it
+      sw.label = "Song Swing";
+      const double now = fm::scene::songSwing(fSong->store().root());
+      static const std::pair<int, const char*> kSwings[] = {{50, "Straight"}, {54, "54 %"}, {58, "58 %"}, {62, "62 %"}, {66, "66 % Triplet"}, {70, "70 %"}, {75, "75 %"}};
+      for (auto& [pct, name] : kSwings) {
+        MenuItem i;
+        i.label = name;
+        i.check = true;
+        i.checked = std::lround(now) == pct;
+        i.run = [this, p = pct] { if (fSong) fSong->setSwing(p); };
+        sw.kids.push_back(std::move(i));
+      }
+      sw.value = now > 50 ? std::to_string(std::lround(now)) + " %" : std::string("Straight");
+      m.push_back(std::move(sw));
       std::vector<MenuItem> k = skipItems();
       if (!k.empty()) { MenuItem l; l.label = "-"; m.push_back(l); for (auto& i : k) m.push_back(std::move(i)); }
     }

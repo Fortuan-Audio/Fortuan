@@ -34,6 +34,7 @@ class Arp {
   Set set;
   bool on = false;
   double ahead = 0;  // seconds (0: the notes sound when they are stepped)
+  float share() const;  // the delay of every 2nd step as it plays: its own swing, else the song's
 
   explicit Arp(Model& m) : fM(m) {}
   void setOn(bool o, double now);

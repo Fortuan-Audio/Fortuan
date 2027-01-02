@@ -2,6 +2,12 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== Find chords in your song
+click: Open Chord track window
+click: Press Find chords in song
+click: Click a chord marked ? to check it
+show: chord.track
+
 == All 30 engineers
 click: Press Ask at the top
 click: Press All at the end of the row
