@@ -834,6 +834,7 @@ class PrCanvas : public View {
   LoopHand fLoop;
   LoopGlow fGlow;
   double fGlowT = -1;
+  // no glow: the loop's line itself gets lighter
   void glowAt(int at);
   void loopOverlay(SkCanvas* c, const Ctx& x);
   void loopMove(SkPoint p, uint32_t mods);
