@@ -252,6 +252,9 @@ void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
       if (fPart >= 0) fOpen.fetch_add(1, std::memory_order_relaxed);
       fPart = part;
     }
+    fPlayedVel.store(f.vel, std::memory_order_relaxed);
+    fPlayedHigh.store(std::clamp(f.pad / 8, 0, 7) / 7.f, std::memory_order_relaxed);
+    fPlayed.fetch_add(1, std::memory_order_release);
     Told t;
     t.h = {f.pad, f.vel, fStage.beat() - ago * fStage.bpm() / 60, s.kind, s.slice, s.vary, s.base};
     t.start = fStart;

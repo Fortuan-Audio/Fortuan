@@ -273,6 +273,16 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
         if (M.type == ModGraph::EXT || (!M.notes() && M.type != ModGraph::SIDE && M.type != ModGraph::PRESS && M.type != ModGraph::HANDS) || !mine(M.owner())) continue;
         ModGraph::SrcSt& st = S->ss[i];
         if (M.type == ModGraph::PRESS) { ModGraph::pressStep(M, st, M.node >= 0 && M.node < N ? g->nodes[M.node].livePress : 0, 1000.0 * g->quantum / g->sr); ModGraph::stepped(M, st, 1000.0 * g->quantum / g->sr); continue; }
+        if (M.type == ModGraph::HANDS && M.pads) {   // the pads that play a song: only live, they are no part of an export
+            hands::Ear& e = *M.ear; const double dt = 1000.0 * g->quantum / g->sr; auto* pads = fsec >= 0 ? gLiveSource.load(std::memory_order_acquire) : nullptr;
+            if (pads) {
+                const auto p = pads->played(); const uint32_t was = st.ons.load(std::memory_order_relaxed);
+                if (was != 0xFFFFFFFFu) for (uint32_t k = std::min<uint32_t>(p.hits - was, 16); k > 0; k--) e.note(p.vel, 24 + 84.0 * p.high);
+                st.ons.store(p.hits, std::memory_order_relaxed);
+            }
+            e.step(false, 0, M.rl, dt);
+            continue;
+        }
         if (M.type == ModGraph::SIDE) {   // its track's last quantum (the live path reads a playback track from the slot that plays now)
             const int k = M.key; const float *kl = nullptr, *kr = nullptr;
             if (k < 0 || k >= N) continue;
