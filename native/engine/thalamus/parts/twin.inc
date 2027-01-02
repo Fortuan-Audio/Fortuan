@@ -39,7 +39,8 @@ struct State {
 };
 static State S;
 
-static void jsonText(const JValue& v, std::string& o) {
+// put: what a text value becomes; it is called before every value, so a very long song is no silence
+template <class Put> static void jsonText(const JValue& v, std::string& o, Put&& put) {
     auto str = [&o](const std::string& s) {
         o += '"';
         for (const char c : s) {
@@ -49,15 +50,17 @@ static void jsonText(const JValue& v, std::string& o) {
         }
         o += '"';
     };
+    const std::string& s = put(v);
     switch (v.t) {
         case JValue::Bool: o += v.b ? "true" : "false"; break;
         case JValue::Number: { char b[40]; snprintf(b, sizeof b, "%.17g", std::isfinite(v.n) ? v.n : 0.0); o += b; break; }
-        case JValue::String: str(v.s); break;
-        case JValue::Array: o += '['; for (size_t i = 0; i < v.a.size(); i++) { if (i) o += ','; jsonText(v.a[i], o); } o += ']'; break;
-        case JValue::Object: o += '{'; for (size_t i = 0; i < v.o.size(); i++) { if (i) o += ','; str(v.o[i].first); o += ':'; jsonText(v.o[i].second, o); } o += '}'; break;
+        case JValue::String: str(s); break;
+        case JValue::Array: o += '['; for (size_t i = 0; i < v.a.size(); i++) { if (i) o += ','; jsonText(v.a[i], o, put); } o += ']'; break;
+        case JValue::Object: o += '{'; for (size_t i = 0; i < v.o.size(); i++) { if (i) o += ','; str(v.o[i].first); o += ':'; jsonText(v.o[i].second, o, put); } o += '}'; break;
         default: o += "null";
     }
 }
+static void jsonText(const JValue& v, std::string& o) { jsonText(v, o, [](const JValue& x) -> const std::string& { return x.s; }); }
 static int64_t songPos() { return S.pos.load(std::memory_order_relaxed); }
 static void send(uint8_t type, std::string body) {
     if (S.role.load() != 1 || !S.joined.load()) return;
@@ -111,20 +114,28 @@ static bool wireSong(Sock s, const Out& m, std::map<std::string, std::string>& s
         ok = ok && wire(s, T_FILE, m.at, m.epoch, body.data(), body.size());
         return sent[key] = name;
     };
-    std::function<void(JValue&)> walk = [&](JValue& v) {
-        if (v.t == JValue::String && !v.s.empty() && v.s.size() < 1024) {
-            ok = ok && beat(s);
-            const std::string at = al::sceneRel(m.doc.dir, v.s);
-            if (std::string n = file(at); !n.empty()) v.s = n;
-            else if (std::string w = file(at + ".wav"); !w.empty()) v.s = w.substr(0, w.size() - 4);   // a zone: <key>.wav beside the song
-        }
-        for (auto& x : v.a) walk(x);
-        for (auto& x : v.o) walk(x.second);
+    // the song is never copied: a copy of a very long one takes longer than the spare waits for a sign of life
+    int quiet = 0; std::string name;
+    auto put = [&](const JValue& v) -> const std::string& {
+        const bool named = v.t == JValue::String && !v.s.empty() && v.s.size() < 1024;
+        if (named || ++quiet >= 256) { quiet = 0; ok = ok && beat(s); }
+        if (!named) return v.s;
+        const std::string at = al::sceneRel(m.doc.dir, v.s);
+        if (std::string n = file(at); !n.empty()) name = n;
+        else if (std::string w = file(at + ".wav"); !w.empty()) name = w.substr(0, w.size() - 4);   // a zone: <key>.wav beside the song
+        else return v.s;
+        return name;
     };
-    JValue song = *m.doc.head;
-    for (auto& kv : song.o) if (kv.first == "nodes") { kv.second.a.clear(); for (const auto& n : m.doc.nodes) kv.second.a.push_back(*n); }
-    walk(song);
-    std::string text; jsonText(song, text);
+    std::string text = "{";
+    for (const auto& kv : m.doc.head->o) {
+        if (text.size() > 1) text += ',';
+        JValue key; key.t = JValue::String; key.s = kv.first; jsonText(key, text); text += ':';
+        if (kv.first != "nodes") { jsonText(kv.second, text, put); continue; }
+        text += '[';
+        for (size_t i = 0; i < m.doc.nodes.size(); i++) { if (i) text += ','; jsonText(*m.doc.nodes[i], text, put); }
+        text += ']';
+    }
+    text += '}';
     return ok && wire(s, T_SONG, m.at, m.epoch, text.data(), text.size());
 }
 

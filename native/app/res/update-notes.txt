@@ -1,3 +1,5 @@
+v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
+v1.877 [fixed Live] Spare computer stays silent. Editing a very long song no longer makes it start beside the main one.
 v1.877 [fixed Playing] One song key on every keyboard. Push and computer keyboard piano now set and follow key of song.
 v1.877 [better Look] Calmer top row. Undo, Redo, Time Machine stand beside song tabs; Help and Notifications keep the corner. Feedback opens from Help; menu marks show under pointer.
 v1.877 [better Effects] Tighter doubles. With Double on Voice Effects, s and t land with your voice, vowels stay wide.
