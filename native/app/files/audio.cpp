@@ -410,9 +410,33 @@ std::string formatExt(Format f) {
   return ".wav";
 }
 
-bool wavFits(size_t frames, int channels, int bits) {
+std::optional<std::string> normalizeIsrc(std::string_view input) {
+  constexpr std::string_view space = " \t\r\n";
+  const size_t first = input.find_first_not_of(space);
+  if (first == std::string_view::npos) return std::string();
+  std::string code(input.substr(first, input.find_last_not_of(space) - first + 1));
+  for (char& c : code) if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+  if (code.starts_with("ISRC ") || code.starts_with("ISRC:")) code.erase(0, code.find_first_not_of(space, 5));
+  if (code.size() == 15 && code[2] == '-' && code[6] == '-' && code[9] == '-') {
+    code.erase(9, 1);
+    code.erase(6, 1);
+    code.erase(2, 1);
+  }
+  if (code.size() != 12) return std::nullopt;
+  for (size_t i = 0; i < code.size(); ++i) {
+    const bool letter = code[i] >= 'A' && code[i] <= 'Z';
+    const bool digit = code[i] >= '0' && code[i] <= '9';
+    if (!(i < 2 ? letter : i < 5 ? (letter || digit) : digit)) return std::nullopt;
+  }
+  return code;
+}
+
+bool wavFits(size_t frames, int channels, int bits, size_t chunkBytes) {
+  if (chunkBytes > al::wav64::kMost - 36) return false;
+  // RIFF chunks end on even boundaries, including the sample data.
+  const uint64_t room = (al::wav64::kMost - 36 - chunkBytes) & ~uint64_t{1};
   const uint64_t each = (uint64_t)channels * (bits >= 32 ? 4 : bits <= 16 ? 2 : 3);
-  return each == 0 || frames <= (0xffffffffull - 36) / each;
+  return each == 0 || frames <= room / each;
 }
 
 namespace {
@@ -509,17 +533,60 @@ bool encodeIamf(const Pcm& in, const WriteOpts& o, std::string& out, std::string
   return true;
 }
 
+void riffChunk(std::string& out, const char* id, std::string_view data) {
+  out.append(id, 4);
+  put32(out, (uint32_t)data.size());
+  out.append(data);
+  if (data.size() & 1) out += '\0';
+}
+
+void bextText(std::string& bext, size_t offset, size_t width, std::string_view text) {
+  size_t end = offset + width;
+  for (unsigned char c : text) {
+    if (offset == end) break;
+    if ((c & 0xc0) == 0x80) continue;  // one replacement per non-ASCII UTF-8 character
+    bext[offset++] = c >= 32 && c < 127 ? (char)c : '?';
+  }
+}
+
+bool broadcastChunks(std::string& head, const BroadcastWave& meta, unsigned rate, std::string& err) {
+  const double sample = std::round(meta.startSeconds * rate);
+  if (!(sample >= 0 && sample < 0x1p64)) { err = "WAV time reference is out of range"; return false; }
+  const auto isrc = normalizeIsrc(meta.isrc);
+  if (!isrc) { err = "Use a 12-character ISRC"; return false; }
+
+  // EBU Tech 3285 v1. The unused originator reference, UMID and reserved fields are zero-filled.
+  std::string bext(602, '\0');
+  bextText(bext, 0, 256, meta.description);
+  bextText(bext, 256, 32, meta.originator);
+  bextText(bext, 320, 10, meta.date);
+  bextText(bext, 330, 8, meta.time);
+  al::wav64::put(reinterpret_cast<uint8_t*>(bext.data() + 338), (uint64_t)sample, 8);
+  bext[346] = 1;
+  riffChunk(head, "bext", bext);
+  if (!isrc->empty()) {
+    // EBU Tech 3352 carries the identifier as EBUCore XML.
+    const std::string xml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<ebucore:ebuCoreMain xmlns:ebucore=\"urn:ebu:metadata-schema:ebuCore_2012\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+        "<ebucore:coreMetadata><ebucore:identifier typeLabel=\"GUID\" formatLabel=\"ISRC\">"
+        "<dc:identifier>ISRC:" + *isrc + "</dc:identifier>"
+        "</ebucore:identifier></ebucore:coreMetadata></ebucore:ebuCoreMain>";
+    riffChunk(head, "axml", xml);
+  }
+  return true;
+}
+
 void addMadeBy(std::string& b, Format format) {
   const std::string name = kMadeBy;
-  auto le32 = [](std::string& s, uint32_t v) { for (int i = 0; i < 4; ++i) s += (char)(v >> (8 * i)); };
   if (format == Format::Flac) {  // a Vorbis comment block after STREAMINFO, which is then not the last one
     if (b.size() < 42) return;
     const std::string entry = "ENCODER=" + name;
     std::string body;
-    le32(body, (uint32_t)name.size());
+    put32(body, (uint32_t)name.size());
     body += name;
-    le32(body, 1);
-    le32(body, (uint32_t)entry.size());
+    put32(body, 1);
+    put32(body, (uint32_t)entry.size());
     body += entry;
     const uint32_t len = (uint32_t)body.size();
     const std::string head = {(char)0x84, (char)(len >> 16), (char)(len >> 8), (char)len};
@@ -530,20 +597,6 @@ void addMadeBy(std::string& b, Format format) {
     frame += std::string{0, 0, 0, (char)(name.size() + 1), 0, 0, 3};
     frame += name;
     b.insert(0, std::string{'I', 'D', '3', 4, 0, 0, 0, 0, 0, (char)frame.size()} + frame);
-  } else {  // WAV: a LIST INFO chunk after the sound
-    std::string text = name;
-    text += '\0';
-    if (text.size() & 1) text += '\0';
-    std::string list = "INFOISFT";
-    le32(list, (uint32_t)name.size() + 1);
-    list += text;
-    if ((uint64_t)b.size() + list.size() + 9 > 0xffffffffull) return;
-    if (b.size() & 1) b += '\0';
-    b += "LIST";
-    le32(b, (uint32_t)list.size());
-    b += list;
-    const uint32_t riff = (uint32_t)b.size() - 8;
-    for (int i = 0; i < 4; ++i) b[4 + i] = (char)(riff >> (8 * i));
   }
 }
 bool encodeSound(const Pcm& in, const WriteOpts& o, std::string& b, std::string& err);
@@ -555,7 +608,7 @@ bool encodeAudio(const Pcm& in, const WriteOpts& o, std::string& b, std::string&
     return encodeIamf(in, o, b, err);
   }
   if (!encodeSound(in, o, b, err)) return false;
-  if (o.madeBy) addMadeBy(b, o.format);
+  if (o.madeBy && o.format != Format::Wav) addMadeBy(b, o.format);
   return true;
 }
 
@@ -604,19 +657,38 @@ bool encodeSound(const Pcm& in, const WriteOpts& o, std::string& b, std::string&
   // WAV
   const bool flt = o.bits >= 32;
   const int bits = flt ? 32 : o.bits <= 16 ? 16 : 24;
-  if (!wavFits(n, (int)ch, bits)) { err = "WAV cannot hold over 4 GB. Export FLAC or a shorter stretch"; return false; }
+  const auto rate = (uint32_t)std::lround(in.sr);
+  std::string head, tail;
+  if (o.broadcast) {
+    if (!broadcastChunks(head, *o.broadcast, rate, err)) return false;
+    if (flt) {
+      std::string frames;
+      put32(frames, (uint32_t)n);
+      riffChunk(head, "fact", frames);
+    }
+  }
+  if (o.madeBy) {
+    std::string list = "INFO", software = kMadeBy;
+    software += '\0';
+    riffChunk(list, "ISFT", software);
+    riffChunk(tail, "LIST", list);
+  }
+  const size_t extra = head.size() + tail.size();
+  if (!wavFits(n, ch, bits, extra)) { err = "WAV cannot hold over 4 GB. Export FLAC or a shorter stretch"; return false; }
   const uint32_t bps = (uint32_t)bits / 8, dl = (uint32_t)(n * ch * bps);
-  b.reserve(44 + dl);
+  const size_t riff = 36 + (size_t)dl + (dl & 1) + extra;
+  b.reserve(riff + 8);
   b += "RIFF";
-  put32(b, 36 + dl);
+  put32(b, (uint32_t)riff);
   b += "WAVEfmt ";
   put32(b, 16);
   put16(b, flt ? 3 : 1);
   put16(b, (uint16_t)ch);
-  put32(b, (uint32_t)std::lround(in.sr));
-  put32(b, (uint32_t)std::lround(in.sr) * ch * bps);
+  put32(b, rate);
+  put32(b, rate * ch * bps);
   put16(b, (uint16_t)(ch * bps));
   put16(b, (uint16_t)bits);
+  b += head;
   b += "data";
   put32(b, dl);
   if (flt) {
@@ -625,17 +697,19 @@ bool encodeSound(const Pcm& in, const WriteOpts& o, std::string& b, std::string&
       b.append((const char*)&l, 4);
       if (ch == 2) { float r = in.R[i]; b.append((const char*)&r, 4); }
     }
-    return true;
+  } else {
+    Rng rng(o.seed);
+    std::vector<int32_t> qL, qR;
+    quantize(in.L, bits, o.dither, o.shape, in.sr, rng, qL);
+    if (ch == 2) quantize(in.R, bits, o.dither, o.shape, in.sr, rng, qR);
+    for (size_t i = 0; i < n; ++i)
+      for (int c = 0; c < ch; ++c) {
+        uint32_t v = (uint32_t)(c ? qR[i] : qL[i]);
+        for (uint32_t k = 0; k < bps; ++k) b += (char)(v >> (8 * k));
+      }
   }
-  Rng rng(o.seed);
-  std::vector<int32_t> qL, qR;
-  quantize(in.L, bits, o.dither, o.shape, in.sr, rng, qL);
-  if (ch == 2) quantize(in.R, bits, o.dither, o.shape, in.sr, rng, qR);
-  for (size_t i = 0; i < n; ++i)
-    for (int c = 0; c < ch; ++c) {
-      uint32_t v = (uint32_t)(c ? qR[i] : qL[i]);
-      for (uint32_t k = 0; k < bps; ++k) b += (char)(v >> (8 * k));
-    }
+  if (dl & 1) b += '\0';
+  b += tail;
   return true;
 }
 }  // namespace

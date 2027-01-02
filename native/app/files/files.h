@@ -131,6 +131,7 @@ class Exporter {
   std::string fWork, fMain;
   BounceWave fWave;
   ExportSettings fES;
+  BroadcastWave fBroadcast;
   std::vector<Job> fJobs;
   size_t fAt = 0, fN = 1;  // the job being made, and how many are made side by side
   std::string bounceFile(size_t k) const { return fWork + (k ? "/bounce-" + std::to_string(k + 1) + ".wav" : "/bounce.wav"); }

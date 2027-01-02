@@ -179,6 +179,7 @@ v1.873 [new Files] Share Device. Name, picture, maker, licence, 10 seconds of so
 v1.873 [new Look] Picture and moving screen. Give your own device a face, under Device… in its front.
 v1.873 [fixed Look] No more tiny size on 4K. Default gives the size made for your screen, and sizes go up to 300 %.
 v1.873 [better Look] Size changes as you drag. Settings keeps still until you let go, and shows the size keys.
+v1.873 [better Files] BWF details and ISRC. Exported WAV files carry title, artist, date and start time. Export has a field for the ISRC.
 v1.873 [better Tracks] Smooth zoom into overview. Keep zooming out and the whole song comes in, in one movement.
 v1.873 [better Automation] Click a line to open it. On a clip, the line that lights up opens its own lane, and only that one.
 v1.873 [better Controllers] Push screen draws your pad shapes. In Shapeshift, performing, each shape flashes with the song. The picked item has a triangle in front.

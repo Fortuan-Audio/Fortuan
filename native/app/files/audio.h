@@ -4,7 +4,9 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "loops/loop_info.h"
@@ -28,6 +30,12 @@ bool wavInfo(const std::string& path, WavInfo& out);  // from the head of a WAV 
 enum class Format { Wav, Flac, Mp3, Iamf };
 inline constexpr int kIamfRate = 48000;
 inline constexpr int kIamfBits = 24;
+struct BroadcastWave {
+  std::string description, originator, date, time, isrc;
+  double startSeconds = 0;  // on the song timeline, where beat zero is timecode zero
+};
+// Canonical ISRC, empty when unset, nullopt when malformed.
+std::optional<std::string> normalizeIsrc(std::string_view input);
 struct WriteOpts {
   Format format = Format::Wav;
   int bits = 24;            // 16, 24, 32 (= float, WAV only; FLAC takes 24)
@@ -37,12 +45,13 @@ struct WriteOpts {
   bool flacBest = true;     // FLAC: the smaller file, a little slower
   uint32_t seed = 0x2f6b3a1u;  // the dither's noise (a fixed seed: the same export twice = the same file)
   bool madeBy = false;      // writes kMadeBy into the file's standard tag (exports)
+  std::optional<BroadcastWave> broadcast;  // WAV exports
 };
 // the tag of an exported file: WAV = LIST INFO ISFT, FLAC = Vorbis comment ENCODER, MP3 = ID3v2 TSSE. It says which app
 // wrote the file, not who made the sounds in it (docs/native-ui/ears.md).
 inline constexpr const char* kMadeBy = "Fortuan 4:2:1";
-// whether that many frames fit a WAV file: its two size fields hold 32 bits
-bool wavFits(size_t frames, int channels, int bits);
+// whether that many frames fit a WAV file, including padding and any extra chunks
+bool wavFits(size_t frames, int channels, int bits, size_t chunkBytes = 0);
 // encodes to bytes; false + err (MP3 at a rate it cannot take, ...)
 bool encodeAudio(const Pcm& in, const WriteOpts& o, std::string& bytes, std::string& err);
 bool writeAudio(const std::string& path, const Pcm& in, const WriteOpts& o, std::string& err);

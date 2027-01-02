@@ -461,7 +461,7 @@ class TextField : public View {
   void wake(double now) override;
   void themeChanged() override { fP.reset(); }
   size_t caret() const { return fCaret; }
-  float caretX() override { return 8 + xOf(fCaret) - fScrollX; }
+  float caretX() override { return 8 + xOf(fComp.empty() ? fCaret : selectionStart()) - fScrollX; }
   void selectAll() { fAnchor = 0; fCaret = fText.size(); invalidate(); }  // what is typed next replaces it
   size_t anchor() const { return fAnchor; }
   const std::string& composing() const { return fComp; }
@@ -471,6 +471,8 @@ class TextField : public View {
   void speak(Spoken& s) const override { s.role = Role::Field; s.value = fText; }
 
  private:
+  size_t selectionStart() const { return fCaret < fAnchor ? fCaret : fAnchor; }
+  std::string displayText() const;
   void layoutText(const Ctx& x);
   size_t indexAt(float px);
   float xOf(size_t i);

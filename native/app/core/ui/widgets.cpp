@@ -1611,9 +1611,14 @@ std::string TextField::selected() const {
   return fText.substr(a, b - a);
 }
 
-void TextField::layoutText(const Ctx& x) {
+std::string TextField::displayText() const {
   std::string shown = fText;
-  shown.insert(fCaret, fComp);
+  if (!fComp.empty()) shown.replace(selectionStart(), std::max(fCaret, fAnchor) - selectionStart(), fComp);
+  return shown;
+}
+
+void TextField::layoutText(const Ctx& x) {
+  const std::string shown = displayText();
   std::string key = shown + "|" + std::to_string(x.th.fs2);
   if (fP && key == fPKey) return;
   TextStyle st;
@@ -1626,8 +1631,7 @@ void TextField::layoutText(const Ctx& x) {
 
 float TextField::xOf(size_t i8) {
   if (!fP || i8 == 0) return 0;
-  std::string shown = fText;
-  shown.insert(fCaret, fComp);
+  const std::string shown = displayText();
   auto rects = fP->getRectsForRange(0, (unsigned)u8to16(shown, i8), skia::textlayout::RectHeightStyle::kTight,
                                     skia::textlayout::RectWidthStyle::kTight);
   float r = 0;
@@ -1651,7 +1655,7 @@ void TextField::paint(SkCanvas* c, const Ctx& x) {
   layoutText(x);
   const float pad = 7, inner = r.width() - 2 * pad;
   // keep the caret in view
-  float cx = xOf(fCaret + fComp.size());
+  float cx = xOf(fComp.empty() ? fCaret : selectionStart() + fComp.size());
   if (cx - fScrollX > inner) fScrollX = cx - inner;
   if (cx - fScrollX < 0) fScrollX = cx;
   c->save();
@@ -1670,7 +1674,7 @@ void TextField::paint(SkCanvas* c, const Ctx& x) {
     fP->paint(c, 0, 0);
   }
   if (!fComp.empty()) {  // input method text: underlined
-    float a = xOf(fCaret), b = xOf(fCaret + fComp.size());
+    float a = xOf(selectionStart()), b = cx;
     c->drawRect(SkRect::MakeLTRB(a, fP->getHeight() - 1, b, fP->getHeight()), fill(t.ink));
   }
   if (focused() && fCaretOn) c->drawRect(SkRect::MakeXYWH(std::round(cx) - 0.5f, 0, 1.25f, fP->getHeight()), fill(t.ink));
@@ -1788,7 +1792,6 @@ bool TextField::key(const KeyEvent& e) {
 
 bool TextField::text(const TextEvent& e) {
   if (e.composing) {
-    if (fComp.empty() && fCaret != fAnchor) replaceSel("");
     fComp = e.utf8;
     fP.reset();
     blinkRestart();

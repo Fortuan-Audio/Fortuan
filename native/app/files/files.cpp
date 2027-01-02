@@ -310,6 +310,27 @@ bool Exporter::start(const ExportSettings& es, const std::string& outPath, doubl
   const double seconds = fSong.tempo.span(fFrom, fTo) + es.tail;
   while (fES.render > 1 && seconds * fES.renderRate() * 8 > 4.0e9) { fES.render /= 2; fES.cleanDevices = true; }
   if (seconds * fES.renderRate() * 8 > 4.0e9) { err = "song is too long for one file at this sample rate"; return false; }
+  if (es.format == Format::Wav) {
+    const fm::Value info = fSong.value().get("info");
+    fBroadcast.description = info.get("title").str();
+    if (fBroadcast.description.empty()) fBroadcast.description = fSong.name;
+    fBroadcast.originator = info.get("artist").str();
+    if (fBroadcast.originator.empty()) fBroadcast.originator = kMadeBy;
+    fBroadcast.isrc = info.get("isrc").str();
+    fBroadcast.startSeconds = std::max(0.0, fSong.tempo.secOf(fFrom));
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char date[11]{}, time[9]{};
+    std::strftime(date, sizeof date, "%Y-%m-%d", &local);
+    std::strftime(time, sizeof time, "%H:%M:%S", &local);
+    fBroadcast.date = date;
+    fBroadcast.time = time;
+  }
   fMain = withExt(outPath, es.format);
   fJobs.clear();
   fWritten.clear();
@@ -487,7 +508,7 @@ void Exporter::bounced(bool ok, const std::string& res) {
   for (const Job& j : js) levels.push_back(es.level && es.preFader && !j.only.empty() && !j.ret ? imports::levelOf(fSong, j.only[0]) : imports::Level());
   const double allow = heldByMaster(fSong, fES.ceiling) ? .15 : 0;
   const double played = es.renderRate();
-  fWorker = std::thread([this, js, es, srcs, seed, allow, levels, played] {
+  fWorker = std::thread([this, js, es, srcs, seed, allow, levels, played, broadcast = fBroadcast] {
     // one file: read, finished and written; "" = done, else what went wrong
     auto write = [&](size_t k) -> std::string {
       const Job& j = js[k];
@@ -530,6 +551,13 @@ void Exporter::bounced(bool ok, const std::string& res) {
         wo.shape = shapeFor(es.dither, es.format, es.bits);
         wo.flacBest = es.flacBest;
         wo.madeBy = true;
+        if (es.format == Format::Wav) {
+          wo.broadcast = broadcast;
+          if (!mainFile) {
+            wo.broadcast->description += " - " + j.name;
+            wo.broadcast->isrc.clear();  // the ISRC identifies the mix
+          }
+        }
         // the dither's noise: the song's own, or another one each time
         if (seed != 1) wo.seed = seed < 0 ? std::random_device{}() | 1u : (uint32_t)(seed * 2654435761u) | 1u;
         ok = writeAudio(j.out, pcm, wo, err);
@@ -926,9 +954,10 @@ class ImprovePanel : public Box {
 
 class ExportPanel : public Box {
  public:
-  ExportPanel(FileServices& fsv, frame::AppFrame& fr, Exporter& ex, bool stemsOnly, std::function<void(ExportPanel*)> go,
-              std::function<std::vector<std::string>()> look, std::string again)
-      : Box(Box::Panel2, 8, true), fFr(fr), fEx(ex), fGo(std::move(go)), fLook(std::move(look)) {
+  ExportPanel(FileServices& fsv, frame::AppFrame& fr, ui::ArrangeScreen* arr, Exporter& ex, bool stemsOnly, std::function<void(ExportPanel*)> go,
+              std::function<std::vector<std::string>()> look, std::string again, const song::Song& song,
+              std::function<void(const std::string&)> setIsrc)
+      : Box(Box::Panel2, 8, true), fFr(fr), fEx(ex), fGo(std::move(go)), fLook(std::move(look)), fArr(arr), fSong(&song) {
     width(560).padding(14).gap(8);
     outset = 14;
     View* top = add<View>();
@@ -958,6 +987,26 @@ class ExportPanel : public Box {
     pre->add<Button>("Delete preset", [this] { fFr.cmds.run("export.deletePreset"); });
     pre->add<View>()->grow();
     pre->add<Button>("Upsample file…", [this] { fFr.cmds.run("file.improve"); });
+    if (!stemsOnly) {
+      fIsrcRow = add<View>();
+      fIsrcRow->row().alignItems(1).gap(8);
+      fIsrcRow->add<Label>("ISRC", 2, Label::Lab);
+      fSavedIsrc = song.value().get("info").get("isrc").str();
+      fIsrcField = fIsrcRow->add<TextField>(fSavedIsrc, "BE-ABC-27-00001", 170);
+      fIsrcField->tip = "Optional. Saved with this song for WAV mix exports";
+      fIsrcError = fIsrcRow->add<Label>("Use a 12-character ISRC", 2, Label::Ink);
+      fIsrcError->setHidden(normalizeIsrc(fSavedIsrc).has_value());
+      fIsrcField->onChange = [this, setIsrc = std::move(setIsrc)](const std::string& raw) {
+        const auto code = normalizeIsrc(raw);
+        fIsrcError->setHidden(code.has_value());
+        syncIsrcButtons();
+        if (code) {
+          fSavedIsrc = *code;
+          setIsrc(*code);
+        }
+      };
+      fIsrcRow->setHidden(ExportSettings::fromPrefs(fr.prefs).format != Format::Wav);
+    }
     fPathView = add<RenderPath>(fr.prefs);
     fSun = add<SunView>(fEx);
     fSun->setHidden(true);
@@ -983,15 +1032,24 @@ class ExportPanel : public Box {
     fAgain->setHidden(again.empty());  // this song was not exported yet
     fStart = row->add<Button>("Export…", [this] { if (!fEx.busy() && fGo) fGo(this); });
     fStart->setOn(true);
+    syncIsrcButtons();
     lookNow();
     fObs = fr.prefs.observe([this](const std::string& id) {
       if (id.rfind("export.", 0) != 0) return;
+      if (fIsrcRow && id == "export.format") {
+        fIsrcRow->setHidden(ExportSettings::fromPrefs(fFr.prefs).format != Format::Wav);
+        syncIsrcButtons();
+      }
       for (BigChoice* b : fBig) b->invalidate();
       fPathView->look();
       if (!fEx.busy()) lookNow();
     });
+    if (fIsrcField) fArr->liveWatch[this] = [this] { if (window()) syncIsrc(); };
   }
-  ~ExportPanel() override { fFr.prefs.unobserve(fObs); }
+  ~ExportPanel() override {
+    if (fIsrcField && ui::View::alive(fArr)) fArr->liveWatch.erase(this);
+    fFr.prefs.unobserve(fObs);
+  }
   // the short check: what this export would do that may not be meant
   void lookNow() {
     fCheck->clearChildren();
@@ -1029,14 +1087,40 @@ class ExportPanel : public Box {
     return false;
   }
   Label* status() const { return fStatus; }
-
+  bool isrcReady() const { return !fIsrcRow || fIsrcRow->hidden() || fIsrcError->hidden(); }
+  std::weak_ptr<int> saveRequest() {
+    fSaveRequest = std::make_shared<int>();
+    return fSaveRequest;
+  }
  private:
+  void syncIsrc() {
+    if (fArr->song() != fSong) return;
+    const fm::Value info = fSong->value().get("info");
+    const auto code = info.get("isrc").str();
+    if (fSavedIsrc == code) return;
+    fSavedIsrc = code;
+    fIsrcField->setValue(fSavedIsrc);
+    fIsrcError->setHidden(normalizeIsrc(fSavedIsrc).has_value());
+    syncIsrcButtons();
+  }
+
+  void syncIsrcButtons() {
+    fStart->setEnabled(isrcReady());
+    fAgain->setEnabled(isrcReady());
+  }
   frame::AppFrame& fFr;
   Exporter& fEx;
   std::function<void(ExportPanel*)> fGo;
   std::function<std::vector<std::string>()> fLook;
+  ui::ArrangeScreen* fArr;
+  const song::Song* fSong;
+  std::string fSavedIsrc;
+  std::shared_ptr<int> fSaveRequest;
   std::vector<BigChoice*> fBig;
   RenderPath* fPathView = nullptr;
+  View* fIsrcRow = nullptr;
+  TextField* fIsrcField = nullptr;
+  Label* fIsrcError = nullptr;
   int fObs = 0;
   View* fCheck;
   Label* fStatus;
@@ -1242,24 +1326,35 @@ void FileServices::openExport(bool stems, bool only) {
     if (only) { es.stems = true; es.mix = false; }
     return es;
   };
-  auto panel = std::make_unique<ExportPanel>(*this, fFrame, *ex, only, [this, ex, only, settings](ExportPanel* p) {
+  auto setIsrc = [this, song = &s](const std::string& code) {
+    if (fArr->song() != song) return;
+    fm::Value info = song->value().get("info");
+    if (info.get("isrc").str() == code) return;
+    info = code.empty() ? fm::objWithout(info, fm::key("isrc")) : fm::objWith(info, fm::key("isrc"), fm::Value::str(code));
+    song->setSongKey("info", info, "ISRC");
+    fArr->edited(false);
+  };
+  auto panel = std::make_unique<ExportPanel>(*this, fFrame, fArr, *ex, only, [this, ex, only, settings, song = &s](ExportPanel* p) {
+    if (fArr->song() != song) return;
     ExportSettings es = settings();
-    song::Song& s = *fArr->song();
-    std::string name = exportFileName(es.fileName, s.name) + formatExt(es.format);
-    std::string dir = s.path.empty() ? "" : fs::path(s.path).parent_path().string();
-    fHost.saveFileDialog(dir.empty() ? name : (fs::path(dir) / name).string(), [this, ex, p, es, only](std::string out) {
-      if (!out.empty()) runExport(ex, p, es, out, only);
+    std::string name = exportFileName(es.fileName, song->name) + formatExt(es.format);
+    std::string dir = song->path.empty() ? "" : fs::path(song->path).parent_path().string();
+    fHost.saveFileDialog(dir.empty() ? name : (fs::path(dir) / name).string(), [this, ex, p, es, only, song, request = p->saveRequest()](std::string out) {
+      if (!out.empty() && !request.expired() && fArr->song() == song && fExp.get() == ex && fPanel == p && fWin.hasLayer(p))
+        runExport(ex, p, es, out, only);
     });
   }, [this, settings]() -> std::vector<std::string> {
     if (!fArr->song()) return {};
     const std::string last = lastExport(), dir = !last.empty() ? last : fArr->song()->path;
     return exportCheck(*fArr->song(), settings(), fArr->cursor(), dir.empty() ? "" : fs::path(dir).parent_path().string());
-  }, [this] { const std::string l = lastExport(); return l.empty() ? l : "“" + fs::path(nextVersion(l)).filename().string() + "”"; }());
+  }, [this] { const std::string l = lastExport(); return l.empty() ? l : "“" + fs::path(nextVersion(l)).filename().string() + "”"; }(),
+  s, std::move(setIsrc));
   fPanel = fWin.openLayer(std::move(panel), {0, 0}, true);
 }
 
 void FileServices::runExport(Exporter* ex, ui::View* panel, const ExportSettings& es, const std::string& out, bool only) {
   auto* p = static_cast<ExportPanel*>(panel);
+  if (!p->isrcReady()) return;
   if (fArr->playing()) fArr->stop();
   std::string err;
   if (!ex->start(es, out, fArr->cursor(), err)) { p->status()->setText("Could not start: " + err); return; }
