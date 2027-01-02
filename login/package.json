@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
     "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
-    "test": "node --test test/test.mjs test/node.test.mjs && STORE=sqlite node --test test/test.mjs",
+    "test": "node --test test/test.mjs test/node.test.mjs test/web.test.mjs && STORE=sqlite node --test test/test.mjs",
     "node": "node node.js"
   },
   "devDependencies": {

@@ -501,6 +501,7 @@ Guide::Guide(Runner& r) : R(r) {
   fAskFor[1] = q("Can't hear it", AskHear);
   fAskFor[2] = q("What's that word?", AskWord);
   fAskFor[3] = q("Mine looks different", AskView);
+  fAskChat = q("Ask a question", AskChat);
   fFix = q("", AskFix);
   fFix->setOn(true);
   fAskBack = q("Back to step", AskOff);
@@ -724,6 +725,7 @@ void Guide::more() {
     fTitle->setText(which ? "What is wrong?" : "Still lost");
     fWhere->setHidden(R.lost != LostFind);
     for (auto* b : fAskFor) b->setHidden(!which);
+    fAskChat->setHidden(!which || !R.app.ai());
     fSays->setHidden(which);
     fSays->setText(R.lostSays);
     fFix->setHidden(which || R.lostButton.empty());
@@ -984,6 +986,7 @@ void Guide::wake(double now) {
     case Alone: lessons::tryAlone(); return;
     case Help: lessons::wantHelp(); break;
     case Prefer: preferWay(r); break;
+    case AskChat: lessons::lost(LostChat); break;
     case None: break;
   }
   if (!r.les || r.guide != this) return;

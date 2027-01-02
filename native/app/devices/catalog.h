@@ -36,6 +36,7 @@ struct ParamDef {
   double toNorm(double v) const;    // real value -> 0..1 (log scale where the page uses one)
   double fromNorm(double t) const;  // 0..1 -> real value
   ui::ValueKind kind() const;          // a level, a time, a frequency or another amount: the colour of its dial or slider
+  bool share = false;                  // a volume kept as a linear share (1 or 100 % = as it is): written in dB, the song keeps the share
   std::string format(double v) const;  // "-18.0 dB", "2.20 s", "4.0:1"; the unit after the last space
 };
 
@@ -46,6 +47,11 @@ struct ChoiceDef {
   bool check = false;                                    // an on/off box instead of a list
   bool number = false;                                   // its values stand for numbers and the engine wants the number (its presets hold numbers)
   std::vector<std::pair<std::string, std::string>> opts;  // value, shown text
+  std::vector<std::pair<std::string, std::string>> brief;  // value, one or two words for the button (brief_words.inc); the menu and the hint say it in full
+  const std::string& onButton(const std::pair<std::string, std::string>& o) const {
+    for (auto& b : brief) if (b.first == o.first) return b.second;
+    return o.second;
+  }
   bool tick() const { return check && opts.size() != 2; }  // on or off; with two names it is a choice of these two
   bool action() const { return opts.size() == 1 && opts[0].first.size() > 1 && opts[0].first[0] == '@' && opts[0].first != "@load"; }  // a button, not a setting
   bool presets() const { return k == "ipre" || k == "kpre"; }  // the instrument's preset list, not a setting

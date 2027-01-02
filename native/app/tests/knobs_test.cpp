@@ -822,6 +822,24 @@ int main(int argc, char** argv) {
     D->openModulators("f1");
     settle(0.3);
     png("your-playing.png");
+    {  // the pads in place of the track: a button says which, its menu changes it, the engine hears of it
+      std::function<ui::View*(ui::View*)> find = [&](ui::View* v) -> ui::View* {
+        if (v->describe().find("Listens to: ") != std::string::npos) return v;
+        for (auto& k : v->children()) if (auto* b = find(k.get())) return b;
+        return nullptr;
+      };
+      auto* b = find(D);
+      check(b && b->describe().find("This track") != std::string::npos && !has(E.lastAuto, "\"pads\""), "it listens to its track");
+      const fm::Value M = S->value().get("tracks").at(1).get("mods"), m0 = M.at(0);
+      S->setTrackDevices(1, "mods", fm::makeArr({fm::objWith(m0, fm::key("p"), fm::objWith(m0.get("p"), fm::key("pads"), fm::Value::boolean(true)))}), false);
+      A->edited(false);
+      A->autoChanged();
+      settle(0.3);
+      check(has(E.lastAuto, "\"pads\":1"), "or to the Shapeshift pads");
+      png("your-playing-pads.png");
+      A->undo();
+      settle(0.1);
+    }
     D->closeModulators();
     settle(0.1);
     A->undo();

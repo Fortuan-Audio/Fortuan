@@ -23,6 +23,8 @@ double cycle(const DeviceState& s);                 // beats the curve lasts
 
 // a setting that does nothing right now, whatever it says: its dial or choice is drawn pale (it can still be turned)
 bool idle(const std::string& type, const DeviceState& s, const std::string& key);
+// An idle one that is not drawn at all (its place stays): a box another choice switches off. What a dial at zero rests stays grey.
+bool leaves(const std::string& type, const std::string& key);
 bool combSongPitch(const DeviceState& s);
 bool combChoiceEnabled(const DeviceState& s, const std::string& key, const std::array<float, 5>& report);
 

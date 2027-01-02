@@ -92,7 +92,7 @@ int progress(const std::string& id);  // actions done (steps.size() = done)
 int resumeAt(const std::string& id);  // where to go on: the first action of the step it was in (0 when it is done)
 int doneCount();
 // more than one way to explain, "Still lost" and "Try alone" (help_ways.cpp; the first rounds, path.h)
-enum LostAt { LostNone, LostAsk, LostFind, LostHear, LostWord, LostView };
+enum LostAt { LostNone, LostAsk, LostFind, LostHear, LostWord, LostView, LostChat };  // LostChat: ask in the chat
 int way();                  // Way (help_ways.h): how the step is explained
 void setWay(int way);
 void lost(LostAt what);     // "Still lost": LostAsk = which way
