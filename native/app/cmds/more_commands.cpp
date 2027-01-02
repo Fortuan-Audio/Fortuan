@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NGP3): the parity list's missing commands (see more_commands.h).
+#include "arrange/quick.h"
 #include "cmds/more_commands.h"
 #include "core/live_parts.h"
 
@@ -300,6 +301,8 @@ void installMoreCommands(AppCore& app) {
   // ---- transport and view (stage 6)
   C("transport.home", "Go to start", "Transport", "home beginning rewind", [A] { A->home(); });
   C("transport.stop", "Stop", "Transport", "stop pause", [A] { A->stopPress(); });
+  C("transport.still", "Stand Still", "Transport", "freeze hold chord pause moment sustain keep sounding", [A] { A->standStill(!A->standing().on); },
+    [A] { return A->standing().on; });
   C("transport.loop", "Cycle (loop) on / off", "Transport", "loop cycle repeat smart playhead", [A] { A->loopKey(); },
     [A] { bool on = false; double a, b; return A->loopNow(on, a, b) && on; });
   C("loop.smartNext", "Next best loop", "Transport", "smart loop cycle playhead other bars suggestion", [A] { A->smartNext(); });

@@ -12,6 +12,7 @@
 #include "arrange/arrange.h"
 #include "arrange/bar_buttons.h"
 #include "arrange/live_icons.h"
+#include "arrange/quick.h"
 #include "mixer/mixer.h"
 #include "arrange/bar_pics.h"
 #include "arrange/frame_bars.h"
@@ -430,6 +431,9 @@ void ArrangeScreen::playMenu(View* at) {
   pick("Every beat", "beat");
   pick("Kick drum only", "kick");
   pick("No flash", "");
+  v.push_back(line());
+  addCmd(v, "Stand Still", "transport.still");   // beside Play: it is what Stop does not do
+  if (v.back().run) { v.back().check = true; v.back().checked = standing().on; }
   addControlItems(v, "transport.play");
   openBarMenu(at, std::move(v));
 }

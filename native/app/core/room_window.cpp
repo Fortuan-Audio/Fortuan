@@ -6,11 +6,14 @@
 // before Apply; Before and After let you hear it first. Behind the question mark: which microphone does this job how well.
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
 #include "clips/clips.h"
 #include "core/app_core.h"
+#include "core/blind_spots.h"
+#include "core/note_name.h"
 #include "core/code_view.h"
 #include "core/phone_mic.h"
 #include "core/room_fix.h"
@@ -569,6 +572,26 @@ class RoomSheet : public rest::Sheet {
 
  private:
   static void say(ui::Label* l, const std::string& s) { if (l->text() != s) l->setText(s); }
+  // the song's bass notes that the room hides at the seat: "Hard to hear here: F1, F#1 in Bass"
+  std::string hidden() const {
+    const song::Song* s = fA.arrangement() ? fA.arrangement()->song() : nullptr;
+    const auto m = blind::here();
+    if (!s || !m) return {};
+    std::map<int, int> n;
+    std::map<std::string, int> who;
+    for (const song::Track& t : s->tracks)
+      for (const song::Clip& c : t.clips)
+        if (c.midi && !c.mute)
+          for (const song::Note& x : c.notes)
+            if (x.p >= 24 && x.p <= 55 && blind::noteDb(*m, blind::pitchHz(x.p)) < blind::kNote) ++n[x.p], ++who[t.name];
+    if (n.empty()) return {};
+    std::vector<std::pair<int, int>> v;
+    for (auto& [p, k] : n) v.push_back({k, p});
+    std::sort(v.rbegin(), v.rend());
+    std::string o;
+    for (size_t i = 0; i < v.size() && i < 3; ++i) o += (i ? ", " : "") + noteName(v[i].second);
+    return "Hard to hear here: " + o + " in " + std::max_element(who.begin(), who.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
+  }
   // the two lines over the curve
   void words() {
     const RoomLive& l = fR.live();
@@ -584,7 +607,7 @@ class RoomSheet : public rest::Sheet {
     else if (n) {
       static const char* grades[4] = {"", "Noisy", "Fair", "Good"};
       big = "Spot " + std::to_string(i + 1) + ": " + grades[fR.grade(i)];
-      below = !fR.hint(i).empty() ? fR.hint(i) : n > 1 ? std::to_string(n) + " passes" : "";
+      below = !fR.hint(i).empty() ? fR.hint(i) : i == 0 && !hidden().empty() ? hidden() : n > 1 ? std::to_string(n) + " passes" : "";
     } else if (fR.measured()) big = std::to_string(fR.measured()) + " of " + std::to_string(fRoom->count()) + " measured", below = "Microphone to spot " + std::to_string(i + 1);
     else big = "Nothing measured yet", below = fR.phone() && !fR.phone()->here() ? "Phone is not connected" : fR.phone() ? "Press Measure here or on phone" : "Choose a spot, press Measure";
     say(fBig, big);

@@ -63,6 +63,7 @@ namespace fn::ui {
 
 struct HearOne;
 struct ScrubSound;
+struct StandStill;
 class ArrangeScreen;
 class FloatHolder;
 class NoteMarks;
@@ -639,6 +640,10 @@ class ArrangeScreen : public View, public ClipsHost {
   void scrubTo(double beat);
   void scrubEnd();
   const ScrubSound& scrubbing() const { return *fScrub; }
+  // stand still: the chord under the playhead goes on sounding, and every edit or move of the playhead is heard in it at once
+  void standStill(bool on);
+  const StandStill& standing() const { return *fStill; }
+  std::function<void(std::function<std::function<void()>()>)> offThread;   // work on a job's thread; what it returns runs here. Unset: at once
   bool zoomKey = false, zoomOnce = false;             // the next press draws a box to zoom to: the key is held, or once from the menu
   void zoomToBox(const SkRect& r);                    // in the timeline
   bool boxShown() const;                              // the view is still the one a box made
@@ -1624,6 +1629,9 @@ class ArrangeScreen : public View, public ClipsHost {
  private:
   std::unique_ptr<HearOne> fHear;
   std::unique_ptr<ScrubSound> fScrub;
+  std::unique_ptr<StandStill> fStill;
+  void stillMake(double now);
+  bool stillTick(double now);
   void hearLoaded();
   double hearBeat(double b, bool playing);
   void placeHead(double b);
