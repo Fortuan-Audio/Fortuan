@@ -212,9 +212,9 @@ class AboutView : public View {
         {"sound", "Sound", sounds, nullptr},
         {"room", "Room", "Every sound has its place around you", nullptr},
         {"live", "Live", "Play your song's parts by hand", nullptr},
-        {"follow", "Follow", "A tempo map made from your recording", nullptr},
-        {"push", "Push", "Notes, drums and clips on 64 pads", i.openPush ? std::function<void()>([this, win, f = i.openPush] { win->closeLayer(this); f(); }) : nullptr},
-        {"steady", "Steady", "Saves by itself and keeps backups", nullptr},
+        {"follow", "Follow", "The song follows your tempo, not the other way round.", nullptr},
+        {"push", "Push", "Learns where you play each sound. The timing stays yours.", i.openPush ? std::function<void()>([this, win, f = i.openPush] { win->closeLayer(this); f(); }) : nullptr},
+        {"steady", "Steady", "A plug-in can fail. Your song plays on.", nullptr},
         {"sharp", "Sharp", "Drawn for the exact pixels of your screen", nullptr},
         {"path", "Shortest path", "From the key to the speaker without a detour", [this] { turn(Map); }}};
     for (int k = 0; k < 8; ++k) fPics.push_back(addAboutPic(*fMain, k, ideas[k].id, ideas[k].name, ideas[k].what, ideas[k].press));

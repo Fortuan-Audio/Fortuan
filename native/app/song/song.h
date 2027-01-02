@@ -1262,7 +1262,7 @@ class Song {
   long long exportSeed() const;                                // for a render: the song's seed, or -1 with Settings > Export > Fixed seed off
   void setMixValue(int track, const char* key, fm::Value v);  // any track key (snapshot recall)
   // alsoKey: a top-level key that changes in the same undo step (the two mixes to compare: S.mxab)
-  void recallMix(const fm::Value& tracksById, const fm::Value& master, bool lv, bool pn, bool ms, bool sd, bool fx,
+  void recallMix(const fm::Value& tracksById, const fm::Value& master, bool lv, bool pn, bool mute, bool solo, bool sd, bool fx,
                  const char* alsoKey = nullptr, fm::Value alsoV = {});
   void setNote(int track, const std::string& note);          // a channel's note in the Mixer, "" = none
 
