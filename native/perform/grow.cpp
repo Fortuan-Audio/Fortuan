@@ -345,7 +345,7 @@ Child grow(const Clip& c, Grower g, int row, const Steer& s, const std::vector<O
   Child v = same(c);
   v.ok = false;
   if (c.notes.empty() || (s.live && g == Grower::Wild)) return v;
-  const double a = std::clamp((row + 1) / (double)kSteps * (.35 + 1.3 * s.far * .65), .05, 1.0) * (s.live ? .45 : 1);
+  const double a = std::clamp((row + 1) / (double)kSteps * (.35 + 1.3 * s.howFar * .65), .05, 1.0) * (s.live ? .45 : 1);
   Child was = same(c);
   tidy(c, was.notes);
   for (int again = 0; again < 6; ++again) {
