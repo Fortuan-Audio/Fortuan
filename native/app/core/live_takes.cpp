@@ -10,6 +10,7 @@
 #include "arrange/arrange.h"
 #include "core/ui/notice_heard.h"
 #include "core/app_core.h"
+#include "core/sound_page.h"
 #include "files/files.h"
 #include "frame/frame.h"
 #include "song/song.h"
@@ -30,7 +31,7 @@ std::string AppCore::tabName(int i) const {
 }
 
 void AppCore::wireLiveTakes() {
-  fArr->onSongLeaves = [this] { writeLiveTakes(); };
+  fArr->onSongLeaves = [this] { if (fSound) fSound->stopHowl("Song changed"); writeLiveTakes(); };
   fArr->onGone = [this](std::unique_ptr<song::Song> s) { songGone(std::move(s)); };
   if (fFiles2 && fFiles2->live()) fFiles2->live()->onTake = [this](fm::Value root) { return addLiveTake(std::move(root)); };
 }

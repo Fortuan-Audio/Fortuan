@@ -80,6 +80,8 @@ jobs:
           build/alstagecheck > out/stage.txt || { cat out/stage.txt; exit 1; }; tail -1 out/stage.txt   # the Stage's room: ring times, loudness, no clicks, the bus graph (docs/stage-space.md)
           build-asan/alstagecheck > out/stage-asan.txt || { cat out/stage-asan.txt; exit 1; }
           build/alringcheck > out/ring.txt || { cat out/ring.txt; exit 1; }; tail -1 out/ring.txt   # the reverbs' ring and the Space reverb on it: loudness, ring times, freeze, no clicks, any block size (docs/reverb-ring.md)
+          build/alhowlcheck
+          build-asan/alhowlcheck
           build-asan/alringcheck > out/ring-asan.txt || { cat out/ring-asan.txt; exit 1; }
           build/alheadfitcheck
           seq 7 | xargs -P 4 -I{} sh -c 'build/alroomfitcheck {} > out/roomfit-{}.txt' || { cat out/roomfit-*.txt; exit 1; }; tail -qn 1 out/roomfit-*.txt | sort | uniq -c   # room correction in made-up rooms, in seven parts
@@ -132,6 +134,7 @@ jobs:
           python3 tools/native-lab/pace_check.py build/alengine | tee out/pace.txt   # the song never runs at another speed than its tempo
           python3 tools/native-lab/np_sound_check.py build/alengine build/albus out/sound | tee out/sound-page.txt   # Settings > Audio
           python3 tools/native-lab/np_room_check.py build/alengine build/albus out/room | tee out/room.txt   # room correction
+          python3 tools/native-lab/howl_output_check.py build/alengine build/albus out/howl | tee out/howl.txt
           python3 tools/native-lab/np_cards_check.py build/alengine build/albus out/cards | tee out/cards.txt   # several sound cards in step
           python3 tools/native-lab/card_change_check.py build/alengine build/albus out/cardchange | tee out/card-change.txt   # the right input, another rate, a second ASIO card
           python3 tools/native-lab/np_speakers_check.py build/alengine build/albus out/speakers | tee out/speakers.txt   # every output a speaker of its own
@@ -425,6 +428,7 @@ jobs:
           build/aldspcheck | tee out/dspcheck.json
           ETAPE_CPU_SLACK=3 build/aletapecheck > out/etapecheck.txt || { cat out/etapecheck.txt; exit 1; }; tail -1 out/etapecheck.txt   # task NB H30
           build/alringcheck > out/ring.txt || { cat out/ring.txt; exit 1; }; tail -1 out/ring.txt   # the reverbs' ring, the Space reverb and the Hall on Apple's processor
+          build/alhowlcheck
           build/alhallcheck > out/hall.txt || { cat out/hall.txt; exit 1; }; tail -1 out/hall.txt
           build/instruments/space_check > out/space.txt || { cat out/space.txt; exit 1; }; tail -1 out/space.txt   # the room built into Plant and FX
           build/instruments/grid_verb_check > out/gridverb.txt || { cat out/gridverb.txt; exit 1; }; tail -1 out/gridverb.txt
@@ -438,6 +442,7 @@ jobs:
           set -o pipefail
           build/almillionnotescheck | tee out/million-notes.txt
           python3 tools/native-lab/engine_project_test.py build/alengine_null build/albus out/project | tee out/engine-project.txt   # the pretend card: it records what it plays
+          python3 tools/native-lab/howl_output_check.py build/alengine_null build/albus out/howl | tee out/howl.txt
           python3 tools/native-lab/nb_export_check.py build/alengine build/albus out/export | tee out/engine-export.txt   # task NB, export
       - name: "The mixer's buses against the references made on Linux (task NB-N3d; the Mac's own references below decide)"
         continue-on-error: true
@@ -476,7 +481,7 @@ jobs:
           al_win_cmake native build out/cmake.txt || exit 1
           cmake --build build --config Release --parallel 4 -- -m 2>&1 | tee out/build.txt | grep -E ' error |error:|LNK[0-9]+' | head -80 || true
           B=build/Release
-          for t in alengine alengine_null aldoc alrender albus almix alnodes aldspcheck aletapecheck almbcheck alfx2check alfiltcheck alwarpcheck altidecheck alhallcheck alringcheck alcrkcheck alsatcheck alconvcheck alstftcheck alvoicecheck alhandscheck altapcheck alcldcheck aleqdyncheck aleqlincheck alduckcheck aldevicecheck alasiocheck; do
+          for t in alengine alengine_null aldoc alrender albus almix alnodes aldspcheck aletapecheck almbcheck alfx2check alfiltcheck alwarpcheck altidecheck alhallcheck alringcheck alhowlcheck alcrkcheck alsatcheck alconvcheck alstftcheck alvoicecheck alhandscheck altapcheck alcldcheck aleqdyncheck aleqlincheck alduckcheck aldevicecheck alasiocheck; do
             test -f $B/$t.exe && echo "built $t" || echo "MISSING $t"
           done | tee out/built.txt
           for t in inst_check room_check space_check grid_verb_check; do
@@ -487,7 +492,7 @@ jobs:
         run: |
           B=build/Release; fails=""
           $B/aldspcheck > out/dspcheck.json || fails="$fails aldspcheck"; tail -c 300 out/dspcheck.json; echo
-          for t in almbcheck alfx2check alfiltcheck alwarpcheck altidecheck alhallcheck alringcheck alcrkcheck alsatcheck alconvcheck alstftcheck alvoicecheck alhandscheck altapcheck alcldcheck aleqdyncheck aleqlincheck alduckcheck aldevicecheck; do
+          for t in almbcheck alfx2check alfiltcheck alwarpcheck altidecheck alhallcheck alringcheck alhowlcheck alcrkcheck alsatcheck alconvcheck alstftcheck alvoicecheck alhandscheck altapcheck alcldcheck aleqdyncheck aleqlincheck alduckcheck aldevicecheck; do
             $B/$t > out/$t.txt 2>&1 || fails="$fails $t"; tail -1 out/$t.txt
           done
           ETAPE_CPU_SLACK=3 $B/aletapecheck > out/etapecheck.txt 2>&1 || fails="$fails aletapecheck"; tail -1 out/etapecheck.txt
