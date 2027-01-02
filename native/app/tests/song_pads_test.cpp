@@ -228,8 +228,8 @@ void songPadsChecks(Model& model, const std::string& out, const std::function<vo
     press(p1::Row1 + 1); press(p1::Row1 + 1);
     check(turned(2)[0].find("Gate") == 1 && full(p->lcd()[3]) == 68, "Gate turns: its pattern fills the screen, " + p->lcd()[0]);
     const auto drive = turned(10);
-    check(drive[0].substr(43, 8) == " Drive  " && drive[1].substr(43, 8) == p1::bar(.51, false) &&
-          drive[2].substr(43, 8) == "51%     " && drive[0].find("Stutter") != std::string::npos,
+    check(drive[0].substr(43, 8) == " Drive  " && drive[1].substr(43, 8) == p1::bar(.50, false) &&   // one step up and one back: where it was
+          drive[2].substr(43, 8) == "50%     " && drive[0].find("Stutter") != std::string::npos,
           "Drive turns: name, bar and number under its own dial");
     check(p->button(p1::Row1 + 5) == p1::kGreenDim && p->button(p1::Row1 + 3) == p1::kAmberDim, "green is the dial in the hand, the others amber");
     press(p1::Row1 + 2); press(p1::Row2 + 2);
