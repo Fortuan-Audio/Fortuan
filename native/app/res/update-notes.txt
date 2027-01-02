@@ -1,4 +1,5 @@
 v1.876 [new! Sound] Spare computer. A second computer plays along silently and is heard if this one stops. Helper Computer.
+v1.876 [better Files] Ableton songs sound closer. Nine more of its effects come along, matched against recordings from Live.
 v1.875 [better Sound] Start-up sound. A soft tick, then Arrival in glass.
 v1.875 [better Help] Axolotl is back in Assistant. One gear, Undo names what it takes back, Clear at the right. Commands follow the helper you pick.
 v1.875 [better Effects] Shorter effect lists. Joined effects show once, such as Echo or Filter; their switch or search has the rest.
