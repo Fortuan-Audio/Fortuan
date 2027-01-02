@@ -83,7 +83,7 @@ void make(Shared* S, uint64_t from, uint32_t n, const Block* b) {
     const ChannelFn each = o ? o->each.load(std::memory_order_relaxed) : nullptr;
     const float* x[OUT_CH];
     for (int c = 0; c < OUT_CH; c++) {
-        const float* e = each ? each(o->user, c, OUT_CH, (int)n) : nullptr;   // a track with speakers of its own (np_buses.h)
+        const float* e = each ? each(o->user, c, OUT_CH, (int)n).samples : nullptr;   // a track with speakers of its own (np_buses.h)
         x[c] = e ? e : c == 0 ? L.data() : c == 1 ? R.data() : nullptr;
     }
     for (uint32_t i = 0; i < n; i++) {

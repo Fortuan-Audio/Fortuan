@@ -97,7 +97,7 @@ static void livePedalOverflow() {
     check(host.pedal && mainProbe.down && laneProbe.down && !host.heldKeys() && !owned.heldKeys(),
           "both sustain paths are down with no held keys");
     const bool queued = pushLive(host.id, LV_CC, 64, 0);
-    applyLive(g.get(), g->quantum);
+    applyLive(g.get(), g->quantum, g->quantum);
     check(queued && E.lvLaterN == 1, "pedal-up is waiting to sound");
 
     const size_t ccLimit = Eng::LIVEN / 8 * 7;
@@ -110,7 +110,7 @@ static void livePedalOverflow() {
     check(dropped && E.lvLost, "a pedal-up lost to a full queue requests recovery");
     check(!pushLive("missing", LV_OFF, 60, 0) && E.lvLost,
           "a lost note-off also requests recovery while the first pedal-up is waiting");
-    applyLive(g.get(), g->quantum);
+    applyLive(g.get(), g->quantum, g->quantum);
     check(E.lvLaterN == 0 && !host.pedal && !mainProbe.down && !laneProbe.down,
           "overflow releases both kinds of sustain even when no keys are held");
     event(0, LV_ON, 60, .8f);
@@ -217,7 +217,7 @@ static void magnetTimingAndOwnership() {
     for (size_t i = 1; i < sizeof(E.lvLater) / sizeof(E.lvLater[0]); ++i) keepLater(filler);
     pushLive(magnet::pushSource, LV_ON, packed, 1);
     pushLive(magnet::pushSource, LV_OFF, packed, 0);
-    applyLive(g.get(), 128);
+    applyLive(g.get(), 128, 128);
     const bool cleared = E.lvLaterN == 0;
     applyLiveQuantum(g.get(), 48000);
     check(cleared && g->magnetSource(g->nodes[0], 0, 0, false, 0).leader == -2,
@@ -863,7 +863,7 @@ int main(int argc, char** argv) {
         event(LV_ON, 61, .8);
         thal::live("magnet", thal::Live::On, 64, .8f);
         E.lvLost = true;
-        applyLive(E.graph, E.graph->quantum);
+        applyLive(E.graph, E.graph->quantum, E.graph->quantum);
         applyLiveDeferred(E.graph);
         check(E.lvLaterN == 0 && trackNow().heldKeys() == 0, "lost input clears both pending attacks and sounding keys");
 
@@ -898,7 +898,7 @@ int main(int argc, char** argv) {
         thal::watchNotes("");
         thal::magnetStrength("magnet", 11, 0);
         E.lvLost = true;
-        applyLive(E.graph, E.graph->quantum); // clear the test attacks and release both voices
+        applyLive(E.graph, E.graph->quantum, E.graph->quantum); // clear the test attacks and release both voices
         applyLiveDeferred(E.graph);
     }
     {
