@@ -33,7 +33,7 @@ struct Look {
 
 std::string nameOf(AppCore& app, const std::string& id) {
   if (song::Song* s = app.arrangement()->song()) { const int i = s->trackIndex(id); if (i >= 0) return s->tracks[(size_t)i].name; }
-  return "choose";
+  return "Choose…";
 }
 
 // both waves from just before the first strong hit of the kick
