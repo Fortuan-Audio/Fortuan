@@ -402,7 +402,7 @@
      "name": "Your own devices",
      "sub": "patch, front, device file",
      "list": [
-      "Device Workshop: build instrument, effect, note effect",
+      "Device Builder: build instrument, effect, note effect",
       "Note steps, sound and effects in one device",
       "Steps or cables, own formulas and sounds",
       "Whole devices as modules",
