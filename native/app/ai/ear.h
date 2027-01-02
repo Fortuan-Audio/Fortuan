@@ -61,6 +61,5 @@ class Ear {
 };
 
 double beatSec(const Ear& ear, double beats);  // how long that many beats last
-int barOf(double beat);                        // 1 = the first
 
 }  // namespace fn::ai
