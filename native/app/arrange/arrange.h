@@ -60,6 +60,7 @@
 #include "song/song.h"
 
 namespace fn::video { class FilmRow; class FilmHead; }
+namespace fn::song { struct PartType; struct SongShape; }
 namespace fn::ui {
 
 struct HearOne;
@@ -1428,6 +1429,13 @@ class ArrangeScreen : public View, public ClipsHost {
   float rowsAbove() const;                       // the height of the rows between the ruler and the tracks
   void addSectionAt(double beat, bool open = true);  // asks its name (open: a closed row opens); whole bars; inside a section it cuts that one in two
   void renameSection(int i, bool isNew = false);
+  // song structure (song/structure.h): the next part behind section i (behind the last one when there is no room), another part's
+  // name and colour for section i, a whole shape behind the sections there are
+  void addPartAfter(int i, const song::PartType& t);
+  void setPart(int i, const song::PartType& t);
+  void addShape(const song::SongShape& shape);
+  std::vector<MenuItem> partItems(int i, bool next);  // "Add Next" (next) or "Change To" for section i
+  std::vector<MenuItem> shapeItems();
   void sectionMenu(int i, double beat, SkPoint at);  // i < 0 = an empty place
   void addMarkerAt(double beat);
   void renameMarker(const std::string& id);

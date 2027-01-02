@@ -29,6 +29,9 @@ class PlacesList : public View {
   explicit PlacesList(ArrangeScreen* s);
   static constexpr float kRow = 24, kPad = 5;
   static constexpr int kMost = 18;     // more than these: it scrolls
+  static constexpr float kLine = 17;   // a line of the song's judged order, under the list
+  const std::string& judged() const { return fJudged; }
+  const std::vector<std::string>& hints() const { return fHints; }
   void paint(SkCanvas* c, const Ctx& x) override;
   bool key(const KeyEvent& e) override;
   bool canFocus() const override { return true; }
@@ -45,6 +48,8 @@ class PlacesList : public View {
   void setHot(int i, bool show);
   ArrangeScreen* fS;
   std::vector<Place> fRows;
+  std::string fJudged;            // "Song structure 78 of 100", "" = too few sections say what they are
+  std::vector<std::string> fHints;
   float fBarsW = 0, fWhatW = 0, fTimeW = 0;
   int fHot = -1;
   ScrollView* fScroll = nullptr;
