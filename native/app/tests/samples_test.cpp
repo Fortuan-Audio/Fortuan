@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 
+#include "ai/generate.h"
 #include "core/text.h"
 #include "core/ui/view.h"
 #include "core/ui/widgets.h"
@@ -305,6 +306,16 @@ int main(int argc, char** argv) {
   for (int r = 0; r < 4; ++r) for (int p : {57, 60, 64, 69, 72, 62, 65, 67}) notes.push_back({p, p == 57 || p == 69 ? 2.0 : 0.5});
   SongInfo song = songKeyFromNotes(notes, 120);
   check(song.keyRoot == 9 && song.keyMode == 1, "song key from notes: " + keyName(song.keyRoot, song.keyMode));
+  {  // one guess for all: a long held note no longer outweighs the tune here and not in the assistant's tools
+    std::vector<std::pair<int, double>> held;
+    std::vector<ai::GNote> same;
+    for (int p : {60, 62, 64, 65, 67, 69, 71, 72, 64, 67, 60, 60}) held.push_back({p, 1.0});
+    held.push_back({66, 64.0});
+    for (auto& [p, l] : held) same.push_back({0, l, p, .8});
+    const SongInfo h = songKeyFromNotes(held, 120);
+    const ai::MusicKey m = ai::matchKey(same);
+    check(h.keyRoot == m.root && h.keyMode == (m.minor ? 1 : 0), "samples and assistant hear one key under a held note: " + keyName(h.keyRoot, h.keyMode) + " / " + m.name());
+  }
   Fit f1 = fits(S("beat one").a, song), f3 = fits(S("beat three").a, song), f2 = fits(S("beat two").a, song), f4 = fits(S("beat four 128bpm").a, song);
   check(f1.ok && f1.tempo == 1 && isNear(f1.rate, 1, 0.01), "120 fits 120 (" + f1.why + ")");
   check(f3.tempo == 1 && isNear(f3.rate, 120 / S("beat three").a.bpm, 1e-9), "122 within 3 % fits, rate " + std::to_string(f3.rate));
