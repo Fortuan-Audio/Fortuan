@@ -317,6 +317,24 @@ void testPage() {
   r.whole("another song");
 }
 
+void testControlPriority() {
+  Rig r(gOut + "/priority");
+  r.pretend();
+  r.open();
+  const float before = r.white();
+  const int shows = r.strip->shows;
+  const float screen = r.mid("Screen") + 40;
+  const uint32_t idle = r.at(screen, 10);
+  r.A->locate(100);
+  r.strip->in.push_back({{{1, screen, 30}}, false});
+  r.app->engineReady();  // handle the touch before advancing the frame clock
+  check(r.strip->shows == shows + 1 && r.at(screen, 10) != idle && r.white() == before,
+        "button feedback reaches the strip before a pending playhead move");
+  r.settle(.05);
+  check(std::fabs(r.white() - r.px(100)) <= 2, "the playhead catches up on the next frames");
+  r.lift();
+}
+
 void testButtons() {
   Rig r(gOut + "/buttons");
   r.pretend();
@@ -956,6 +974,7 @@ int main(int argc, char** argv) {
   fs::create_directories(gOut);
   if (!sock.empty()) { showOn(sock); return 0; }
   testPage();
+  testControlPriority();
   testButtons();
   testPages();
   testPlain();

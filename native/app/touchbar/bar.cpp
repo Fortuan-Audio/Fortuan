@@ -214,6 +214,9 @@ void Bar::again(const SkRect& r) {
   SkIRect px = SkRect::MakeLTRB(r.left() * fScale, r.top() * fScale, r.right() * fScale, r.bottom() * fScale).roundOut();
   if (fSurf && px.intersect(SkIRect::MakeWH(fSurf->width(), fSurf->height()))) fDirty.op(px, SkRegion::kUnion_Op);
 }
+bool Bar::dirtyAt(const SkRect& r) const {
+  return fDirty.intersects(SkRect::MakeLTRB(r.left() * fScale, 0, r.right() * fScale, kHigh * fScale).makeOutset(1, 1).roundOut());
+}
 
 void Bar::button(SkCanvas* c, const ui::Ctx& x, const Button& b) {
   const bool down = std::any_of(fOn.begin(), fOn.end(), [&](auto& t) { return t.second.what == b.what; });
@@ -274,15 +277,14 @@ void Bar::draw() {
   if (!fDark) {
     c->scale(fScale, fScale);
     const ui::Ctx x{fWin.theme(), fWin.text(), fWin.now()};
-    const auto hit = [&](const SkRect& r) { return fDirty.intersects(SkRect::MakeLTRB(r.left() * fScale, 0, r.right() * fScale, kHigh * fScale).makeOutset(1, 1).roundOut()); };
-    if (!fFn && !fList && !fTools && hit(room())) {
+    if (!fFn && !fList && !fTools && dirtyAt(room())) {
       c->save();
       c->clipRect(room());
       fPage->paint(c, x, room(), fScale);
       c->restore();
     }
-    for (const Button& b : buttons()) if (hit(b.r)) button(c, x, b);
-    if (fSliding && hit(over())) {
+    for (const Button& b : buttons()) if (dirtyAt(b.r)) button(c, x, b);
+    if (fSliding && dirtyAt(over())) {
       const SkRect q = over();
       c->drawRect(q, fillP(SK_ColorBLACK));
       face(c, SkRect::MakeLTRB(q.left() + kGap, 0, q.right(), kHigh), false);
@@ -375,10 +377,6 @@ void Bar::frame() {
     bool waits = false;
     if (std::string s = leftWords(fApp, waits); s != fLeft || waits != fWaits) fLeft = std::move(s), fWaits = waits;
   }
-  if (!fDark && !fFn && !fList && !fTools) {
-    if (const SkRect p = fPage->changed(room(), fScale, t, fAll); !p.isEmpty()) again(p);
-    if (const double d = fPage->due()) later(std::max(d, t + kOften));
-  }
   if (!fDark) {
     for (const Button& b : buttons()) {
       if (fSliding && b.r.left() >= over().left()) continue;  // behind the slider
@@ -387,8 +385,17 @@ void Bar::frame() {
     }
   }
   pressables();
+  if (!fDark && !fFn && !fList && !fTools) {
+    const SkRect page = room();
+    // Send button feedback first when it can be drawn without touching the page.
+    if (fNow && !fAll && !fPageTouched && !fDirty.isEmpty() && !dirtyAt(page)) later(t + kOften);
+    else {
+      if (const SkRect p = fPage->changed(page, fScale, t, fAll); !p.isEmpty()) again(p);
+      if (const double d = fPage->due()) later(std::max(d, t + kOften));
+    }
+  }
   if (fAll) again(SkRect::MakeWH(fWide, kHigh));
-  fAll = fNow = false;
+  fAll = fNow = fPageTouched = false;
   if (fDirty.isEmpty()) return;
   fDrawn = t;
   draw();
@@ -448,7 +455,10 @@ void Bar::put(const Input& in) {
     const auto [id, was] = *it;
     const int what = was.what;
     it = fOn.erase(it);
-    if (what == ThePage) fPage->touch(id, was.x, was.y, Page::Up);
+    if (what == ThePage) {
+      fPageTouched = true;
+      fPage->touch(id, was.x, was.y, Page::Up);
+    }
     if (what == Lock) fLockT = 0;
     if (what == LiveSign) fSignT = 0;
     if (!lamp(what)) continue;
@@ -464,7 +474,10 @@ void Bar::put(const Input& in) {
       if (it->second.x == px && it->second.y == y) continue;
       it->second.x = px;
       it->second.y = y;
-      if (it->second.what == ThePage) fPage->touch(f.id, px, y, Page::Move);
+      if (it->second.what == ThePage) {
+        fPageTouched = true;
+        fPage->touch(f.id, px, y, Page::Move);
+      }
       if (!lamp(it->second.what)) continue;
       if (!fSliding && std::fabs(px - it->second.x0) > kMoves) open(it->second.what, f.id, it->second.x0);
       if (!fSliding || fSlide.finger != f.id) continue;
@@ -483,8 +496,10 @@ void Bar::put(const Input& in) {
     if (!what && !fFn && !fList && !fTools && !fLocked && px >= room().left() && px < room().right()) what = ThePage;
     if (what == ThePage && !fPage->many() && std::any_of(fOn.begin(), fOn.end(), [](auto& o) { return o.second.what == ThePage; })) what = None;  // a second finger does nothing
     fOn[f.id] = {what, px, y, px, t};
-    if (what == ThePage) fPage->touch(f.id, px, y, Page::Down);
-    else if (what) press(what, px);
+    if (what == ThePage) {
+      fPageTouched = true;
+      fPage->touch(f.id, px, y, Page::Down);
+    } else if (what) press(what, px);
   }
   if (fList) fListT = t;
 }

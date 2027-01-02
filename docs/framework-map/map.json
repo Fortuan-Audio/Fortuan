@@ -20,7 +20,7 @@
      "icon": "keys",
      "name": "MIDI controllers",
      "sub": "keyboards, Push, MPE, ready layouts",
-     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
+     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. Other programs link through MIDI clock, time code, Machine Control and, on the Mac, a port of its own called Fortuan. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
      "goal": "Under 0.1 ms, also with a busy screen.",
      "next": "Time it with your own keyboard. Windows MIDI Services is built in and starts by itself once Windows has it (2027).",
      "step": 1
@@ -38,6 +38,24 @@
      ],
      "code": [
       "native/app/ctl/phone.cpp"
+     ]
+    },
+    {
+     "id": "bridge",
+     "kind": "net",
+     "icon": "net",
+     "name": "Other DAW",
+     "sub": "through Fortuan Bridge",
+     "list": [
+      "A plug-in in the other DAW: VST3 or CLAP",
+      "Sound and MIDI both ways, bit for bit",
+      "Follows its Play, place and tempo",
+      "Its delay is reported, so it lines up"
+     ],
+     "code": [
+      "native/bridge",
+      "native/common/daw_bridge_dev.cpp",
+      "native/app/rest/daw_bridge.cpp"
      ]
     },
     {
@@ -68,7 +86,7 @@
      "list": [
       "Knows its screen, fits size and lines to it",
       "HDR light on HDR screens (Mac, Windows)",
-      "Arrange",
+      "Arrangement with cable bends per tab",
       "Clip launcher (Live)",
       "Piano roll",
       "Vocal window: words to singing, rap flow grid",
@@ -77,20 +95,24 @@
       "Automation",
       "Browser",
       "Help and tutorials",
+      "Fortuan links (Mac and Windows): open a view",
       "Sound Lab",
       "Artist Name Lab, with names for songs",
       "Most seen words in Dutch, Spanish, German, French"
      ],
      "code": [
       "native/app/core/screen_find.cpp",
+      "native/app/core/place_link.h",
+      "native/app/core/song_tabs.cpp",
       "native/app/arrange",
       "native/app/mixer",
       "native/app/pianoroll",
       "native/app/vocal",
       "native/app/devices",
-      "native/app/lessons"
+      "native/app/lessons",
+      "native/app/touchbar/bar.cpp"
      ],
-     "now": "Drawn with Skia at the screen's own rate, up to 240. Playhead and levels wait for the ear: you see what you hear, on Bluetooth too (1.872). Dropped pictures are not counted yet.",
+     "now": "Drawn with Skia at the screen's own rate, up to 240. Playhead and levels wait for the ear: you see what you hear, on Bluetooth too (1.872). Touch Bar buttons and sliders go before page motion. Dropped pictures are not counted yet.",
      "goal": "240 a second, none dropped, every edge sharp at any size.",
      "next": "Build your UI scaling pick, draw per colour on QD-OLED, then count dropped pictures."
     },
@@ -102,17 +124,18 @@
      "sub": "one model of everything",
      "list": [
       "Undo and Time Machine",
-      "Autosave",
+      "Autosave, and every edit kept while playing",
       "Save, open and export",
-      "Broadcast WAV and song ISRC",
       "High-quality render",
       "Upsample File",
       "Own tunings, scale files",
-      "Group tracks edited together"
+      "Group tracks edited together",
+      "Magnet and Play cable assignments"
      ],
      "code": [
       "native/model",
-      "native/app/files"
+      "native/app/mixer/cables.h",
+      "native/app/mixer/cables.cpp"
      ]
     }
    ]
@@ -127,12 +150,10 @@
      "name": "Playback",
      "sub": "clips, tempo, warping by kind and piece",
      "list": [
-      "Dropout shield: a late block is carried over",
-      "CI checks pad and Voice Effects delay and sound"
+      "Dropout shield: a late block is carried over"
      ],
      "code": [
-      "native/engine/thalamus",
-      "native/tests/live_delay_check.cpp"
+      "native/engine/thalamus"
      ],
      "now": "128 samples at a time while you play: 2.7 ms at 48 kHz.",
      "goal": "64 samples or fewer, without a click.",
@@ -158,6 +179,24 @@
       "native/engine/core"
      ],
      "note": "Catch hears the notes in a sound and plays another track or a MIDI output."
+    },
+    {
+     "id": "key-magnet",
+     "kind": "notes",
+     "icon": "piano",
+     "name": "Key Magnet",
+     "sub": "song, track or Push harmony",
+     "code": [
+      "native/engine/core/key_magnet.h",
+      "native/engine/core/magnet_learning.h",
+      "native/engine/mix/harmony.h",
+      "native/engine/mix/bus_graph.h",
+      "native/app/core/magnet_learning.h",
+      "native/app/ctl/push1_chords.cpp",
+      "native/app/files/note_rec.cpp",
+      "native/app/mixer/cables.cpp"
+     ],
+     "now": "Follow song chords, played pitches or recognised leader chords. Auto learns by project, track and input. Record keeps played and corrected pitches."
     },
     {
      "id": "plugins",
@@ -234,9 +273,10 @@
      "kind": "sound",
      "icon": "plug",
      "name": "Your hardware",
-     "sub": "effects and synths, through Outboard",
+     "sub": "effects, synths, time code",
      "code": [
-      "native/engine/mix"
+      "native/engine/mix",
+      "native/app/rest/ltc_sync.cpp"
      ]
     },
     {

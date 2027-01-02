@@ -62,6 +62,7 @@ class Bar {
   SkRect over() const;           // what the open slider covers
   uint64_t look(const Button& b) const;  // another number = it looks different
   void again(const SkRect& r);   // points: has to be drawn
+  bool dirtyAt(const SkRect& r) const;
   void go(Kind k);
   void follow();
   std::vector<Button> buttons() const;
@@ -85,6 +86,7 @@ class Bar {
   int fCount = 0;
   float fScale = 2, fWide = 0;
   bool fFn = false, fDark = false, fToldDark = false, fAll = true, fNow = false, fSwallow = false;
+  bool fPageTouched = false;
   double fDrawn = -1, fUsed = -100, fListT = 0, fWakeAt = 0;
   SkRegion fDirty;               // pixels to draw
   bool fSliding = false, fTheirs = false;  // a slider is open; the strip moves it itself
