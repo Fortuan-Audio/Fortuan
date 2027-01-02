@@ -83,6 +83,7 @@ speakers". Menu Transport > Live, the Live menu, Settings > Audio, command `audi
 - **Measure curves**: stage 4 for every speaker, 12 dB under the limit. Each speaker's cuts are drawn under its numbers, the Curves switch
   takes them away and back. Kept with the setup. They rest while Room correction is on (both would correct twice), and the window
   says when something moved since.
+- **Part of the sound**: From and Up to give an output only its part (stage 5). A new subwoofer starts up to 80 Hz.
 - Bit-perfect on, or another main output than it was made for: the speakers rest, and the window says why.
 
 ## Stage 4, speaker curves
@@ -123,7 +124,23 @@ Checks: `native/tests/speaker_eq_check.cpp` and `tools/native-lab/np_speaker_roo
 - Bluetooth has no distance worth the name: its delay is long, only roughly reported and jumps when the link stutters. It can be made
   to arrive together; `cardstat` counts its gaps, after one it should be measured again.
 
+## Stage 5, each driver its part
+
+For a speaker whose drivers have an amplifier each (stacked panels, ribbons, a home-made three-way): Fortuan is the crossover. Kinds
+Woofer alone, Midrange alone, Tweeter alone; `lo` and `hi` of `speakers`, in Hz.
+
+- 24 dB for each octave, Linkwitz-Riley (`dsp/al_band.h`): two parts that meet at one frequency add up flat, without delay.
+- **Protection.** The filter is the last thing before the limit: song, noise, chirps and sweeps all pass it. Where it cannot be made, or
+  while it changes, the output is silent. A tweeter never gets less than 1000 Hz, a midrange 100 Hz, whatever is typed.
+- Speakers off, or another app playing, means the whole song on a card's first two outputs (and on the chosen main pair). A tweeter or
+  midrange is refused there and stays silent until it has another output. **Keep the protection capacitor**: Fortuan cannot hold back
+  another app, a driver's start-up thump or an amplifier that is switched on last.
+- Lining up knows each one's part: it takes the filter's own delay and the missing notes out, so the three can be compared.
+- Measure curves looks only well inside each one's part (from 1.4 times From to Up to / 1.4).
+
 ## What is not there yet
+
+- No check of a driver's distortion, and no limit in volts: it is in dB of full scale.
 
 - A track inside a group cannot go alone. A routed track is missing in the master's meter and gets no limiter of its own: it is only
   held at full scale.
@@ -133,6 +150,6 @@ Checks: `native/tests/speaker_eq_check.cpp` and `tools/native-lab/np_speaker_roo
 Code: `native/app/core/speaker_set.*` (what is kept, what the engine is told), `speaker_window.cpp`, `speaker_advice.h`;
 `native/engine/mix/np_cards.h` (Stage: one card's outputs), `native/dsp/al_lineup.h` (when and how loud), `native/common/*`
 (every output of a device), `native/engine/thalamus/parts/record.inc` (the commands). Checks: `tools/native-lab/np_speakers_check.py`
-(31), `tools/native-lab/np_speaker_tracks_check.py` (18), `native/tests/follow_check.cpp`, `native/app/tests/speaker_advice_test.cpp`,
+(33), `tools/native-lab/np_speaker_tracks_check.py` (18), `native/tests/follow_check.cpp`, `native/app/tests/speaker_advice_test.cpp`,
 `native/app/tests/room_test.cpp`. Stage 2: `native/engine/mix/np_buses.h` (the
 buses and which track goes where), `BusNode::spk` and `BusGraph::spkQ` in `bus_graph.h` (the master's sum lets them out).

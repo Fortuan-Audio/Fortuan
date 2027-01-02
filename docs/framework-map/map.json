@@ -525,8 +525,8 @@
       "native/app/core/speaker_window.cpp",
       "native/app/core/speaker_advice.h"
      ],
-     "now": "Up to 16 speakers on any outputs, drawn in the room. It says the one move that helps most, estimated from the map, and holds every output under a limit of -12 dB until you raise it. Each speaker can have a measured curve of its own, and one track can go to one speaker. Tried on pretend cards only.",
-     "next": "A try on real outputs, then a curve for each driver."
+     "now": "Up to 16 speakers on any outputs, drawn in the room. It says the one move that helps most, estimated from the map, and holds every output under a limit of -12 dB until you raise it. Each speaker can have a measured curve of its own, and one track can go to one speaker. A woofer, midrange and tweeter can each get their own part. Tried on pretend cards only.",
+     "next": "A try on real outputs."
     },
     {
      "id": "showear",

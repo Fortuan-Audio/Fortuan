@@ -22,12 +22,17 @@ struct Kind {
   double low;       // Hz, about where its bass ends
   double beam;      // degrees off its axis the highs stay even
   double behind;    // metres of air it wants behind it: panels and ribbons play backwards, too
+  double from = 0, upto = 0;  // Hz: the part of the sound it starts with, 0 = no end
+  double least = 0;           // Hz: lower notes than this can break it. Never less, whatever is typed
+  bool driver = false;        // one driver of a speaker, on an amplifier of its own
 };
 inline const std::vector<Kind>& kinds() {
   static const std::vector<Kind> all = {
       {"monitor", "Studio monitor", 48, 20, 0.1},     {"hifi", "Hi-fi speaker", 45, 20, 0.1},   {"stage", "Stage speaker", 52, 30, 0.1},
       {"small", "Small or portable", 75, 30, 0.05},   {"panel", "Electrostatic panel", 42, 8, 0.9}, {"ribbon", "Open ribbon", 45, 12, 0.8},
-      {"sub", "Subwoofer", 25, 180, 0.05},
+      {"sub", "Subwoofer", 25, 180, 0.05, 0, 80},
+      {"woofer", "Woofer alone", 38, 60, 0.1, 0, 300, 0, true}, {"mid", "Midrange alone", 300, 30, 0.1, 300, 3000, 100, true},
+      {"tweeter", "Tweeter alone", 3000, 15, 0.1, 3000, 0, 1000, true},
   };
   return all;
 }
@@ -46,14 +51,21 @@ inline double apart(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x,
 inline double bearing(const Room& r, const Spot& s) { return std::atan2(s.x - r.seat.x, r.seat.y - s.y) * 180 / kPi; }
 // the turn that aims it at the seat
 inline double aimed(const Room& r, const Spot& s) { return std::atan2(r.seat.x - s.x, r.seat.y - s.y) * 180 / kPi; }
-inline int first(const Room& r, Job j) { for (size_t i = 0; i < r.speakers.size(); ++i) if (r.speakers[i].job == j) return (int)i; return -1; }
+// the first that plays this; of several drivers the one with the bass
+inline int first(const Room& r, Job j) {
+  int any = -1;
+  for (size_t i = 0; i < r.speakers.size(); ++i) if (r.speakers[i].job == j) { if (kind(r.speakers[i].kind).least == 0) return (int)i; if (any < 0) any = (int)i; }
+  return any;
+}
+// two drivers of one speaker: they move together
+inline bool together(const Speaker& a, const Speaker& b) { return a.job == b.job && (kind(a.kind).driver || kind(b.kind).driver) && std::hypot(a.at.x - b.at.x, a.at.y - b.at.y) < 0.6; }
 
 // ---- the bass at the seat
 constexpr int kTones = 46;
 constexpr double toneHz(int i) { return 35 + 5.0 * i; }  // 35 to 260 Hz
 // one speaker heard at the seat, for each tone, 1 = in the open at 1 m
 inline void hear(const Room& r, const Speaker& s, std::complex<double>* out) {
-  if (s.job == Alone) { std::fill(out, out + kTones, 0.0); return; }  // nothing of the song itself
+  if (s.job == Alone || kind(s.kind).least > 0) { std::fill(out, out + kTones, 0.0); return; }  // nothing of the song itself
   constexpr double kBack = 0.88;  // how much of a bass wave a house's wall sends back
   constexpr double k0 = 2 * kPi * toneHz(0) / 343, step = 2 * kPi * 5 / 343;
   double back[16], re[kTones] = {}, im[kTones] = {};
@@ -89,9 +101,9 @@ inline Heard hearAll(const Room& r) {
 }
 // how uneven the bass is at the seat, dB (0 = a straight line)
 inline double uneven(const Room& r, const Heard& h) {
-  if (r.speakers.empty()) return 0;
+  if (std::none_of(r.speakers.begin(), r.speakers.end(), [](const Speaker& s) { return s.job != Alone && kind(s.kind).least == 0; })) return 0;
   double low = 1e9;
-  for (const Speaker& s : r.speakers) if (s.job != Alone) low = std::min(low, kind(s.kind).low);
+  for (const Speaker& s : r.speakers) if (s.job != Alone && kind(s.kind).least == 0) low = std::min(low, kind(s.kind).low);
   double v[kTones];
   int from = 0;
   while (from < kTones - 8 && toneHz(from) < low * 1.1) ++from;  // what no speaker plays is nobody's fault
@@ -148,6 +160,7 @@ struct Move {
   bool same(const Move& o) const { return what == o.what && speaker == o.speaker && std::fabs(dx - o.dx) < 0.01 && std::fabs(dy - o.dy) < 0.01 && std::fabs(turn - o.turn) < 1; }
 };
 inline Room moved(Room r, const Move& m) {
+  const std::vector<Speaker> was = r.speakers;
   if (m.what == Move::Seat) r.seat.x += m.dx, r.seat.y += m.dy;
   if (m.what == Move::One && m.speaker < (int)r.speakers.size()) r.speakers[(size_t)m.speaker].at.x += m.dx, r.speakers[(size_t)m.speaker].at.y += m.dy;
   if (m.what == Move::Turn && m.speaker < (int)r.speakers.size()) r.speakers[(size_t)m.speaker].turn = m.turn;
@@ -155,13 +168,18 @@ inline Room moved(Room r, const Move& m) {
     const int l = first(r, Left), q = first(r, Right);
     if (l >= 0 && q >= 0) r.speakers[(size_t)l].at.x -= m.dx, r.speakers[(size_t)l].at.y += m.dy, r.speakers[(size_t)q].at.x += m.dx, r.speakers[(size_t)q].at.y += m.dy;
   }
+  for (size_t i = 0; i < was.size(); ++i) for (size_t k = 0; k < was.size(); ++k) {
+    const double dx = r.speakers[i].at.x - was[i].at.x, dy = r.speakers[i].at.y - was[i].at.y, turn = r.speakers[i].turn - was[i].turn;
+    if (i == k || (dx == 0 && dy == 0 && turn == 0) || !together(was[i], was[k]) || apart(r.speakers[k].at, was[k].at) > 0 || r.speakers[k].turn != was[k].turn) continue;
+    r.speakers[k].at.x += dx, r.speakers[k].at.y += dy, r.speakers[k].turn += turn;
+  }
   return r;
 }
 inline bool fits(const Room& r) {
   const auto in = [&](const Spot& s, double edge) { return s.x >= edge && s.x <= r.w - edge && s.y >= edge && s.y <= r.d - edge; };
   for (const Speaker& s : r.speakers) if (!in(s.at, 0.14)) return false;
   for (size_t i = 0; i < r.speakers.size(); ++i)
-    for (size_t k = i + 1; k < r.speakers.size(); ++k) if (std::hypot(r.speakers[i].at.x - r.speakers[k].at.x, r.speakers[i].at.y - r.speakers[k].at.y) < 0.25) return false;
+    for (size_t k = i + 1; k < r.speakers.size(); ++k) if (!together(r.speakers[i], r.speakers[k]) && std::hypot(r.speakers[i].at.x - r.speakers[k].at.x, r.speakers[i].at.y - r.speakers[k].at.y) < 0.25) return false;
   return in(r.seat, 0.3);
 }
 // skip: moves the person said no to
@@ -201,7 +219,7 @@ inline Move best(const Room& r, const std::vector<Move>& skip = {}) {
       m.dy = way == 2 ? by : way == 3 ? -by : 0;
       if (!r.seatStays) { m.what = Move::Seat; attempt(m); }
       if (pair) { m.what = Move::Pair; attempt(m); }
-      for (size_t i = 0; i < r.speakers.size(); ++i) if (!r.speakers[i].stays) { m.what = Move::One; m.speaker = (int)i; attempt(m); }
+      for (size_t i = 0; i < r.speakers.size(); ++i) if (!r.speakers[i].stays && kind(r.speakers[i].kind).least == 0) { m.what = Move::One; m.speaker = (int)i; attempt(m); }
       m.speaker = -1;
     }
   return top;

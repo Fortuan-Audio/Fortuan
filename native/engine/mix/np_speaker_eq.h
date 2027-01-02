@@ -14,7 +14,7 @@ inline bool speakerCoherent(const room::Spot& spot) {
            std::fabs(spot.lateMs - spot.tickLateMs) <= 15;
 }
 
-inline std::vector<room::Bell> fitSpeaker(const room::Spot& spot, double rate) {
+inline std::vector<room::Bell> fitSpeaker(const room::Spot& spot, double rate, double lo = 0, double hi = 0) {
     if (!speakerCoherent(spot) || spot.side[0].db.size() != room::kPoints ||
         spot.side[0].clean.size() != room::kPoints) return {};
     room::Options options;
@@ -25,6 +25,11 @@ inline std::vector<room::Bell> fitSpeaker(const room::Spot& spot, double rate) {
     options.align = false;
     options.from = 35;
     options.to = std::min(4000.0, room::topHz(rate) * 0.85);
+    // a driver that plays a part: only well inside that part, where the microphone hears it and not its filter
+    if (lo > 0) options.from = std::max(options.from, lo * 1.4);
+    if (lo >= 1000) options.to = std::min(10000.0, room::topHz(rate) * 0.85);
+    if (hi > 0) options.to = std::min(options.to, hi / 1.4);
+    if (options.to < options.from * 1.5) return {};
     options.strength = 0.6;
     options.bells = 6;
     const auto fit = room::fit({spot}, options);

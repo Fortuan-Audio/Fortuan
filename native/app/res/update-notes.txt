@@ -1,3 +1,4 @@
+v1.881 [new Sound] Woofer, midrange, tweeter. Each driver gets its own part on its own output. A tweeter never gets low notes, test sounds included.
 v1.881 [new! Live] Listening microphone. Take a soundcheck, then it listens along and warns when speakers sound different: duller, quieter, more bass. It changes nothing.
 v1.881 [new Sound] A curve for each speaker. Measure them one after the other: each gets its own small cuts, 3 dB at most.
 v1.881 [new Mixer] One track on one speaker. A channel's output menu names your speakers. Another room plays it with the rest.

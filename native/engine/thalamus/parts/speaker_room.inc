@@ -44,7 +44,7 @@ static std::string speakerRoomMeasure(const Msg& m) {
     if (NPX.working.load() || NPW.working.load() || NPK.working.load())
         return "\"ok\":false,\"error\":\"it is measuring already\"";
 
-    struct Target { int slot; Cards::SpeakerKey key; double rate; };
+    struct Target { int slot; Cards::SpeakerKey key; double rate, lo, hi; };
     std::vector<Target> targets;
     const std::string id = m.str("id");
     uint64_t layout;
@@ -67,7 +67,7 @@ static std::string speakerRoomMeasure(const Msg& m) {
             if (NPK.speakersOn(p.card, p.ch) != 1) return "\"ok\":false,\"error\":\"give each measured speaker its own output\"";
             if (card && card->follow.state.load() != al::follow::Follower::inStep)
                 return "\"ok\":false,\"error\":\"wait for the speaker card to find the clock\"";
-            targets.push_back({(int)i, NPK.key(p), card ? card->rate : outRate});
+            targets.push_back({(int)i, NPK.key(p), card ? card->rate : outRate, p.lo, p.hi});
         }
     }
     if (targets.empty() || targets.size() > (size_t)al::room::kMostSpeakers)
@@ -125,7 +125,7 @@ static std::string speakerRoomMeasure(const Msg& m) {
             if (!full) { reason = "microphone capture timed out"; break; }
             const auto spot = NPW.measure();
             if (!al::np::speakerCoherent(spot)) { reason = "microphone did not match the probe"; break; }
-            profiles.push_back({target.key, al::np::fitSpeaker(spot, std::min({inRate, outRate, target.rate}))});
+            profiles.push_back({target.key, al::np::fitSpeaker(spot, std::min({inRate, outRate, target.rate}), target.lo, target.hi)});
             failed.clear();
         }
         // Keep ownership until the command lock is available. The next command must see either the entire batch or none.

@@ -371,6 +371,10 @@ class SpeakerSheet : public rest::Sheet {
     fSens = number(l, "Sensitivity", "Loudness at 1 W and 1 m, from its data sheet. 0 = not known", 0, 130, "dB", 0, 1, 72, one(&SpeakerSetup::One::sens));
     fUp = number(l, "Height", "Floor to its tweeter", 0, 30, "m", 2, 0.05, 72, [this](double v) { change(fNow, [&](SpeakerSetup::One&, place::Speaker& p) { p.at.z = v; }); });
     fTurn = number(l, "Turn", "0 = straight into room, above 0 = to the right", -180, 180, "°", 0, 1, 66, [this](double v) { change(fNow, [&](SpeakerSetup::One&, place::Speaker& p) { p.turn = v; }); });
+    l = row(fOne);
+    fFrom = number(l, "From", "Its output gets nothing lower. 0 = no end. A tweeter never gets less than 1000 Hz: keep its protection capacitor, too", 0, 12000, "Hz", 0, 10, 82, one(&SpeakerSetup::One::from));
+    fUpto = number(l, "Up to", "Its output gets nothing higher. 0 = no end", 0, 20000, "Hz", 0, 10, 82, one(&SpeakerSetup::One::upto));
+    fTrim = number(l, "Level", "Against the others. Line them up sets it", -40, 0, "dB", 1, 0.5, 72, one(&SpeakerSetup::One::trim));
     fLoud = fOne->add<ui::Label>("", 1, ui::Label::Mut);
     fLoud->lines(3);
     fCut = fOne->add<CutView>(fS);
@@ -425,7 +429,7 @@ class SpeakerSheet : public rest::Sheet {
     fGone->setHidden(!n);
     for (ui::FaceButton* b : {fAdd, fGone, fName, fTitle, fKind, fJob, fOut, fStays, fSits}) b->setEnabled(!busy);
     fAdd->setEnabled(!busy && n < SpeakerSet::kMost);
-    for (ui::NumberField* f : {fWide, fDeep, fHigh, fLevel, fWatts, fAmp, fSens, fUp, fTurn}) f->setEnabled(!busy);
+    for (ui::NumberField* f : {fWide, fDeep, fHigh, fLevel, fWatts, fAmp, fSens, fUp, fTurn, fFrom, fUpto, fTrim}) f->setEnabled(!busy);
     if (n) {
       const SpeakerSetup::One& o = s.speakers[(size_t)fNow];
       const place::Speaker& p = r.speakers[(size_t)fNow];
@@ -434,7 +438,7 @@ class SpeakerSheet : public rest::Sheet {
       fJob->setText(SpeakerSet::jobName(p.job));
       fOut->setText(cut(fS.outputName(fNow), 34));
       fStays->setOn(p.stays);
-      put(fWatts, o.watts, 0.4); put(fAmp, o.amp, 0.4); put(fSens, o.sens, 0.4); put(fUp, p.at.z, 0.004); put(fTurn, p.turn, 0.4);
+      put(fWatts, o.watts, 0.4); put(fAmp, o.amp, 0.4); put(fSens, o.sens, 0.4); put(fUp, p.at.z, 0.004); put(fTurn, p.turn, 0.4); put(fFrom, o.from, 0.4); put(fUpto, o.upto, 0.4); put(fTrim, o.trim, 0.04);
       const double top = fS.loudest(fNow);
       std::string w = top > 0 ? say("Up to about %.0f dB at your seat, worked out from these numbers", top) : "With watts and sensitivity: how loud it can get at your seat";
       if (o.later > 0 || o.trim < 0) w += say("\nLined up: %.1f ms later", o.later) + say(", %.1f dB", o.trim);
@@ -540,7 +544,7 @@ class SpeakerSheet : public rest::Sheet {
   ui::View* fOne = nullptr;
   ui::FaceButton *fName = nullptr, *fSits = nullptr, *fOn = nullptr, *fAdd = nullptr, *fFind = nullptr, *fGone = nullptr, *fTitle = nullptr, *fKind = nullptr, *fJob = nullptr, *fOut = nullptr, *fStays = nullptr,
       *fUndo = nullptr, *fOther = nullptr, *fDone = nullptr, *fLine = nullptr, *fStop = nullptr, *fMeasure = nullptr, *fCurves = nullptr;
-  ui::NumberField *fWide = nullptr, *fDeep = nullptr, *fHigh = nullptr, *fLevel = nullptr, *fWatts = nullptr, *fAmp = nullptr, *fSens = nullptr, *fUp = nullptr, *fTurn = nullptr;
+  ui::NumberField *fWide = nullptr, *fDeep = nullptr, *fHigh = nullptr, *fLevel = nullptr, *fWatts = nullptr, *fAmp = nullptr, *fSens = nullptr, *fUp = nullptr, *fTurn = nullptr, *fFrom = nullptr, *fUpto = nullptr, *fTrim = nullptr;
   ui::Label *fLoud = nullptr, *fMove = nullptr, *fWhy = nullptr, *fSay = nullptr;
   int fNow = 0, fCount = -1;
 };

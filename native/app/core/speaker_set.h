@@ -26,6 +26,7 @@ struct SpeakerSetup {
     std::string card;                     // "" = the main output
     int out = 0;                          // which output of that card, 0 = the first
     double watts = 0, sens = 0, amp = 0;  // 0 = not said. sens: dB at 1 W and 1 m; amp: its amplifier's watts
+    double from = 0, upto = 0;            // Hz: the part of the sound it gets, 0 = no end (place::Kind::least holds whatever is typed)
     double trim = 0, later = 0;           // what lining up gave it: dB (0 or less), ms
     // what the microphone heard: how much further away it sounds than the nearest, in metres; its first push is a pull
     bool heard = false, flipped = false;
@@ -68,6 +69,7 @@ class SpeakerSet {
   const std::string& error(const std::string& id) const;  // why this speaker does not play, "" = it plays
   double limit() const;                   // dB: the level, or less where an amplifier is stronger than its speaker
   double loudest(int i) const;            // dB SPL at the seat with the loudest sound there is, 0 = not enough is known
+  bool risky(int i) const;                // a driver that lows can break, on an output that plays the whole song when speakers are off: it stays silent
   bool clash(int i) const;                // another speaker has the same output
 
   place::Move advice() const { return fAdvice; }
@@ -111,7 +113,8 @@ class SpeakerSet {
   Sent sent(const std::string& where) const;  // "3" or "3+4"; l < 0: there is no such speaker here
   std::vector<std::string> places() const;  // what the song asks for, in its order, the first four that are there
   void fetchCurves();                     // what was just measured
-  void free(SpeakerSetup::One& s) const;  // gives it an output nobody has
+  bool wholeSong(const std::string& card, int out) const;
+  void free(SpeakerSetup::One& s, bool risky = false) const;  // gives it an output nobody has
   AppCore& fA;
   std::vector<SpeakerSetup> fSetups;
   int fNow = 0, fNext = 1;

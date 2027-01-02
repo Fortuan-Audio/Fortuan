@@ -548,6 +548,20 @@ int main(int argc, char** argv) {
       check(got.find("[[80,-3,2],[300,-1.5,4]]") != std::string::npos, "the engine has the curve: " + got);
     }
     a.png("speakers-6-curve.png");
+    // one driver alone: it gets its part, and never an output that plays the whole song when speakers are off
+    {
+      const SpeakerSetup was = s.setup();
+      s.edit([](SpeakerSetup& k) { k.room.speakers[1].kind = "tweeter"; k.speakers[1].from = 20; });
+      check(s.setup().speakers[1].from >= 1000 && s.setup().speakers[1].upto == 0, "a tweeter gets no lows, whatever is typed: from " + std::to_string((int)s.setup().speakers[1].from) + " Hz");
+      check(s.setup().speakers[1].out < 2 ? s.risky(1) && !s.error(s.setup().speakers[1].id).empty() : !s.risky(1), "and an output from 3 on, or silence: " + s.error(s.setup().speakers[1].id));
+      a.settle(0.2);
+      a.png("speakers-7-driver.png");
+      s.edit([&](SpeakerSetup& k) { k.speakers[1].out = 1; k.speakers[1].card = ""; });
+      check(s.risky(1), "output 2 is refused");
+      s.edit([&](SpeakerSetup& k) { k.room = was.room; });
+      s.edit([&](SpeakerSetup& k) { k.speakers = was.speakers; });
+      check(!s.risky(1) && s.setup().speakers[0].cuts.size() == 2, "and back");
+    }
     a.app->frame().prefs.set("audio.bitPerfect", frame::Json(true));
     a.settle(0.3);
     check(!s.why().empty(), "Bit-perfect is on: they rest, and it says why");

@@ -616,6 +616,10 @@ static std::string speakersCmd(const Msg& m) {
         if (const JValue* q = x.get("db")) w.db = q->num(9);
         if (const JValue* q = x.get("ms")) w.ms = q->num(-1);
         if (const JValue* q = x.get("top")) w.top = q->num(9);
+        if (const JValue* q = x.get("lo")) w.lo = q->num(-1);
+        if (const JValue* q = x.get("hi")) w.hi = q->num(-1);
+        if (!(w.lo == 0 || (w.lo >= 20 && w.lo <= 12000)) || !(w.hi == 0 || (w.hi >= 30 && w.hi <= 20000)) || (w.hi > 0 && w.hi < w.lo * 1.2))
+            return "\"ok\":false,\"error\":\"lo is 0 or 20 to 12000 Hz, hi 0 or 30 to 20000 Hz and above lo\"";
         if (const JValue* q = x.get("buses")) {   // its share of a bus's left and right (np_buses.h)
             if (q->t != JValue::Array) return "\"ok\":false,\"error\":\"buses: a list of {b, l, r}\"";
             for (auto& y : q->a) {

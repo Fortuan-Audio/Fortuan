@@ -13,7 +13,8 @@
 // Speakers (docs/native-ui/speaker-setups.md, stage 1): every output of every card can be a speaker of its own, with its share of the
 // song's left and right, its level and its delay. With an empty list nothing here runs and each card plays left and right on its pair.
 //   {"cmd":"speakers","list":"[{\"id\":..,\"uid\":card (\"\" = the leader),\"ch\":0..31,\"l\":-1..1,\"r\":-1..1,\"db\":-60..0,\"ms\":0..500},...]"}
-//     up to 16. "top":-60..0 (left out: 0): nothing this speaker's output plays gets above it, test sounds too. A card other than the leader has to stand in "cards". An output without a speaker is silent.
+//     up to 16. "top":-60..0 (left out: 0): nothing this speaker's output plays gets above it, test sounds too.
+//     "lo", "hi": 0 or Hz: its output gets nothing below and above (dsp/al_band.h), test sounds neither. A card other than the leader has to stand in "cards". An output without a speaker is silent.
 //   {"cmd":"speakerstat"}: each speaker: plays, or why not
 //   {"cmd":"speakerfind","id":..[,"seconds":0..10][,"db":-60..-6]}: soft bursts of noise from this one, the others silent (0 seconds ends it)
 //   {"cmd":"speakerline"[,"uid":input][,"ch":0..][,"db":-60..-6]}: a chirp from every speaker in turn;
@@ -26,6 +27,7 @@
 // recordings and the playhead count it as the output's latency.
 #pragma once
 #include "../../dsp/al_lineup.h"
+#include "../../dsp/al_band.h"
 #include "np_speaker_eq.h"
 #include "../../common/coreaudio.h"
 #include <atomic>
@@ -44,7 +46,7 @@ struct Cards {
     static constexpr int SPEAKERS = 16, OUTS = 32, CAP = 16384, RING = 1 << 17;   // outputs of one card; frames of one callback; a card's own last second or so
     struct Want { std::string uid; double ms = 0, db = 0; };
     static constexpr int BUS = follow::Feed::MORE;                 // channels beside left and right: four pairs, one for each bus (stage 2, np_buses.h)
-    struct Speaker { std::string id, uid; int ch = 0; double l = 1, r = 1, db = 0, ms = 0, top = 0, bus[BUS] = {}; int card = -1; std::string error; };   // bus: its share of each bus's left and right   // card: 0 the leader, 1.. cards[card - 1], -1 it does not play (error says why)
+    struct Speaker { std::string id, uid; int ch = 0; double l = 1, r = 1, db = 0, ms = 0, top = 0, lo = 0, hi = 0, bus[BUS] = {}; int card = -1; std::string error; };   // bus: its share of each bus's left and right   // card: 0 the leader, 1.. cards[card - 1], -1 it does not play (error says why)
     struct SpeakerKey {
         std::string id, uid;
         int ch = -1;
@@ -103,6 +105,7 @@ struct Cards {
             uint64_t layout = 0;
             int count = 0;
             std::array<Mix, SPEAKERS> mix;
+            std::array<dsp::Band, OUTS> band;
             Eq::Plan correction;
         };
         // Routing and correction must reach the callback together. A published slot is owned by neither side.
@@ -224,6 +227,7 @@ struct Cards {
                     const int64_t q = t.beat++ % period; if (q < sounds) { const float e = std::sin(3.14159265f * (float)q / (float)sounds); o[i] += t.lp * e * e * tone * 3; }
                 }
             }
+            for (int c = 0; c < std::min(chans, (int)OUTS); c++) way[c].run(row(c), n, p.band[(size_t)c], rate);
             // no output above its limit, whatever was added up on it. Below it not one sample is touched: down at once, back up in a third of a second
             float top[OUTS]; for (float& t : top) t = 1;
             for (const Mix& s : p.mix) if (s.ch >= 0 && s.ch < OUTS) top[s.ch] = std::min(top[s.ch], s.top);
@@ -242,6 +246,7 @@ struct Cards {
         std::vector<int64_t> wh; int64_t at = RING; bool fresh = false;   // wh: which sample of the content each sample of this block is
     private:
         Eq eq;
+        dsp::BandPass way[OUTS];
         static constexpr int Dirty = 4;
         std::array<Plan, 3> plans;
         std::atomic<int> next{1};
@@ -375,6 +380,7 @@ private:
                 mix.share[0] = (float)s.l;
                 mix.share[1] = (float)s.r;
                 for (int c = 0; c < BUS; ++c) mix.share[2 + c] = (float)s.bus[c];
+                setup.band[(size_t)s.ch] = setup.band[(size_t)s.ch].both({s.lo, s.hi});
                 if (speakersOn(card, s.ch) != 1) continue;
                 const SpeakerKey target = key(s);
                 auto& out = plan.out[(size_t)s.ch];
@@ -451,9 +457,10 @@ public:
     }
 
     // ---- lining up. arm() on the command thread with the streams open; in() on the input's
-    void arm(double outRate, double inRate, int inCh, double level) { armFor((int)cards.size() + 1, outRate, inRate, inCh, level, false); }
+    void arm(double outRate, double inRate, int inCh, double level) { bands.clear(); armFor((int)cards.size() + 1, outRate, inRate, inCh, level, false); }
     int armSpeakers(double outRate, double inRate, int inCh, double level) {   // every speaker that plays, in the list's order; how many
-        int n = 0; { std::lock_guard<std::mutex> g(m); for (size_t k = 0; k < (size_t)SPEAKERS; k++) turn[k].store(k < speakers.size() && speakers[k].card >= 0 ? n++ : -1); }
+        int n = 0; { std::lock_guard<std::mutex> g(m); bands.clear(); for (const Speaker& s : speakers) if (s.card >= 0) bands.push_back({s.lo, s.hi});
+            for (size_t k = 0; k < (size_t)SPEAKERS; k++) turn[k].store(k < speakers.size() && speakers[k].card >= 0 ? n++ : -1); }
         if (n > 0) armFor(n, outRate, inRate, inCh, level, true);
         return n;
     }
@@ -476,13 +483,14 @@ public:
         }
         busy = false;
     }
-    std::vector<double> measure(int* which, std::vector<double>* db = nullptr, std::vector<int>* sign = nullptr) const { return follow::lineUp(heardIn, iRate, slots - 1, which, db, sign); }   // after disarm()
+    std::vector<double> measure(int* which, std::vector<double>* db = nullptr, std::vector<int>* sign = nullptr) const { return follow::lineUp(heardIn, iRate, slots - 1, which, db, sign, bands); }   // after disarm()
     std::atomic<bool> cancel{false}, working{false};
     std::atomic<uint64_t> sweepLayout{0};
 
 private:
     friend struct Card; friend struct Stage;
     std::string leaderUid;
+    std::vector<dsp::Band> bands;                                  // while lining up: each speaker's part, in turn
     double leaderRate = 0;
     std::atomic<uint64_t> sweepMode{0}, sweepStarted{0};
     std::atomic<int64_t> sweepFirst{-1}, sweepEnd{0};
