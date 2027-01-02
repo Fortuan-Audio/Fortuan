@@ -246,10 +246,11 @@ struct Shape {
 };
 
 struct Voice : Processor {
-    struct Lane { int64_t dv = 0; double det = 0, pan = 0, fm = 0, g = 1, gv = 0, lf = .11, lp = 0, la = 0, cs = 1, sn = 0, l = 1, r = 0; int hs = 0, ho = 0; bool on = false; };   // gv, l, r: the level and the place now, on their way to g, cs, sn
+    struct Lane { int64_t dv = 0; double det = 0, pan = 0, fm = 0, g = 1, gv = 0, lf = .11, lp = 0, la = 0, cs = 1, sn = 0, l = 1, r = 0; int hs = 0, ho = 0; bool on = false; int tight = 0; };   // gv, l, r: the level and the place now, on their way to g, cs, sn
     const double sr;
     int64_t SZ, XM, YM, n = 0, quiet;
-    std::vector<float> X, DL, DR, Y;
+    std::vector<float> X, DL, DR, Y, SS;   // SS: how much of each input sample is an s, t or breath (0..1)
+    double hf = 0, all = 0, sib = 0, prevX = 0;
     int64_t yn = 0;
     Dec dec; double gd = 0; int hop = 256;
     Marks MK; std::vector<uint8_t> mv; std::vector<float> mm, ms, mt;
@@ -281,7 +282,7 @@ struct Voice : Processor {
     explicit Voice(RenderContext& c) : sr(c.sampleRate) {
         ctx = &c; part.reserve(4096); keptText.reserve(NoteSense::N);
         int64_t sz = 1; while (sz < sr * .36) sz <<= 1; SZ = sz; XM = sz - 1; quiet = sz;
-        X.assign(sz, 0); DL.assign(sz, 0); DR.assign(sz, 0);
+        X.assign(sz, 0); SS.assign(sz, 0); DL.assign(sz, 0); DR.assign(sz, 0);
         dec.init(sr); int64_t ysz = 1; while (ysz < sz / dec.q + 8) ysz <<= 1; Y.assign(ysz, 0); YM = ysz - 1;
         gd = dec.delay(sr) / dec.q;
         int hp = 1; while (hp < sr * .0053) hp <<= 1; hop = hp;
@@ -356,8 +357,8 @@ struct Voice : Processor {
         }
         const double db = clampd(p.orNum("dbl", 0), 0, 100) / 100;
         if (db > 0) {
-            Lane a; a.dv = (int64_t)std::lround(.011 * sr); a.det = -7; a.pan = -.8 * std::max(.3, wd); a.g = db * .8; a.lf = .17; a.lp = .5; a.la = 3; NL.push_back(a);
-            Lane b; b.dv = (int64_t)std::lround(.019 * sr); b.det = 8; b.pan = .8 * std::max(.3, wd); b.g = db * .8; b.lf = .23; b.lp = 2.1; b.la = 3; NL.push_back(b);
+            Lane a; a.dv = (int64_t)std::lround(.011 * sr); a.det = -7; a.pan = -.8 * std::max(.3, wd); a.g = db * .8; a.lf = .17; a.lp = .5; a.la = 3; a.tight = (int)std::lround(.0015 * sr); NL.push_back(a);
+            Lane b; b.dv = (int64_t)std::lround(.019 * sr); b.det = 8; b.pan = .8 * std::max(.3, wd); b.g = db * .8; b.lf = .23; b.lp = 2.1; b.la = 3; b.tight = (int)std::lround(.0025 * sr); NL.push_back(b);
             const double nz = 1 / std::sqrt(1 + 2 * std::pow(db * .8, 2)); for (Lane& q : NL) q.g *= nz;
         }
         for (Lane& q : NL) { const double pa = (q.pan + 1) * kPi / 4; q.cs = std::cos(pa) * std::sqrt(2.0); q.sn = std::sin(pa) * std::sqrt(2.0); }
@@ -477,6 +478,21 @@ struct Voice : Processor {
         else if (ch == "deep") f2 = -3; else if (ch == "bright") f2 = 2.5; else if (ch == "giant") { p2 = -12; f2 = -5; } else if (ch == "small") { p2 = 12; f2 = 6; }
         cp = amt >= .5 ? p2 : 0; cf = f2 * amt;
     }
+    // Consonants have their energy high up, vowels low down: told apart within a millisecond, with no wait for the pitch
+    double hiss(double x) {
+        const double d = x - prevX, a = 1 / (.002 * sr); prevX = x;
+        hf += (d * d - hf) * a; all += (x * x - all) * a;
+        const double want = all > 1e-7 && hf > .35 * all ? 1 : 0;
+        sib += (want - sib) * (want > sib ? 1 / (.0005 * sr) : 1 / (.004 * sr));
+        return sib < 1e-6 ? 0 : sib;
+    }
+    // A double keeps its own timing on vowels, but says s and t with the lead: its late copy is silent on them and the
+    // consonant comes in a couple of milliseconds after the lead's (a little quieter than the copy it replaces: they can add up in step)
+    double tighten(double o, const Lane& Q, int64_t lead) const {
+        const int64_t own = lead - Q.dv, t = lead - Q.tight;
+        const double late = std::max(SS[own & XM], SS[(own + (int64_t)(.001 * sr)) & XM]), now = SS[t & XM];
+        return o * (1 - late) + .9 * X[t & XM] * now;
+    }
     void par(const Lane& Q, int64_t k, double& r, double& F) const {
         const int64_t j = k & MK.M; const double fmv = fmS.v;
         if (!mv[j]) { r = 1; F = std::exp2((fmv + cf + Q.fm) / 12); return; }
@@ -492,7 +508,7 @@ struct Voice : Processor {
         for (int i = 0; i < nfr; i++) {
             const double l = Li[i], r = Ri ? Ri[i] : Li[i], x = (l + r) * .5; const int64_t w = n & XM;
             const double mix = mixS.tick(); pitS.tick(); fmS.tick(); const double wv = wvS.tick();
-            X[w] = (float)x; DL[w] = (float)l; DR[w] = (float)r; if (x != 0) quiet = 0; else quiet++;
+            X[w] = (float)x; SS[w] = (float)hiss(x); DL[w] = (float)l; DR[w] = (float)r; if (x != 0) quiet = 0; else quiet++;
             const double y = dec.step(x); if (n % dec.q == 0) { Y[yn & YM] = (float)y; yn++; }
             n++;
             if (n % hop == 0 && quiet < SZ) est();
@@ -529,17 +545,20 @@ struct Voice : Processor {
                     o = tap[v].tick((double)(n - 1 - Q.dv), rr2, T, .002 * sr, .006 * sr, rr2 > 1.3 ? EL.data() : E.data(), XM);
                     if (!want[v] || std::fabs(F - wantF[v]) > .004 * F || wantF[v] == 0) { want[v] = &lpc.moved(F); wantF[v] = F; }
                     o = shape[v].step(o, *want[v], lpc.p, .02);
+                    if (Q.tight) o = tighten(o, Q, n - 1 - fastLatOf(sr));
                     const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r; continue;
                 }
                 if (fast) {
                     double rr2 = 1;
                     if (voiced) rr2 = std::exp2((ms[nm] + pitS.v + (Q.det + Q.la * std::sin(kTau * Q.lf * (double)n / sr + Q.lp)) / 100) / 12);
                     o = tap[v].tick((double)(n - 1 - Q.dv), rr2, T, .002 * sr, .006 * sr, X.data(), XM);
+                    if (Q.tight) o = tighten(o, Q, n - 1 - fastLatOf(sr));
                     const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r; continue;
                 }
                 const double t = (double)(n - 1 - D - Q.dv);
                 if (t >= gx.due) gx.feed(t, MK, [&](int64_t k, double& rr2, double& F) { par(Q, k, rr2, F); });
                 const double ws = gx.tick(t, X.data(), XM, o); gx.norm(ws, o, .002, one);
+                if (Q.tight) o = tighten(o, Q, n - 1 - D);
                 const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r;
             }
             if (fast && env) {
