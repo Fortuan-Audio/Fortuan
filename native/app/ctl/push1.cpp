@@ -2198,7 +2198,8 @@ void Push1::wantScreen(Want& w) {
     const auto& a = fArp.set;
     char g[16], s[16];
     std::snprintf(g, sizeof g, "%d%%", (int)std::lround(a.gate * 100));
-    std::snprintf(s, sizeof s, "%d%%", (int)std::lround(a.swing * 100));
+    if (a.swing <= 0 && fArp.share() > 0) std::snprintf(s, sizeof s, "Song");
+    else std::snprintf(s, sizeof s, "%d%%", (int)std::lround(a.swing * 100));
     L[0] = cells8({"Style", "Rate", "Octaves", "Gate", "Swing", "Hold", "Velocity", "Strum"});
     L[1] = cells8({Arp::styleName(a.style), Arp::rateName(a.rate), std::to_string(a.octaves), g, s, a.hold ? "On" : "Off",
                    a.vel ? std::to_string(a.vel) : "Played", a.mode ? std::to_string(a.strum) + " ms" : "Off"});

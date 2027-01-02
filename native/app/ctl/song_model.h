@@ -80,6 +80,7 @@ class SongModel : public Model {
   double edgeBeat() override;
   void setBeat(double b) override;
   double bpm() override;
+  float swingShare() override;
   double tempoNow() override;
   double seconds(double b) override;
   BarPos barAt(double b) override;

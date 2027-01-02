@@ -208,7 +208,8 @@ std::string writeDrums(Studio& st, Memory& mem, DrumAsk q) {
   if (t < 0) { t = e.addInstrument("drums", freeName(e, "Drums")); made = true; }
   if (t < 0) return "Drum kit is not available.";
   const Value T = e.tracks[(size_t)t];
-  const int swing = q.swing ? std::clamp(q.swing, 50, 75) : G.swing;
+  const double ofSong = fm::scene::songSwing(s->store().root());
+  const int swing = q.swing ? std::clamp(q.swing, 50, 75) : ofSong > 50 ? (int)std::lround(ofSong) : G.swing;
   Rand rnd(q.seed * 7919 + bars);
   std::vector<GNote> ns;
   for (int k = 0; k < bars; ++k) {

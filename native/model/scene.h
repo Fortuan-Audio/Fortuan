@@ -314,6 +314,13 @@ inline int scaleBits(std::string_view s) {   // a scale from C; 0: no such scale
     return 0;
 }
 
+// The one swing of the song ("swing"), as drum machines count it: 50 = straight, 66 = triplets, 75 the most. The live
+// arpeggiator, the arpeggiator effect and the drums the assistant writes follow it while they have no swing of their own.
+inline double songSwing(const Value& song) {
+    const Value v = song.get("swing");
+    return v.isNum() && std::isfinite(v.num()) ? std::clamp(v.num(), 50.0, 75.0) : 50.0;
+}
+
 class Builder {
 public:
     Builder(const Value& song, Options o = {}) : S_(song), opt_(o) {
@@ -728,6 +735,7 @@ private:
             p = objWith(p, key("scale"), Value::str(sc.empty() || sc == "none" || sc == "chromatic" ? "off" : sc));
             p = objWith(p, key("root"), Value::num(numOr0(k.get("root"))));
         }
+        if (f.get("type").str() == "arp" && !(p.get("swing").num() > 0) && songSwing(S_) > 50) p = objWith(p, key("swing"), Value::num((songSwing(S_) - 50) * 4));   // the effect counts 0..100: half a step at 100
         if (f.get("type").str() == "nharm") p = objWith(p, key("hcl"), Value::str(chordLane(p.get("kv").isNum() && p.get("kv").num() == 1)));   // Harmonize: the chord lane
         if (const std::string_view ty = f.get("type").str(); ty == "fila" || ty == "rmat" || ty == "latt") p = bodyKey(p, ty, true);   // Filament, Resonant Matter, Lattice: the song's key
         if (f.get("type").str() == "grfx" || f.get("type").str() == "grnt") p = gridInst(p);   // the Grid as an effect: its knobs' numbers beside the patch, as the instrument's
