@@ -125,9 +125,25 @@ Other is the song minus every ticked part.
 - High since 2 Jan 2027 takes vocals, drums and bass from Stem Fission instead of `sw6` and `vox`. Song 1 by Meta's own program, same
   mix and seconds: 14.0, 11.2 and 11.7 dB where High had 13.8, 10.6 and 10.9. The app's path against that program on 8 s of song 3:
   11.4, 12.1, 14.9 against 11.6, 12.3, 15.1. It needs about 2 minutes for every 4 seconds on 3 slow busy cores.
+- Only vocals, drums and bass ticked, 12 s of each song without added horns, the app's own split program (dB; 20 s of sound, 3 cloud cores):
+
+  | | Vocals | Drums | Bass | Took | Peak memory |
+  |---|---|---|---|---|---|
+  | Song 2, Balanced | 18.1 | 14.7 | -1.2 | 2.4 min | 4.0 GB |
+  | Song 2, High | 18.7 | 16.0 | 1.0 | 9 min | 3.3 GB |
+  | Song 3, Balanced | 9.7 | 11.3 | 13.3 | 1.9 min | 4.0 GB |
+  | Song 3, High | 10.2 | 12.0 | 14.7 | 8.5 min | 3.3 GB |
+  | Song 1, High | 15.0 | 11.7 | 12.2 | 8.7 min | 3.3 GB |
+
+  Song 2's bass is low in both because a second deep instrument counts as "other" there.
+- A dial from less leakage to more detail: measured and left out. Giving each bin more to its loudest part, or the quieter or louder of
+  Balanced's and High's answers, moves leakage by 1 to 2 dB, and the part gets no cleaner than High is. The average of both is no gain either
+  (vocals up to 0.4 dB better, bass up to 1 dB worse).
 - The kit out of Drums or out of the song (programmed kits from one-shots in two songs, dB): kick 20.2 and 4.9 against 14.9 and 3.0,
   snare 3.8 and 7.9 against 5.1 and 7.1. Strings (two real string stems in songs): 8.3 after the whole band against 3.1 out of the
   song; the other one failed both ways (0.2 and 0.3). So parts behind More depend on the song, much more than the first seven.
+- The synth goes first, out of the whole song: after the band nothing of it is left, because the piano and guitar models take it
+  (10 s, dB: lead 3.4 from the song, 0.0 after the band). Strings measured about the same out of the song and after the band.
 - Tried and left out: Kim's vocals before the band (worse than Balanced), left and right swapped and averaged (0.05 dB for twice the
   time), the horns once more after the second pass (0.5 to 0.6 dB worse). Three short clips are few: measure again before
   trusting a difference under half a dB. Nobody has judged it by ear yet.
@@ -146,5 +162,21 @@ Other is the song minus every ticked part.
   around them is MIT), so they are downloads the user starts and never part of the app.
 - `wind`: the download is the published checkpoint; `unpackWind` turns it into the two weight files that our two small graphs read
   (made by `tools/native-app/make_bsr53_graphs.py`). The trunk is the same in all of that model's instrument files and lies once, in
-  the folder `wind`; kick, snare, toms, strings and synth each add their own 25 MB. Strings and synth come out in the same pass as the
+  the folder `wind`; kick, snare, toms, strings and synth each add their own 25 MB. Strings come out in the same pass as the
   horns. The kit comes out of Drums (`UnmixStep::from`), which then shows as "Rest of drums".
+
+
+### Find Instrument (2 Jan 2027, `ai/find.h`)
+
+Mark an area in a clip's spectrum, press Find Instrument under it: the 53-instrument model hears the ten seconds around the mark
+once, then each instrument's small part says what it would take. The share of the marked sound it explains (1 - what is left / what
+was there, over the marked bins) ranks them; the best five can be heard, Take out runs that instrument over the whole clip and puts it in a layer
+of its own beside the one it came from (`SongBridge::addLayer`). With layers there it listens to the chosen layer, else to Other.
+
+- Two kinds of split: `find` and `one:<instrument>`, both beside the app like the others. One download of 1.4 GB (`unpackAll`), after which
+  the parts behind More in Unmix need none.
+- Trial, 10 s of songs with a real instrument mixed in, the mark where it stands out most, 2 s and two octaves or so: saxophone,
+  trumpet (as wind, brass), two string groups and a synth lead came first; a synth pad was called strings, and that
+  part took it out at 7 dB. How clean: 1 to 7 dB for the first guess, and the second was 1 to 5 dB cleaner in three of the six. So the window
+  lets you hear them instead of choosing by itself.
+- Looked at and not used: Banquet (find by example; its weights are for non-commercial use only).

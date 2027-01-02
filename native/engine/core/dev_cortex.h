@@ -5,7 +5,7 @@
 // "mafile" to "mdfile" ("mapath" to "mdpath", as for the instrument). Delay compensation counts the tracker's latency (Live or
 // Studio) through lookAhead().
 // Real-time rules: the instrument is made with the device (loading thread); settings are read only when a message arrived (pv);
-// models load on the control side (Cortex's setText); no allocation, lock or system call in process().
+// models are read on the thread that sends the settings (bring); no allocation, lock or system call in process().
 #pragma once
 #include <algorithm>
 #include <memory>
@@ -20,13 +20,17 @@ struct Cortex : Processor {
     double next = -1;
     int lastPv = -1, lat = 0;
     float m[4096];
-    explicit Cortex(RenderContext& c) : I(inst::makeInstrument("cortex")) { if (I) I->prepare(c.sampleRate); }
+    explicit Cortex(RenderContext& c) : I(inst::makeInstrument("cortex")) {
+        if (!I) return;
+        I->setText("src", "Track");   // an effect always listens to the track; "MIDI" or "Sidechain" in older settings mean the same here
+        I->prepare(c.sampleRate);
+    }
     void apply() {
         I->setJson(p.v);
-        I->setText("src", "Audio");   // an effect always listens to the track; "MIDI" or "Sidechain" in older settings mean the same here
         lat = I->latency();
     }
-    void ready() override { if (I) apply(); lastPv = pv; }
+    void bring(const JValue& np) override { if (I) for (const auto& kv : np.o) if (kv.second.t == JValue::String) I->bringText(kv.first, kv.second.s); }
+    void ready() override { if (I) { apply(); I->places(); } lastPv = pv; }
     void process(const float* L, const float* R, float* oL, float* oR, int n) override {
         if (!I) { for (int i = 0; i < n; i++) { const float l = L[i], r = R ? R[i] : l; oL[i] = l; oR[i] = r; } return; }
         if (lastPv != pv) { apply(); lastPv = pv; }

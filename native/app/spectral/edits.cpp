@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace fn::spectral {
 
@@ -24,6 +25,20 @@ void moveShape(Edit& e, double db, double q) {
   e.t0 += db; e.t1 += db; e.f0 *= q; e.f1 *= q; e.f *= q;
   for (auto& p : e.pts) { p.first += db; p.second *= q; }
   for (Edit& p : e.parts) moveShape(p, db, q);
+}
+
+void shiftShape(Edit& e, double db, double hz, double sr) {
+  double b0, b1, h0, h1;
+  e.bounds(b0, b1, h0, h1, sr);
+  hz = std::max(hz, std::min(0.0, (e.k == "harm" ? 20 : 1) - (e.k == "harm" ? e.f : h0)));
+  std::function<void(Edit&)> go = [&](Edit& p) {
+    p.t0 += db; p.t1 += db;
+    if (p.k == "harm") p.f = std::max(20.0, p.f + hz);
+    p.f0 = std::max(0.0, p.f0 + hz); p.f1 = std::max(p.f0 + 1, p.f1 + hz);
+    for (auto& q : p.pts) { q.first += db; q.second = std::max(1.0, q.second + hz); }
+    for (Edit& q : p.parts) go(q);
+  };
+  go(e);
 }
 
 bool insideShape(const Edit& e, double b, double f, double tol) {
@@ -220,21 +235,27 @@ static bool frameMask(const Edit& e, double spb, double sc, int n, int hop, doub
   return has;
 }
 
-// mean power per bin of two frames from p0 (the level just before / after a shape, for Heal)
+// mean power per bin of two frames from p0 (the level just before / after a shape, for Heal); only frames that lie inside the
+// clip count, and none at all gives an empty one: past the ends there is no sound to heal from
 static std::vector<double> refPower(const Chans& ch, int64_t p0, int n, int hop) {
   const int h = n / 2;
   const int64_t L = (int64_t)ch[0].size();
   al::dsp::RealFft<double> fft(n);
   std::vector<double> w = hann(n), re(n), o(h + 1, 0.0);
   std::vector<std::complex<double>> X(h + 1);
+  int in = 0;
   for (int j = 0; j < 2; ++j) {
     int64_t p = p0 + (int64_t)j * hop;
+    if (p < 0 || p + n > L) continue;
+    ++in;
     for (auto& c : ch) {
-      for (int i = 0; i < n; ++i) { int64_t q = p + i; re[i] = q >= 0 && q < L ? c[q] * w[i] : 0; }
+      for (int i = 0; i < n; ++i) re[i] = c[(size_t)(p + i)] * w[i];
       fft.forward(re.data(), X.data());
-      for (int k = 0; k <= h; ++k) o[k] += al::dsp::power(X[k]) / (2.0 * ch.size());
+      for (int k = 0; k <= h; ++k) o[k] += al::dsp::power(X[k]) / (double)ch.size();
     }
   }
+  if (!in) return {};
+  for (double& v : o) v /= in;
   return o;
 }
 
@@ -255,6 +276,8 @@ void applyEdits(Chans& ch, double sr, double spb, const std::vector<Edit>& edIn,
     if (E[i].op == "heal") {
       sp[i].ra = refPower(ch, (int64_t)std::lround(s0) - n - 2 * hop, n, hop);
       sp[i].rb = refPower(ch, (int64_t)std::lround(s1) + hop, n, hop);
+      if (sp[i].ra.empty()) sp[i].ra = sp[i].rb;  // at an end of the clip: the side that is there
+      if (sp[i].rb.empty()) sp[i].rb = sp[i].ra;
     }
   }
   int64_t a = std::max<int64_t>(0, (int64_t)lo - 2 * n), b = std::min<int64_t>(L, (int64_t)hi + 2 * n);
@@ -266,6 +289,7 @@ void applyEdits(Chans& ch, double sr, double spb, const std::vector<Edit>& edIn,
     for (size_t i = 0; i < E.size(); ++i) {
       if (sc < sp[i].s0 - n || sc > sp[i].s1 + n) continue;
       if (!frameMask(E[i], spb, sc, n, hop, sr, row, r1, r2)) continue;
+      if (E[i].op == "heal" && sp[i].ra.empty()) continue;  // the whole clip: nothing beside it, so it stays
       any = true;
       if (E[i].op == "heal") {
         double u = std::clamp((sc - sp[i].s0) / std::max(1.0, sp[i].s1 - sp[i].s0), 0.0, 1.0);

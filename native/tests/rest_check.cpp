@@ -7,6 +7,7 @@
 //   - each thing that wakes it does so in the same callback, and what is heard from there on is the same, bit for bit, as in a run
 //     that never rested: Play, Play with a count-in, a jump, a key, a preview, the click;
 //   - it never rests while the song plays, something is armed, listens, measures, is exported, sounds or shows.
+//   - pads played while a file is written are not in it (2 Jan 2027).
 //   alrestcheck [folder for its scene file]
 #include <filesystem>
 #include <future>
@@ -99,6 +100,34 @@ static void playDuringLoad() {
     E.isOpen = false;
 }
 
+// "Your playing" with Shapeshift's pads on (2 Jan 2027): somebody plays the pads while a file is written. The pads are no part of
+// the file, and the file's own run leaves nothing in what the take of the song keeps (ModTape).
+struct Pads : thal::LiveSource {
+    mutable std::atomic<uint32_t> n{0}; std::atomic<bool> hit{false};
+    bool active() const override { return false; }
+    void mix(float*, float*, int, double, int64_t) override {}
+    Played played() const override { if (hit) n++; return {n.load(), 1.f, .9f}; }
+};
+static void padsDuringExport() {
+    auto pads = std::make_shared<Pads>(); thal::liveSource(pads);
+    setup(false, 128, 1);
+    const std::string lanes = R"([{"n":"lead","k":"vol","pts":[],"b":0.3,"map":[0,0.8],"mods":[{"t":"hands","pads":1,"rl":90,"mo":0.3,"d":0.6,"w":"rest-pads"}]}])";
+    auto file = [&](bool hit) {
+        const std::string out = scenePath + (hit ? ".hit.wav" : ".still.wav"); std::filesystem::remove(out); pads->hit = hit;
+        cmd("{\"cmd\":\"bounce\",\"scene\":" + jstr(scenePath) + ",\"out\":" + jstr(out) + ",\"from\":0,\"to\":8,\"tail\":0,\"auto\":" + jstr(lanes) + "}");
+        for (int i = 0; i < 6000 && E.bouncing; i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        pads->hit = false; std::ifstream f(out, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+    auto w = modWatch("rest-pads", true); modTape(*w);
+    const std::string still = file(false), hit = file(true);
+    check(still.size() > 48000 && still == hit, "pads played during an export are not in the file", std::to_string(still.size()) + " and " + std::to_string(hit.size()) + " bytes");
+    check(w->tape.load()->w.load() == 0, "and the export writes nothing into the take's own record", std::to_string(w->tape.load()->w.load()) + " moves");
+    // live they still move the knob, and the take still hears of it
+    cmd("{\"cmd\":\"auto\",\"list\":" + jstr(lanes) + "}"); playAt(0, 0); pads->hit = true; run(1, 128); pads->hit = false; run(.2, 128); stopNow(false);
+    check(w->tape.load()->w.load() > 0, "live they move it, and the take hears of it");
+    cmd("{\"cmd\":\"auto\",\"list\":\"[]\"}"); thal::liveSource(nullptr);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) std::filesystem::create_directories(argv[1]);
     scenePath = std::string(argc > 1 ? argv[1] : ".") + "/rest-scene.json"; writeScene();
@@ -185,6 +214,7 @@ int main(int argc, char** argv) {
     // ---- what it saves here (a song without a plug-in: the engine renders no track while the song stands anyway)
     auto cost = [&](bool rest) { setup(rest, 128, 9); const auto t0 = std::chrono::steady_clock::now(); run(20, 128); return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 20 * 100; };
     const double c0 = cost(false), c1 = cost(true); printf("     the callback, song stopped: %.4f %% of a core awake, %.4f %% resting\n", c0, c1);
+    padsDuringExport();
     printf("%d checks, %d failed\n", good + bad, bad); fflush(stdout);
     std::_Exit(bad ? 1 : 0);
 }

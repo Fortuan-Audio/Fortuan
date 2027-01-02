@@ -357,6 +357,13 @@ void testLanguages() {
   is(says("cs-pro2", {{0, 0, 254, 0, 0, 0}, {0, 0, 1, 0, 0, 0}}), "turn16+3", "Contour ShuttlePRO v2: the wheel goes over its end");
   is(says("tb-elite", {{0x4f, 0xcf}, {0x04}, {0x02, 0x82}, {0x37}, {0xb7}}), "turn13+1 turn12-1 down1 up1 down12 up12", "TourBox Elite");
   is(says("xk-24", {bytes({0, 0, 0, 2}, 33), bytes({0, 0, 0, 0}, 33)}), "down4 up4", "X-keys XK-24");
+  {  // the wheel and the ring of an X-keys have no light of their own
+    const Model& m = *decks::model("xk-68");
+    const auto p = decks::makeProto(m);
+    size_t keys = 0, others = 0;
+    for (int i = 0; i < (int)m.controls.size(); ++i) (m.controls[(size_t)i].part == Part::Button || m.controls[(size_t)i].part == Part::Key ? keys : others) += p->light(i, 0).size();
+    check(keys > 0 && others == 0, "X-keys XK-68: its wheel and ring never switch the first key's light");
+  }
   is(says("xk-68", {bytes({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xfe}, 33)}).substr(0, 4), "turn", "X-keys XK-68: its wheel");
   is(says("gr-powermate", {bytes({0, 1, 0}, 7), bytes({0, 1, 0xff}, 7), bytes({0, 0, 0}, 7)}), "down0 turn0-1 up0", "PowerMate");
 }
@@ -518,10 +525,14 @@ void testApp(Rig& R) {
   R.app->decks()->starterAgain(*decks::model("sd-plus"));
 
   // it is pulled out and comes back
+  d.down(sc);
+  R.settle(.6);
+  check(R.A->tool == T::Scissors, "App: a held tool again");
   R.sys->pull("sd-plus");
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   R.settle(1);
   check(R.app->decks()->devices().empty(), "App: pulled out it is gone");
+  check(R.A->tool == T::Pointer, "App: and the tool its key held is put back");
   R.sys->plug("sd-plus");
   R.settle(1);
   check(R.app->decks()->devices().size() == 1 && R.app->decks()->devices()[0]->link, "App: plugged in again it works again");
@@ -562,6 +573,18 @@ void testApp(Rig& R) {
   const double stop = R.A->cursor();
   R.settle(1);
   check(at > 8.5 && same(stop, R.A->cursor()), "App: a spring ring moves on while it is held, and stops when it is let go");
+  {  // a ring that turns a volume: the turn ends, and the next one goes on from where the volume is then
+    const Model& m = *decks::model("cs-xpress");
+    R.app->decks()->put(m, {0, 5, false}, "turn:vol");
+    R.A->selectTrack(0);
+    auto ring = [&](int v, double s1) { s->say({0, (uint8_t)v, 10, 0, 0, 0}); std::this_thread::sleep_for(std::chrono::milliseconds(30)); R.settle(s1); };
+    ring(3, .5); ring(0, 1);
+    R.S->setTrackValue(0, "vol", .2, false);
+    R.A->edited(false);
+    ring(1, .1); ring(0, 1);
+    check(std::fabs(R.S->tracks[0].vol - .2) < .06, "App: a ring goes on from where the volume is now (" + std::to_string(R.S->tracks[0].vol) + ")");
+    R.app->decks()->starterAgain(m);
+  }
   R.sys->pull("cs-xpress");
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   R.settle(1);

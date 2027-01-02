@@ -824,6 +824,24 @@ void Window::layoutAll() {
           const SkRect f = o.v->fFrame;
           if (o.v->noNotes && !f.isEmpty() && y < f.bottom() + 4 && y + h > f.top() - 4 && f.right() > fSize.width() - w - 16 && f.top() - 8 - h > 4) y = f.top() - 8 - h;
         }
+        // never over a button of an open window (Together's Send, a table's Delete): below it, while there is room
+        if (!corner) {
+          const float x = fSize.width() - w - 12, from = y;
+          float under = 0;
+          std::function<void(const View*)> look = [&](const View* v) {
+            if (v->fHidden) return;
+            const SkRect r = v->enterPresses() ? v->winRect() : SkRect::MakeEmpty();
+            if (!r.isEmpty() && r.intersects(SkRect::MakeXYWH(x, y, w, h))) under = std::max(under, r.bottom());
+            for (auto& k : v->children()) look(k.get());
+          };
+          do {
+            under = 0;
+            for (auto& o : fLayers)
+              if (std::find(fToasts.begin(), fToasts.end(), o.v.get()) == fToasts.end()) look(o.v.get());
+            if (under > 0) y = under + 4;
+          } while (under > 0 && y + h < fSize.height() - 4);
+          if (y + h > fSize.height() - 4) y = from;  // a window full of buttons: the notice keeps its usual place
+        }
         y = std::max(4.f, std::min(y, fSize.height() - h - 4));
         l.at = {fSize.width() - w - 12, y};
         if (corner) up = y - 8;
@@ -1481,6 +1499,7 @@ void Window::paintMarks(SkCanvas* c, double now) {
     const SkColor cs[] = {0, 0, SkColorSetA(SK_ColorBLACK, (U8CPU)std::lround(200 * a))};
     const float pos[] = {0, 0.45f, 1};
     SkPaint p;
+    // no glow: all but the pointer gets darker, "Show pointer"
     p.setShader(SkGradientShader::MakeRadial(fPtr, 130, cs, pos, 3, SkTileMode::kClamp));
     c->drawRect(SkRect::MakeWH(fSize.width(), fSize.height()), p);
   }

@@ -1508,12 +1508,94 @@ void testArrowJoined(const std::string& out, const std::string& file) {
   };
   check(gap(top()) < 0.5f, "arrow: stands on the panel (" + std::to_string(gap(top())) + " apart)");
   const float floor = a.dock()->winRect().bottom();
+  a.dock()->setStripLook(dev::FoldStrip::ArrowOnly, 0);
   a.dock()->setFolded(true);
   a.settle(0.4);
   check(std::fabs(a.dock()->winRect().bottom() - floor - 4) < 0.5f, "arrow: folded, it reaches down to the transport bar");
   a.dock()->setFolded(false);
   a.settle(0.4);
   check(gap(top()) < 0.5f && std::fabs(a.dock()->winRect().bottom() - floor) < 0.5f, "arrow: and stands on the panel again");
+}
+
+// the strip that stays of the closed panel (devices/fold_strip.h)
+void testClosedStrip(const std::string& out, const std::string& file) {
+  using S = dev::FoldStrip;
+  App a(out, file);
+  auto* D = a.dock();
+  S* F = D->foldStrip();
+  a.app->arrangement()->selectTrack(0);
+  a.settle(0.4);
+  check(F->parent()->hidden(), "strip: not there while the devices are open");
+  const float floor = D->winRect().bottom();
+  a.click({D->foldButton()->winRect().centerX(), D->foldButton()->winRect().centerY()});
+  a.settle(0.4);
+  check(D->folded() && !F->parent()->hidden() && F->items().size() == 3 && F->items()[0].st.inst && F->items()[1].st.id == "f1", "strip: closed, it shows the instrument and both effects in their order");
+  check(F->items()[1].on && !F->items()[2].on, "strip: a bypassed effect shows as bypassed");
+  check(!F->items()[1].sub.empty(), "strip: an effect says its preset or its main dial: " + F->items()[1].sub);
+  check(std::fabs(D->winRect().bottom() - floor) < 0.5f, "strip: it stands where the devices stood");
+  check(F->winRect().width() < a.W * 0.7f && F->winRect().right() <= a.W, "strip: as wide as what is in it, " + std::to_string((int)F->winRect().width()));
+  const float three = F->winRect().width();
+  auto at = [&](const std::string& id) { const SkRect t = F->tiles()->winRect(), r = F->spot(id); return SkPoint{t.left() + r.left() + 12, t.top() + r.centerY()}; };
+  a.app->arrangement()->selectTrack(1);
+  a.settle(0.4);
+  check(F->items().size() == 2 && F->winRect().width() < three - 30, "strip: another track, fewer devices, a narrower strip");
+  a.app->arrangement()->selectTrack(0);
+  a.settle(0.4);
+  const SkRect f2 = F->spot("f2"), t = F->tiles()->winRect();
+  const float wide = F->winRect().width();
+  a.click({t.left() + f2.right() - 10, t.top() + f2.centerY()});
+  a.settle(0.4);
+  check(D->folded() && F->items()[2].on, "strip: its switch turns the bypassed effect on, the panel stays closed");
+  check(std::fabs(F->winRect().width() - wide) < 0.5f, "strip: and nothing moved");
+  for (int look = S::Icons; look < S::kLooks; ++look)
+    for (int open = 0; open < S::kOpens; ++open) {
+      D->setStripLook(look, open);
+      a.settle(0.2);
+      const SkRect b = D->foldButton()->winRect(), r = F->winRect();
+      const std::string n = std::string(S::lookName(look)) + " + " + S::openName(open);
+      check(r.contains(b) && b.width() >= 16 && b.height() >= 24 && (open == S::Expand ? b.centerX() > r.centerX() : b.centerX() < r.centerX()), "strip: " + n + ", its button is in it");
+      a.click({b.centerX(), b.centerY()});
+      a.settle(0.3);
+      check(!D->folded() && F->parent()->hidden(), "strip: " + n + ", a click opens the devices");
+      D->setFolded(true);
+      a.settle(0.3);
+    }
+  D->setStripLook(S::Details, S::Arrow);
+  a.settle(0.3);
+  const size_t layers = a.app->ui().layers().size();
+  a.click(at("f1"));
+  a.settle(0.5);
+  check(!D->folded() && a.app->ui().layers().size() == layers, "strip: a click on a device opens the panel, no menu");
+  D->setFolded(true);
+  a.settle(0.4);
+  a.click(at("f1"), 1);
+  a.settle(0.3);
+  check(D->folded() && a.app->ui().layers().size() == layers + 1, "strip: a right-click on it opens its menu");
+  a.app->key({true, false, Key::Escape, 0});
+  a.settle(0.5);
+  // at rest it draws nothing, and a level redraws only its line
+  D->setLevel("ta", "f1", {.5f, 0, -10, -10, {}});
+  a.settle(1);
+  const uint64_t drawn = a.app->ui().stats().framesDrawn;
+  for (int i = 0; i < 20; ++i) { D->setLevel("ta", "f1", {.5f, 0, -10, -10, {}}); a.frame(); }
+  check(a.app->ui().stats().framesDrawn == drawn, "strip: the same level again draws nothing");
+  D->setLevel("ta", "f1", {.1f, 0, -10, -10, {}});
+  a.frame();
+  check(a.app->ui().stats().framesDrawn == drawn + 1 && a.app->ui().stats().dirtyShare < 0.002, "strip: a new level draws its line alone");
+  // a long chain in a small window: nothing off the screen
+  std::string fx;
+  for (int i = 0; i < 16; ++i) fx += std::string(i ? "," : "") + R"({"id":"x)" + std::to_string(i) + R"(","type":"comp","on":true,"p":{}})";
+  seed(R"({"bpm":120,"master":0,"tracks":[{"id":"a","name":"A","kind":"inst","color":"#3ecf8e","vol":0.8,"pan":0,"inst":{"preset":"saw"},"sends":{},"lanes":[],"clips":[],"fx":[)" + fx + "]}]}", out + "/long.421");
+  App b(out, out + "/long.421", 760);
+  S* L = b.dock()->foldStrip();
+  b.dock()->setStripLook(S::Details, S::Expand);
+  b.dock()->setFolded(true);
+  b.settle(0.5);
+  check(L->winRect().right() <= 760 && b.dock()->foldButton()->winRect().right() <= 760, "strip: 16 effects in a small window, its button is in sight");
+  const SkRect T = L->tiles()->winRect();
+  b.app->scroll({T.centerX(), T.centerY(), 0, -4000, true});
+  b.settle(0.2);
+  check(L->spot("+").right() <= T.width() + 1, "strip: the rest is reached by scrolling");
 }
 
 void testFold(const std::string& out) {
@@ -3075,7 +3157,7 @@ int main(int argc, char** argv) {
   }
   if (floating || (gEngine <= 0 && !chain)) testFloating(out);
   if (chain || (gEngine <= 0 && !floating)) testChainScroll(out);
-  if (gEngine <= 0) testArrowJoined(out, file);
+  if (gEngine <= 0) testArrowJoined(out, file), testClosedStrip(out, file);
   if (chain || (gEngine <= 0 && !floating)) { testChainPlus(out); testCloseRow(out); testBounce(out); testFold(out); }
   if (floating || chain) {
     std::printf("%d checks, %d failed\n", gChecks, gFails);

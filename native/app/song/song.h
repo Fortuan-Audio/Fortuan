@@ -1059,6 +1059,7 @@ class Song {
     double qo = 0, ql = 0;
     fm::Value raw;  // the note as read: its other keys (glide nex, chance ch, ratchet rt, condition cd) travel along
     int part = 0;   // the note editor with several clips open: which of them it is in (never saved)
+    bool singPreview = false;  // belongs to the live Sing take in the editor (never saved)
   };
   std::vector<ENote> clipNotes(const std::string& clipId) const;
   static std::vector<ENote> notesFrom(const fm::Value& list);  // the reverse of notesValue
@@ -1277,6 +1278,11 @@ class Song {
   // you hear: not in the file, not in exports, not in undo, and gone as soon as the device is on again (from anywhere).
   struct Fair { std::string fx; double gain = 1; bool hidden = false; };  // hidden: the effect is off for the ear only (blind test, rest/blind_fx.cpp)
   std::unordered_map<std::string, Fair> fair;  // by track id
+  // The Master chain window (rest/chain_win.cpp): these Master effects are left out of what plays, and the Master is turned by
+  // `gain` so both are as loud. Only what you hear, like a fair compare: not in the file, exports or undo.
+  // It counts while the window that asked (`held`) is there, so nothing stays left out after it.
+  struct ChainEar { std::set<std::string> off; double gain = 1; std::weak_ptr<void> held; };
+  ChainEar chainEar;
   // The channel panel's "=": the versions A and B of a track's devices as loud as the track without them, so Dry, A and B
   // are judged by their sound. Only what you hear, like a fair compare. db: what each version is turned by, measured while it
   // plays (AppCore::evenStep); b, dry: which one is on, as the song has it.

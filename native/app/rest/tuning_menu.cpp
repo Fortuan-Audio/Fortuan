@@ -14,6 +14,7 @@
 #include "arrange/arrange.h"
 #include "clips/clips.h"
 #include "core/note_name.h"
+#include "core/safe_text.h"
 #include "include/core/SkCanvas.h"
 #include "keyboard/key_piano.h"
 #include "pianoroll/piano_roll.h"
@@ -181,7 +182,7 @@ void addTunings(std::vector<MenuItem>& to, ui::ArrangeScreen* a, const TuningKee
     ui::askText(*a->window(), "Name of this tuning", now(a).name, [a, keep, after](const std::string& name) {
       Tuning t = now(a);
       if (name.empty() || t.usual()) return;
-      t.name = name.substr(0, 60);
+      t.name = utf8::cut(name, 60);
       auto m = mine(keep);
       m.erase(std::remove_if(m.begin(), m.end(), [&](const Value& v) { return v.get("name").str() == t.name; }), m.end());
       m.push_back(t.value());

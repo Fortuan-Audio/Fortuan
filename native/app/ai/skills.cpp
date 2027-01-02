@@ -49,9 +49,11 @@ std::string f1(double v) { char b[32]; std::snprintf(b, sizeof b, "%.1f", v); re
 int findTrack(song::Song* s, const Json& in) {
   if (!s) return -1;
   if (const Json* t = in.find("track")) {
-    if (t->type == Json::Num) return (int)t->n >= 0 && (int)t->n < (int)s->tracks.size() ? (int)t->n : -1;
+    if (t->type == Json::Num) return t->n >= 0 && t->n < (double)s->tracks.size() ? (int)t->n : -1;
     const std::string want = lower(t->str());
+    if (want.empty()) return -1;  // it is in every name
     for (size_t i = 0; i < s->tracks.size(); ++i) if (lower(s->tracks[i].name) == want || s->tracks[i].id == t->str()) return (int)i;
+    if (want.size() < 5 && want.find_first_not_of("0123456789") == std::string::npos && std::stoul(want) < s->tracks.size()) return std::stoi(want);  // an index written as text
     for (size_t i = 0; i < s->tracks.size(); ++i) if (lower(s->tracks[i].name).find(want) != std::string::npos) return (int)i;
   }
   return -1;

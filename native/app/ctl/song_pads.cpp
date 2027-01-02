@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "clipfx/audio.h"
+#include "core/safe_text.h"
 #include "ctl/song_maker.h"
 #include "frame/json.h"
 #include "samples/library.h"
@@ -187,7 +188,7 @@ void SongPads::make(const std::string& file, double start) {
     for (char c : m.from.name) if ((unsigned char)c >= 32 && !std::strchr("/\\:*?\"<>|", c)) name += c;
     while (!name.empty() && (name[0] == '.' || name[0] == ' ')) name.erase(0, 1);
     if (name.empty()) name = "Song";
-    if (name.size() > 60) { name.resize(60); while (!name.empty() && ((unsigned char)name.back() & 0xC0) == 0x80) name.pop_back(); if (!name.empty() && (unsigned char)name.back() >= 0xC0) name.pop_back(); }
+    name = utf8::cut(name, 60);
     char at[16];
     std::snprintf(at, sizeof at, " %d-%02d", (int)m.from.from / 60, (int)m.from.from % 60);
     const fs::path to = fs::u8path(dir) / fs::u8path(name + at);

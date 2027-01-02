@@ -44,6 +44,7 @@ class Client {
   Server server() const { return fServer; }
   const std::string& email() const { return fEmail; }  // In: the account's; Starting, Waiting: where the mail goes ("" = browser)
   const std::string& note() const { return fNote; }    // one short line about what went wrong or goes on
+  std::shared_ptr<ai::KeyStore> keys() const { return fKeys; }  // what else talks to the server uses the same key
   int port() const { return fPort; }                   // tests: where the mail's button comes back to
 
   // is the server there, and is the key still good? quiet (at start): nothing is asked without a key

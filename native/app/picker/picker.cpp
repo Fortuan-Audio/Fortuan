@@ -322,6 +322,7 @@ void System::move(SkPoint p, bool hold) {
     if (const ListBox* b = l->list()) {
       const int row = b->at(p);
       l->pointRow(row);
+      l->edgeRun(b->pull(p) * style().run);
       if (row >= 0) {
         const std::string id = b->list.rows[(size_t)row].id;
         fAct.over(id);
@@ -531,7 +532,7 @@ bool System::pointer(const PointerEvent& e) {
       fState = State::Open;
       if (!draw(fIndex)) close(-1, p); else stays();
     } else if (fState == State::Held && e.button == mine) letGo(p);
-    else if (fState != State::Closed && e.button == 0) { fP = p; pressEnd(); }
+    else if (fState != State::Closed && (e.button == 0 || e.button == mine)) { fP = p; pressEnd(); }  // its own button pulls and slides too, once it is open
     return true;
   }
   if (e.kind == PointerEvent::Down) {

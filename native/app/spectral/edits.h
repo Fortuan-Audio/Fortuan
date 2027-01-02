@@ -41,6 +41,7 @@ struct Edit {
 std::vector<Edit> partsOf(const Edit& e);
 Edit joined(std::vector<Edit> parts);
 void moveShape(Edit& e, double beats, double ratio);                    // in time, and in frequency by a factor
+void shiftShape(Edit& e, double beats, double hz, double sr);            // in time, and in frequency by that many Hz, never below 1
 bool insideShape(const Edit& e, double beat, double hz, double tol);    // tol: beats of slack
 
 Edit parseEdit(const frame::Json& j);
