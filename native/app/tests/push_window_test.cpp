@@ -560,7 +560,7 @@ int pushWindowChecks(const std::string& out) {
         songs.learn(true); songs.learn(false);
         ShapeshiftAdapt* ask = W3->adapt();
         ask->sync();
-        check(map.links.size() == 2 && songs.doubt().a == 10 && songs.doubt().b == 20 && !ask->map()->hidden() && ask->map()->text() == "Swap", "it asks: " + songs.askText());
+        check(map.links.size() == 2 && songs.doubt().a == 10 && songs.doubt().b == 20 && !ask->map()->hidden() && ask->map()->describe() == "Swap", "it asks: " + songs.askText());
         frames(2);
         shot("shapeshift-ask.png");
         const int was10 = songs.deck().learned().of(10) ? songs.deck().learned().of(10)->stem : -1;
