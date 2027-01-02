@@ -106,6 +106,8 @@ jobs:
           build/engine-lab/alrestcheck nui-out/rest
       - name: A CLAP plug-in computes on our own threads
         run: python3 tools/native-lab/clap_pool_check.py build/engine-lab/alengine "build/CLAP/Fortuan Test.clap"
+      - name: Song speed - a test song keeps its tempo at 48 and 44.1 kHz and through rate changes (an update waits for this)
+        run: python3 tools/native-lab/pace_check.py build/engine-lab/alengine
       - name: App icon files
         run: python3 tools/native-app/check_icon.py
       - name: No vague errors, no disabled button that reacts (docs/design/clear-controls.md)
