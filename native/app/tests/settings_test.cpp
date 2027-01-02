@@ -1392,7 +1392,14 @@ void testTemplates(const std::string& out) {
       check(back.save(file, err) && back.open(file, err) && !back.cover(id).empty(), "Saving again keeps it");
       back.setSongKey("info", fm::objWithout(back.value().get("info"), fm::key("coverId")));
       song::Song none;
-      check(back.save(r.out + "/No cover.421", err) && none.open(r.out + "/No cover.421", err) && none.cover(id).empty(), "Removing it takes it out of the file");
+      const std::string removed = r.out + "/No cover.421";
+      check(back.save(removed, err) && none.open(removed, err) && none.value().get("info").get("coverId").isNull(), "Removing the cover saves the song without an active cover");
+      check(none.undo() && none.value().get("info").get("coverId").str() == id && none.cover(id) == q->cover(id),
+            "Undo after reopening restores the cover image");
+      check(none.redo() && none.value().get("info").get("coverId").isNull(), "Redo removes the cover again");
+      song::Song withoutHistory;
+      check(back.saveCopy(removed, err, false) && withoutHistory.open(removed, err) && withoutHistory.cover(id).empty(),
+            "A copy without history also leaves out the removed cover image");
     }
     {  // Settings > Project: the song's own buttons, where backups go, the song's picture
       song::Song* q = A->song();

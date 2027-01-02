@@ -264,9 +264,9 @@ class Holds {
       if (!was && dir < 0) fStep = 1;  // either arrow begins with two
       const int n = kPieces[fStep];
       const std::vector<pr::Cut> cuts = noteCuts(fNs, fSel, n);
+      if (n > 1 && cuts.empty()) { fStep = was; return; }
       p->notes = fNs;
       p->sel = fSel;
-      if (n > 1 && cuts.empty()) { fStep = was; return; }
       if (!cuts.empty()) pr::cutNotes(p->notes, p->sel, cuts, pr::CutSel::Both);
       p->canvas()->chopN = n;
       p->canvas()->invalidate();

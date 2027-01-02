@@ -69,6 +69,12 @@ ClipJob parseClip(const Value& c, double bpm, const song::TempoMap* tempo, const
   }
   j.tail = std::clamp(num(cd.get("tail")), 0.0, 32.0);
   j.ring = std::clamp(num(cd.get("ring")), 0.0, j.len);
+  if (const Value cf = cd.get("cf"); cf.isObj()) {
+    j.cf.on = on(cf.get("on"));
+    j.cf.delta = on(cf.get("delta"));
+    j.cf.snap = std::clamp(num(cf.get("snap"), j.cf.snap), 0.0, 1.0);
+    j.cf.glide = std::clamp(num(cf.get("glide"), j.cf.glide), 0.0, 1000.0);
+  }
   Value sl = cd.get("sl");
   if (sl.isObj()) {
     j.sl.on = on(sl.get("on"));
@@ -107,7 +113,8 @@ ClipJob parseClip(const Value& c, double bpm, const song::TempoMap* tempo, const
 
 bool builtinActive(const ClipJob& j) {
   // warp alone is rendered by the arrangement (stage 7b, Song::warpWav); with any device on, the render warps too
-  return j.st != 0 || j.ct != 0 || j.fm != 0 || j.rev || j.pol || j.mono || j.swap || !j.gl.empty() || !j.pl.empty() || j.fxOn() || j.sl.on;
+  return j.st != 0 || j.ct != 0 || j.fm != 0 || j.rev || j.pol || j.mono || j.swap || !j.gl.empty() || !j.pl.empty() || j.fxOn() || j.sl.on ||
+         (j.cf.on && (!j.chords.empty() || j.cf.delta));
 }
 
 std::string tempoKey(const ClipJob& j) {
@@ -123,11 +130,13 @@ std::string tempoKey(const ClipJob& j) {
   }
   return k;
 }
-std::string renderKey(const ClipJob& j) {
-  std::string k = j.buf + "|" + fm::json::toText(N(j.off)) + "|" + fm::json::toText(N(j.len)) + "|" + fm::json::toText(j.clip.get("cd"));
+std::string renderKey(const ClipJob& j, const std::string& sourcePath) {
+  std::string k = sourcePath + "|" + j.buf + "|" + fm::json::toText(N(j.off)) + "|" + fm::json::toText(N(j.len)) + "|" + fm::json::toText(j.clip.get("cd"));
   if (j.warp.on) k += "|w" + fm::json::toText(j.clip.get("warp")) + "|" + fm::json::toText(N(j.bpm));
   else if (!j.gl.empty() || !j.pl.empty() || j.sl.on || j.tail > 0 || j.fxOn()) k += "|" + fm::json::toText(N(j.bpm));  // beats -> seconds
   k += tempoKey(j);
+  for (const ChordSpan& c : j.chords)  // another chord under the clip (an edit, or the clip moved): another render
+    k += "|c" + std::to_string(std::llround(c.a * 1000)) + ":" + std::to_string(std::llround(c.b * 1000)) + ":" + std::to_string(c.pcs);
   if (j.sl.on && j.sl.by == "bars" && j.bar != 4) k += "|b" + fm::json::toText(N(j.bar));
   if (j.fxOn()) k += "|thal1";  // Clip FX rendered by the engine's devices (a cached render of the older effects is not reused)
   return hashHex(k);

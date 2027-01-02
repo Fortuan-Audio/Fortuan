@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "arrange/arrange.h"
+#include "clipfx/chord_fit.h"
 #include "clipfx/effects.h"
 #include "clipfx/panel.h"
 #include "clipfx/pipeline.h"
@@ -394,7 +395,117 @@ void testDsp() {
   layersRendered();
 }
 
+// ---------------------------------------------------------------------------------------------------- Chord Fit
+
+// the level of one frequency in a stretch of samples (a sine of amplitude 1 reads 1)
+double toneAt(const std::vector<float>& x, double f, size_t a, size_t z, double sr = 48000) {
+  double re = 0, im = 0, w = 0;
+  for (size_t i = a; i < z; ++i) {
+    const double h = 0.5 - 0.5 * std::cos(2 * kPi * (i - a) / (double)(z - a));
+    re += x[i] * h * std::cos(2 * kPi * f * i / sr), im += x[i] * h * std::sin(2 * kPi * f * i / sr), w += h;
+  }
+  return 2 * std::hypot(re, im) / w;
+}
+// notes (MIDI pitches) of six harmonics each
+Buf played(const std::vector<double>& midi, double secs, double sr = 48000, double wobble = 0) {
+  Buf b;
+  b.sr = sr;
+  b.ch.assign(2, std::vector<float>((size_t)(secs * sr), 0.f));
+  for (double m : midi) {
+    double ph = 0;
+    for (size_t i = 0; i < b.frames(); ++i) {
+      ph += 2 * kPi * 440 * std::pow(2.0, (m + wobble * std::sin(2 * kPi * 5 * i / sr) - 69) / 12) / sr;
+      float v = 0;
+      for (int h = 1; h <= 6; ++h) v += (float)(0.15 / h * std::sin(h * ph));
+      b.ch[0][i] += v, b.ch[1][i] += 0.5f * v;
+    }
+  }
+  return b;
+}
+double hz(double m) { return 440 * std::pow(2.0, (m - 69) / 12); }
+
+void chordFitChecks() {
+  const unsigned Cmaj = (1u << 0) | (1u << 4) | (1u << 7), Fmaj = (1u << 5) | (1u << 9) | (1u << 0);
+  ChordFitSet set;
+  set.on = true; set.snap = 1; set.glide = 0;
+  const size_t a = 48000, z = 96000;
+  auto lvl = [&](const Buf& o, double m) { return toneAt(o.ch[0], hz(m), a, z); };
+
+  // F4 and A4 over C major: they go to E4 and G4, their harmonics with them, both sides alike
+  const Buf two = played({65, 69}, 3);
+  Buf o = two;
+  chordFit(o, {{0, 3, Cmaj}}, set);
+  check(lvl(o, 64) > 0.12 && lvl(o, 67) > 0.12 && lvl(o, 65) < 0.015 && lvl(o, 69) < 0.015,
+        "Chord Fit: F and A over C major play E and G (" + std::to_string(lvl(o, 64)) + ", " + std::to_string(lvl(o, 67)) + "; left " +
+            std::to_string(lvl(o, 65)) + ", " + std::to_string(lvl(o, 69)) + ")");
+  check(toneAt(o.ch[0], 3 * hz(64), a, z) > 0.035 && toneAt(o.ch[0], 3 * hz(65), a, z) < 0.008, "Chord Fit: a note's harmonics move with it");
+  check(std::fabs(toneAt(o.ch[1], hz(64), a, z) - 0.5 * lvl(o, 64)) < 0.01, "Chord Fit: the stereo picture stays");
+  check(rmsOf(o.ch[0], a, z) > 0.85 * rmsOf(two.ch[0], a, z) && rmsOf(o.ch[0], a, z) < 1.15 * rmsOf(two.ch[0], a, z), "Chord Fit: as loud as before");
+
+  // the chord changes under the sound
+  Buf c = played({64}, 3);
+  chordFit(c, {{0, 1.5, Cmaj}, {1.5, 3, Fmaj}}, set);
+  check(toneAt(c.ch[0], hz(64), 24000, 60000) > 0.12 && toneAt(c.ch[0], hz(65), 96000, 132000) > 0.12 && toneAt(c.ch[0], hz(64), 96000, 132000) < 0.02,
+        "Chord Fit: E stays over C major and becomes F over F major");
+
+  // notes already in the chord, and places with no chord, stay
+  Buf in = played({60, 67}, 3), same = in;
+  chordFit(same, {{0, 3, Cmaj}}, set);
+  double diff = 0;
+  for (size_t i = a; i < z; ++i) diff = std::max(diff, (double)std::fabs(same.ch[0][i] - in.ch[0][i]));
+  check(diff < 0.01, "Chord Fit: notes of the chord sound as they did (off by " + std::to_string(diff) + ")");
+  Buf none = two;
+  chordFit(none, {{10, 11, Cmaj}}, set);
+  diff = 0;
+  for (size_t i = 0; i < none.frames(); ++i) diff = std::max(diff, (double)std::fabs(none.ch[0][i] - two.ch[0][i]));
+  check(diff < 1e-5, "Chord Fit: where no chord is, nothing changes");
+
+  // noise is no note
+  Buf noise;
+  noise.sr = 48000;
+  noise.ch.assign(1, std::vector<float>(144000));
+  uint32_t r = 7;
+  for (float& v : noise.ch[0]) { r = r * 1664525u + 1013904223u; v = (float)(r / 4294967295.0 - 0.5) * 0.4f; }
+  Buf n2 = noise;
+  chordFit(n2, {{0, 3, Cmaj}}, set);
+  Buf d = n2;
+  for (size_t i = 0; i < d.frames(); ++i) d.ch[0][i] -= noise.ch[0][i];
+  check(rmsOf(d.ch[0], a, z) < 0.35 * rmsOf(noise.ch[0], a, z), "Chord Fit: noise is mostly left alone (changed " + std::to_string(rmsOf(d.ch[0], a, z) / rmsOf(noise.ch[0], a, z)) + ")");
+
+  // Only change: what is heard is the new minus the old
+  ChordFitSet only = set;
+  only.delta = true;
+  Buf dl = two;
+  chordFit(dl, {{0, 3, Cmaj}}, only);
+  diff = 0;
+  for (size_t i = 0; i < dl.frames(); ++i) diff = std::max(diff, (double)std::fabs(dl.ch[0][i] - (o.ch[0][i] - two.ch[0][i])));
+  check(diff < 1e-5, "Chord Fit: Only change is new minus old");
+
+  // Snap keeps or takes the wobble of a sung note
+  const Buf wob = played({65}, 3, 48000, 0.25);
+  ChordFitSet keep = set;
+  keep.snap = 0;
+  Buf kept = wob, hard = wob;
+  chordFit(kept, {{0, 3, Cmaj}}, keep);
+  chordFit(hard, {{0, 3, Cmaj}}, set);
+  check(toneAt(hard.ch[0], hz(64), a, z) > 0.14 && toneAt(kept.ch[0], hz(64), a, z) < 0.13 && toneAt(hard.ch[0], hz(64), a, z) > 1.15 * toneAt(kept.ch[0], hz(64), a, z),
+        "Chord Fit: Snap holds a wobbling note flat (" + std::to_string(toneAt(hard.ch[0], hz(64), a, z)) + " against " + std::to_string(toneAt(kept.ch[0], hz(64), a, z)) + ")");
+
+  // on a clip: off = the recording; on with chords = a render of its own for those chords
+  Value cf = obj({{"on", Value::boolean(true)}});
+  ClipJob j = parseClip(clipV("c", "b", 0, 4, 2, obj({{"cf", cf}})), 120);
+  check(j.cf.on && !needsRender(j), "Chord Fit with no chords under the clip: it plays its recording");
+  j.chords = {{0, 2, Cmaj}};
+  const std::string k1 = renderKey(j);
+  check(needsRender(j), "Chord Fit with a chord under the clip renders");
+  j.chords = {{0, 2, Fmaj}};
+  check(renderKey(j) != k1, "Another chord, another render");
+  Buf ren = renderClip(j, played({64}, 2));
+  check(toneAt(ren.ch[0], hz(65), 24000, 72000) > 0.1, "The render plays E as F over F major");
+}
+
 // ---------------------------------------------------------------------------------------------------- song + cache
+
 
 std::unique_ptr<song::Song> makeSong(const std::string& dir) {
   Buf a = hits(4, 0.5);
@@ -597,6 +708,35 @@ struct Rig {
     }
   }
 };
+
+// in a song: the chord track reaches the clip, and editing it makes a new render
+void chordFitSong() {
+  const std::string d = gOut + "/chordfit";
+  fs::create_directories(d);
+  auto song = makeSong(d);
+  SongHooks h;
+  h.song = [&] { return song.get(); };
+  auto m = makeSongModel(h);
+  setCd(*m, "c2", {{"cf", obj({{"on", Value::boolean(true)}})}}, "Chord Fit");
+  RenderCache cache(*m, d + "/cache");
+  cache.changed(0);
+  cache.waitIdle(0);
+  check(cache.renders == 0, "Chord Fit: a song without chords renders nothing");
+  song->setChords({{0, 4, 0, "maj"}, {4, 4, 5, "min"}});
+  const ClipJob j = m->job(m->clip("c2"));
+  check(j.chords.size() == 2 && j.chords[0].pcs == ((1u << 0) | (1u << 4) | (1u << 7)) && j.chords[1].pcs == ((1u << 5) | (1u << 8) | (1u << 0)) &&
+            std::fabs(j.chords[1].a - 2) < 1e-9 && std::fabs(j.chords[1].b - 4) < 1e-9,
+        "Chord Fit: C and Fm of the chord track lie over the clip in its own seconds");
+  cache.changed(1);
+  cache.waitIdle(1);
+  check(cache.renders == 1 && song->playAs.count("c2"), "Chord Fit: the clip plays the fitted render");
+  Buf out;
+  check(readWav(song->playAs["c2"], out) && toneAt(out.ch[0], hz(64), 12000, 36000) > 0.25, "Chord Fit: the 330 Hz tone (E) is still E over C");
+  song->setChords({{0, 8, 5, "maj"}});
+  cache.changed(2);
+  cache.waitIdle(2);
+  check(cache.renders == 2 && readWav(song->playAs["c2"], out) && toneAt(out.ch[0], hz(65), 12000, 36000) > 0.25, "Chord Fit: over F the same tone plays F");
+}
 
 void testApp() {
   std::string d = gOut + "/app";
@@ -872,6 +1012,8 @@ int main(int argc, char** argv) {
   gOut = fs::absolute(gOut).string();
   auto t0 = std::chrono::steady_clock::now();
   testDsp();
+  chordFitChecks();
+  chordFitSong();
   testSongCache();
   testApp();
   testSilence();

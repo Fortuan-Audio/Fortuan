@@ -781,11 +781,11 @@ bool renderTo(song::Song& T, const fs::path& to, double beats, double rate) {
   for (const song::Track& t : T.tracks)
     for (const song::Clip& c : t.clips) {
       std::string key;
-      if (T.warpJob(c, dir + "/sounds", "", key).empty()) continue;
+      if (T.warpJob(c, "", key).empty()) continue;
       const std::string wav = dir + "/warp/" + song::Song::warpName(key) + ".wav", raw = wav + ".raw";
       const auto au = T.audio.find(c.buf);
       const int sr = au != T.audio.end() ? (int)std::lround(au->second.sr) : 48000;
-      if (e->runJob(T.warpJob(c, dir + "/sounds", raw, key)).find("\"ok\":true") == std::string::npos ||
+      if (e->runJob(T.warpJob(c, raw, key)).find("\"ok\":true") == std::string::npos ||
           !song::Song::warpRawToWav(raw, wav, std::strtod(key.c_str() + key.rfind(',') + 1, nullptr), sr)) { std::printf("     a warped sound was not made\n"); continue; }
       T.warpWav[c.id] = wav;
       warped = true;

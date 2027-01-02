@@ -105,7 +105,6 @@ struct Settings {
     std::vector<uint8_t> pack() const;
     bool unpack(const uint8_t* d, size_t n);
 };
-void walkIds(LV2_URID type, void* body, uint32_t size, const std::function<LV2_URID(LV2_URID)>& f, const Ids& before);   // every number of an address inside an atom's body
 bool atomOf(const ttl::Graph& g, const ttl::Node& n, Value& out, int depth = 0);                        // a value written as text (presets)
 // A preset, or the plug-in's own first settings: the subject's ports and state
 void settingsOf(const ttl::Graph& g, const std::string& subject, Settings& out);
