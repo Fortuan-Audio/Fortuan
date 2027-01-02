@@ -1173,7 +1173,7 @@ void unmixTest(const std::string&, const fs::path& root) {
           q[3].model == "fis" && q[3].minus == V{kHorns, kStrings, kSynth} && q[5].from == kDrums, "all twelve in High: the synth first, or piano and guitar take it");
     SplitWant w;
     w.keep = k;
-    check(modelsFor(w).size() == 7 && modelsFor(w)[1]->key == "wind", "each instrument has a file of its own");
+    check(modelsFor(w).size() == 7 && modelsFor(w)[0]->key == "synth" && modelsFor(w)[2]->key == "wind", "each instrument has a file of its own");
     {  // the work looks for each half of an instrument where unpacking puts it
       const fs::path place = root / "models-paths";
       fs::remove_all(place);
