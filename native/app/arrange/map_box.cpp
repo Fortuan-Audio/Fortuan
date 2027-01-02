@@ -280,6 +280,16 @@ SkRect ArrOverview::boxLines() const {
   return SkRect::MakeLTRB(LinePos::snap(this, v.left()), LinePos::snap(this, v.top()), LinePos::snap(this, v.right()), LinePos::snap(this, v.bottom()));
 }
 
+void ArrOverview::boxMoved() {
+  const SkRect was = std::exchange(fBoxSeen, boxLines()), b = fBoxSeen;
+  if (was == b) return;  // it moves by whole pixels: in a long song most frames change nothing here
+  // (the lens bends what lies at its rim, and a corner moves with both sides)
+  if (was.top() != b.top() || was.bottom() != b.bottom() || boxFill == BoxFill::Loupe || was.isEmpty() || fGrab != Grab::None || hovered()) { invalidate(); return; }
+  const float in = kShadeW + 12, out = 12, h = bounds().height();
+  if (was.left() != b.left()) invalidate(SkRect::MakeLTRB(std::min(was.left(), b.left()) - out, 0, std::max(was.left(), b.left()) + in, h));
+  if (was.right() != b.right()) invalidate(SkRect::MakeLTRB(std::min(was.right(), b.right()) - in, 0, std::max(was.right(), b.right()) + out, h));
+}
+
 void ArrOverview::drawBox(SkCanvas* c, const Ctx& x) const {
   const Geo o = geo();
   const SkRect b = boxLines();

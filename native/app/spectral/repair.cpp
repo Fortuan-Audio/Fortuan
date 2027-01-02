@@ -39,6 +39,10 @@ double Module::get(const std::string& k) const {
 static Module parseModule(const frame::Json* j, const ModuleDef& d) {
   Module m;
   for (auto& pd : d.params) m.p.emplace_back(pd.key, pd.def);
+  auto within = [&](const std::string& k, double v) {  // a value no slider can give (a damaged song) never makes the sound explode
+    for (auto& pd : d.params) if (k == pd.key) return std::isfinite(v) ? std::clamp(v, pd.lo, pd.hi) : pd.def;
+    return v;
+  };
   if (!j || j->type != frame::Json::Obj) return m;
   const frame::Json* on = j->find("on");
   const frame::Json* ab = j->find("ab");
@@ -47,7 +51,7 @@ static Module parseModule(const frame::Json* j, const ModuleDef& d) {
   m.amt = std::clamp(j->getNum("amt", 1), 0.0, 1.0);
   if (const frame::Json* p = j->find("p")) {
     for (auto& kv : m.p)
-      if (const frame::Json* v = p->find(kv.first); v && v->type == frame::Json::Num) kv.second = v->n;
+      if (const frame::Json* v = p->find(kv.first); v && v->type == frame::Json::Num) kv.second = within(kv.first, v->n);
     if (const frame::Json* np = p->find("np"); np && np->type == frame::Json::Arr && np->a.size() == 64)
       for (auto& v : np->a) m.np.push_back((float)v.num(-120));
     if (const frame::Json* dl = p->find("dl")) m.p.emplace_back("dl", dl->type == frame::Json::Bool ? (dl->b ? 1 : 0) : dl->num());
@@ -79,14 +83,13 @@ frame::Json defaultModuleJson(const std::string& key) {
 
 // ---- De-click (the page's cdrWClicks: bursts in the second difference far above their surroundings)
 
-std::vector<std::pair<int64_t, int64_t>> findClicks(const Chans& ch, double sr, double sens, double maxMs) {
-  std::vector<std::pair<int64_t, int64_t>> out;
-  if (ch.empty()) return out;
-  const int64_t n = (int64_t)ch[0].size();
+using Spans = std::vector<std::pair<int64_t, int64_t>>;
+static Spans clicksIn(const std::vector<float>& x, double sr, double sens, double maxMs) {
+  Spans out;
+  const int64_t n = (int64_t)x.size();
   if (n < 8) return out;
-  auto mono = [&](int64_t i) { double s = 0; for (auto& c : ch) s += c[i]; return s / (double)ch.size(); };
   std::vector<double> e((size_t)n, 0.0), cs((size_t)n + 1, 0.0);
-  for (int64_t i = 2; i < n; ++i) e[i] = std::fabs(mono(i) - 2 * mono(i - 1) + mono(i - 2));
+  for (int64_t i = 2; i < n; ++i) e[i] = std::fabs((double)x[i] - 2.0 * x[i - 1] + x[i - 2]);
   for (int64_t i = 0; i < n; ++i) cs[i + 1] = cs[i] + e[i];
   const int64_t W = std::max<int64_t>(8, (int64_t)std::lround(sr * 0.01));
   const double k = 25 * std::pow(4.0 / 25.0, std::clamp(sens, 0.0, 100.0) / 100.0);
@@ -108,6 +111,16 @@ std::vector<std::pair<int64_t, int64_t>> findClicks(const Chans& ch, double sr, 
       ++i;
     }
   }
+  return out;
+}
+
+// Each side by itself: a click that goes up on the left and down on the right is none in the sum of both. Once per place
+Spans findClicks(const Chans& ch, double sr, double sens, double maxMs) {
+  Spans all, out;
+  for (auto& c : ch) { const Spans s = clicksIn(c, sr, sens, maxMs); all.insert(all.end(), s.begin(), s.end()); }
+  std::sort(all.begin(), all.end());
+  for (auto& s : all)
+    if (!out.empty() && s.first <= out.back().second) out.back().second = std::max(out.back().second, s.second); else out.push_back(s);
   return out;
 }
 
@@ -192,15 +205,17 @@ static void fillGap(std::vector<float>& x, int64_t a, int64_t b) {
 }
 
 int declick(Chans& ch, double sr, const Module& m) {
-  auto L = findClicks(ch, sr, m.get("s"), m.get("ml"));
+  const int found = (int)findClicks(ch, sr, m.get("s"), m.get("ml")).size();
+  if (!found) return 0;
   for (auto& c : ch) {
+    const Spans L = clicksIn(c, sr, m.get("s"), m.get("ml"));  // the clean side stays as it is
     std::vector<float> dry;
     if (m.amt < 1) dry = c;
     for (auto& iv : L) fillGap(c, iv.first, iv.second);
     if (m.amt < 1)
       for (size_t i = 0; i < c.size(); ++i) c[i] = (float)(dry[i] + (c[i] - dry[i]) * m.amt);
   }
-  return (int)L.size();
+  return found;
 }
 
 // ---- De-hum: peaking cuts on the fundamental and harmonics, run forward and backward (no phase shift)
@@ -224,6 +239,15 @@ double dehum(Chans& ch, double sr, const Module& m) {
   double db = -std::fabs(m.get("d")) / 2, Q = 100.0 / std::max(2.0, m.get("w"));
   Chans dry;
   if (m.amt < 1) dry = ch;
+  // the filters need up to a second to settle: the hum is carried on past both ends, by whole turns of it
+  const size_t n = ch.empty() ? 0 : ch[0].size(), turn = (size_t)std::lround(std::floor(std::min(0.5, (double)n / sr) * f0) * sr / f0), more = turn ? (size_t)sr : 0;
+  for (auto& x : ch) {
+    std::vector<float> y(n + 2 * more);
+    std::copy(x.begin(), x.end(), y.begin() + (long)more);
+    for (size_t i = more; i-- > 0;) y[i] = y[i + turn];
+    for (size_t i = more + n; i < y.size(); ++i) y[i] = y[i - turn];
+    x = std::move(y);
+  }
   for (int k = 1; k <= H; ++k) {
     double f = f0 * k;
     if (f > sr * 0.45) break;
@@ -234,6 +258,7 @@ double dehum(Chans& ch, double sr, const Module& m) {
         b.run(x.data(), x.size(), rev);
       }
   }
+  for (auto& x : ch) x = std::vector<float>(x.begin() + (long)more, x.begin() + (long)(more + n));
   if (m.amt < 1)
     for (size_t c = 0; c < ch.size(); ++c)
       for (size_t i = 0; i < ch[c].size(); ++i) ch[c][i] = (float)(dry[c][i] + (ch[c][i] - dry[c][i]) * m.amt);

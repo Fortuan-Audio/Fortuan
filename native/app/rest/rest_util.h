@@ -84,6 +84,9 @@ void installMatchTone(AppCore& app);     // match_tone.cpp: the Pro EQ takes ove
 void installFair(AppCore& app, Reg& C);   // fair.cpp: a bypass with the level matched
 void blindCompare(AppCore& app, int track, const std::string& fx);  // blind_fx.cpp
 void openBlind(AppCore& app, int track, const std::string& fx, const std::string& name, double db);  // the measured test itself
+void openBlindMaster(AppCore& app, const std::string& fx, const std::string& name, double db);  // the same of a Master effect
+void openChain(AppCore& app);                                 // chain_win.cpp: the Master chain and what clippers take off
+void installChain(AppCore& app, Reg& C);
 // how much louder an effect makes its track (fair.cpp)
 bool addedLevel(AppCore& app, int track, const std::string& fx, std::function<void(bool ok, bool sounds, double db)> done);
 void installMix(AppCore& app, Reg& C);    // mixcheck.cpp: the Mix check window (task W1-E)

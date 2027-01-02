@@ -18,3 +18,11 @@ One line each: date, the claim, where it came from, what proof is missing. A cla
 - 2027-01-01: Velocity-lane sweep and retained ramp state checks (piano-roll audit part 3, claim 10). Need a large-clip pointer and repaint trace that separates both paths.
 - 2027-01-01: Repeated clip-ground sampling and note-colour search (piano-roll audit part 3, claim 12). Need a trace showing their share of frame time for window and in-clip drawing.
 - 2027-01-01: Wave peak scans and large-clip overview mesh rebuilds (piano-roll audit part 3, claim 13). Need a scroll and zoom trace that separates both costs.
+- 2027-01-02: `retroCmd` ignores what `fclose` says, so a full disk could pass as a kept take. Deep check, `native/engine/parts/record.inc`. Need a disk that fills at the last write.
+- 2027-01-02: backup copies run on a thread nobody joins. Deep check, `copyBackup` and `copyTo` in `native/app/core/app_settings.cpp`. Need a quit during a slow copy.
+- 2027-01-02: a warp render that failed once is not tried again until the clip changes. Deep check, `fWarpTried`. Need a render that fails once.
+- 2027-01-02: notes still held in overdub when Stop is pressed are not written. Deep check, `SlotRec::stopped` in `native/app/clips/slot_rec.cpp`. Perhaps meant so: ask before changing.
+- 2027-01-02: a damaged WAV can make the spectrum's own reader loop or read past the end. Gemini 88, `readWavF32` in `native/app/spectral/song_model.cpp`. Need such a file that reaches it.
+- 2027-01-02: numbers in settings and sample files are read with the system's decimal sign (`atof`). Gemini 87 and 92. Need a system where the app sets that.
+- 2027-01-02: fixes in the assistant that count 4 beats to a bar land wrong in 3/4, and volume rides after a tempo change. Gemini 96, `beatOfBar` in `native/app/ai/skills_arrange.cpp`, `ride` in `skills_checks.cpp`. Need the two songs as tests.
+- 2027-01-02: TourBox greeting in pieces is read as button presses; Loupedeck answers in pieces wait 500 ms. Gemini 90, `native/app/decks/proto.cpp`, `link.cpp`. Need the real devices.

@@ -1079,7 +1079,7 @@ class GenerateWindow : public ui::Box {
   }
   // ends our sound and puts the clip and the loop back, without this window
   std::function<void()> putBack() const {
-    return [ai = &fAi, clip = fClip, old = fOld, put = fApplied, seq = fSeq, start = fT.start, step = fOurStep, mixed = fMixed, quiet = fSound && !fWas,
+    return [ai = &fAi, clip = fClip, old = fOld, put = fApplied, seq = fSeq, start = fT.start, step = fOurStep, mixed = fMixed, made = fMade, quiet = fSound && !fWas,
             looped = fLooped, on = fLoopOn, a = fLoopA, b = fLoopB] {
       SongBridge& br = ai->bridge;
       if (quiet && br.stop && br.playing && br.playing()) br.stop();
@@ -1087,7 +1087,7 @@ class GenerateWindow : public ui::Box {
       if (!step || !s || !s->anyClip(clip)) return;
       if (!mixed && s->store().seq() == seq && br.undo) br.undo();
       else if (same(s->clipNotes(clip), put)) {  // edited elsewhere meanwhile: the old notes as a step of their own
-        s->setClipNotes(clip, old, false, "Generate closed");
+        if (made) s->deleteClips({clip}); else s->setClipNotes(clip, old, false, "Generate closed");
         if (looped && !s->liveOn && s->loopA == start) { s->amendNext(); s->setLoop(on, a, b); s->amendNext(false); }
         if (br.edited) br.edited();
       }  // else these notes were edited or undone by hand: they stay as they are
@@ -1111,6 +1111,7 @@ class GenerateWindow : public ui::Box {
     if (S.tab == gen::Change && !fLive) { closeMe(); return; }
     if (fAwait && S.tab == gen::Match) { window()->notify(fNote.empty() ? "Still listening to clip." : fNote, 2); return; }
     song::Song* s = song();
+    if (fLive && (!s || !s->anyClip(fClip))) { fLive = fOurStep = false; silence(); target(); }  // the song or the clip went away meanwhile
     if (!fLive) {
       repaint();
       if (fAi.generated.empty()) { window()->notify(fNote.empty() ? "There are no notes with these settings." : fNote, 2); return; }
