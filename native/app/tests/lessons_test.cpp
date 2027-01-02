@@ -21,6 +21,7 @@
 #include <string>
 #include <thread>
 
+#include "ai/ai.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
@@ -549,6 +550,12 @@ int main(int argc, char** argv) {
     check(button("What's that word?") && lessons::lostSays().find("Track") == 0, "a word is explained");
     shot("help-word");
     check(button("Back to step") && lessons::lostAt() == lessons::LostNone, "and back");
+    button("Still lost?");
+    check(button("Ask a question"), "a question can be asked");
+    check(!lessons::chatAnswer("what do i do now?").empty() && lessons::chatAnswer("make it louder").empty() && lessons::chatContext().find("Your first sound") != std::string::npos, "the chat knows the step and answers without AI");
+    if (app->ai()) { app->ai()->assistant.send("What do I do now?"); settle(.3); check(app->ai()->assistant.messages().back().text.find("Play song") == 0, "its answer comes at once: " + app->ai()->assistant.messages().back().text); }
+    for (ui::View* l : app->ui().layers()) if (l != layer("tutorial") && !l->winId.empty()) { app->ui().closeLayer(l); break; }
+    settle(.5);
     button("Still lost?");
     A->toggleMixer();
     settle(.5);

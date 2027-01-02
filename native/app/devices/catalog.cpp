@@ -26,6 +26,19 @@
 
 namespace fn::dev {
 namespace {
+#include "devices/brief_words.inc"
+// volumes the instrument keeps as a linear share of itself (1, or 100 %, is as it is): written in dB, stored as before
+bool linearVolume(const std::string& type, const ParamDef& q, bool inst) {
+  static const std::set<std::string> kShare = {"gain", "ggn", "vol", "al", "bl", "acv", "bcv", "lv1", "lv2", "lvl", "pad:lvl"},
+                                     kGaia = {"dlev", "blev", "clev", "flev"};
+  if (inst && (q.unit.empty() || q.unit == "x%") && q.lo == 0 && q.hi <= 2 && kShare.count(q.k)) return true;
+  if (type == "gaia" && kGaia.count(q.k)) return true;
+  if (type == "mlth" && q.k.size() == 2 && q.k[0] == 'g' && q.k[1] >= '1' && q.k[1] <= '8') return true;
+  if (type == "etape" && q.k.size() == 3 && q.k.compare(0, 2, "hl") == 0) return true;
+  if (type == "meldo" && (q.k == "alev" || q.k == "blev")) return true;
+  return type == "vdelay" && q.k == "gain";
+}
+
 void nameNote(ChoiceDef& c, std::pair<std::string, std::string>& o) {
   if (c.k == "knote") if (const auto n = readNote(o.first, kEngineMiddleC)) o.second = noteName(*n);
 }
@@ -74,6 +87,10 @@ static std::string number(double v, int dec) {
 
 std::string ParamDef::format(double v) const {
   std::string u = unit;
+  if (share) {
+    const double x = v / (u == "%" ? 100 : 1);
+    return x < 0.0005 ? "off" : number(20 * std::log10(x), 1) + " dB";
+  }
   if (u == "sdlM") return delayText(v, false);
   if (const size_t c = u.find(':'); c != std::string::npos && c > 0) u = u.substr(c + 1);
   const double a = std::fabs(v), span = hi - lo;
@@ -413,6 +430,7 @@ static DeviceDef readDef(const Json& j, bool inst) {
       if (q.unit == "s" && ((d.type == "zclap" && (q.k == "spread" || q.k == "bd")) || (d.type == "acid" && q.k == "sa"))) q.unit = "ms";
       q.count = isCount(q);
       q.label = shownLabel(q.label);
+      q.share = linearVolume(d.type, q, inst);
       d.params.push_back(q);
     }
   if (auto* s = j.find("sel"); s && s->type == Json::Arr)
@@ -433,6 +451,11 @@ static DeviceDef readDef(const Json& j, bool inst) {
             c.opts.push_back({v.a[0].str(), v.a[1].str()});
             nameNote(c, c.opts.back());
           }
+      for (const Brief& b : briefWords())
+        if (c.k == b.k && (b.type == d.type || b.type == std::string("*"))) {
+          if (*b.name) c.label = b.name;
+          for (auto& [v, words] : b.words) c.brief.emplace_back(v, words);
+        }
       if (c.check || !c.opts.empty()) d.choices.push_back(c);
     }
   if (!inst) {

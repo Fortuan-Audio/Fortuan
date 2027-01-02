@@ -87,3 +87,8 @@ Each action notes on this computer how long it took, presses away from the marks
 giving up and "Still lost". "Tutorial report" at the end of the Tutorials list shows the hardest steps first, with Copy.
 Teach mode (Settings, Developer) adds "Like" beside the ways of explaining and a line for the step in one's own words.
 Nothing is sent and no song, voice or chat is in it.
+
+## Asking (help_ways.cpp)
+
+"Still lost?" > "Ask a question" opens the Engineers window. It is told which step the person is on. Three questions are
+answered from the lesson itself, without any AI; anything else goes to the AI the person set up.

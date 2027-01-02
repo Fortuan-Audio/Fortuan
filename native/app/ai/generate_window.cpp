@@ -32,6 +32,7 @@ struct GenMemory {
   gen::State s;
   bool started = false;
   std::optional<gen::Key> key;          // picked in the window
+  std::string styledFor;                // the song something was set for by hand: its style stays
   std::string hearing;                  // what is being listened to, the clip as text
   std::map<std::string, gen::Heard> heard;
   // every kind keeps its own sound and its own takes
@@ -91,6 +92,9 @@ class GenerateWindow : public ui::Box {
     fGenre = drop("Style", "Style: it sets everything below", [this] { genreMenu(); });
     fRole = drop("Sound", "What it is for, and your own presets", [this] { roleMenu(); });
     fKey = drop("Key", "The key: the note editor's, until you pick one here", [this] { keyMenu(); });
+    // why this style: a line of its own that is always there, so nothing moves when it says something or nothing
+    fWhy = left->add<Label>("", 1, Label::Mut);
+    fWhy->oneLine().height(14);
 
     for (int k = 0; k < gen::kKinds; ++k) {
       fLeft[k] = left->add<View>();
@@ -172,6 +176,7 @@ class GenerateWindow : public ui::Box {
     Button* ok = foot->add<Button>("Apply", [this] { keep(); });
     ok->tip = "Keep the notes and close the window. One undo takes them back";
     ok->setOn(true);
+    suit();
     repaint();
   }
   std::string describe() const override { return "generate"; }
@@ -206,6 +211,19 @@ class GenerateWindow : public ui::Box {
   }
   // the clip in the note editor changed or the window was asked for again: looking writes nothing
   void repaint() { changed(false); }
+  // until something is set by hand, the song's tempo, track names, kick and bass choose the style
+  void suit() {
+    song::Song* s = song();
+    fStyleWhy.clear();
+    if (!s || s->tracks.empty()) return;
+    const gen::StyleGuess g = gen::styleFor(*s);
+    fStyleWhy = g.why;
+    fStyleFrom = g.genre;
+    if (g.genre == S.genre || fMem.styledFor == songId() || S.tab == gen::Change || fLive) return;
+    target();  // preset() wants the key
+    S.genre = g.genre;
+    if (S.tab != gen::Match) gen::preset(S, fT.key);
+  }
 
  private:
   using Options = std::vector<std::pair<std::string, std::string>>;
@@ -646,6 +664,10 @@ class GenerateWindow : public ui::Box {
 
   // ---------------------------------------------------------------- what it works on
   song::Song* song() const { return fAi.bridge.song ? fAi.bridge.song() : nullptr; }
+  std::string songId() const {
+    const song::Song* s = song();
+    return s && !s->tracks.empty() ? s->path + "|" + s->tracks[0].id : std::string("-");
+  }
   const song::Clip* source(double* shift = nullptr) const {
     song::Song* s = song();
     const song::Clip* c = s && !S.ma.src.empty() ? s->anyClip(S.ma.src) : nullptr;
@@ -756,7 +778,7 @@ class GenerateWindow : public ui::Box {
   // ---------------------------------------------------------------- after every change: notes, picture, controls
   // write = a setting was changed: it goes into the clip now
   void changed(bool write = true) {
-    if (write) follow();
+    if (write) { follow(); fMem.styledFor = songId(); }
     if (fLive && (!song() || !song()->anyClip(fClip))) {  // the clip is gone (deleted, undone)
       fLive = fOurStep = false;
       silence();
@@ -849,6 +871,7 @@ class GenerateWindow : public ui::Box {
     fKindD->setText(kindName(k));
     YGNodeStyleSetFlexGrow(fKindD->node(), edit ? 0.f : 1.f);
     fGenre->setText(S.genre);
+    fWhy->setText(!edit && !fStyleWhy.empty() && S.genre == fStyleFrom ? "Style from song: " + fStyleWhy : std::string());
     fRole->setText(soundName());
     fKey->setText(keyName(fT.key));
     fGenre->setHidden(edit);
@@ -1185,7 +1208,8 @@ class GenerateWindow : public ui::Box {
   parts::LayerRow* fLayer[5]{};
   Label* fLayerName[5]{};
   View *fLeft[gen::kKinds]{}, *fMain[gen::kKinds]{}, *fRest[gen::kKinds]{}, *fTakeRow = nullptr, *fChordLen = nullptr, *fNameRow = nullptr;
-  Label *fInto = nullptr, *fInfo = nullptr, *fFound = nullptr, *fBarsLab = nullptr, *fTake = nullptr, *fOnly = nullptr;
+  Label *fInto = nullptr, *fInfo = nullptr, *fFound = nullptr, *fBarsLab = nullptr, *fTake = nullptr, *fOnly = nullptr, *fWhy = nullptr;
+  std::string fStyleWhy, fStyleFrom;  // why the song asks for its style, and which
   ui::NumberField* fBars = nullptr;
   ui::TextField* fName = nullptr;
 };
@@ -1194,6 +1218,7 @@ class GenerateWindow : public ui::Box {
 View* AiServices::openGenerate() {
   if (generateView && win.hasLayer(generateView)) {
     win.raise(generateView);
+    static_cast<GenerateWindow*>(generateView)->suit();
     static_cast<GenerateWindow*>(generateView)->repaint();
     return generateView;
   }
@@ -1205,7 +1230,7 @@ View* AiServices::openGenerate() {
   // under the notes, so they can be seen; over them where there is more room; the window keeps it on the screen
   const SkSize all = win.size();
   const SkRect notes = bridge.notesRect ? bridge.notesRect() : SkRect::MakeEmpty();
-  constexpr float kTall = 440;  // with More open
+  constexpr float kTall = 462;  // with More open
   SkPoint at{(all.width() - kW) / 2, all.height()};
   if (!notes.isEmpty()) {
     at = {notes.centerX() - kW / 2, notes.bottom() + 6};

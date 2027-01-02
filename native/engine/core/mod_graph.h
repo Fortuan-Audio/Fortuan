@@ -180,7 +180,7 @@ struct ModGraph {
         // WEB: the net, how it moves, the recorded hand (gk: the knot from 1, 0 none), plucks: every so many beats, which knot (-1: in turn); this route's knot
         web::Look wb; std::shared_ptr<web::Run> run; std::shared_ptr<const web::Net> net; std::string web; double gk = 0, gx = 0, gy = 0, pg = 0; int pk = -1, kn = 0;
         morph::Pad pad; double mv[morph::MOST] = {}, mo = 0;   // MORPH: the dots, this knob in each of them, and its own value they count from (the finger: wx.px, wx.py)
-        std::vector<hands::Moment> ex; std::shared_ptr<hands::Ear> ear;   // HANDS: what it learned for this knob (mo: where the knob stood then), and its ear
+        std::vector<hands::Moment> ex; std::shared_ptr<hands::Ear> ear; bool pads = false;   // (pads: it hears the pads that play a song, not its track) HANDS: what it learned for this knob (mo: where the knob stood then), and its ear
         // TIDE: the water; ah is the float's place, dir 1: it runs to the left, val: which value; hits: a sound throws the stones, not
         // the notes; span, scale: In key (tidemod::inKey)
         tidemod::Sea sea; bool hits = false; double span = 0; int scale = 0;
@@ -246,7 +246,7 @@ struct ModGraph {
             ss[i].trig.store(O.ss[k].trig.load()); ss[i].fLast.store(O.ss[k].fLast.load()); ss[i].ons.store(O.ss[k].ons.load()); ss[i].x.store(O.ss[k].x.load());
             ss[i].lv.store(O.ss[k].lv.load()); ss[i].pw.store(O.ss[k].pw.load()); ss[i].stg.store(O.ss[k].stg.load()); ss[i].gate.store(O.ss[k].gate.load()); ss[i].next.store(O.ss[k].next.load());
             if (src[i].late && O.src[(size_t)k].late) src[i].late = O.src[(size_t)k].late;
-            if (src[i].ear && O.src[(size_t)k].ear) src[i].ear = O.src[(size_t)k].ear;
+            if (src[i].ear && O.src[(size_t)k].ear) { src[i].ear = O.src[(size_t)k].ear; if (src[i].pads != O.src[(size_t)k].pads) ss[i].ons.store(0xFFFFFFFFu); }   // (another one is heard now: its count starts anew)
             if (src[i].run && O.src[(size_t)k].run && src[i].web == O.src[(size_t)k].web) src[i].run = O.src[(size_t)k].run;   // (only audio threads look inside)
             ss[i].lx.store(O.ss[k].lx.load()); ss[i].ly.store(O.ss[k].ly.load()); ss[i].lf.store(O.ss[k].lf.load()); ss[i].lt.store(O.ss[k].lt.load());
             if (src[i].type == TIDE) {
@@ -447,7 +447,7 @@ struct ModGraph {
             }
         }
         if (ok && M.type == HANDS) {   // "ex": its moments, [the five numbers, the knob's place, ...]
-            M.ear = std::make_shared<hands::Ear>(); M.mo = q["mo"].num(0); ok = std::isfinite(M.mo); const JValue& x = q["ex"];
+            M.ear = std::make_shared<hands::Ear>(); M.pads = q["pads"].num(0) != 0; M.mo = q["mo"].num(0); ok = std::isfinite(M.mo); const JValue& x = q["ex"];
             if (x.t == JValue::Array) for (size_t i = 0; i + hands::N < x.a.size() && M.ex.size() < (size_t)hands::MOST; i += hands::N + 1) {
                 hands::Moment m; bool good = true;
                 for (int k = 0; k <= hands::N; k++) { const double v = x.a[i + (size_t)k].num(NAN); good = good && std::isfinite(v); (k < hands::N ? m.f[k] : m.v) = hands::clip(v); }

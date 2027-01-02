@@ -49,7 +49,7 @@ MOVE = device(
 # -------------------------------------------------------------------------------------------- Distort (dev_heat.h)
 HEAT = device(
     'heat', 'Distort', '#ff9a3c', 'Colour & distortion',
-    'Squash, then heat, then tone: five metals bend the sound, the loudness stays put, the highs stay soft and the lows can stay clean',
+    'Squash, then heat, then tone: five algorithms bend the sound, the loudness stays put, the highs stay soft and the lows can stay clean',
     [dial('squash', 'Squash', 0, 100, 20, '%'), dial('heat', 'Heat', 0, 100, 40, '%'), dial('soft', 'Soft highs', 0, 100, 60, '%'),
      dial('low', 'Low', -12, 12, 0, 'dB'), dial('mid', 'Middle', -12, 12, 0, 'dB'), dial('high', 'High', -12, 12, 0, 'dB'),
      dial('mix', 'Mix', 0, 100, 100, '%'), dial('out', 'Output', -24, 24, 0, 'dB'),
@@ -59,7 +59,7 @@ HEAT = device(
     [choice('note', 'Note', [(n.lower().replace('#', 's'), n) for n in ('C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B')], 'c'),
      choice('etime', 'Echo time', [('1/16', '1/16'), ('1/8T', '1/8 triplet'), ('1/8', '1/8'), ('1/8d', '1/8 dotted'), ('1/16d', '1/16 dotted'), ('1/4', '1/4'), ('1/2', '1/2')], '1/8d'),
      choice('rel', 'Lets go', [('fast', 'Fast'), ('slow', 'Slow')], 'fast'),
-     choice('metal', 'Metal', [('clay', 'Clay'), ('iron', 'Iron'), ('copper', 'Copper'), ('glass', 'Glass'), ('coal', 'Coal')], 'clay'),
+     choice('metal', 'Algorithm', [('clay', 'Soft'), ('iron', 'Warm'), ('copper', 'Smooth'), ('glass', 'Sharp'), ('coal', 'Rough')], 'clay'),
      tick('lows', 'Keep lows clean', False, 'Nothing below 130 Hz is bent or squashed')],
     # Ilja, 30 Dec: the first ones were sharp and hissed; softer on top and at the same time harder. So: more heat, less middle, Soft highs
     [('warm', 'Warm|Warm hands', dict(squash=40, heat=70, low=2, mid=.5, soft=55, out=-2)),

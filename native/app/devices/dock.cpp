@@ -78,14 +78,19 @@ class MagnetRow : public View {
   MagnetRow() { card = 10; }
   void paint(SkCanvas* c, const Ctx&) override {
     const float rad = cardCorner(card);
+    // it stands on the devices as one piece with them: round at the top only, no line along the bottom
+    SkRect r = bounds();
+    r.fBottom += rad + 1;
+    SkAutoCanvasRestore keep(c, true);
+    c->clipRect(bounds());
     SkPaint p;
     p.setAntiAlias(true);
     p.setColor(cardBody(pageC(0xff111217)));
-    c->drawRRect(SkRRect::MakeRectXY(bounds(), rad, rad), p);
+    c->drawRRect(SkRRect::MakeRectXY(r, rad, rad), p);
     p.setStyle(SkPaint::kStroke_Style);
     p.setStrokeWidth(1);
     p.setColor(cardEdge(withAlpha(pageC(SK_ColorWHITE), 0.09f)));
-    c->drawRRect(SkRRect::MakeRectXY(bounds().makeInset(0.5f, 0.5f), rad, rad), p);
+    c->drawRRect(SkRRect::MakeRectXY(r.makeInset(0.5f, 0.5f), rad, rad), p);
   }
 };
 
@@ -418,7 +423,8 @@ DevicesDock::DevicesDock() {
   // transport bar: a click folds the panel, a right-click has the browsers, drawers and tracks
   auto* bar = add<OverBar>();
   fBar = bar;
-  bar->row().alignItems(1).justify(0).gap(8).padding(2, 0).height(26);
+  bar->row().alignItems(1).justify(0).gap(8).padding(0).height(26);
+  YGNodeStyleSetPadding(bar->node(), YGEdgeTop, 2);  // none below: the arrow stands right on what is under it
   auto* arrow = bar->add<ui::PillButton>("Devices", [this] { setFolded(!fFolded); }, true);
   arrow->onlyArrow(40, 14);
   arrow->alignSelf(2);  // on the devices' edge
@@ -499,7 +505,6 @@ DevicesDock::DevicesDock() {
 
   fMagnetRow = add<MagnetRow>();
   fMagnetRow->row().alignItems(1).padding(0, 8).gap(4).height(52).shrink(0).alignSelf(0);
-  YGNodeStyleSetMargin(fMagnetRow->node(), YGEdgeBottom, 3);  // apart from the devices under it
   fMagnetOn = fMagnetRow->add<FaceButton>(FaceButton::Tick, "", "Key Magnet", [this] {
     magnetSet("on", fm::Value::boolean(!trackValue().get("kmag").get("on").boolean()));
   });
@@ -541,7 +546,8 @@ DevicesDock::DevicesDock() {
 
   // one row that scrolls as a whole, from edge to edge of the window: the track's strip, a "+", the devices (Ilja, 23 Dec 2026)
   fMain = add<Box>();
-  fMain->row().alignItems(0).padding(1, 0).gap(0);  // the devices fill the panel from edge to edge (Ilja, 22 Dec)
+  fMain->row().alignItems(0).padding(0).gap(0);
+  YGNodeStyleSetPadding(fMain->node(), YGEdgeBottom, 2);  // none above: Key Magnet's row and the arrow stand on the cards  // the devices fill the panel from edge to edge (Ilja, 22 Dec)
   fChain = fMain->add<DeviceChain>(&fHost);
   fChain->height(214).grow(1).shrink(1);
   fStrip = fChain->lead()->add<TrackStrip>();
@@ -712,6 +718,8 @@ void DevicesDock::setFolded(bool on) {
   syncDifference();
   syncEar();
   fMain->setHidden(on);
+  // folded, the arrow stands on the transport bar: over the 4 points it keeps free above itself (FloatRow in frame_bars.cpp)
+  YGNodeStyleSetMargin(node(), YGEdgeBottom, on ? -4.f : 0.f);
   static_cast<ui::PillButton*>(fTrackBtn)->setOpen(!on);  // its arrow: down = open, up = folded away
   relayout();
   if (window()) window()->invalidateAll();  // the arrangement takes the room, or gives it back
