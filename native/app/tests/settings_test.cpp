@@ -437,6 +437,8 @@ void testApplied(const std::string& out) {
   P.reset("automation.mode"); P.reset("automation.glide"); P.reset("automation.simplify");
   check(A->autoMode == ui::ArrangeScreen::AutoRec::Write && A->autoSimplify, "and go back");
   P.set("arrange.snapEdges", Json(true)); check(A->snapOpt.edges, "Snap to clip edges"); P.reset("arrange.snapEdges");
+  P.set("live.light", Json("amber")); check(A->liveLook().mode == "amber", "Live: Dark or light reaches the Live menu's tick at once");
+  P.reset("live.light"); check(A->liveLook().mode == "dark", "and back");
   P.set("capture.sound", Json("off")); check(midiwin::hub().sound.source() == midiwin::SoundBuffer::Off, "Capture keeps no sound");
   P.reset("capture.sound"); check(P.text("capture.sound") == "mix", "and is asked for the mix again");
   check(settingChoices()["project.newTemplate"].size() > builtinTemplates().size(), "New songs: every template can be chosen");
@@ -2919,13 +2921,14 @@ void testPages(const std::string& out) {
 
 int main(int argc, char** argv) {
   std::string out = "settings-out", song;
-  bool pagesOnly = false, askOnly = false, controlsOnly = false, newsOnly = false;
+  bool pagesOnly = false, askOnly = false, controlsOnly = false, newsOnly = false, keptOnly = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     if (std::string(argv[i]) == "--pages") pagesOnly = true;  // only the Settings pages, pictured (--pages 1)
     else if (std::string(argv[i]) == "--controls") controlsOnly = true;  // only every control worked (--controls 1)
     else if (std::string(argv[i]) == "--closing") askOnly = true;  // only what happens to songs when they close (--closing 1)
     else if (std::string(argv[i]) == "--news") newsOnly = true;  // only What is new (--news 1)
     else if (std::string(argv[i]) == "--theme") gPagesTheme = argv[i + 1];  // with --pages: pictured in this theme
+    else if (std::string(argv[i]) == "--kept") keptOnly = true;  // only kept after a start and back after reset (--kept 1)
     else (std::string(argv[i]) == "--song" ? song : out) = argv[i + 1];
   }
   std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -2939,6 +2942,7 @@ int main(int argc, char** argv) {
     std::printf("%d failed\n", gFails);
     return gFails ? 1 : 0;
   }
+  if (keptOnly) { testKeptAndReset(out); std::printf("%d failed\n", gFails); return gFails ? 1 : 0; }
   if (newsOnly) { testNotesAndKeys(); testHowItWorks(out); std::printf("%d failed\n", gFails); return gFails ? 1 : 0; }
   if (pagesOnly) { testPages(out); std::printf("%d failed\n", gFails); return gFails ? 1 : 0; }
   testSchema(out);
@@ -2964,6 +2968,7 @@ int main(int argc, char** argv) {
 #ifdef __linux__  // drawing is the same code everywhere: one system works every control (ten minutes)
   testEveryControl(out);
   testLive(out);
+  testKeptAndReset(out);
   {  // Fortuan OS has a page of its own, and the list of settings is made once a run: its controls in a run of their own
     const std::string cmd = "FORTUAN_SYSTEM=1 \"" + std::string(argv[0]) + "\" --out \"" + out + "/os\" --controls 1";
     check(std::system(cmd.c_str()) == 0, "Fortuan OS: every control of its Settings too");
