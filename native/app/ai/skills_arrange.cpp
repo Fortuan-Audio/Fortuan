@@ -20,6 +20,7 @@
 #include "scene.h"
 #include "song/arrange_time.h"
 #include "song/carry.h"
+#include "song/shape.h"
 #include "song/song.h"
 #include "song/song_key.h"
 
@@ -775,7 +776,7 @@ struct WishAsk {
 // the part a wish is about: what was asked, else what is marked, else the section called a build
 bool wishRange(Studio& st, const WishAsk& q, song::RangeSel& r) {
   song::Song* s = st.song();
-  if (q.b <= q.a && st.ai.bridge.markedRange && st.ai.bridge.markedRange(r) && q.tracks.empty()) return !r.tracks.empty();
+  if (q.b <= q.a && st.ai.bridge.markedRange && st.ai.bridge.markedRange(r) && q.tracks.empty()) return !r.tracks.empty() || !r.pids.empty();
   double a = q.a, b = q.b;
   if (b <= a && st.ai.bridge.markedRange && st.ai.bridge.markedRange(r)) a = r.a, b = r.b;
   if (b <= a)
@@ -797,6 +798,18 @@ bool wishRange(Studio& st, const WishAsk& q, song::RangeSel& r) {
   return !r.tracks.empty();
 }
 
+// the song as it is with a carry written into it
+Value carried(const song::Song& s, const song::RangeWork& w) {
+  Edit e(s.value());
+  for (const auto& [t, clips] : w.cl) e.set(t, "clips", fm::makeArr(std::vector<Value>(clips)));
+  if (!w.pa.empty()) {
+    Value all = e.top("pauto").isObj() ? e.top("pauto") : fm::emptyObj();
+    for (const auto& [pid, pts] : w.pa) all = put(all, pid.c_str(), song::pointsValue(pts));
+    e.setTop("pauto", all);
+  }
+  return e.build();
+}
+
 std::string carry(Studio& st, const WishAsk& q) {
   song::Song* s = st.song();
   if (!s) return "Open a song first.";
@@ -812,17 +825,10 @@ std::string carry(Studio& st, const WishAsk& q) {
     song::RangeWork w(*s, s->value());
     song::CarryDone d;
     if (!song::carryOn(w, r, until, rise, d)) { why = d.why; break; }
-    Edit e(s->value());
-    for (auto& [t, clips] : w.cl) e.set(t, "clips", fm::makeArr(std::vector<Value>(clips)));
-    if (!w.pa.empty()) {
-      Value all = e.top("pauto").isObj() ? e.top("pauto") : fm::emptyObj();
-      for (auto& [pid, pts] : w.pa) all = put(all, pid.c_str(), song::pointsValue(pts));
-      e.setTop("pauto", all);
-    }
     if (!rise) said = song::carrySaid(*s, d, r.b, false);
     if (rise && !d.lanes) break;  // no knob moves: both versions would sound the same
     set.v.push_back({rise ? "Keep rising" : "Hold build", rise ? "the knobs keep moving for half the way, then hold" : "everything stays where the build ended",
-                     rise ? "rise" : "hold", e.build()});
+                     rise ? "rise" : "hold", carried(*s, w)});
   }
   if (set.v.empty()) return why;
   if (q.rising && set.v.size() > 1) std::swap(set.v[0], set.v[1]);  // A is the one that is on: what was asked for
@@ -830,15 +836,79 @@ std::string carry(Studio& st, const WishAsk& q) {
   return st.make(std::move(set), said) + st.why();
 }
 
-// "more of this": the marked part once more, on every track, with everything behind it moved along
+// what sets the marked part apart from the stretch before it (at the song's start: after it), each ready to carry on alone
+struct Stands { std::string name, note, said; song::RangeSel sel; };
+std::vector<Stands> standsOut(const song::Song& s, const song::RangeSel& r) {
+  const double len = r.b - r.a, from = r.a >= len - kEps ? r.a - len : r.b;
+  auto heard = [](const song::Track& t, double a, double b) {
+    int n = 0;
+    for (const song::Clip& c : t.clips) {
+      if (c.mute || c.start >= b - kEps || c.start + c.len <= a + kEps) continue;
+      if (!c.midi) { ++n; continue; }
+      for (const song::Note& k : c.notes) {
+        const double at = c.start - c.off + k.s;
+        n += at >= std::max(a, c.start) - kEps && at < std::min(b, c.start + c.len) - kEps;
+      }
+    }
+    return n;
+  };
+  std::vector<Stands> in, more, out;
+  for (int t : r.tracks) {
+    if (t >= (int)s.tracks.size()) continue;
+    const song::Track& k = s.tracks[(size_t)t];
+    const int now = heard(k, r.a, r.b), ref = heard(k, from, from + len);
+    const song::RangeSel sel{r.a, r.b, {t}, {}};
+    if (now && !ref) in.push_back({k.name, "it only plays here", k.name + " comes in", sel});
+    else if (now >= ref + 2 && now * 2 >= ref * 3) more.push_back({k.name, "busier here", k.name + " gets busier", sel});
+  }
+  in.insert(in.end(), more.begin(), more.end());
+  if (in.size() > 2) in.resize(2);
+  song::RangeSel knobs{r.a, r.b, {}, {}};
+  for (const std::string& pid : r.pids) {
+    const auto it = s.pauto.find(pid);
+    if (it == s.pauto.end() || it->second.empty()) continue;
+    double lo = 1e9, hi = -1e9;
+    for (int i = 0; i <= 64; ++i) {
+      const double v = song::ptsAt(it->second, r.a + (len - 1e-3) * i / 64, it->second.front().v);
+      lo = std::min(lo, v), hi = std::max(hi, v);
+    }
+    if (hi - lo > 0.05) knobs.pids.push_back(pid);
+  }
+  if (const size_t n = knobs.pids.size()) {
+    const std::string what = std::to_string(n) + (n == 1 ? " knob moves" : " knobs move");
+    in.push_back({n == 1 ? "knob" : "knobs", what + " here", what, knobs});
+  }
+  return in;
+}
+
+// "more of this": the marked part once more, on every track, with everything behind it moved along. Where something sets
+// the part apart, carrying just that into what follows is offered beside it
 std::string moreOfThis(Studio& st) {
   song::Song* s = st.song();
   song::RangeSel r;
   if (!s) return "Open a song first.";
   if (!st.ai.bridge.markedRange || !st.ai.bridge.markedRange(r)) return "Mark the part you like first, then say it again.";
+  const std::vector<Stands> stands = standsOut(*s, r);
+  VariantSet set;
+  set.kind = "more";
+  set.title = "More of this";
+  set.off = s->value();
+  std::string said;
+  for (const Stands& x : stands) {
+    song::RangeWork w(*s, set.off);
+    song::CarryDone d;
+    if (!song::carryOn(w, x.sel, song::carryUntil(*s, r.b), false, d)) continue;
+    set.v.push_back({"Carry " + x.name, x.note, "part", carried(*s, w)});
+    said += (said.empty() ? "What stands out: " : "; ") + x.said;
+  }
   if (!s->editTime(2, r.a, r.b)) return "That part could not be repeated.";
-  if (st.ai.bridge.edited) st.ai.bridge.edited();
-  return "Added that part once more (" + fmtNum((r.b - r.a) / s->barBeats(r.a)) + " bars). One undo takes it back.";
+  if (set.v.empty()) {
+    if (st.ai.bridge.edited) st.ai.bridge.edited();
+    return "Added that part once more (" + fmtNum((r.b - r.a) / s->barBeats(r.a)) + " bars). One undo takes it back.";
+  }
+  set.v.insert(set.v.begin(), {"All again", "the whole part once more", "all", s->value()});
+  s->undo();
+  return st.make(std::move(set), said + ".") + st.why();
 }
 
 // ==================================================================================================== sentences
@@ -954,7 +1024,7 @@ void addArrangeSkills(Studio& st) {
          q.rising = argOn(in, "rising");
          return carry(*S, q);
        }},
-      {"more_of_this", "Play the marked part once more (all tracks, the rest of the song moves along).", toolSchema({}),
+      {"more_of_this", "More of the marked part: A plays it once more (the rest of the song moves along), the others carry on what stands out in it.", toolSchema({}),
        [S](const Json&) { return moreOfThis(*S); }},
       {"transitions", "Build versions of a transition into a bar (the downbeat the new part starts on). parts: fill, crash, reverse, riser, sweep, tape, gap, impact; none = three ready combinations.",
        toolSchema({{"bar", "number", "the downbeat"}, {"parts", "strings", ""}, {"bars_before", "number", "length of a sweep or riser, default 1"}, {"fill_beats", "number", ""}, {"gap_beats", "number", ""}, {"tape_beats", "number", ""}, {"variants", "number", "1..3"}}, {"bar"}),
