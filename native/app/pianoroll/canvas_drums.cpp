@@ -93,8 +93,10 @@ void PrCanvas::padStretch() {  // the rows fill the height; more of them than fi
 int PrCanvas::rowOf(float y) const { return std::clamp((int)std::floor((y - RUL + y0) / rowH), 0, std::max(0, rows() - 1)); }
 
 int PrCanvas::rowStep(int pitch, int down) const {
-  const int r = fFoldRow[(size_t)std::clamp(pitch, 0, 127)];
-  return down == 0 || r < 0 ? pitch : fFoldP[(size_t)std::clamp(r + down, 0, rows() - 1)];
+  pitch = std::clamp(pitch, 0, 127);
+  if (!folded()) return pitch;
+  const int r = fFoldRow[(size_t)pitch];
+  return down == 0 || r < 0 ? pitch : fFoldP[(size_t)std::clamp(r + down, 0, (int)fFoldP.size() - 1)];
 }
 
 bool PrCanvas::sameRow(int a, int b) const { return a == b || (fR->drums() && fFoldRow[(size_t)std::clamp(a, 0, 127)] == fFoldRow[(size_t)std::clamp(b, 0, 127)]); }
@@ -102,9 +104,16 @@ bool PrCanvas::sameRow(int a, int b) const { return a == b || (fR->drums() && fF
 // the selected notes a row up or down, all or none; false: one of them stands at the edge
 bool PrCanvas::stepSel(int down) {
   if (fG == G::None) foldCalc();
+  if (!folded()) return false;
+  const auto picked = fR->selected();
   // clips on one track share their rows
-  for (int i : fR->selected()) if (const int r = fFoldRow[(size_t)fR->notes[(size_t)i].p]; r < 0 || r + down < 0 || r + down >= rows()) return false;
-  for (int i : fR->selected()) fR->notes[(size_t)i].p = rowStep(fR->notes[(size_t)i].p, down);
+  for (int i : picked) {
+    const int pitch = fR->notes[(size_t)i].p;
+    if (pitch < 0 || pitch > 127) return false;
+    const int r = fFoldRow[(size_t)pitch];
+    if (r < 0 || r + down < 0 || r + down >= (int)fFoldP.size()) return false;
+  }
+  for (int i : picked) fR->notes[(size_t)i].p = rowStep(fR->notes[(size_t)i].p, down);
   return true;
 }
 
@@ -145,10 +154,7 @@ void PrCanvas::drawPads(SkCanvas* c, const Ctx& x, float gb, SkColor ink) {
     float fs = std::clamp(rowH * 0.5f, 8.f, 11.f);
     SkFont f = x.text.inter(weight, fs);
     if (const float w = utf8::width(f, s); w > room) { fs = std::max(7.f, fs * room / w); f = x.text.inter(weight, fs); }
-    if (utf8::width(f, s) > room + 0.5f) {
-      while (s.size() > 1 && utf8::width(f, s + "…") > room) { do s.pop_back(); while (!s.empty() && ((unsigned char)s.back() & 0xC0) == 0x80); if (!s.empty() && ((unsigned char)s.back() & 0xC0) == 0xC0) s.pop_back(); }
-      s += "…";
-    }
+    if (utf8::width(f, s) > room + 0.5f) s = utf8::ellipsize(f, std::move(s), room);
     utf8::draw(c, s, left, mid + fs * 0.36f, f, fillP(col));
     ++keyNames;
   };

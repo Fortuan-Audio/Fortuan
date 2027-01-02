@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // The Mixer's faders and the Mixer as other programs have it (right-click a fader, Settings > Mixer). Every one is flat and
-// drawn by the channel itself. Three are Fortuan's own; each of the others follows the habit of one program, in our shapes
+// drawn by the channel itself. Ten are Fortuan's own; each of the others follows the habit of one program, in our shapes
 // (Ilja, 29 Dec 2026: people who come from Ableton or Reaper should find their way at once; none of their artwork is used).
 #pragma once
 #include <iterator>
@@ -12,10 +12,11 @@
 
 namespace fn::ui {
 
-// The numbers are what the settings keep (mixer.fader). 1..31, 33 and 35..37 were older designs: they show the Column now.
-enum { kColumn = 7, kCap = 32, kLamps = 34, kFaderLive = 38, kFaderReaper, kFaderLogic, kFaderCubase, kFaderFl, kFaderBitwig, kFaderProTools, kFaderStudioOne };
+// The numbers are what the settings keep (mixer.fader). Numbers under 38 that are not here were older designs: they show the
+// Column now. Arrow right, Slim, Flat cap, Block, Zones, Number cap and Dots stay by Ilja's pick of 2 Jan 2027.
+enum { kColumn = 7, kArrowRight = 25, kSlim = 28, kFlatCap = 31, kCap = 32, kBlock = 33, kLamps = 34, kZones = 35, kNumberCap = 36, kDots = 37, kFaderLive = 38, kFaderReaper, kFaderLogic, kFaderCubase, kFaderFl, kFaderBitwig, kFaderProTools, kFaderStudioOne };
 // the order they are offered in
-inline constexpr int kFaders[] = {kColumn, kCap, kLamps, kFaderLive, kFaderReaper, kFaderLogic, kFaderCubase, kFaderFl, kFaderBitwig, kFaderProTools, kFaderStudioOne};
+inline constexpr int kFaders[] = {kColumn, kCap, kLamps, kBlock, kZones, kNumberCap, kDots, kArrowRight, kSlim, kFlatCap, kFaderLive, kFaderReaper, kFaderLogic, kFaderCubase, kFaderFl, kFaderBitwig, kFaderProTools, kFaderStudioOne};
 inline constexpr int kFaderLooks = (int)std::size(kFaders);
 inline int faderAt(int place) { return place < 0 || place >= kFaderLooks ? kColumn : kFaders[place]; }  // 0..kFaderLooks - 1 -> the design
 inline int offeredFader(int n) {
@@ -63,6 +64,13 @@ inline ColumnSize columnSize(int n, bool) {
   switch (n) {
     case kCap: return {6, 1, 40, 13, 0, 0, 8, 16, -15};
     case kLamps: return {10, 2, 26, 15, 4, 2, 0, 6, 15};
+    case kArrowRight: return {11, 2, 13, 24, 0, 0, 0, 6, 24};
+    case kSlim: return {6, 1, 17, 13};
+    case kFlatCap: return {11, 2, 19, 19, 0, 0, 0, 8, 19};
+    case kBlock: return {19, 0, 20, 20, 0, 0, 0, 3, 20};
+    case kZones: return {5, 0, 21, 21, 0, 0, 0, 3, 21};
+    case kNumberCap: return {11, 2, 21, 21, 0, 0, 0, 9, 21};
+    case kDots: return {6, 8, 17, 17, 5, 3, 0, 7, 17};
     case kFaderLive: return {6, 1, 9, 20, 0, 0, -4, 6, 20};
     case kFaderReaper: return {6, 1, 8, 30, 0, 0, -9, 20, 30};
     case kFaderLogic: return {6, 1, 29, 8, 0, 0, 8, 18, -10};

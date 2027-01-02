@@ -1022,7 +1022,8 @@ class ArrangeScreen : public View, public ClipsHost {
   void showInMixer(int track);  // the Mixer, scrolled to this track's channel (-1 = Master)
   std::function<void(int track, SkPoint at)> quickInstrument;       // the small search for an instrument; track -1 = for a new track at the end
   std::function<void(int track, double beat)> importAudioAt;  // set by the file services: asks for files, places them there
-  void viewChanged();          // x0/ppb/y0 moved: redraw the areas that depend on them
+  enum class Moved : uint8_t { Any, Place, Zoom };  // what else changed with the view: anything; nothing, only the place in the song (x0, y0); nothing, that and ppb
+  void viewChanged(Moved what = Moved::Any);  // x0/ppb/y0 moved: redraw the areas that depend on them
   float rowTop(int track) const { return fRowY[track]; }
   int trackRowOf(const std::string& id) const {
     const auto it = fTrackIndex.find(id);
@@ -1294,6 +1295,10 @@ class ArrangeScreen : public View, public ClipsHost {
   const std::vector<song::Meter>& meters() const { return fMeters; }
   // how far an effect turns its track down now, in dB (0 = not at all, or not an effect that does)
   float reduction(const std::string& fxId) const { auto it = fRed.find(fxId); return it == fRed.end() ? 0 : it->second; }
+  // what each clipper and limiter took off in its newest report; onTaken: on the meters' clock while a window asks
+  struct Taken { float db = 0, ms = 0; double at = 0; };
+  std::unordered_map<std::string, Taken> taken;
+  std::function<void(double now)> onTaken;
   // the Mixer's live signs (song::Sign): how much an effect does right now, 0..1; whether it shows a sign at all (it is on,
   // its kind has one, and a Pro EQ only with a band that reacts); how far a Pro EQ's bands move now (dB by band, null = not)
   float sign(const std::string& fxId) const { auto it = fSign.find(fxId); return it == fSign.end() ? 0 : it->second; }
@@ -1789,6 +1794,7 @@ class ArrangeScreen : public View, public ClipsHost {
   void clipOnly();
   Mode fMode = Mode::Arrangement;
   bool fRoam = false;      // the next viewChanged may go further left than the view was
+  float fHeadY = -1e9f;    // where the headers stood when they were last asked to draw
   double fRoamX0 = 0;      // how far left it is by hand (0 = in the song)
   bool fRoamY = false;                  // the next viewChanged() leaves the tracks where a zoom has put them
   bool fRoamTop = false;                // the next viewChanged() may go into the empty space above the tracks
@@ -1975,6 +1981,9 @@ class ArrangeScreen : public View, public ClipsHost {
   std::shared_ptr<std::atomic<int>> fWarpDone = std::make_shared<std::atomic<int>>(0), fWarpPending = std::make_shared<std::atomic<int>>(0);
  public:
   int warpPending() const { return *fWarpPending; }
+  // every clip has its rendered sound (warp, clip devices). An export waits for it: it would else play the clip as it was recorded
+  bool clipsReady();
+  std::function<bool()> clipRendersPending;  // the clip devices' (clipfx/install.cpp)
  private:
   void refreshButtons();
   NumberField* fTempo = nullptr;
@@ -2168,6 +2177,13 @@ class ArrTimeline : public View {
   void spokenParts(std::vector<SpokenPart>& out) const override;  // spoken_song.cpp
   void paint(SkCanvas* c, const Ctx& x) override;
   void paintOver(SkCanvas* c, const Ctx& x) override;
+  // ---- timeline_slide.cpp: while the song scrolls its picture is kept and slides; only what comes into view is drawn
+  static bool slides;            // false = every frame of a scroll draws the whole song (tests compare the two)
+  void slid();                   // ArrangeScreen::viewChanged: nothing but the place in the song changed
+  void changed(const SkRect& win) override;
+  void wake(double now) override;
+  struct SlideStats { int kept = 0, whole = 0; double share = 0; size_t bytes = 0; };  // frames from the kept picture, those that drew all of it, the part drawn last, what it holds
+  const SlideStats& slideStats() const { return fKept.n; }
   void rowGround(SkCanvas* c, const Theme& th, int track, float y, float h, const SkRect& clip);         // a row under its clips
   void groupBars(SkCanvas* c, const Theme& th, int track, float y, float h, double b0, double b1);        // a group's row: the clips of its tracks as thin bars
   bool pinches() const override { return true; }
@@ -2377,6 +2393,25 @@ class ArrTimeline : public View {
   struct Orig { std::string id; double start, len, fi, fo; int track; };
   enum class G { None, Playhead, Pan, Move, ResizeR, ResizeL, Repeat, RepeatL, ChainR, ChainL, Seam, FadeIn, FadeOut, Marquee, Range, RightPress, Warp, Hook, Take, Hand, Cut, FadeCurve, Gain, Slide, Line, WarpPiece, StretchR, StretchL, Slip,
                  Turn, Held, Blend, Hear, Scrub, ZoomBox, Chop, PaintCopies, DrawClip, Lasso, Lanes, PitchDot } fG = G::None;
+  // ---- timeline_slide.cpp
+  struct Kept {
+    sk_sp<SkSurface> s;          // as big as the view; the pixel at (x, y) of the song lies at (x mod width, y mod height)
+    SkISize size{0, 0};
+    SkIPoint at{0, 0};           // the song's pixel in the view's top left corner, as last drawn
+    double ppb = 0;
+    float k = 0, scale = 0;
+    std::vector<SkIRect> stale;  // pixels of the song
+    bool all = true, shown = false, guard = false, moved = false;  // moved: since the frame before
+    int run = 0;                 // frames moved one after the other
+    double last = -1;
+    SlideStats n;
+  } fKept;
+  void paintSong(SkCanvas* c, const Ctx& x);
+  bool paintKept(SkCanvas* c, const Ctx& x);
+  bool canSlide() const;
+  bool slidePlace(SkIPoint& at) const;  // false: the view does not stand on whole pixels
+  void slideNames(int dx, std::vector<SkIRect>& out) const;
+  void keptEnd();
   // ---- quick.cpp
   bool quickDown(const PointerEvent& e, SkPoint p);
   bool quickDrag(const PointerEvent& e, SkPoint p, bool free);
@@ -2843,6 +2878,7 @@ class ArrRuler : public View {
   int takes(SkPoint p) const;  // what a press there takes: 1 / 2 the loop's start / end, 3 its band, kPh the playhead, 0 the ruler itself
   void drawSmart(SkCanvas* c, const Ctx& x);  // smart_loop.cpp
   LoopGlow fGlow;        // the loop's ends and band under the pointer or in the hand
+  // no glow: the loop's line itself gets lighter
   void glowAt(int at);
   double fPpb0 = 0;
   float fY0 = 0;
@@ -2911,9 +2947,13 @@ class ArrOverview : public View {
   float inLine(SkPoint p) const;         // how far that is past the inner border of that line's zone
   void hoverAt(SkPoint p, uint32_t mods);
   SkRect boxLines() const;               // viewBox() on whole device pixels, as it is drawn
+  SkRect fBoxSeen = SkRect::MakeEmpty(); // where it stood when this last drew or was asked to
   void drawMinutes(SkCanvas* c, const Ctx& x, const Geo& g, bool numbers) const;  // the faint lines, or their numbers
   Held fHeld = Held::None;
   void drawBox(SkCanvas* c, const Ctx& x) const;
+ public:
+  void boxMoved();                       // the view moved and nothing else changed: only what its box passed is drawn anew
+ private:
   void dragTime(bool left, double beat); // a drag of the box's left or right side to there
   void dragTracks(bool top, float y);    // of its upper or lower one, in the track list
   Grab fGrab = Grab::None, fHoverG = Grab::None;

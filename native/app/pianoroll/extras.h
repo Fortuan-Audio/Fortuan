@@ -9,6 +9,7 @@
 //   follow tracks (the page's CLN t.chf: a track whose clip is written from the chord lane: chords, bass or arpeggio),
 //   takes (the page's t.tk, tasks LT H22 / FT-F7a / FT-F7b: what was recorded over one place, the comp made of ordinary clips).
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,9 +27,11 @@ struct Steps {
   int oct = 3;
   double gate = 0.85;
   std::vector<StepRow> rows;  // top row first (highest pitch first in key mode)
-  std::vector<std::vector<int>> on;  // [row][step]: index into cells + 1, 0 = empty
-  std::vector<Step> cells;
-  const Step* at(int r, int i) const { return r >= 0 && r < (int)on.size() && i >= 0 && i < (int)on[r].size() && on[r][i] ? &cells[on[r][i] - 1] : nullptr; }
+  std::vector<std::vector<std::optional<Step>>> on;  // [row][step]
+  const Step* at(int r, int i) const {
+    if (r < 0 || r >= (int)on.size() || i < 0 || i >= (int)on[r].size()) return nullptr;
+    return on[r][i] ? &*on[r][i] : nullptr;
+  }
   void set(int r, int i, const Step* s);  // null clears
   void fit();                             // rows x n (a longer pattern repeats what is there)
 };

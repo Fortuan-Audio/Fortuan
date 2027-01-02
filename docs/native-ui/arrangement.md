@@ -417,9 +417,24 @@ Ilja asked for the old web app's look back around the arrangement. `arrange/fram
 - Right-click on the Follow button: `followMenu` with the web app's choices (`followItems()`). `followMode`
   center / stay / lead / page / edge, `follow` off, `followResume` (scrolling or zooming while playing pauses follow
   for 3 s; off = until the next Play), Jump to playhead. Kept in Settings › Arrange (arrange.followMode,
-  arrange.followResume). Every mode but "page" scrolls every frame while playing (a full redraw each frame); "page"
-  stays the default.
+  arrange.followResume). Every mode but "page" scrolls every frame while playing; "page" stays the default. What such a
+  frame draws: "The song slides".
 - Right-click on the marker or the line: `playheadMenu` (below), which holds the follow choices as "The view follows".
+
+## The song slides (2 Jan 2027)
+
+- While the song scrolls (wheel, hand, glide, a follow mode) `arrange/timeline_slide.cpp` keeps its picture and slides it.
+  Drawn anew: the strip that comes into view, the names at the left edge (they stand still on the screen) and what changed.
+  One picture as big as the view, used round, so nothing is copied; it exists only while something scrolls, 80 MB at most.
+- It starts with the second scrolled frame. After 0.12 s without a move (0.5 s while playing) the picture is let go and the song is drawn straight
+  into the window as always: what stands still is the same, pixel for pixel. On the way a hairline may stand one pixel off.
+- `canSlide()` lists what draws as always: clips in the hand, Live, recording, an editor in a clip, the film row and so on. Something
+  new that stands still on the screen while the song moves belongs there or in `slideNames()`.
+- `ArrangeScreen::viewChanged` takes what moved: `Moved::Place` (x0, y0), `Moved::Zoom` (that and ppb), else anything. With the first two the track
+  headers are drawn only when the view went up or down, and the Map only where its box passed.
+- A view that keeps its own picture of the window's content calls `Window::hearChanges(this)` and is told in `View::changed`.
+- Zooming is not stretched: it would blur the song to save about a millisecond.
+- Test: `fortuan_native_slide_test` (`ArrTimeline::slides = false` is the old way; `--gpu 1 --parts 1` says what each part of a frame takes).
 
 ## The playhead's look (Ilja's pick of 23 Dec 2026; the designs: project memory playhead-designs.md)
 
@@ -430,7 +445,7 @@ Ilja asked for the old web app's look back around the arrangement. `arrange/fram
 - Marker (`arrange.phHead`): shield = the clear shield (the standard: 26 % fill, a rim, the ruler shows through),
   outline, tint, slim, flag, none. The flag says (`arrange.phFlag`) bar and beat, time, both, the song's part, the
   tempo, or the bars to go to the loop's end or the next part (`ArrangeScreen::phFlagText`).
-- Line (`arrange.phStyle` logic = hairline / hair = bold / glow, `arrange.phWidth`, `arrange.phColor`, 8 colours). On a
+- Line (`arrange.phStyle` logic = hairline / hair = bold, `arrange.phWidth`, `arrange.phColor`, 8 colours). On a
   clip it takes a light tint of the clip's colour (`phClipColor`), every track has a small tick as long as it is loud
   (`phLevels`, from the meters the headers already have), and a faint veil lies over what has played since Play
   (`phWash`). The dot on each automation lane stays as it was.

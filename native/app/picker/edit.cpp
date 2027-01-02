@@ -294,6 +294,7 @@ void Editor::change(const std::function<void(Picker&)>& f) {
 }
 bool Editor::undo() {
   if (fWas.empty()) return false;
+  letGo();  // what the hand holds may not be there afterwards
   fNext.push_back(fP);
   Picker p = std::move(fWas.back());
   fWas.pop_back();
@@ -304,6 +305,7 @@ bool Editor::undo() {
 }
 bool Editor::redo() {
   if (fNext.empty()) return false;
+  letGo();
   fWas.push_back(fP);
   Picker p = std::move(fNext.back());
   fNext.pop_back();
@@ -332,7 +334,8 @@ void Editor::put(int slot, const Slot& s) {
   change([&](Picker& p) { p.slots[(size_t)slot] = s; });
 }
 void Editor::count(int n) {
-  n = std::clamp(n, kLeast, kMost);
+  n = std::clamp(n, kLeast, std::max(kMost, (int)fP.slots.size()));  // a file may hold more than + makes
+  letGo();
   change([&](Picker& p) { p.slots.resize((size_t)n); });
 }
 void Editor::give(const Slot& s) {

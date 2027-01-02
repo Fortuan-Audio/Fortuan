@@ -321,7 +321,7 @@ test('a report nobody signed changes nothing', async () => {
   assert.equal((await wait(r)).mail, 'sent');
 });
 test('send again takes another service, and then the ways without mail come first', async () => {
-  const r = await start(), page = async () => (await call('GET', '/in?r=' + r.id)).text(), first = h => h.indexOf('>Google<') < h.indexOf('<form');
+  const r = await start(), page = async () => (await call('GET', '/in?r=' + r.id)).text(), first = h => h.indexOf('class="by google"') < h.indexOf('<form');
   await ask(r, 'a@b.co'); assert(!first(await page()));
   await ask(r, 'a@b.co'); assert.notEqual(mails[0].by, mails[1].by); assert(first(await page()));
 });

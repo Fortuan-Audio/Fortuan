@@ -104,10 +104,13 @@ double barAt(int k, double clipStart, const song::SigMap& sig, double* len, doub
 }  // namespace
 
 std::string startText(double b, double clipStart, const song::SigMap& sig) {
-  int bar = 0;
-  double len, beat, a = barAt(0, clipStart, sig, &len, &beat);
   if (b < 0) { char t[32]; std::snprintf(t, sizeof t, "-%.2f", -b); return t; }  // hidden before the clip's start
-  while (bar < 100000 && b >= a + len - 1e-4) a = barAt(++bar, clipStart, sig, &len, &beat);
+  const auto first = sig.pos(std::max(0.0, clipStart) + 1e-6);
+  const bool on = first.in < 1e-4;
+  const auto pos = on ? sig.pos(clipStart + b + 1e-4) : first;
+  const int bar = on ? std::max(0, pos.bar - first.bar) : (int)std::floor((b + 1e-4) / first.len);
+  const double a = on ? std::max(first.start, pos.start) - clipStart : bar * first.len;
+  const double beat = pos.sig ? 4.0 / pos.sig->d : 1;
   double in = std::max(0.0, b - a) + 1e-5;
   const int bt = (int)(in / beat);
   in -= bt * beat;
@@ -125,7 +128,7 @@ std::optional<double> readStart(const std::string& text, double clipStart, const
   for (size_t i = 0; i <= s.size();) {
     const size_t e = std::min(s.find('.', i), s.size());
     const std::string w = s.substr(i, e - i);
-    if (n > 3 || w.empty() || w.size() > 5 || w.find_first_not_of("0123456789") != std::string::npos) return {};
+    if (n > 3 || w.empty() || w.size() > (i == 0 ? 9 : 5) || w.find_first_not_of("0123456789") != std::string::npos) return {};
     v[n++] = std::atoi(w.c_str());
     i = e + 1;
   }
@@ -540,7 +543,8 @@ std::vector<MenuItem> PianoRoll::lengthItems() {
   }
   it.push_back({"-"});
   double z = 0;
-  for (const pr::Note& n : notes) if (n.s >= clipOff - 1e-6) z = std::max(z, n.s + n.l - clipOff);
+  for (const pr::Note& n : notes)
+    if (n.part == 0 && n.s >= clipOff - 1e-6) z = std::max(z, n.s + n.l - clipOff);
   int fit = 1;
   while (fit < 4096 && end(fit) < z - 1e-4) ++fit;
   MenuItem f{"As long as its notes (" + pr::barsName(fit) + ")", [this, len = end(fit)] { setClipLen(len); }};
