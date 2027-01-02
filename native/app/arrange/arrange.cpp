@@ -111,7 +111,7 @@ class Spacer : public Box {
 };
 }  // namespace
 
-ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::make_unique<HearOne>()), fScrub(std::make_unique<ScrubSound>()), fEngine(std::move(engine)) {
+ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::make_unique<HearOne>()), fScrub(std::make_unique<ScrubSound>()), fStill(std::make_unique<StandStill>()), fEngine(std::move(engine)) {
   noteMarks = std::make_shared<NoteMarks>(this);
   fEngine->onSound = [this] { fSoundAsked = true; if (fShelfB) fShelfB->sounds(); wake(); };
   grow();
@@ -899,6 +899,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
   if (fSong) { fSong->hearClip.clear(); fSong->listenTo.reset(); }
   *fHear = HearOne();
   *fScrub = ScrubSound();
+  standStill(false);
   boxBack.on = false;
   chop = {};
   chopN = 0;
@@ -1426,6 +1427,7 @@ void ArrangeScreen::pressStop() {
 }
 void ArrangeScreen::play(double beat) {
   if (!fSong) return;
+  standStill(false);
   crash::step("play");
   if (std::exchange(fPlayEnd, -1) >= 0) restLoop(false);
   const bool was = playing();
@@ -1499,6 +1501,7 @@ void ArrangeScreen::pressPlay() {
 }
 void ArrangeScreen::stop() {
   crash::step("stop");
+  standStill(false);
   if (!playing()) fEngine->hush();  // Stop again ends every tail and held note (Ilja 14 Dec 2026)
   fEngine->stop();
   finishAutoTrim();
@@ -1529,6 +1532,7 @@ void ArrangeScreen::stopPress() {
   const auto t = std::chrono::steady_clock::now();
   const bool fast = t - fStopAt < std::chrono::milliseconds(320);
   fStopAt = t;
+  standStill(false);
   if (playing()) { pressStop(); return; }
   fEngine->stop();  // pressed while stopped: ends every sound that still rings
   if (fast) home();
@@ -2021,7 +2025,7 @@ bool ArrangeScreen::tick(double now) {
   const bool hands = (!fPartTurns.empty() || !fKnobTurns.empty()) && stepPartTurns(now), turning = (!fTurns.empty() && stepTurns(now)) | handsStep() || hands;
   if (pl != fWasPlaying) phKick();  // the song started or ended by itself: the playhead's look follows
   fWasPlaying = pl;
-  const bool quick = quickTick(now);
+  const bool quick = quickTick(now) | stillTick(now);
   bool meterTail = false;
   for (auto& e : fMeters) if (e.l > 0 || e.r > 0) meterTail = true;
   if (fSoundAsked) { fSoundAsked = false; fListenUntil = now + 0.6; }  // task MWV: a key was played: wait for its first level

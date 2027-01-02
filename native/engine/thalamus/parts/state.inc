@@ -246,6 +246,7 @@ struct Eng {
     // task NB H29, lane J's played-track rule (LT-2): the tracks the page says are played (armed, or the computer keyboard's
     // track); their delay drops to their own late nudge (BusGraph::played reads these flags by node index)
     std::atomic<uint8_t> plFlag[TBN] = {}; std::mutex plM; std::string plIds = "[]", plNow = "[]"; std::atomic<int> plN{0}, plArm{0};   // plArm: how many of them are armed
+    std::atomic<bool> evenKeys{true};   // steadyHold: false = a key sounds with the next block, half a buffer sooner on average, its spacing uneven
     std::atomic<int> lowWay{1};   // reduced latency while a track is played or sung on (BusGraph::lowStep); 0: off
     std::atomic<int> lowSlow{0};  // "Skip slow effects while you play": the delay a played track may have, tenths of a ms; 0: any
     std::atomic<uint64_t> tbLate{0}, tbPrimes{0}, tbPrimeFrames{0}, tbHandovers{0}, tbQuanta{0}, tbDeferred{0}, tbRuns{0};
