@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <map>
+#include <mutex>
 #include <filesystem>
 #include <fstream>
 
@@ -58,6 +60,24 @@ bool readWavF32(const std::string& path, Chans& out, double& sr) {
 }
 
 
+// the layers' sounds while the view is open: read once, up to 600 MB of them, else from the disk each time
+struct Keep {
+  std::mutex m;
+  std::map<std::string, std::shared_ptr<const Chans>> had;
+  size_t bytes = 0;
+  std::shared_ptr<const Chans> get(const std::string& file) {
+    std::lock_guard<std::mutex> g(m);
+    if (auto it = had.find(file); it != had.end()) return it->second;
+    auto x = std::make_shared<Chans>();
+    double sr = 0;
+    if (!readWavF32(file, *x, sr) || x->empty()) return nullptr;
+    const size_t n = x->size() * (*x)[0].size() * sizeof(float);
+    if (bytes + n <= 600u << 20) { had[file] = x; bytes += n; }
+    return x;
+  }
+  void drop() { std::lock_guard<std::mutex> g(m); had.clear(); bytes = 0; }
+};
+
 class SongModel : public SpectralModel {
  public:
   SongModel(ui::ArrangeScreen* a, ui::Window& w) : fArr(a), fWin(&w) {
@@ -84,6 +104,14 @@ class SongModel : public SpectralModel {
     return !c->name.empty() ? c->name : "Audio clip";
   }
   bool clipAudio(const std::string& id, Chans& out, double& sr, double& spb) override {
+    ClipSource s;
+    if (!clipSource(id, s)) return false;
+    out = s.laid ? s.laid(*s.raw) : *s.raw;
+    sr = s.sr;
+    spb = s.spb;
+    return true;
+  }
+  bool clipSource(const std::string& id, ClipSource& out) override {
     int ti, ci;
     const song::Clip* c = clip(id, ti, ci);
     if (!c) return false;
@@ -96,20 +124,36 @@ class SongModel : public SpectralModel {
       song()->writeAudio(dir, err);
       p = song()->wavPath(c->buf);
     }
-    if (p.empty() || !readWavF32(p, out, sr)) return false;
-    spb = sr * 60.0 / std::max(1.0, song()->bpm);
+    auto raw = std::make_shared<Chans>();
+    if (p.empty() || !readWavF32(p, *raw, out.sr) || raw->empty()) return false;
     // a warped clip as it plays: its edits are laid on the warped sound
     const clipfx::ClipJob j = clipfx::parseClip(song()->value().get("tracks").at(ti).get("clips").at(ci), std::max(1.0, song()->bpm), &song()->tempo);
-    if (j.warp.on) {
-      clipfx::Buf raw;
-      raw.sr = sr;
-      raw.ch = std::move(out);
-      clipfx::Buf w = clipfx::warpRender(raw, j);
-      sr = w.sr;
-      out = std::move(w.ch);
-      spb = sr * j.spb();
-    }
+    out.recording = c->buf;
+    out.spb = out.sr * j.spb();
+    out.map = clipfx::rawMap(j, (double)(*raw)[0].size() / out.sr);
+    out.raw = std::move(raw);
+    if (j.warp.on)
+      out.laid = [j, sr = out.sr](Chans x) {
+        clipfx::Buf b;
+        b.sr = sr;
+        b.ch = std::move(x);
+        return clipfx::warpRender(b, j).ch;
+      };
     return true;
+  }
+  LoadFn layerSound(const std::string& id) override {
+    std::map<std::string, std::string> files;
+    int ti, ci;
+    if (const song::Clip* c = clip(id, ti, ci))
+      for (const Layer& l : parseLayers(sp(id), c->buf).v) {
+        std::string p = song()->wavPath(l.buf), err;
+        if (p.empty() && !song()->audioDir().empty()) { song()->writeAudio(song()->audioDir(), err); p = song()->wavPath(l.buf); }
+        files[l.buf] = p;
+      }
+    return [files, keep = fKeep](const std::string& buf) -> std::shared_ptr<const Chans> {
+      auto f = files.find(buf);
+      return f == files.end() || f->second.empty() ? nullptr : keep->get(f->second);
+    };
   }
   // the song beat at a time of the clip's audio
   double inSong(const song::Clip& c, double sec) const { return c.start + song()->beatsFor(c.start, sec - song()->offSec(c)); }
@@ -176,6 +220,7 @@ class SongModel : public SpectralModel {
     if (s->addAudioClip(-1, b, beat, name, &t).empty()) { fWin->notify("Could not add extracted clip", 3); return; }
     if (fArr) fArr->edited(true);
   }
+  void closed() override { fKeep->drop(); }
   void previewStop() override { fArr->engine().previewStop(); }
   void preview(const Chans& buf, double sr) override {
     // task NGP2: heard through 421Thalamus's preview voice
@@ -188,6 +233,7 @@ class SongModel : public SpectralModel {
   ui::ArrangeScreen* fArr;
   ui::Window* fWin;
   std::string fDir;
+  std::shared_ptr<Keep> fKeep = std::make_shared<Keep>();
 };
 
 std::weak_ptr<SongModel> gModel;

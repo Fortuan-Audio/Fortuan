@@ -44,15 +44,19 @@ std::vector<al::aj::Pt> lineOf(const ClipJob& j, double lead) {
   for (const auto& [x, v] : j.pl) l.push_back({v + j.st + j.ct / 100, lead + j.secAt(x - j.off)});
   return l;
 }
-Buf laid(const Buf& src, const WarpSet& w, double spb, const song::TempoMap* tempo, double og, const std::vector<al::aj::Pt>& line, double formant) {
-  if (!w.on || w.pts.size() < 2 || src.frames() == 0) return src;
+std::vector<al::aj::Pt> laidPts(const WarpSet& w, double spb, double seconds, const song::TempoMap* tempo, double og) {
   std::vector<al::aj::Pt> pts;
   if (tempo && tempo->on()) {
-    for (auto& [s, t] : song::warpLine(w.pts, src.seconds(), og, *tempo)) pts.push_back({s, t});
+    for (auto& [s, t] : song::warpLine(w.pts, seconds, og, *tempo)) pts.push_back({s, t});
   } else {
     for (auto& p : w.pts) pts.push_back({p.first, p.second * spb});
   }
   if (pts.front().s > 0 && pts.front().t > 0) pts.insert(pts.begin(), {0, 0});
+  return pts;
+}
+Buf laid(const Buf& src, const WarpSet& w, double spb, const song::TempoMap* tempo, double og, const std::vector<al::aj::Pt>& line, double formant) {
+  if (!w.on || w.pts.size() < 2 || src.frames() == 0) return src;
+  const std::vector<al::aj::Pt> pts = laidPts(w, spb, src.seconds(), tempo, og);
   std::vector<const float*> chs;
   for (auto& c : src.ch) chs.push_back(c.data());
   Buf b;
@@ -68,6 +72,19 @@ Buf laid(const Buf& src, const WarpSet& w, double spb, const song::TempoMap* tem
 }  // namespace
 
 Buf warpRender(const Buf& src, const WarpSet& w, double spb, const song::TempoMap* tempo, double og) { return laid(src, w, spb, tempo, og, {}, 0); }
+spectral::RawMap rawMap(const ClipJob& j, double seconds) {
+  spectral::RawMap m;
+  m.spb = j.spb();
+  if (!j.warp.on || j.warp.pts.size() < 2) { m.sec = [spb = j.spb()](double b) { return b * spb; }; return m; }
+  m.repitch = j.warp.mode == "pitch" || j.warp.mode == "repitch" || j.warp.mode == "re-pitch";
+  m.sec = [pts = laidPts(j.warp, j.spb(), seconds, &j.tempo, j.start - j.off), spb = j.spb()](double b) {
+    const double t = b * spb;
+    size_t i = 0;
+    while (i + 2 < pts.size() && pts[i + 1].t <= t) ++i;
+    return pts[i].s + (pts[i + 1].s - pts[i].s) * (t - pts[i].t) / std::max(1e-9, pts[i + 1].t - pts[i].t);
+  };
+  return m;
+}
 std::string autoTakes(const Buf& b) {
   if (!b.frames()) return "cx";
   std::vector<const float*> chs;

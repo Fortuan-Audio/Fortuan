@@ -1,3 +1,5 @@
+v1.876 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers in its Spectrum view: hide one, or move a sound to another.
+v1.876 [fixed Clips] Spectral edits. They stay on their sound after a trim or a tempo change; Extract takes only what you marked.
 v1.876 [new Sound] Look ahead. Loudness window and Map show clipped bars before you play. Waits while you play. Settings, Performance.
 v1.876 [new Sound] Howl guard. It watches live mics on speakers and warns of ringing. It cuts only once you let it. Settings, Audio.
 v1.876 [new! Sound] Spare computer. A second computer plays along silently and is heard if this one stops. Helper Computer.
