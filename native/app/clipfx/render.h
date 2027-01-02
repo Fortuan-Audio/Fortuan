@@ -25,6 +25,7 @@ class RenderCache {
   ~RenderCache();
   void changed(double now);   // the song changed: schedule what must render
   bool poll(double now);      // starts due renders, takes finished ones; true = still busy (call again next frame)
+  bool pending() const { for (auto& [id, s] : fS) if (s.busy || s.due >= 0) return true; return false; }
   double nextDue() const;     // the earliest scheduled start (or < 0)
   void waitIdle(double now);  // tests: run everything to the end
   void forget();              // a new song: drop what the old one asked for

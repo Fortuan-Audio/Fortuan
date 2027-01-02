@@ -22,8 +22,13 @@ constexpr size_t kMostSteps = 60;
 bool same(const std::vector<pr::Note>& a, const std::vector<pr::Note>& b) {
   if (a.size() != b.size()) return false;
   auto eq = [](double x, double y) { return std::fabs(x - y) < 1e-5; };
-  for (size_t i = 0; i < a.size(); ++i)
-    if (a[i].p != b[i].p || a[i].m != b[i].m || a[i].part != b[i].part || !eq(a[i].s, b[i].s) || !eq(a[i].l, b[i].l) || std::fabs(a[i].v - b[i].v) > 1e-3) return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    const auto &x = a[i], &y = b[i];
+    if (x.p != y.p || x.m != y.m || x.part != y.part || !eq(x.s, y.s) || !eq(x.l, y.l) ||
+        std::fabs(x.v - y.v) > 1e-3 || !eq(x.qo, y.qo) || !eq(x.ql, y.ql) ||
+        !fm::equal(x.raw.get("nex"), y.raw.get("nex")) || !fm::equal(x.raw.get("rt"), y.raw.get("rt")) ||
+        !fm::equal(x.raw.get("ch"), y.raw.get("ch")) || !fm::equal(x.raw.get("cd"), y.raw.get("cd"))) return false;
+  }
   return true;
 }
 // in the order the song keeps them (PianoRoll::write)

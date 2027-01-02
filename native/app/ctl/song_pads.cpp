@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "clipfx/audio.h"
+#include "core/safe_text.h"
 #include "ctl/song_maker.h"
 #include "frame/json.h"
 #include "samples/library.h"
@@ -310,9 +311,8 @@ std::string SongPads::place(const std::string& tmp, std::string from, double bpm
   if (name.size() > 66) {
     size_t tail = name.rfind(' ');
     if (tail == std::string::npos || name.size() - tail > 20) tail = name.size();
-    size_t cut = 60;
-    while (cut && ((unsigned char)name[cut] & 0xC0) == 0x80) --cut;
-    name = name.substr(0, cut) + name.substr(std::max(tail, cut));
+    const std::string end = name.substr(std::max<size_t>(tail, 60));
+    name = utf8::cut(name, 60) + end;
   }
   const fs::path to = fs::u8path(fDir) / fs::u8path(name);
   std::error_code ec;

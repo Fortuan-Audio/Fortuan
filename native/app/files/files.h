@@ -45,6 +45,7 @@ struct ExportSettings {
   Format format = Format::Wav;
   int bits = 24, mp3Kbps = 320;
   double rate = 48000;
+  bool twoMasters = false;       // the mix twice from one render: "<name> Club" as set here and "<name> Streaming" (that preset)
   std::string range = "song";  // song | loop | playhead | film (from..to, beats)
   double from = 0, to = 0;
   double tail = 2;
@@ -119,16 +120,18 @@ class Exporter {
   std::vector<Stem> stems() const;  // the stems it was asked for: the (first) track in each, and its file
   bool cancelled() const { return fCancel; }
   std::function<void()> onDone;
+  // false while clips of the song are still being rendered (warp, clip devices): the files are made once they are there
+  std::function<bool()> ready;
 
  private:
   struct Job { std::string name, out; std::vector<std::string> only; bool ret = false; };
   void next();
   void bounced(bool ok, const std::string& res);
   void finish(bool ok, const std::string& msg);
-  enum State { Idle, Bouncing, Processing };
+  enum State { Idle, Waiting, Bouncing, Processing };
   song::Song& fSong;
   song::Engine& fEngine;
-  std::string fWork, fMain;
+  std::string fWork, fMain, fStreaming;  // fStreaming: the second of two masters, "" = one
   BounceWave fWave;
   ExportSettings fES;
   std::vector<Job> fJobs;

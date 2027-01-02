@@ -1,5 +1,6 @@
 // Fortuan Native: the front of an own device, see grid_front.h.
 #include "devices/grid_front.h"
+#include "core/safe_text.h"
 #include "devices/grid_share.h"
 
 #include <algorithm>
@@ -258,7 +259,7 @@ void FrontView::dialMenu(const std::string& m, const std::string& k, SkPoint at)
     const auto it = std::find_if(items.begin(), items.end(), [&](const Patch::Front& f) { return f.m == m && f.k == k; });
     if (it == items.end()) return;
     const size_t i = (size_t)(it - items.begin());
-    if (how == 0) it->n = name.substr(0, 16);
+    if (how == 0) it->n = utf8::cut(name, 16);
     else if (how < 0 && i > 0) std::swap(items[i], items[i - 1]);
     else if (how == 1 && i + 1 < items.size()) std::swap(items[i], items[i + 1]);
     else if (how == 2) items.erase(it);

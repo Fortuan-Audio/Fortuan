@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <queue>
+#include <set>
 
 namespace fn::pr {
 
@@ -19,18 +21,23 @@ std::vector<int> pickNotes(const std::vector<Note>& ns, const std::vector<int>& 
     case PickBy::Top:
     case PickBy::Low: {
       const int up = by == PickBy::Top ? 1 : -1;
-      double longest = 0;
-      for (int i : ix) longest = std::max(longest, ns[(size_t)i].l);
-      for (size_t k = 0; k < ix.size(); ++k) {
-        const Note& n = ns[(size_t)ix[k]];
-        bool edge = true;
-        auto beats = [&](const Note& o) {  // it sounds, or starts together with n, on the other side of it
-          const bool with = std::fabs(o.s - n.s) <= kTogether, over = o.s < n.s && o.s + o.l > n.s + kTogether;
-          return (with || over) && (o.p - n.p) * up > 0;
-        };
-        for (size_t j = k; edge && j-- > 0 && ns[(size_t)ix[j]].s + longest > n.s - kTogether;) edge = !beats(ns[(size_t)ix[j]]);
-        for (size_t j = k + 1; edge && j < ix.size() && ns[(size_t)ix[j]].s <= n.s + kTogether; ++j) edge = !beats(ns[(size_t)ix[j]]);
-        if (edge) out.push_back(ix[k]);
+      std::multiset<int> together;
+      // Older notes only matter while they sustain past the start window. Expired
+      // notes can stay in the heap until their pitch would affect the answer.
+      std::priority_queue<std::pair<int, double>> sustaining;
+      size_t first = 0, last = 0;
+      for (int i : ix) {
+        const Note& n = ns[(size_t)i];
+        while (last < ix.size() && ns[(size_t)ix[last]].s <= n.s + kTogether)
+          together.insert(up * ns[(size_t)ix[last++]].p);
+        while (first < last && n.s - ns[(size_t)ix[first]].s > kTogether) {
+          const Note& old = ns[(size_t)ix[first++]];
+          together.erase(together.find(up * old.p));
+          if (old.s + old.l > n.s + kTogether) sustaining.emplace(up * old.p, old.s + old.l);
+        }
+        while (!sustaining.empty() && sustaining.top().second <= n.s + kTogether) sustaining.pop();
+        const int pitch = up * n.p;
+        if (*together.rbegin() <= pitch && (sustaining.empty() || sustaining.top().first <= pitch)) out.push_back(i);
       }
       break;
     }

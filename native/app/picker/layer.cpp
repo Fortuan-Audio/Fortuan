@@ -577,7 +577,7 @@ SkRect ListBox::row(int i) const {
   const Style& S = style();
   if (form == Tracks::Fan) return fan[(size_t)i + (list.toggles ? 1 : 0)];
   if (form == Tracks::Columns) return SkRect::MakeXYWH(r.left() + 8 + (float)i * (S.colW + 2) - scroll, r.top() + S.listHead, S.colW, S.colH);
-  if (list.swatches) return SkRect::MakeXYWH(r.left() + 8 + (float)(i % 6) * (S.swatch + 4), r.top() + S.listHead + (float)(i / 6) * (S.swatch + 4), S.swatch, S.swatch);
+  if (list.swatches) return SkRect::MakeXYWH(r.left() + 8 + (float)(i % 6) * (S.swatch + 4), r.top() + S.listHead + (float)(i / 6) * (S.swatch + 4) - scroll, S.swatch, S.swatch);
   return SkRect::MakeXYWH(r.left(), r.top() + S.listHead + (float)i * S.listRow - scroll, r.width(), S.listRow);
 }
 SkRect ListBox::clear() const { return form == Tracks::Fan ? (list.any ? fan[0] : SkRect::MakeEmpty()) : list.any ? SkRect::MakeXYWH(r.right() - 60, r.top(), 60, style().listHead) : SkRect::MakeEmpty(); }

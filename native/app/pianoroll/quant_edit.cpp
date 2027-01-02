@@ -17,7 +17,7 @@ bool same(const std::vector<pr::Note>& a, const std::vector<pr::Note>& b) {
   if (a.size() != b.size()) return false;
   for (size_t i = 0; i < a.size(); ++i) {
     const pr::Note &x = a[i], &y = b[i];
-    if (x.p != y.p || x.m != y.m || std::fabs(x.s - y.s) > 1e-4 || std::fabs(x.l - y.l) > 1e-4 || std::fabs(x.v - y.v) > 1e-3 || std::fabs(x.qo - y.qo) > 1e-4) return false;
+    if (x.p != y.p || x.m != y.m || x.part != y.part || x.s != y.s || x.l != y.l || x.v != y.v || x.qo != y.qo || x.ql != y.ql) return false;
     for (const char* k : {"nex", "ch", "rt", "cd"}) if (!fm::equal(x.raw.get(k), y.raw.get(k))) return false;  // glide, pressure, chance
   }
   return true;

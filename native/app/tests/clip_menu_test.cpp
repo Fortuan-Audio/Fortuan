@@ -3269,7 +3269,7 @@ int main(int argc, char** argv) {
     if (only.empty() || only == "ranges") testRanges(R);
     if (only.empty() || only == "versions") testVersions(R);
     if (only.empty() || only == "slices") testLongSlices(R);
-    if (only.empty() || only == "timing") { testFollow(R); testLineUp(R); testTakes(R); testTimingAlone(R); }
+    if (only.empty() || only == "timing") { testFollow(R); testLineUp(R); testTakes(R); testTimingAlone(R); testTimingSmall(); }
     if (only.empty() || only == "timing" || only == "double") testDoubleTab(R);
     if (only.empty() || only == "key") testKey(R), testOneKey(R);
     if (only.empty() || only == "tuning") testTuning(R);

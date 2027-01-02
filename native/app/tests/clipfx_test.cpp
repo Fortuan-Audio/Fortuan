@@ -31,6 +31,7 @@
 #include "include/core/SkSurface.h"
 #include "include/encode/SkPngEncoder.h"
 #include "json.h"
+#include "files/files.h"
 #include "spectral/view.h"
 #include "platform/fontmgr.h"
 #include "song/song.h"
@@ -520,7 +521,8 @@ void testSongCache() {
 // ---------------------------------------------------------------------------------------------------- the app
 
 struct TestHost : Host {
-  std::string clip, dir;
+  std::string clip, dir, save;
+  void saveFileDialog(const std::string&, std::function<void(std::string)> done) override { done(save); }
   sk_sp<SkFontMgr> fm = makeSystemFontMgr();
   void requestFrame() override {}
   void setClipboardText(const std::string& s) override { clip = s; }
@@ -636,6 +638,28 @@ void testApp() {
   R.untilRendered(A, "c1");
   check(A->song()->playAs.count("c1") > 0, "App: the gain line renders on the worker; the arrangement's scene plays the render");
   R.shot("clipfx_panel_gainline");
+  {  // an export right after an edit waits for the clip's sound
+    const std::string work = fs::path(A->song()->audioDir()).parent_path().string() + "/bounce.wav";
+    fs::remove(work);
+    // another place at every run: a sound made once is kept and would be there at once
+    const float away = (float)(std::chrono::steady_clock::now().time_since_epoch().count() / 1000 % 997) / 997;
+    const SkPoint dot{pr.left() + pr.width() * (0.25f + 0.1f * away), pr.top() + pr.height() * (0.5f + 0.2f * away)};
+    for (auto k : {PointerEvent::Move, PointerEvent::Down, PointerEvent::Up}) R.app->pointer({k, dot.x(), dot.y(), 0, 1, 0});
+    R.host.save = d + "/Right away.wav";
+    const RenderCache::State* st = F->cache().state("c1");
+    check(st && F->cache().pending(), "a new dot: the clip is rendered again");
+    R.app->fileServices().quickExport(false);
+    bool begun = false, whole = false;
+    for (int i = 0; i < 1500 && !begun; ++i) {
+      if ((begun = fs::exists(work))) { whole = st->key == st->playing && A->song()->playAs["c1"] == F->cache().fileFor(st->key); break; }
+      R.frame();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(begun && whole, "Export right after an edit: it waits for the clip's new sound");
+    for (int i = 0; i < 500 && R.app->fileServices().exporter()->busy(); ++i) { R.frame(); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+    check(R.app->fileServices().exporter()->ok(), "and then the file is made: " + R.app->fileServices().exporter()->summary());
+    R.settle();
+  }
   // Clip FX tab: + Add effect opens the menu of devices; the panels are the ones of a track
   auto fxOf = [&] { return A->song()->value().get("tracks").at(0).get("clips").at(0).get("cd").get("fx"); };
   F->selectTab(4);
@@ -801,6 +825,32 @@ void testApp() {
         bool all = true;
         for (auto& l : spectral::parseLayers(frame::Json::parse(fm::json::toText(back.clipValue(id).get("cd").get("sp"))), back.tracks[(size_t)bt].clips[(size_t)bc].buf).v) all = all && fs::exists(back.wavPath(l.buf));
         check(all && back.clipValue(id).get("cd").get("sp").get("ly").get("list").size() == 3, "Layers: their sounds are in the saved song");
+      }
+      {  // Find Instrument: what was found is taken out of Other, and the layers still add up to the recording
+        const std::string rb = A->song()->tracks[(size_t)ti].clips[(size_t)ci].buf;
+        auto layers = [&] { return spectral::parseLayers(frame::Json::parse(fm::json::toText(A->song()->clipValue(id).get("cd").get("sp"))), rb); };
+        const spectral::Layers was = layers();
+        auto sound = [&](const spectral::Layer& l) { Buf b; readWav(A->song()->wavPath(l.buf), b); return b; };
+        const Buf other = sound(was.v[2]);
+        auto now = spectral::installedModel()->layerSound(id)(was.v[2].buf);
+        Buf fl = other;
+        for (auto& c : fl.ch) for (float& v : c) v *= .25f;
+        ai::StemPart whole = part("", 0, other);
+        whole.L = std::shared_ptr<const std::vector<float>>(now, &(*now)[0]);
+        whole.R = std::shared_ptr<const std::vector<float>>(now, &(*now)[1]);
+        check(R.app->ai()->bridge.addLayer(id, "other", whole, part("Flute", 0xff4cd6e0, fl), said), "Find Instrument takes it out: " + said);
+        A->song()->writeAudio(gOut + "/layers-find", err);
+        const spectral::Layers L2 = layers();
+        bool sum = L2.v.size() == 4 && L2.v[2].name == "Flute" && L2.v[3].key == "other";
+        if (sum) {
+          const Buf f2 = sound(L2.v[2]), o2 = sound(L2.v[3]);
+          for (size_t i = 0; i < other.ch[0].size(); i += 97) sum = sum && std::fabs(f2.ch[0][i] + o2.ch[0][i] - other.ch[0][i]) < 1e-4;
+        }
+        check(sum, "a layer of its own beside Other, and together they are what Other was");
+        check(!R.app->ai()->bridge.addLayer(id, "other", whole, part("Flute", 0xff4cd6e0, fl), said) && said.find("changed") != std::string::npos, "a layer that changed meanwhile is left alone: " + said);
+        A->undoRedo(false);
+        check(layers().v.size() == 3 && layers().v[2].buf == was.v[2].buf, "one undo brings Other back");
+        R.settle();
       }
       R.win().closeLayer(R.win().topLayer());
       R.settle();

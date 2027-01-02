@@ -28,6 +28,22 @@ void pickChecks(Check& check) {
   check(pr::pickNotes(ns, {6}, P::SamePitch) == V{0, 6}, "Same pitch: every note of the clip on it");
   check(pr::pickNotes(ns, {0, 1}, P::Top) == V{1}, "only among the notes it is given");
   check(pr::pickNotes(ns, {}, P::Top).empty() && pr::pickNotes({}, {}, P::Louder).empty(), "nothing given, nothing picked");
+  std::vector<pr::Note> dense(100001);
+  V allDense(dense.size()), upper;
+  dense[0].p = 36;
+  dense[0].l = 13000;
+  for (int i = 1; i < (int)dense.size(); ++i) {
+    dense[i].s = i * .125;
+    dense[i].l = .05;
+    dense[i].p = 60;
+    allDense[i] = i;
+    upper.push_back(i);
+  }
+  upper.insert(upper.begin(), 0);  // the drone is the top note at its own start
+  const auto before = std::chrono::steady_clock::now();
+  const auto picked = pr::pickNotes(dense, allDense, P::Top);
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count();
+  check(picked == upper && ms < 2500, "Top picks short notes above a long drone without a quadratic scan");
 }
 
 template <class T>
@@ -115,7 +131,8 @@ void noteSelectChecks(T t) {
   check(is(R->notes[1].s, z + 1) && is(R->notes[3].l, .9), "undone");
   fresh(ns);
   pull(H::HLeft, 1.5f * 60, 0);
-  check(is(R->notes[0].s, z + 1.5) && is(R->notes[1].s, z + 2) && is(R->notes[0].l, .25), "the left side to half the time: the right side stays (" + times() + ")");
+  check(is(R->notes[0].s, z + 1.45) && is(R->notes[1].s, z + 1.95) && is(R->notes[0].l, .25) &&
+        is(R->notes[3].s + R->notes[3].l, z + 2.9), "left stretch keeps the actual right edge, even between grid lines (" + times() + ")");
   back();
   fresh(ns);
   pull(H::HRight, 20, 0, kShift);

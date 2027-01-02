@@ -93,6 +93,38 @@ void testDeclick() {
   check(declick(q, SR, m) == 0, "De-click leaves a clean tone alone");
 }
 
+// a click on one side only, and one that goes up on the left and down on the right (none in the sum of both)
+void testDeclickSides() {
+  const std::vector<float> clean = tone(440, .3, 1);
+  Module m;
+  m.on = true;
+  Chans one{clean, clean};
+  one[0][20000] += .8f;
+  check(declick(one, SR, m) == 1 && one[1] == clean, "De-click leaves the side without the click as it is");
+  Chans c{clean, clean};
+  c[0][20000] += .5f;
+  c[1][20000] -= .5f;
+  const int n = declick(c, SR, m);
+  float off = 0;
+  for (int s = 0; s < 2; ++s) for (int i = 19950; i < 20050; ++i) off = std::max(off, std::fabs(c[(size_t)s][(size_t)i] - clean[(size_t)i]));
+  check(n == 1 && off < .05f, "De-click fills a click that is opposite on both sides (" + std::to_string(off) + " left)");
+}
+
+// both ends of a recording that hums from its first sample to its last
+void testDehumEnds() {
+  for (const double w : {2., 12.}) {
+    std::vector<float> x((size_t)S(2));
+    for (size_t i = 0; i < x.size(); ++i) x[i] = (float)(.3 * std::sin(2 * kPi * 50 * (double)i / SR + 1) + .3 * std::sin(2 * kPi * 1000 * (double)i / SR));
+    Chans c{x};
+    Module m;
+    m.on = true;
+    m.p = {{"f", 50}, {"h", 4}, {"d", 40}, {"w", w}};
+    dehum(c, SR, m);
+    auto hum = [&](double a) { return toneDb(std::vector<float>(c[0].begin() + S(a), c[0].begin() + S(a + .1)), SR, 50); };
+    check(c[0].size() == x.size() && hum(0) < -45 && hum(1.9) < -45, "De-hum works from the first to the last moment (" + f1(hum(0)) + " and " + f1(hum(1.9)) + " dB, " + f1(hum(1)) + " in the middle)");
+  }
+}
+
 void testDehum() {
   for (double mains : {50.0, 60.0}) {
     auto x = tone(1000, 0.2, 3);
@@ -286,6 +318,47 @@ void testEdits() {
   }
 }
 
+// Heal where there is no sound before or after the selection
+void testHealEnds() {
+  const std::vector<float> x = noise(-20, 2);
+  auto heal = [&](double a, double b) {
+    Edit e;
+    e.op = "heal";
+    e.t0 = a;
+    e.t1 = b;
+    e.f0 = 20;
+    e.f1 = 20000;
+    Chans c{x};
+    applyEdits(c, SR, SR, {e});
+    return rmsDb(c[0], S(a), S(b)) + 20;
+  };
+  const double start = heal(0, .1), end = heal(1.9, 2), all = heal(0, 2);
+  check(std::fabs(start) < 2 && std::fabs(end) < 2, "Heal at the start and the end takes the level of the side that is there (" + f1(start) + " and " + f1(end) + " dB)");
+  check(std::fabs(all) < .5, "Heal over the whole clip leaves it: there is nothing beside it (" + f1(all) + " dB)");
+}
+
+// settings no slider can give
+void testBadSettings() {
+  bool ok = false;
+  Chans c{noise(-14, 2)};
+  repairStage(c, SR, Json::parse(R"({"rp":{"noise":{"on":true,"p":{"r":12,"s":60,"sm":-200}},"ess":{"on":true,"p":{"f":-5000,"th":-30,"r":8}}}})", &ok));
+  check(ok && std::all_of(c[0].begin(), c[0].end(), [](float v) { return std::fabs(v) < 2; }), "a damaged setting in the song does not make the sound explode");
+}
+
+// a shape moved in the picture with the linear scale
+void testShift() {
+  Edit e;
+  e.f0 = 400;
+  e.f1 = 800;
+  shiftShape(e, 1, -5000, SR);
+  check(e.t0 == 1 && e.f0 >= 0 && std::fabs(e.f1 - e.f0 - 400) < 1e-6, "pulled past the bottom a box keeps its height");
+  Edit h;
+  h.k = "harm";
+  h.f = 200;
+  shiftShape(h, 0, -5000, SR);
+  check(h.f >= 20 && insideShape(h, 0, h.f, 1), "and a tone with its overtones can still be picked up");
+}
+
 // ---- the window, through a fake model
 struct FakeModel : SpectralModel {
   Chans audio;
@@ -308,6 +381,11 @@ struct FakeModel : SpectralModel {
   LoadFn layerSound(const std::string&) override {
     return [this](const std::string& b) { auto p = parts.find(b); return p == parts.end() ? nullptr : std::make_shared<const Chans>(p->second); };
   }
+};
+
+struct LongModel : FakeModel {  // 200 beats
+  bool clipAudio(const std::string&, Chans& out, double& sr, double& spb) override { out = audio; sr = 8000; spb = 4000; return true; }
+  std::string barText(const std::string&, double b) const override { const int k = (int)std::floor(b + 1e-6); return std::to_string(k / 4 + 1) + "." + std::to_string(k % 4 + 1); }
 };
 
 struct TestHost : Host {
@@ -451,6 +529,19 @@ void testWindow(const std::string& out) {
   check(press("Spectrum"), "and back to the Spectrum");
   drag({at(2.0, 3500)});
   auto key = [&](Key k) { KeyEvent e; e.key = k; app->key(e); settle(0.1); };
+  {  // another tool's key in the middle of a shape
+    const SkPoint a = at(2.3, 5000), b = at(2.6, 9000);
+    app->pointer({PointerEvent::Move, a.x(), a.y()});
+    app->pointer({PointerEvent::Down, a.x(), a.y(), 0, 1, 0});
+    key(Key::L);
+    const bool same = editorTool(ed) == "box";
+    if (same) app->pointer({PointerEvent::Move, b.x(), b.y()});
+    app->pointer({PointerEvent::Up, b.x(), b.y(), 0, 1, 0});
+    settle(.1);
+    check(same && editorHasSelection(ed), "a shape is finished with the tool it was begun with");
+    key(Key::Escape);
+    drag({at(2.0, 3500)});
+  }
   key(Key::Delete);
   check(edits().size() == 2, "Delete removes the selected edit");
   drag({at(2.3, 5000), at(2.6, 9000)});
@@ -543,6 +634,21 @@ void testWindow(const std::string& out) {
     drag({at(1.2, 2500), at(1.7, 3600)});
     settle(.1);
     shot("spectrum-layers-selected");
+    {  // Find Instrument: in Other, or in the layer the tools work on
+      FindAsk got;
+      findHook() = [&](const FindAsk& q) { got = q; };
+      app->ui().root()->invalidate();
+      check(editorFind(ed) && got.layerName == "Other" && got.sound && got.t1 > got.t0 && got.f0 > 2000 && got.f1 < 4500, "Find Instrument asks about the marked sound, in what no other part explains");
+      editorSetLayer(ed, "drums");
+      check(editorFind(ed) && got.layer == "drums" && got.sound && !got.sound->empty() && got.f0 > 2000, "or in the chosen layer");
+      editorSetLayer(ed, "");
+      settle(.2);
+      const bool there = press("Find Instrument");
+      shot("spectrum-find");
+      check(there, "its button stands under the selection");
+      findHook() = nullptr;
+      settle(.1);
+    }
     check(press("Move to \u25be"), "Move to stands under the selection");
     settle(.2);
     shot("spectrum-layers-menu");
@@ -570,6 +676,18 @@ void testWindow(const std::string& out) {
     settle(.2);
     editorFlush(ed);
   }
+  {  // the number of a module that is off: it stays off
+    std::function<ui::NumberField*(ui::View*)> find = [&](ui::View* v) -> ui::NumberField* {
+      if (v->children().size() == 2 && v->children()[0]->describe() == "Room decay") return static_cast<ui::NumberField*>(v->children()[1].get());
+      for (auto& k : v->children()) if (auto* r = find(k.get())) return r;
+      return nullptr;
+    };
+    ui::NumberField* f = find(app->ui().topLayer());
+    check(f != nullptr, "De-reverb has its numbers");
+    if (f) f->onChange(3);
+    settle(.2);
+    check(f && !parseRepair(editorSp(ed)).verb.on && parseRepair(editorSp(ed)).verb.get("t") == 3, "a number changed while the repair is off does not turn it on");
+  }
   // UI ms per frame: full redraws of the open window
   auto t0 = std::chrono::steady_clock::now();
   for (int i = 0; i < 20; ++i) app->draw(surf->getCanvas(), W, H, 1, now += 1 / 60.0, true);
@@ -580,6 +698,31 @@ void testWindow(const std::string& out) {
   settle(0.3);
   check(currentEditor() == nullptr, "closing the window forgets it (commands go off)");
   check(!R.find("audio.spectralDelete")->enabled(), "Delete is off with no Spectrum view open");
+
+  // the bars over a long clip, from any place
+  {
+    LongModel lm;
+    lm.audio = {std::vector<float>(800000, .1f)};
+    SpectralEditor* e = openSpectral(app->ui(), lm, "c1");
+    settle();
+    auto ink = [&](double from) {
+      editorZoom(e, from, from + 175);
+      editorFlush(e);
+      settle(.3);
+      app->draw(surf->getCanvas(), W, H, 1, now, true);
+      const SkRect r = editorCanvas(e)->winRect();
+      SkPixmap pm;
+      surf->peekPixels(&pm);
+      double s = 0;
+      for (int y = (int)(r.top() * z) + 1; y < (int)((r.top() + 13) * z); ++y)
+        for (int x2 = (int)(r.left() * z) + 60; x2 < (int)(r.right() * z) - 190; ++x2) { const SkColor a = pm.getColor(x2, y), b = pm.getColor(x2 + 1, y); s += std::abs((int)SkColorGetG(a) - (int)SkColorGetG(b)); }
+      return s;
+    };
+    const double on = ink(0), off = ink(1.3);
+    check(on > 500 && off > on * .5, "the bar numbers stay when a long clip is moved along (" + f1(on) + ", " + f1(off) + ")");
+    app->ui().closeLayer(app->ui().topLayer());
+    settle(.3);
+  }
 }
 
 }  // namespace
@@ -592,6 +735,11 @@ int main(int argc, char** argv) {
   testFftStft();
   testDeclick();
   testDehum();
+  testDeclickSides();
+  testDehumEnds();
+  testHealEnds();
+  testBadSettings();
+  testShift();
   testDenoise();
   testDereverb();
   testDeess();

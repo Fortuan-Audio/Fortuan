@@ -84,6 +84,14 @@ class Follow : public rest::Sheet {
     fBar = std::max(1, (int)std::lround(sig.barLen() / fUnit));
     fPins.clear();
     fPresses.clear();
+    // nothing of what was heard before may be written into the clip as it is now
+    fB = {};
+    fPlan = {};
+    fOneSet = false;
+    fGrab = -1;
+    if (fPlay > 0) { fScreen->engine().previewStop(); stopped(); }
+    ready(false);
+    fHead->setText("Listening…");
     // the recordings made at the same moment, and what else is picked
     fMine = S->chainOf(fId);
     std::set<std::string> in(fMine.begin(), fMine.end());
@@ -136,7 +144,7 @@ class Follow : public rest::Sheet {
   void heard(std::vector<Press> P) {
     fPresses = std::move(P);
     find(0);
-    if (fB.at.size() > 40) { fV1 = fB.at[32]; fPic->invalidate(); }  // long ones start at a size where every beat can be read
+    if (fB.at.size() > 40 && fV0 == fA && fV1 == fZ) { fV1 = fB.at[32]; fPic->invalidate(); }  // not when it was moved meanwhile. Long ones start at a size where every beat can be read
   }
   // the beats again: bpm = the speed they are looked for at (0 = found in the playing)
   void find(double bpm) {
