@@ -2590,11 +2590,34 @@ int main(int argc, char** argv) {
   talkTest();
   skillsTest((root / "skills").string(), out);
 
+  {  // speech: the picture of the sound and the words from their ids (the model itself is below, and in lessons_test)
+    const std::vector<float> mel = speechMel(mono(tone(1000, 1, .5, 16000)));
+    check(mel.size() == (size_t)kSpeechMels * kSpeechFrames, "speech: 80 x 3000");
+    auto at = [&](int m, int t) { return mel[(size_t)m * kSpeechFrames + (size_t)t]; };
+    int loud = 0;
+    for (int m = 1; m < kSpeechMels; ++m) if (at(m, 50) > at(loud, 50)) loud = m;
+    check(loud > 25 && loud < 30 && at(loud, 50) > at(loud, 2000) + 1.9f, "speech: 1 kHz in its band, silence after it (" + std::to_string(loud) + ")");
+    const auto v = speechVocab(R"({"What":0,"\u0120is":1,"\u0120Mute":2,"?":3,"<|endoftext|>":50257})");
+    check(v.size() == 4 && speechText({0, 1, 2, 3, 50257}, v) == "What is Mute?", "speech: the words from their ids");
+  }
+
   // ---- optional: a real model through ONNX Runtime
+  // FN_SPEECH_DIR = a models folder holding whisper-base-q8 (speech.h), FN_SPEECH_WAV = somebody asking a question
   if (const char* lib = std::getenv("FN_ORT_LIB")) {
     std::string err;
     OnnxRuntime* rt = OnnxRuntime::load(lib, err);
     check(rt != nullptr, "ONNX Runtime loads (" + (rt ? rt->version() : err) + ")");
+    if (const char* dir = std::getenv("FN_SPEECH_DIR"); rt && dir && std::getenv("FN_SPEECH_WAV")) {
+      ModelStore store(dir, nullptr);
+      Speech speech(store, "linux-x64");
+      Audio in;
+      readWav(std::getenv("FN_SPEECH_WAV"), in, err);
+      std::string said;
+      const auto t0 = std::chrono::steady_clock::now();
+      const bool ok = speech.hear(in, said, nullptr, no, err);
+      std::printf("     heard in %d ms: \"%s\"\n", (int)ms(t0), said.c_str());
+      check(ok && !said.empty(), "Whisper reads it " + err);
+    }
     const char* model = std::getenv("FN_STEM_MODEL");
     const char* wav = std::getenv("FN_STEM_WAV");
     if (rt && model && wav) {

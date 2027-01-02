@@ -345,6 +345,7 @@ class SingWindow : public Box {
     if (fOn) { if (then) then(); return; }
     if (fWait) return;
     if (fR->clipId.empty()) { window()->notify("Open a MIDI clip first.", 2); return; }
+    if (fR->micTaken && fR->micTaken()) { window()->notify("The assistant is listening. Press Done there first.", 2); return; }
     fWait = true;
     song::Engine* E = &fR->screen()->engine();
     E->hear(true, fR->micInput ? fR->micInput() : "", [this, E, then, alive = fAlive](bool ok, const std::string&) {

@@ -163,6 +163,7 @@ void ArrOverview::paint(SkCanvas* c, const Ctx& x) {
   c->clipRect(b);
   const song::Song* S = fS->fSong.get();
   if (!S) return;
+  fBoxSeen = boxLines();
   const Geo g = geo();
   const int sel = selOn && fS->trackShown(fS->selTrack) ? fS->selTrack : -1;
   if (fPicW != b.width() || fPicH != b.height()) drop();
