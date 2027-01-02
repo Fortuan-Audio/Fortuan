@@ -33,6 +33,11 @@ The pads' sound goes into the mix before the meters, as a source that can take t
 what is kept and bounced live. Keep it a setting ("Pads through the mix", on) and add no delay: look-ahead on the master is
 skipped for it or reported. Pads alone with no master effects must stay sample exact (`perform/stage.h`).
 
+Built on 2 Jan 2027, the half that costs no delay: the pads join the mix before the meters (`render.inc`), so they are metered, kept by
+Capture, sent over Link Audio and go through the listening stage, on the same frame as before (`live_delay_check`). They come after the
+output guard, or loud pads beside an open microphone would count as a howl. Not built: pads through the song's master effects. A master
+with look-ahead would make them late, and the draft (#2062) had to rebuild how the master runs for every song. Shapeshift has effects of its own.
+
 **J4. Delay and sound test after every change** (ChatGPT Sol medium).
 A headless test in CI that fails when a change makes things worse: samples from pad hit to first sound, Voice Effects delay in every
 mode (Low delay stays 4 ms), the small buffer engaging for pads, and stored sound measures (level, null against a stored render
