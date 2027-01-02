@@ -1186,6 +1186,8 @@ static void rehearsing() {
   const auto& f = r.feel();
   ok(f.size() == 20 && std::fabs(f.at(1).off + .02) < 1e-9 && std::fabs(f.at(21).off - .05) < 1e-9 && std::fabs(f.at(12).off) < 1e-9, "how each part was played: the kick early, the snare late, the bass in its place");
   ok(std::fabs(f.at(0).off + .02) < 1e-9, "also over the end of the loop");
+  for (int i = 0; i < 8; ++i) r.hit(l, i, 24 + i);
+  ok(r.finish(l) && r.last().hit == 8 && r.last().missed == 12 && !r.finish(l), "left at its end, the last round counts: " + std::to_string(r.last().hit) + " of " + std::to_string(r.last().of));
   r.begin();
   ok(!r.look(l, 3) && !r.look(l, 5) && r.last().any(), "started again in the middle: no round is told that was not played");
 }

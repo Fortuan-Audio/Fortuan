@@ -136,7 +136,7 @@ void SongPads::open(const std::string& folder) {
   fParts.clear();
   requeue();
   fWasLoop = nullptr; fWasMap = {}; fGone.clear();
-  fPlayed.clear(); fOwnFrom = -1;  // timing that was not kept was of another song
+  fPlayed.clear(); fOwnFrom = -1; fRound.clear();  // timing that was not kept was of another song
   fParts = std::move(parts);
   fStay = false;
   if (!fParts.empty()) { openPart(0); return; }
@@ -209,7 +209,7 @@ void SongPads::prepare() {
   if (fParts.empty() || loading() || !ready()) return;
   if (fAhead.valid() && fAhead.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     auto [l, err] = fAhead.get();
-    if (fNext >= 0 && fAheadOf == fParts[(size_t)fNext].folder) { if (l) fAheadLoop = std::move(l); else fErr = err, fParts.resize((size_t)fNext); }  // it ends before a part that is broken
+    if (fNext >= 0 && fAheadOf == fParts[(size_t)fNext].folder) { if (l) fAheadLoop = std::move(l); else { fErr = err; if (fGo >= 0) fGo = -1; else fParts.resize((size_t)fNext); } }  // it ends before a part that is broken
   }
   const int want = fGo >= 0 ? fGo : fStay ? -1 : fPart + 1 < (int)fParts.size() ? fPart + 1 : -1;
   fDeck->end(want < 0 && !fStay);
@@ -224,8 +224,8 @@ void SongPads::prepare() {
     if (fAhead.valid()) return;
     fAheadOf = folder;
     fAhead = std::async(std::launch::async, [folder] { std::string err; auto l = readPadSong(folder, err); return std::make_pair(std::move(l), err); });
-  } else if (!fQueued) {
-    fQueued = fAheadLoop;
+  } else if (!fQueued || fQueuedJump != (fGo >= 0)) {  // at its end, or at the next bar
+    fQueued = fAheadLoop; fQueuedJump = fGo >= 0;
     fDeck->after(fQueued, mapFor(folder, *fQueued), fGo >= 0 ? 4 : 0);
   }
 }
@@ -386,7 +386,7 @@ std::string SongPads::made(const OwnSound& s, std::string& err) {
     {  // where it is in the song: for keepTiming()
       std::ofstream f(fs::u8path(s.plan.whole ? tmp + "/" + no : tmp) / "own.json", std::ios::binary);
       Json own = Json::object();
-      own.set("from", b.from).set("beats", b.beats);
+      own.set("song", s.plan.name).set("from", b.from).set("beats", b.beats);
       f << own.dump();
     }
     Json x = Json::object();
@@ -499,7 +499,13 @@ void SongPads::learned() {
   fKnown = {};
   fHome = perform::homePad(fDeck->learned(), 8, 8);
   fDoubts = fDeck->loop() ? perform::doubts(fDeck->loop()->song, fDeck->learned()) : std::vector<perform::Doubt>{};
-  if (fDeck->loop() != fRehearsed) fPlayed = played(), fOwnFrom = readJson(fs::u8path(fFolder) / "own.json").getNum("from", -1), fRehearsedIn = fFolder, fRehearsed = fDeck->loop(), fRehearsal.load(fRehearsed ? &fRehearsed->song : nullptr);
+  if (fDeck->loop() != fRehearsed) {
+    fPlayed = played();
+    const Json own = readJson(fs::u8path(fFolder) / "own.json");
+    fOwnFrom = own.getNum("from", -1); fOwnSong = own.get("song");
+    fRehearsedIn = fFolder; fRehearsed = fDeck->loop();
+    fRehearsal.load(fRehearsed ? &fRehearsed->song : nullptr);
+  }
   const auto& l = fDeck->learned();
   const auto& loop = fDeck->loop();
   if (!loop) return;
@@ -546,6 +552,8 @@ bool SongPads::tick() {
     fErr = err;
     if (l) { fFolder = fOpening; fKept.clear(); fDeck->load(std::move(l)); fDeck->follow(fFollow); fDeck->reach(fReach); fDeck->band(fBand); fDeck->rescue(fRescue); fDeck->atBar(fAtBar); fDeck->adapt(fAdapt); fSaid = {}; fMapped = false;
       if (!fDeck->left) fDeck->left = [this](const std::shared_ptr<const Loop>& l, const perform::Learned& m) {
+        takeHeard();
+        if (fRehearsal.finish(m)) told();
         if (fDeck->learning() || fMapped) keepMap(fFolder, *l, m);
         if (!m.links.empty()) fWasLoop = l, fWasMap = m;
       };
@@ -564,13 +572,19 @@ bool SongPads::tick() {
     news |= was != fNext;
   }
   if (const auto o = askText(); o != fOffered) { fOffered = o; news = true; if (changed) changed(); }
+  news |= takeHeard();
+  if (fDeck->loop() && fDeck->playing() && !fDeck->learning()) fRehearsal.look(fDeck->learned(), fDeck->beat()); else fRehearsal.begin();
+  if (fRounds != fRehearsal.rounds()) { told(); news = true; if (changed) changed(); }
+  return news;
+}
+
+bool SongPads::takeHeard() {
   const bool perform = fDeck->loop() && fDeck->playing() && !fDeck->learning();
-  if (!perform) fRehearsal.begin();
+  bool news = false;
   for (auto& h : fDeck->heard()) if (h.pad >= 0 && h.pad < 64) {
     fSaid[(size_t)h.pad] = h; news = true;
     if (perform && h.kind == perform::Plays::Song) fRehearsal.hit(fDeck->learned(), h.slice, h.beat);
   }
-  if (perform && (fRehearsal.look(fDeck->learned(), fDeck->beat()) || fRounds != fRehearsal.rounds())) { fRounds = fRehearsal.rounds(); news = true; if (changed) changed(); }
   return news;
 }
 
@@ -689,7 +703,7 @@ std::vector<OwnTiming> SongPads::played() const {
   auto all = fPlayed;
   OwnTiming t;
   if (fOwnFrom < 0 || !fRehearsed) return all;
-  t.from = fOwnFrom; t.beats = (int)std::lround(fRehearsed->song.len); t.folder = fRehearsedIn;
+  t.song = fOwnSong; t.from = fOwnFrom; t.beats = (int)std::lround(fRehearsed->song.len); t.folder = fRehearsedIn;
   for (auto& [id, f] : fRehearsal.feel())
     for (auto& s : fRehearsed->song.slices) if (s.id == id) t.hits.push_back({fRehearsed->stemNames[(size_t)s.stem], s.at, f.off});
   if (t.hits.empty()) return all;
@@ -723,12 +737,13 @@ std::string SongPads::askText() const {
   const auto& names = fDeck->loop()->stemNames;
   return "Swap " + names[(size_t)a->stem] + " and " + names[(size_t)b->stem] + "?";
 }
-std::string SongPads::roundText() const {
+void SongPads::told() {  // a round is over
+  fRounds = fRehearsal.rounds();
   const auto& r = fRehearsal.last();
-  if (!r.any() || !fDeck->loop() || fDeck->loop() != fRehearsed) return {};
+  if (!r.any() || !fRehearsed) return;
   std::string t = std::to_string(r.hit) + " of " + std::to_string(r.of) + " hits";
   for (auto& s : fRehearsed->song.slices) if (r.missed && s.id == r.slice) t += ". Missed: " + fRehearsed->stemNames[(size_t)s.stem] + ", bar " + std::to_string(r.bar + 1);
-  return t;
+  fRound = fParts.empty() ? t : fRehearsed->name + ": " + t;
 }
 std::string SongPads::offerText() const {
   const auto& o = fDeck->offer();

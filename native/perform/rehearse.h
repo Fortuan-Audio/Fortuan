@@ -24,9 +24,10 @@ void confirmed(Learned& l, const Doubt& d);
 class Rehearsal {
  public:
   void load(const Section* s);                // the section must stay. Another loop, or another map: it begins again
-  void begin() { fRound = -1; fGot.clear(); }  // the loop begins again: what was told stays
+  void begin() { fRound = -1; fFull = false; fGot.clear(); }  // the loop begins again: what was told stays
   void hit(const Learned& l, int slice, double beat);  // Plays::Song, the slice that was meant and when the finger came down (beat of the song)
   bool look(const Learned& l, double beat);   // now and then; true: a round is over, last() is new
+  bool finish(const Learned& l);              // the loop is left at its end: its last round counts, too
   struct Round { int of = 0, hit = 0, bar = -1, missed = 0, slice = -1; bool any() const { return of > 0; } };  // bar: with the most misses, from 0; slice: one that was missed there
   const Round& last() const { return fLast; }
   int rounds() const { return fRounds; }      // told since it exists
@@ -35,7 +36,9 @@ class Rehearsal {
 
  private:
   const Section* fSong = nullptr;
+  void tell(const Learned& l);
   long long fRound = -1;
+  bool fFull = false;                         // it was there from the round's beginning
   std::map<int, int> fGot;                    // slice -> hits, in this round
   Round fLast;
   int fRounds = 0;

@@ -110,7 +110,7 @@ class SongPads {
   std::string askText() const;                         // "New shape: Row of 3, lead", or "Swap kick and bass?"; empty: nothing is asked
   const char* yesText() const { return doubt().any() ? "Swap" : "Map"; }
   const char* noText() const { return doubt().any() ? "Keep" : "Dismiss"; }
-  std::string roundText() const;                       // "46 of 48 hits. Missed: snare, bar 6"; empty: no round was played
+  const std::string& roundText() const { return fRound; }                       // "46 of 48 hits. Missed: snare, bar 6"; empty: no round was played
   std::string offerText() const;                       // "Row of 3, lead"; empty: none
   std::function<void()> changed;                       // the window: a switch moved or an offer came or went
 
@@ -149,8 +149,11 @@ class SongPads {
   std::vector<perform::Doubt> fDoubts;
   perform::Rehearsal fRehearsal;
   int fRounds = 0;
+  std::string fRound;                    // roundText()
+  void told();
+  bool takeHeard();
   std::shared_ptr<const perform::Loop> fRehearsed;
-  std::string fRehearsedIn;
+  std::string fRehearsedIn, fOwnSong;
   std::string fDir, fErr;
   std::shared_ptr<perform::Deck> fDeck = std::make_shared<perform::Deck>();
   std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fRead;
@@ -169,7 +172,7 @@ class SongPads {
   int fAt = 0;
   std::vector<Part> fParts;
   int fPart = 0, fNext = -1, fGo = -1;
-  bool fStay = false, fMapped = false;  // fMapped: the map of this part was changed here
+  bool fStay = false, fQueuedJump = false, fMapped = false;  // fMapped: the map of this part was changed here
   std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fAhead;
   std::string fAheadOf;
   std::vector<OwnTiming> fPlayed;        // of the parts before this one

@@ -40,6 +40,7 @@ struct OwnTiming {
   double from = 0; int beats = 0;  // of the loop in the song
   struct Hit { std::string part; double at = 0, off = 0; };
   std::vector<Hit> hits;
+  std::string song;                // its name: a loop of another song has nothing to say here
   std::string folder;              // of the loop it was played with
 };
 // one undo step; how many notes moved. 0: none, and why. What all hits have in common is the way to the ear, not the playing: it is left out

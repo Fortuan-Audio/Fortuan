@@ -242,6 +242,7 @@ int SongModel::ownTiming(const std::vector<OwnTiming>& t, std::string& err) {
   auto* s = fArr.song();
   if (!s) { err = "No song is open"; return 0; }
   if (recording()) { err = "Stop recording first"; return 0; }
+  for (auto& x : t) if (x.song != (s->name.empty() ? "Song" : s->name)) { err = "This loop is not from the open song"; return 0; }
   return keepTiming(*s, t, err);
 }
 std::unique_ptr<OwnRender> SongModel::ownSong(bool whole, std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err) {

@@ -64,9 +64,22 @@ bool Rehearsal::look(const Learned& l, double beat) {
   // who is early for the first beat is in the new round already; who is late for the last has until then
   const auto round = (long long)std::floor((beat + kEarly / 2) / fSong->len);
   if (round == fRound) return false;
-  const bool whole = fRound >= 0 && round == fRound + 1 && !fGot.empty();
+  const bool whole = fFull && round == fRound + 1 && !fGot.empty();
   fRound = round;
-  if (whole) {
+  fFull = beat - (double)round * fSong->len < 1;
+  if (whole) tell(l);
+  fGot.clear();
+  return whole;
+}
+
+bool Rehearsal::finish(const Learned& l) {
+  const bool whole = fSong && fFull && !fGot.empty();
+  if (whole) tell(l);
+  begin();
+  return whole;
+}
+
+void Rehearsal::tell(const Learned& l) {
     Round r;
     std::map<int, int> bars;
     std::vector<const Slice*> gone;
@@ -89,9 +102,6 @@ bool Rehearsal::look(const Learned& l, double beat) {
     for (auto* x : gone) if (r.slice < 0 && (int)(x->at / 4) == r.bar) r.slice = x->id;
     fLast = r;
     ++fRounds;
-  }
-  fGot.clear();
-  return whole;
 }
 
 }  // namespace fn::perform
