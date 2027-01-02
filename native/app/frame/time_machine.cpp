@@ -491,12 +491,12 @@ class TmWindow : public Box {
   TmWindow(TimeMachine& tm, TimeMachineHooks h) : Box(Box::Panel, ui::kWindowCorner, true), fTm(tm), fH(std::move(h)) {
     outset = 16;
     DragBar* head = add<DragBar>(this);
-    head->row().alignItems(1).gap(10).padding(10, 14);
+    head->row().alignItems(1).gap(8).padding(0, 10);
+    head->add<Label>(fH.name, 1, Label::Mut)->typed().oneLine();
+    fState = head->add<Label>("", 1, Label::Mut);
+    head->add<View>()->grow();
     auto* q = head->add<Button>("?");
     q->tip = "It saves itself: a dot appears seconds after you stop editing. Drag the timeline or use the arrow keys to see that moment. Go back and carry on: a fork grows from there, nothing is lost. Enter: go back. 1 to 5: stars. H: heart.";
-    head->add<Label>(fH.name, 2, Label::Mut)->typed();
-    head->add<View>()->grow();
-    fState = head->add<Label>("", 1, Label::Mut);
     head->add<Button>("Snapshot now", [this] { snap(); })->tip = "Save a named version right now";
     addWinTab(head, head, "Time Machine", [this] { close(); }, [this] {
       std::vector<ui::MenuItem> m{{"Snapshot now", [this] { snap(); }}, {"-"}};
@@ -678,7 +678,8 @@ class TmWindow : public Box {
   void later() { fLater = true; wakeAt(now()); }  // the details have the buttons that ask for this: built after they return
   void state() {
     const bool p = fH.pending && fH.pending();
-    fState->setText(p ? "● Changes waiting to be saved" : tree.all.empty() ? "● Starting" : "● Everything is saved");
+    fState->setText(p ? "● Saving soon" : tree.all.empty() ? "● Starting" : "● Saved");
+    fState->tip = p ? "Changes wait to be saved" : "Everything is saved";
     fState->setRole(p ? Label::Accent : Label::Lab);
   }
   void picture() {
