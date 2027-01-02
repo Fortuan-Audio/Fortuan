@@ -68,6 +68,8 @@ class Guide : public ui::View {
   void show(const Look& l);
   float slid() const;           // 0 to 1
   SkRect shape() const;         // what box and arrow cover
+  bool points() const;          // the first time: a hand shows the move
+  bool fDim = false;            // help is held back (Runner::faded)
   Runner& R;
   ui::Box* fBox;
   ui::View *fMap, *fSteps, *fArrows, *fCards, *fRow;
@@ -75,7 +77,7 @@ class Guide : public ui::View {
   ui::Button *fShow, *fDoIt, *fStop, *fKeep, *fTake, *fMore, *fList;
   class Arrow *fBack, *fNext;
   ui::View *fWays, *fPoints, *fAsk;
-  ui::Label *fWay, *fPoint[3], *fSays;
+  ui::Label *fWay, *fPoint[3], *fSays, *fBridge;
   ui::Button *fLost, *fHelp, *fAlone, *fFix, *fAskBack, *fAskFor[4];
   class MapView* fMapView;
   ui::Label* fWhere;

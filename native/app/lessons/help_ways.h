@@ -20,7 +20,7 @@ struct Explain {
   const char* hear;
   const char* words;  // "What's that word?"
 };
-const Explain* explainOf(const Runner& R);  // of the action it is at; null = this tutorial explains one way only
+const Explain* explainOf(const Runner& R);  // of the action it is at; null = this tutorial explains one way only (path.h: the rounds have more)
 
 void beforeAlone(Runner& R);  // an action that is done already is undone, so that it can be tried
 
