@@ -837,7 +837,8 @@ On which side of the tracks it stands: "The Map on any side".
   the selected track stands out. The clips and the sound are two kept pictures; only the sound is made again while playing, once a second.
 - **Looks.** Wave (map_wave): Double heat, Half heat, Double, Three bands, Left and right, Heat line (standard), Outline. The whole song's wave always stays (Ilja, 2 Jan 2027): a strip at the
   foot (standard), the full picture, or only in the scrolling wave, where what is not played yet is grey; the played part
-  stays the same (standard), turns dim or turns heat colours (right-click, Whole Song and Played Part). Spectrum: Range (a
+  turns heat colours (standard), stays the same or turns dim (right-click, Whole Song and Played Part). The Strip tick
+  beside Bars, Loud and Follow shows or hides the strip. Spectrum: Range (a
   colour for every pitch), Line, Filled, Bars, Mid and side, Scrolling. Stereo (map_looks): Shape, Cross, Half circle, Width, Outline,
   Rays, Curve, Over time, By pitch. Levels: Number, Line, Wells, Needles, Punch. All in colour.
 - **The reference song's line** (command `ref.line`, off as standard): the average of the active reference in thirds of an octave, at the
