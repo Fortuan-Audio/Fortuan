@@ -56,10 +56,10 @@ Wave waveOf(const std::vector<Part>& ps, double a, double z) {
   for (const Part& p : ps) {
     const TimeLine back = turned(p.line);
     const double g = std::pow(10, p.gain / 20);
-    const auto& x = p.buf->ch[0];
+    const auto &x = p.buf->ch[0], &y = p.buf->ch.back();
     for (size_t i = (size_t)std::max(0.0, std::ceil((p.a - a) / w.bin)); i < w.v.size() && a + (double)i * w.bin < p.z; ++i) {
       const double s0 = along(back, a + (double)i * w.bin) * p.buf->sr, s1 = along(back, a + (double)(i + 1) * w.bin) * p.buf->sr;
-      for (size_t k = (size_t)std::max(0.0, s0); k < x.size() && (double)k < s1; k += 3) w.v[i] = std::max(w.v[i], (float)(g * std::fabs(x[k])));
+      for (size_t k = (size_t)std::max(0.0, s0); k < x.size() && (double)k < s1; k += 3) w.v[i] = std::max(w.v[i], (float)(g * std::max(std::fabs(x[k]), std::fabs(y[k]))));
     }
   }
   return w;
@@ -82,7 +82,8 @@ Frames framesIn(const std::vector<Part>& ps, double a, double z, bool voice) {
       if (k < 0 || k >= F.n()) continue;
       if (voice) {
         o.air[(size_t)i] = std::max(o.air[(size_t)i], F.air[(size_t)k] + (float)p.gain);
-        if (F.pitch[(size_t)k] > 0) o.pitch[(size_t)i] = F.pitch[(size_t)k];
+        // the note of the louder one: the quiet tail of another clip does not name it
+        if (F.pitch[(size_t)k] > 0 && (o.pitch[(size_t)i] <= 0 || F.level[(size_t)k] + (float)p.gain > o.level[(size_t)i])) o.pitch[(size_t)i] = F.pitch[(size_t)k];
       }
       o.level[(size_t)i] = std::max(o.level[(size_t)i], F.level[(size_t)k] + (float)p.gain);
       for (int b = 0; b < Frames::kBands; ++b) { float& v = o.band[(size_t)i * Frames::kBands + (size_t)b]; v = std::max(v, F.at(k)[b] + (float)p.gain); }

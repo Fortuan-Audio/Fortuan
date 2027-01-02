@@ -916,7 +916,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
   padsEnd();
   fPadMoves.drop();
   if (playing() && !now) fEngine->stop();
-  fSlotRec.drop();
+  fSlotRec.closed();
   if (fPiano && !fPiano->clipId.empty()) fPiano->close();
   picLand();
   if (s->audioDir().empty()) { std::string e; s->writeAudio(fWorkDir + "/audio", e); }  // a new song: where its recordings go

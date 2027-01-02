@@ -46,17 +46,21 @@ template <class Size> bool thin(std::vector<SampledZone>& z, Size size) {
     for (const auto& a : z) if (seen.insert(a.sound).second) n += size(a.sound);
     return n;
   };
+  // the two neighbours that are the narrowest together: always the narrowest one alone would join all of them to the lowest
+  auto closest = [](const std::vector<std::pair<int, int>>& v) {
+    size_t k = 1;
+    for (size_t i = 2; i < v.size(); ++i) if (v[i].second - v[i - 1].first < v[k].second - v[k - 1].first) k = i;
+    return k;
+  };
   bool any = false;
   while (total() > kMostFloats) {
     std::map<std::pair<int, int>, std::set<std::pair<int, int>>> steps;  // keys -> loudness steps
     for (const auto& a : z) steps[{a.lo, a.hi}].insert({a.vlo, a.vhi});
     auto most = std::max_element(steps.begin(), steps.end(), [](auto& a, auto& b) { return a.second.size() < b.second.size(); });
-    any = true;
     if (most != steps.end() && most->second.size() > 1) {
       const std::vector<std::pair<int, int>> v(most->second.begin(), most->second.end());
-      size_t k = 0;
-      for (size_t i = 1; i < v.size(); ++i) if (v[i].second - v[i].first < v[k].second - v[k].first) k = i;
-      const auto gone = v[k], next = k ? v[k - 1] : v[1];
+      const size_t k = closest(v);
+      const auto gone = v[k], next = v[k - 1];
       const auto keys = most->first;
       std::erase_if(z, [&](auto& a) { return a.lo == keys.first && a.hi == keys.second && a.vlo == gone.first && a.vhi == gone.second; });
       for (auto& a : z)
@@ -64,12 +68,12 @@ template <class Size> bool thin(std::vector<SampledZone>& z, Size size) {
     } else if (steps.size() > 1) {
       std::vector<std::pair<int, int>> v;
       for (auto& s : steps) v.push_back(s.first);
-      size_t k = 1;
-      for (size_t i = 2; i < v.size(); ++i) if (v[i].second - v[i].first < v[k].second - v[k].first) k = i;
+      const size_t k = closest(v);
       const auto gone = v[k], next = v[k - 1];
       std::erase_if(z, [&](auto& a) { return a.lo == gone.first && a.hi == gone.second; });
       for (auto& a : z) if (a.lo == next.first && a.hi == next.second) a.hi = std::max(a.hi, gone.second);
-    } else return false;
+    } else return any;
+    any = true;
   }
   return any;
 }
@@ -293,6 +297,18 @@ bool textOf(const fs::path& p, std::string& out) {
 }
 
 // #include and #define worked out, comments gone
+// every $NAME once, from left to right: what was put in is not looked through again, or two names could make each other forever
+std::string named(const std::string& l, const std::vector<std::pair<std::string, std::string>>& defs) {
+  std::string o;
+  for (size_t i = 0; i < l.size() && o.size() < 1u << 16;) {
+    const auto d = l[i] != '$' ? defs.end() : std::find_if(defs.begin(), defs.end(), [&](const auto& q) { return l.compare(i, q.first.size(), q.first) == 0; });
+    if (d == defs.end()) { o += l[i++]; continue; }
+    o += d->second;
+    i += d->first.size();
+  }
+  return o;
+}
+
 void unfold(const fs::path& root, const std::string& text, std::vector<std::pair<std::string, std::string>>& defs, std::string& out, int depth) {
   size_t at = 0;
   bool note = false;
@@ -314,8 +330,7 @@ void unfold(const fs::path& root, const std::string& text, std::vector<std::pair
     if (l.compare(b, 8, "#include") == 0) {
       const size_t q = l.find('"', b), z = q == std::string::npos ? q : l.find('"', q + 1);
       if (z == std::string::npos || depth > 8) continue;
-      std::string name = l.substr(q + 1, z - q - 1), t;
-      for (auto& [k, v] : defs) for (size_t i; (i = name.find(k)) != std::string::npos;) name.replace(i, k.size(), v);
+      std::string name = named(l.substr(q + 1, z - q - 1), defs), t;
       std::replace(name.begin(), name.end(), '\\', '/');
       if (textOf(root / u8(name), t)) unfold(root, t, defs, out, depth + 1);
       continue;
@@ -324,16 +339,15 @@ void unfold(const fs::path& root, const std::string& text, std::vector<std::pair
       std::istringstream s(l.substr(b + 7));
       std::string k, v;
       s >> k >> v;
-      if (k.size() > 1 && k[0] == '$' && v.find(k) == std::string::npos) {
+      v = named(v, defs);  // a name made of other names
+      if (k.size() > 1 && k[0] == '$' && v.size() < 4096) {
         std::erase_if(defs, [&](auto& d) { return d.first == k; });
         defs.push_back({k, v});
         std::stable_sort(defs.begin(), defs.end(), [](auto& x, auto& y) { return x.first.size() > y.first.size(); });  // $KEYS before $KEY
       }
       continue;
     }
-    if (l.find('$') != std::string::npos)
-      for (auto& [k, v] : defs) for (size_t i = 0; (i = l.find(k, i)) != std::string::npos; i += v.size()) l.replace(i, k.size(), v);
-    out += l;
+    out += l.find('$') == std::string::npos ? l : named(l, defs);
     out += '\n';
   }
 }

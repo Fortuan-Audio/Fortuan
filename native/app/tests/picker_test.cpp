@@ -509,6 +509,15 @@ void testLists(Rig& R) {
   check(R.S()->tracks[1].vol < v1, "Then a press pulls it");
   R.clean();
 
+  {  // open, and pulled with its own button
+    R.hold(c); R.up(v); R.settle(.2);
+    R.dn(v); R.mv(v + SkPoint{0, -30}); R.up(v + SkPoint{0, -30});
+    const double let = R.S()->tracks[1].vol;
+    R.mv(v + SkPoint{0, 40}); R.settle(.3);
+    check(let > v1 - .2 && std::fabs(R.S()->tracks[1].vol - let) < 1e-9, "Its own button pulls it too, and letting go lets go");
+    R.clean();
+  }
+
   R.hold(c); R.mv(R.slot(3)); R.settle(.3);
   int bar = -1;
   if (const picker::ListBox* l = R.P().layer()->list()) for (int i = 0; i < R.rows(); ++i) if (l->list.rows[(size_t)i].id == "bar") bar = i;
@@ -863,6 +872,17 @@ void testEdit(Rig& R) {
   const T before = R.A->tool;
   R.key(Key::M, true); R.settle(.1);
   check(!R.S()->tracks[0].mute && R.A->tool == before, "No letter works on the song behind it");
+  {  // Undo with a slot in the hand that it takes away
+    const size_t had = R.P().sets().all[0].slots.size();
+    click(R, mid(E->buttonRect("more")));
+    E->put((int)had, kPencil);
+    R.settle(.1);
+    R.dn(slot((int)had), 0); R.mv(slot((int)had) + SkPoint{9, 9}); R.frame(); R.mv(slot(0)); R.frame();
+    R.key(Key::Z, true, kPrimary); R.key(Key::Z, true, kPrimary);
+    const std::string now = ids(R);
+    R.mv(slot(1)); R.frame(); R.up(slot(1), 0); R.settle(.1);
+    check(R.P().sets().all[0].slots.size() == had && ids(R) == now, "Undo with a slot in the hand lets go of it: " + now + " / " + ids(R));
+  }
   R.mv(c); R.dn(c); R.settle(.2);
   check(!R.P().open(), "Its own button opens nothing over it");
   R.up(c);
@@ -876,6 +896,12 @@ void testEdit(Rig& R) {
   click(R, mid(R.P().editor()->buttonRect("done")));
   R.settle();
   check(!R.P().editor(), "Done closes it");
+  R.give([](picker::Sets& s) { s.all[0].slots.resize(25, kPencil); });
+  E = R.P().edit("tools", c);
+  R.settle();
+  if (E) { click(R, mid(E->buttonRect("less"))); E->done(); }
+  R.settle();
+  check(R.P().sets().all[0].slots.size() == 24, "- takes one away from a large picker too (" + std::to_string(R.P().sets().all[0].slots.size()) + " of 25)");
   R.give([](picker::Sets& s) { s.all[0].slots[1] = {}; });
   R.hold(c); R.up(R.slot(1)); R.settle();
   check(R.P().editor() && R.P().editor()->chosen() == 1, "An empty slot let go on: it opens there, that slot chosen");
