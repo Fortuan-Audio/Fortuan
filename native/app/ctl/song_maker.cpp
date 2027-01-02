@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <complex>
 #include <cstdio>
 #include <filesystem>
@@ -181,13 +182,31 @@ void everywhere(size_t n, const std::function<void(size_t)>& f) {  // half of th
 struct Piece { int id = 0, stem = 0, note = -1; const char* kind = ""; double from = 0, to = 0, level = 0; long long at = 0; Two x; Hold hold; std::vector<int> notes; };
 struct Other { int id = 0, of = 0; const char* kind = ""; double amount = 0; Two x; Hold hold; };
 
+// 24 bits hold all that is heard in a quarter less room; a sound above full scale keeps its float
 bool save(const fs::path& to, const Two& x) {
-  clipfx::Buf b;
-  b.sr = SR;
   const bool one = x[0] == x[1];  // both sides alike: one is enough
-  for (auto& r : x) { if (one && !b.ch.empty()) break; b.ch.emplace_back(); for (double v : r) b.ch.back().push_back((float)(v / 32768)); }
-  const auto u = to.u8string();
-  return clipfx::writeWav(std::string(u.begin(), u.end()), b);
+  const size_t ch = one ? 1 : 2, n = x[0].size();
+  double top = 0;
+  for (auto& r : x) for (double v : r) top = std::max(top, std::fabs(v));
+  const bool loud = !(top < 32767.99);
+  const uint32_t by = loud ? 4 : 3, data = (uint32_t)(n * ch * by);
+  std::string b;
+  b.reserve(45 + data);
+  auto put = [&](uint32_t v, int k) { for (int i = 0; i < k; ++i) b += (char)(v >> (8 * i) & 255); };
+  b += "RIFF"; put(36 + data + (data & 1), 4); b += "WAVEfmt "; put(16, 4); put(loud ? 3 : 1, 2); put((uint32_t)ch, 2);
+  put((uint32_t)SR, 4); put((uint32_t)SR * (uint32_t)ch * by, 4); put((uint32_t)ch * by, 2); put(by * 8, 2); b += "data"; put(data, 4);
+  for (size_t i = 0; i < n; ++i)
+    for (size_t c = 0; c < ch; ++c) {
+      const float f = (float)(x[c][i] / 32768);
+      uint32_t u = 0;
+      if (loud) std::memcpy(&u, &f, 4); else u = (uint32_t)(int32_t)std::lround(x[c][i] * 256);
+      put(u, (int)by);
+    }
+  if (data & 1) b += '\0';
+  std::ofstream f(to, std::ios::binary);
+  f.write(b.data(), (std::streamsize)b.size());
+  f.close();
+  return (bool)f;
 }
 std::string num(double v) { char b[40]; std::snprintf(b, sizeof b, "%.9g", v); for (char& c : b) if (c == ',') c = '.'; return b; }
 std::string text(const Hold& h) { return h.b > h.a ? "[" + std::to_string(h.a) + "," + std::to_string(h.b) + "," + num(h.alike) + "]" : "null"; }
@@ -548,7 +567,7 @@ static std::vector<Place> placesOf(const PadPart& p, int stem, int beats, std::v
   }
   for (auto& o : on) { std::sort(o.p.begin(), o.p.end()); o.p.erase(std::unique(o.p.begin(), o.p.end()), o.p.end()); }
   if (on.empty()) return out;
-  if (on[0].at > 1e-9) { if (on[0].at < near) on[0].at = 0; else on.insert(on.begin(), {0, on.back().p}); }  // what rings over from the round before
+  if (on[0].at < near) on[0].at = 0;  // before a later first note nothing is hit: what still rings there goes on by itself
   for (size_t i = 0; i < on.size(); ++i) {
     const double to = i + 1 < on.size() ? on[i + 1].at : beats;
     int note = -1;

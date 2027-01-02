@@ -379,7 +379,7 @@ std::string SongPads::made(const OwnSound& s, std::string& err) {
     std::snprintf(no, sizeof no, "%03d", (int)k + 1);
     bool ok = readOwn(s, k, pos, mix, tracks, g, err);
     if (!ok) err = "Song could not be read back";
-    if (s.plan.whole) g.most = 2;  // a whole song has many parts: two variations of each keep it a gigabyte at most
+    if (s.plan.whole) g.most = 2;  // a whole song has many parts: two variations of each keep it near 50 MB a part
     if (ok && s.plan.whole && !k) fs::create_directories(fs::u8path(tmp), ec);
     ok = ok && makePadParts(mix, std::move(tracks), g, s.plan.whole ? tmp + "/" + no : tmp, [&](double d) { if (d >= .65) fDone = (float)(((double)k + (d - .65) / .35) / (double)n); }, fStopMake, err, s.plan.whole ? &chords : nullptr);
     if (!ok) { fs::remove_all(fs::u8path(tmp), ec); return {}; }

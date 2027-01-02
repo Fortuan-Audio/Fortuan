@@ -533,41 +533,45 @@ bool ShapeshiftSong::pointer(const PointerEvent& e, SkPoint p) {
 
 // ---------------------------------------------------------------- adapting
 ShapeshiftAdapt::ShapeshiftAdapt(Controllers& c) : fC(c) {
-  height(26).row().alignItems(1).gap(8);
+  height(60).gap(8);
+  ui::View* top = add<ui::View>();
+  top->height(26).row().alignItems(1).gap(8);
+  ui::View* low = add<ui::View>();  // what it says and asks: the window keeps its width
+  low->height(26).row().alignItems(1).gap(8);
   static const char* tips[] = {"Goes on adapting to you in Perform", "How early or late you hit each pad", "Variations you keep come up sooner on free pads", "Offers free pads you repeat as a new shape"};
   for (int i = 0; i < 4; i++) {
-    fToggle[i] = add<ui::Toggle>(true, [this, i](bool on) {
+    fToggle[i] = top->add<ui::Toggle>(true, [this, i](bool on) {
       auto a = fC.hub().songPads().adapting();
       (i == 0 ? a.on : i == 1 ? a.timing : i == 2 ? a.variants : a.shapes) = on;
       fC.hub().songPads().adapt(a);
       if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake();
     });
     fToggle[i]->tip = tips[i];
-    add<ui::Label>(SongPads::dialName(4 + i), 2, i ? ui::Label::Lab : ui::Label::Ink)->oneLine();
-    add<ui::View>()->width(i ? 4 : 14);
+    top->add<ui::Label>(SongPads::dialName(4 + i), 2, i ? ui::Label::Lab : ui::Label::Ink)->oneLine();
+    top->add<ui::View>()->width(i ? 4 : 14);
   }
-  fLead = add<ui::Toggle>(false, [this](bool on) {
+  fLead = top->add<ui::Toggle>(false, [this](bool on) {
     fC.hub().songPads().lead(on);
     if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake();
   });
   fLead->tip = "Song keeps its own time. Off: it follows you";
-  add<ui::Label>("Fortuan Leads", 2, ui::Label::Lab)->oneLine();
-  add<ui::View>()->width(4);
-  fBar = add<ui::Toggle>(false, [this](bool on) { fC.hub().songPads().atBar(on); });
+  top->add<ui::Label>("Fortuan Leads", 2, ui::Label::Lab)->oneLine();
+  top->add<ui::View>()->width(4);
+  fBar = top->add<ui::Toggle>(false, [this](bool on) { fC.hub().songPads().atBar(on); });
   fBar->tip = "Song takes new speed at next bar line, not at once";
-  add<ui::Label>("Speed at Bar", 2, ui::Label::Lab)->oneLine();
-  add<ui::View>()->width(4);
-  fOffer = add<ui::Label>("", 2, ui::Label::Ink);
+  top->add<ui::Label>("Speed at Bar", 2, ui::Label::Lab)->oneLine();
+  top->add<ui::View>()->width(4);
+  fOffer = low->add<ui::Label>("", 2, ui::Label::Ink);
   fOffer->oneLine().grow(1);
   auto answer = [this](bool yes) { fC.hub().songPads().answer(yes); if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake(); };
-  fMap = add<ui::Button>("Map", [answer] { answer(true); });
-  fNo = add<ui::Button>("Dismiss", [answer] { answer(false); });
-  fTiming = add<ui::Button>("Keep Timing", [this] { fC.window().notify(fC.hub().songPads().keepTiming()); sync(); });
+  fMap = low->add<ui::Button>("Map", [answer] { answer(true); });
+  fNo = low->add<ui::Button>("Dismiss", [answer] { answer(false); });
+  fTiming = low->add<ui::Button>("Keep Timing", [this] { fC.window().notify(fC.hub().songPads().keepTiming()); sync(); });
   fTiming->tip = "Moves notes in your song to where you played them";
   auto then = [this](void (SongPads::*f)()) { (fC.hub().songPads().*f)(); if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake(); };
-  fUndo = add<ui::Button>("Undo", [then] { then(&SongPads::undo); });
+  fUndo = low->add<ui::Button>("Undo", [then] { then(&SongPads::undo); });
   fUndo->tip = "Map before";
-  fClear = add<ui::Button>("Clear Map", [then] { then(&SongPads::forget); });
+  fClear = low->add<ui::Button>("Clear Map", [then] { then(&SongPads::forget); });
   fC.hub().songPads().changed = [this] { sync(); };
   sync();
 }
@@ -609,7 +613,7 @@ ShapeshiftView::ShapeshiftView(Controllers& c) : ui::Box(ui::Box::Panel, 10, tru
   fSong = add<ShapeshiftSong>(c);
   fAdapt = add<ShapeshiftAdapt>(c);
   const SkSize win = c.window().size();
-  fScene = add<ShapeshiftScene>(c, std::clamp(std::min((win.width() - 60) / kPushW, (win.height() - 238) / kPushH), 1.1f, 2.4f));
+  fScene = add<ShapeshiftScene>(c, std::clamp(std::min((win.width() - 60) / kPushW, (win.height() - 272) / kPushH), 1.1f, 2.4f));
   add<ui::Label>("Push is a trademark of Ableton AG", 1, ui::Label::Mut);
   if (!c.hub().push()) c.hub().practise(true), fPractised = true;
   if (Push1* p = c.hub().push(); p && !p->songOn()) p->showSong(true), fShowed = true;

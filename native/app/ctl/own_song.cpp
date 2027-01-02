@@ -6,12 +6,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <map>
 #include <thread>
 
 #include "ai/studio.h"
+#include "ctl/model.h"
 #include "edits.h"
 #include "song/engine.h"
 #include "song/knobs.h"
@@ -115,7 +117,7 @@ std::vector<OwnBars> ownArrangement(const song::Song& s) {
     if (in.size() > 1 && in.back().beats < 4) { const int n = in.back().beats; in.pop_back(); in.back().beats += n; }
     else if (in.size() == 1 && in[0].beats < 4 && !out.empty()) { out.back().beats += in[0].beats; continue; }  // a pick-up of a beat or two
     for (size_t k = 0; k < in.size(); ++k)
-      in[k].name = in[k].name.empty() ? "Bar " + std::to_string(s.sigs.number(in[k].from)) : in.size() > 1 ? in[k].name + " " + std::to_string(k + 1) : in[k].name;
+      in[k].name = in[k].name.empty() ? "Bar " + std::to_string(s.sigs.number(in[k].from)) : in.size() > 1 ? in[k].name + (std::isdigit((unsigned char)in[k].name.back()) ? "-" : " ") + std::to_string(k + 1) : in[k].name;
     out.insert(out.end(), in.begin(), in.end());
   }
   if (!out.empty()) {  // how it dies away, a bar more
@@ -345,5 +347,7 @@ bool readOwn(const OwnSound& s, size_t k, long long& pos, ai::Audio& mix, std::v
   pos += std::llround(b.beats * beat);  // as long as its loop is
   return true;
 }
+
+std::unique_ptr<OwnRender> Model::ownSong(bool, std::function<void(std::shared_ptr<OwnSound>, std::string)>, std::string& err) { err = "No song is open"; return nullptr; }
 
 }  // namespace fn::ctl

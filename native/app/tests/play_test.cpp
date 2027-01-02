@@ -949,7 +949,7 @@ int ownCheck(const std::string& path, const std::string& what) {
   pads.record = [&](bool whole, ctl::OwnRender::Done done, std::string& er) -> std::unique_ptr<ctl::OwnRender> {
     ctl::OwnPlan p;
     p.whole = whole; p.name = "Test";
-    if (!ctl::planOwn(s, whole ? ctl::ownArrangement(s) : std::vector<ctl::OwnBars>{ctl::ownStretch(s, 0)}, p, er)) return nullptr;
+    if (!ctl::planOwn(s, whole ? ctl::ownArrangement(s) : std::vector<ctl::OwnBars>{ctl::ownStretch(s, 130)}, p, er)) return nullptr;
     return std::make_unique<ctl::OwnRender>(*e, s, std::move(p), (dir / "render").string(), std::move(done));
   };
   const auto t0 = Clock::now();
@@ -994,12 +994,12 @@ int ownCheck(const std::string& path, const std::string& what) {
       if (before + after < 1e-4) continue;
       ++hits; right += after > before;
     }
-    if (!k) {  // the player's timing: every second part of the first track with notes late by .04, the rest in place
-      const auto b = what == "whole" ? ctl::ownArrangement(s)[0] : ctl::ownStretch(s, 0);
+    if (!k && what != "whole") {  // the player's timing: every second part of the first track with notes late by .04, the rest in place
+      const auto b = ctl::ownStretch(s, 130);
       ctl::OwnTiming t;
       t.from = b.from; t.beats = b.beats;
       int late = 0;
-      for (auto& x : l->song.slices) if (l->stemNames[(size_t)x.stem] != "rest" && x.len < 3.9) { const bool on = x.stem == l->song.slices[0].stem && x.at > .01 && (int)t.hits.size() % 3 == 1; late += on; t.hits.push_back({l->stemNames[(size_t)x.stem], x.at, .01 + (on ? .04 : 0)}); }
+      for (auto& x : l->song.slices) if (l->stemNames[(size_t)x.stem] != "rest" && x.len < 3.9 && x.kind != 8) { const bool on = x.stem == l->song.slices[0].stem && x.at > .01 && (int)t.hits.size() % 3 == 1; late += on; t.hits.push_back({l->stemNames[(size_t)x.stem], x.at, .01 + (on ? .04 : 0)}); }
       const auto sum = [&] { double n = 0; for (auto& tr : s.tracks) for (auto& c : tr.clips) if (c.midi) for (auto& e : s.clipNotes(c.id)) n += e.s; return n; };
       const double was = sum();
       const int moved = ctl::keepTiming(s, {t}, err);

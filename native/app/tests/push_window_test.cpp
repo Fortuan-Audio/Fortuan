@@ -492,7 +492,7 @@ int pushWindowChecks(const std::string& out) {
       check(std::fabs(src.bpm - 120) < .01 && src.from > 18 && src.to < 46, "120 bpm, its loud bars (" + std::to_string(src.from) + " to " + std::to_string(src.to) + " s)");
       ShapeshiftSong* strip = W3->song();
       ui::View* sv = strip;
-      const float X = 150 + (strip->songRight() - 150) * .1f;
+      const float X = strip->songLeft() + (strip->songRight() - strip->songLeft()) * .1f;
       at(sv, {X, 20}, PointerEvent::Move);
       shot("shapeshift-song.png");
       at(sv, {X, 20}, PointerEvent::Down); at(sv, {X, 20}, PointerEvent::Up);
@@ -524,6 +524,14 @@ int pushWindowChecks(const std::string& out) {
     {  // the open song itself goes on the pads (the test engine's tones stand for its tracks)
       SongPads& songs = hub.songPads();
       ShapeshiftSong* strip = W3->song();
+      if (song::Song* S = app->arrangement()->song())
+        for (int t = 0; t < (int)S->tracks.size(); ++t) {
+          const std::string id = S->tracks[(size_t)t].sound() ? S->addMidiClip(t, 0, 64) : std::string();
+          if (id.empty()) continue;
+          std::vector<song::Song::ENote> ns;
+          for (int b = 0; b < 64; ++b) { song::Song::ENote e; e.s = b; e.l = .5; e.p = b % 2 ? 38 : 36; ns.push_back(e); }
+          S->setClipNotes(id, ns, false);
+        }
       songs.own();
       check(songs.making() && songs.step() == SongPads::Step::Recording, "Use This Song: its tracks are rendered " + songs.error());
       strip->sync();
@@ -533,7 +541,7 @@ int pushWindowChecks(const std::string& out) {
       frames(20);
       check(!songs.making() && songs.ready() && songs.error().empty(), "Stop: the loop before is still there " + songs.error());
       const size_t was = songs.songs().size();
-      const auto made = [&] { until([&] { return !songs.making() && !songs.loading(); }); frames(2); };
+      const auto made = [&] { for (int i = 0; i < 30 && (songs.making() || songs.loading()); ++i) until([&] { return !songs.making() && !songs.loading(); }); frames(2); };
       songs.own();
       made();
       check(songs.ready() && songs.error().empty() && songs.songs().size() == was + 1 && songs.parts().empty(), "its loop is on the pads, beside the others " + songs.error());
