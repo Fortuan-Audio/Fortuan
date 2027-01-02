@@ -445,6 +445,7 @@ Made from the list in native/app/core/menu_bar.cpp, do not edit by hand: `fortua
 - Sound Quality
   - High Quality Everywhere in This Song `sq.cleanAll`
   - High Quality Off Everywhere in This Song `sq.classicAll`
+  - Inner Rate 4× in This Song `sq.innerRate`
 
 ## View
 

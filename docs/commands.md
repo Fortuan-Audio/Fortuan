@@ -439,6 +439,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Add a tempo change at playhead |  | `arrange.addTempo` |
 | High quality everywhere in this song |  | `sq.cleanAll` |
 | High quality off everywhere in this song |  | `sq.classicAll` |
+| Inner rate 4× in this song: on or off |  | `sq.innerRate` |
 | Extract groove from selected clip |  | `groove.extract` |
 | Groove window |  | `groove.window` |
 | Groove on or off (selected clips) |  | `groove.onOff` |

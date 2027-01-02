@@ -478,10 +478,72 @@ static void rackSplit() {
     check("Rack without a split: the sound as it came", old < 1e-6, old);
 }
 
+// Inner rate (inner_rate.h, 2 Jan 2027): an effect at 2, 4 or 8 times the song's rate
+static double toneAt(const std::vector<float>& x, double hz, double sr) {   // how loud one tone is from 0.5 s on, dB
+    double re = 0, im = 0, w = 0; const size_t a = (size_t)(.5 * sr), n = x.size() - a;
+    for (size_t i = 0; i < n; i++) { const double h = .5 - .5 * std::cos(2 * M_PI * i / n); re += h * x[a + i] * std::cos(2 * M_PI * hz * i / sr); im += h * x[a + i] * std::sin(2 * M_PI * hz * i / sr); w += h; }
+    return dB(2 * std::hypot(re, im) / w);
+}
+struct Ran { Sound s; int late = 0; double inner = 0; };
+static Ran chainRun(const char* type, const std::string& p, const Sound& in, double sr, int block = 128, const std::string& next = "") {
+    RenderContext c; c.sampleRate = sr; c.quantum = 128; c.bpm = 120; Chain ch(c); std::string e; ch.add(type, jv(p), e); Ran o; o.s = in;
+    for (size_t i = 0; i < in.l.size(); i += (size_t)block) {
+        const int n = (int)std::min((size_t)block, in.l.size() - i); c.currentFrame = (double)i;
+        if (!next.empty() && i >= in.l.size() / 2 && i < in.l.size() / 2 + (size_t)block) ch.slot(0).take(jv(next));
+        ch.process(&o.s.l[i], &o.s.r[i], n);
+    }
+    o.late = ch.slot(0).dev->proc().lookAhead(); for (auto& m : ch.slot(0).dev->proc().meters()) if (m.first == "inner") o.inner = m.second;
+    return o;
+}
+static void innerRate() {
+    auto at = [](double sr, double sec, const std::function<double(double)>& f) { Sound s; s.l.resize((size_t)(sec * sr)); for (size_t i = 0; i < s.l.size(); i++) s.l[i] = (float)f(i / sr); s.r = s.l; return s; };
+    const std::pair<const char*, int> ks[] = {{"2x", 83}, {"4x", 92}, {"8x", 95}};
+    for (double sr : {44100., 48000., 96000.}) for (auto& k : ks) {   // the sound that goes past the curve comes back as it was, so many frames later
+        const double want = k.first[0] - '0'; if (sr * want > 400000) continue;
+        const Sound in = at(sr, 1, [](double t) { double v = 0; for (double f : {31., 440., 3001., 9007., 15013., 19001.}) v += .1 * std::sin(2 * M_PI * f * t); return v; });
+        const Ran o = chainRun("drive", std::string("{\"mix\":0,\"_sq\":\"eco\",\"irt\":\"") + k.first + "\"}", in, sr); double d = 0;
+        for (size_t i = 4000; i < in.l.size(); i++) d = std::max(d, (double)std::fabs(o.s.l[i] - in.l[i - (size_t)k.second]));
+        check("Inner rate " + std::string(k.first) + " at " + std::to_string((int)sr) + ": untouched sound comes through whole (dB)", o.late == k.second && o.inner == want && dB(d) < -95, dB(d));
+    }
+    const double f0 = 4987.79; std::vector<double> folds;   // where a 4988 Hz tone's overtones land at 48 kHz, away from the true ones
+    for (int k = 5; k < 40; k++) { double f = std::fmod(k * f0, SR); if (f > SR / 2) f = SR - f; if (f < 20000 && std::fabs(f - f0 * std::round(f / f0)) > 60) folds.push_back(f); }
+    const Sound high = at(SR, 1.5, [&](double t) { return .5 * std::sin(2 * M_PI * f0 * t); });
+    const std::pair<const char*, const char*> hard[] = {{"drive", "\"mode\":\"rectify\",\"drive\":30"}, {"afilt", "\"drive\":100,\"freq\":12000"}, {"filter2", "\"drive\":100,\"freq\":12000"}, {"dbus", "\"drive\":100,\"shape\":\"hard\""}, {"heat", "\"heat\":100,\"metal\":\"iron\",\"soft\":0"}};
+    for (auto& h : hard) {
+        double loud[2]; for (int i = 0; i < 2; i++) { const Ran o = chainRun(h.first, std::string("{") + h.second + (i ? ",\"irt\":\"8x\"}" : "}"), high, SR); loud[i] = -200; for (double f : folds) loud[i] = std::max(loud[i], toneAt(o.s.l, f, SR)); }
+        check(std::string("Inner rate 8x, ") + h.first + ": tones that were folded back fall by (dB)", loud[0] - loud[1] > 25, loud[0] - loud[1]);
+    }
+    // the same effect, only cleaner: as loud, every echo in its place
+    const Sound mid = at(SR, 1.5, [](double t) { return .25 * std::sin(2 * M_PI * 220 * t) + .1 * std::sin(2 * M_PI * 1330 * t); });
+    for (const char* t : {"drive", "sat", "heat", "dbus", "afilt", "filter2", "comb"}) {
+        auto loud = [&](const char* q) { const Ran o = chainRun(t, std::string("{\"irt\":\"") + q + "\"}", mid, SR); double s = 0; for (size_t i = 24000; i < o.s.l.size(); i++) s += o.s.l[i] * o.s.l[i]; return 10 * std::log10(s); };
+        const double a = loud(""); double w = 0; for (const char* q : {"2x", "4x", "8x"}) w = std::max(w, std::fabs(loud(q) - a));
+        check(std::string("Inner rate, ") + t + ": as loud as at the song's rate (dB)", w < .5, w);
+    }
+    const Sound tick = at(SR, 1, [](double t) { return t == 0 ? .5 : 0; });
+    for (const auto& e : {std::pair<const char*, const char*>{"tdelay", "\"sync\":\"1/8\",\"feedback\":0,\"mix\":100,\"wow\":0,\"diff\":0,\"width\":0,\"ping\":false"}, {"etape", "\"time\":250,\"rep\":0,\"blend\":100,\"wowd\":0"}}) {
+        const Ran a = chainRun(e.first, std::string("{") + e.second + "}", tick, SR), b = chainRun(e.first, std::string("{") + e.second + ",\"irt\":\"4x\"}", tick, SR);
+        const double d = where(b.s.l, .1, .9, 0) - b.late - where(a.s.l, .1, .9, 0);
+        check(std::string("Inner rate, ") + e.first + ": echo where it was (frames)", std::fabs(d) <= 3, d);
+    }
+    {   // any buffer, dials that turn, and no more than there is room for
+        const std::string p = "{\"drive\":60,\"irt\":\"4x\"}"; const Ran a = chainRun("drive", p, mid, SR); double d = 0;
+        for (int b : {32, 64, 100, 1024}) { const Ran o = chainRun("drive", p, mid, SR, b); for (size_t i = 0; i < o.s.l.size(); i++) d = std::max(d, (double)std::fabs(o.s.l[i] - a.s.l[i])); }
+        check("Inner rate: the same sound at every buffer size", d < 1e-6, d);
+        const Ran o = chainRun("drive", p, mid, SR, 128, "{\"out\":-20}"); const double fall = dB(top(o.s.l, 1, 1.5) / top(a.s.l, 1, 1.5));
+        check("Inner rate: a dial turned while it plays is heard (dB)", std::fabs(fall + 20) < .1, fall);
+        check("Inner rate: 8x at 192 kHz runs at 2x", chainRun("drive", "{\"irt\":\"8x\"}", tick, 192000).inner == 2, 0);
+        const Ran r = chainRun("ftrack", "{\"ch\":[{\"id\":\"a\",\"g\":0,\"fx\":[{\"id\":\"d\",\"type\":\"drive\",\"p\":{\"irt\":\"4x\"}}]}]}", mid, SR);
+        check("Inner rate inside a Rack: the Rack says how late it is", r.late == 92, r.late);
+        const Ran n = chainRun("gate", "{\"irt\":\"4x\"}", mid, SR), m = chainRun("gate", "{}", mid, SR); check("Inner rate: an effect that does not take it stays as it is", n.s.l == m.s.l && n.late == m.late, n.late);
+    }
+}
+
 int main() {
     registerCoreDevices(); if (getenv("ONLY_RACK")) { rackSplit(); return fails; }
+    if (getenv("ONLY_INNER")) { innerRate(); return fails; }
     echo();
-    timeless(); joinedDials(); groove(); sidechain(); proEq(); choices(); modulation(); detectors(); silence(); limiter(); levels(); jumps(); rackSplit();
+    timeless(); joinedDials(); groove(); sidechain(); proEq(); choices(); modulation(); detectors(); silence(); limiter(); levels(); jumps(); rackSplit(); innerRate();
     printf("device_check: %d of %d passed\n", total - fails, total);
     return fails ? 1 : 0;
 }

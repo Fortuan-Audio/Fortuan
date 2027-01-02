@@ -10,6 +10,7 @@
 
 #include "devices/choice_strip.h"
 #include "devices/panel.h"
+#include "engine/core/inner_types.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkRRect.h"
@@ -436,6 +437,13 @@ CornerCard::CornerCard(DevicePanel& p, DeviceHost* host) : Box(Box::Panel, 6, tr
     fSays = add<Label>("", 1, Label::Ink);
     fSays->lines(2).height(30);
   }
+  if (fx && al::inner::takes(d.type)) {
+    add<Label>("Inner rate", 1, Label::Lab)->oneLine();
+    fInner = add<ChoiceStrip>("Inner rate", std::vector<std::pair<std::string, std::string>>{{"", "As song"}, {"1x", "1\xC3\x97"}, {"2x", "2\xC3\x97"}, {"4x", "4\xC3\x97"}, {"8x", "8\xC3\x97"}}, d.color);
+    fInner->bare();
+    fInner->tip = "Inner rate: how finely this effect is worked out. Higher: fewer false tones in bright distortion, more CPU";
+    fInner->onPick = [this](const std::string& v) { if (DevicePanel* p = who()) p->setInnerRate(v); };
+  }
   View* acts = add<View>();
   acts->row().gap(5).wrap();
   auto button = [&](const char* id, const char* text, const char* tip, std::function<void()> run) {
@@ -457,7 +465,7 @@ CornerCard::CornerCard(DevicePanel& p, DeviceHost* host) : Box(Box::Panel, 6, tr
     }
     openMenu(*window(), std::move(items), at, this);
   });
-  button("back", "Set back", "Gain, Mix and what the effect touches as they were", [this] { if (DevicePanel* p = who()) p->cornerBack(); });
+  button("back", "Set back", fInner ? "Gain, Mix, Inner rate and what the effect touches as they were" : "Gain, Mix and what the effect touches as they were", [this] { if (DevicePanel* p = who()) p->cornerBack(); });
   sync();
 }
 
@@ -516,6 +524,7 @@ void CornerCard::sync() {
     }
   if (fPic) fPic->set((int)std::lround(stateOf(s, "oms")), stateOf(s, "olc"), stateOf(s, "ohc"));
   if (fPart) fPart->setValue(std::to_string((int)std::lround(stateOf(s, "oms"))));
+  if (fInner) { const auto x = s.s.find("irt"); fInner->setValue(x == s.s.end() ? "" : x->second); }
   if (fSays) fSays->setText(touchText(s, d));
   if (Button* m = button("match")) { m->setText(p->matching() ? "Listening\xE2\x80\xA6" : "Match level"); m->setEnabled(!p->matching() && s.on); }
   if (Button* b = button("diff")) { b->setOn(fHost->differs && fHost->differs(fId)); b->setEnabled(s.on); }

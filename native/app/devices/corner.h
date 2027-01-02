@@ -116,6 +116,7 @@ class CornerCard : public ui::Box {
   ui::Slider* slider(const std::string& k) const;
   ui::Button* button(const std::string& what) const;  // "match", "diff", "compare", "auto", "back"
   SkPoint part(const std::string& v) const;  // where that part of Works on is pressed, window points
+  class ChoiceStrip* inner() const { return fInner; }  // Inner rate, where the device takes it
   const std::string& says() const { return fSays->text(); }
 
  private:
@@ -128,7 +129,7 @@ class CornerCard : public ui::Box {
   std::vector<std::pair<std::string, ui::Slider*>> fSliders;
   std::vector<std::pair<std::string, ui::Button*>> fButtons;
   TouchPicture* fPic = nullptr;
-  class ChoiceStrip* fPart = nullptr;
+  class ChoiceStrip *fPart = nullptr, *fInner = nullptr;
   ui::Label *fSays = nullptr, *fLouder = nullptr;
   class Bars;
   Bars* fBars = nullptr;

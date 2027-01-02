@@ -447,6 +447,7 @@ class DevicePanel : public ui::View {
   void openCorner();                                // the card of their right click
   void setCommon(const std::string& k, double v);   // Gain, Mix, the cuts, Works on: the app's own, so the preset keeps its name
   void setLoad(const ui::DeviceLoad& l);            // how much of the processor it needs
+  void setInnerRate(const std::string& v);          // "" as the song, "1x", "2x", "4x", "8x" (engine/core/inner_rate.h)
   void cornerBack();                                // all of them as they were, one undo step
   void eqMatchMenu(const SkPoint* at = nullptr);                               // the Pro EQ: the tone of which song
   void eqMatchTo(const std::string& path);

@@ -3679,8 +3679,15 @@ void DevicePanel::setCommon(const std::string& k, double v) {
   emit(k);
 }
 
+void DevicePanel::setInnerRate(const std::string& v) {
+  fS.s["irt"] = v;
+  sync();
+  emit("c:irt");
+}
+
 void DevicePanel::cornerBack() {
   for (auto [k, rest] : kCommonRest) if (fS.v.count(k)) fS.v[k] = rest;
+  if (auto x = fS.s.find("irt"); x != fS.s.end()) x->second.clear();
   sync();
   emit("corner");
 }

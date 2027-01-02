@@ -1,3 +1,4 @@
+v1.882 [new Sound] Inner rate. Distorting effects can work at 2, 4 or 8 times the rate: cleaner highs, more CPU. Off at first; right-click a device's Gain.
 v1.882 [new! Controllers] Your own song on Push pads. Shapeshift takes your open song track by track, a part or the whole song, section by section. Nothing is split by AI.
 v1.882 [new Controllers] Rehearse in Shapeshift. It asks which pad is which when two sounds always come together, and says what you missed in which bar.
 v1.882 [new Controllers] Keep Timing. Notes in your song move to where you played them on the pads, in one undo step.

@@ -388,6 +388,18 @@ void installA(AppCore& app, Reg& C) {
   C("sq.cleanAll", "High quality everywhere in this song", "Edit", "quality clean oversampling", [quality] { quality("clean"); });
   C("sq.classicAll", "High quality off everywhere in this song", "Edit", "quality classic light fast", [quality] { quality(""); });
 
+  // ---- Inner rate for the whole song: every effect that bends the sound and has no choice of its own (engine/core/inner_types.h)
+  C("sq.innerRate", "Inner rate 4\xC3\x97 in this song: on or off", "Edit", "inner rate oversampling aliasing distortion clean quality", [ap] {
+    song::Song* S = songOf(*ap);
+    if (!S) return needSong(*ap);
+    const size_t before = S->history().undoSteps().size();
+    const bool on = S->value().get("irt").str().empty();
+    S->setSongKey("irt", on ? Value::str("4x") : Value());
+    S->squashSince(before, on ? "Inner rate 4\xC3\x97" : "Inner rate off");
+    ap->arrangement()->edited(true);
+    ap->ui().notify(on ? "Distorting effects work at 4\xC3\x97 inner rate. Cleaner highs, more CPU. One undo puts it back." : "Inner rate is off in this song. One undo puts it back.", 1);
+  }, [ap] { song::Song* S = songOf(*ap); return S && !S->value().get("irt").str().empty(); });
+
   // ---- timing of the selected channel: its first Sample Delay moves; without one it is added at the start of the chain
   auto nudge = [ap](double d, bool reset) {
     song::Song* S = songOf(*ap);

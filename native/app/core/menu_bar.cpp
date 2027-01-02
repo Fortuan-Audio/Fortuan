@@ -566,6 +566,7 @@ const BarLine kBar[] = {
     sub("Sound Quality"),
     item("High Quality Everywhere in This Song", "sq.cleanAll"),
     item("High Quality Off Everywhere in This Song", "sq.classicAll"),
+    item("Inner Rate 4\xC3\x97 in This Song", "sq.innerRate"),
     end(),
 
     // ---------------------------------------------------------------- View: what the main window shows, and how it looks
