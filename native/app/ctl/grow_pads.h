@@ -25,7 +25,10 @@ class GrowPads {
   std::string heard() const;          // what it took from the song around the clip, "" = nothing to say
 
   static constexpr int ORIGINAL = -1;
-  static int cellOf(int pad) { return pad < 8 ? ORIGINAL : pad - 8; }  // pad 0 = bottom left
+  static constexpr int PAGE = perform::grow::kGrowers * perform::grow::kSteps;  // the drop moves' cells follow the variations'
+  int cellOf(int pad) const { return pad < 8 ? ORIGINAL : pad - 8 + (fDrop ? PAGE : 0); }  // pad 0 = bottom left
+  bool dropPage() const { return fDrop; }
+  void dropPage(bool on) { fDrop = on; }
   bool offers(int pad) const;         // something happens when it is pressed
   bool kept(int pad) const { return pad >= 8 && fKept.count(cellOf(pad)) > 0; }
   int playing() const { return fPlaying; }  // a cell, ORIGINAL = the clip as it was
@@ -69,7 +72,8 @@ class GrowPads {
   std::vector<perform::grow::Child> fBefore;
   std::vector<perform::grow::Other> fOthers;
   perform::grow::Steer fSteer;
-  perform::grow::Bank fBank;
+  perform::grow::Bank fBank, fDrops;
+  bool fDrop = false;
   std::map<int, perform::grow::Child> fHeld;  // pads that no longer follow the dials
   std::set<int> fKept, fYours;        // marked with Select; changed by hand (unmarking must not lose that)
   std::vector<std::pair<int, perform::grow::Child>> fWritten;  // what was written, to know an undo from a change by hand

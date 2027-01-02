@@ -425,4 +425,70 @@ Bank bank(const Clip& origin, const Child& from, const Steer& s, const std::vect
   return b;
 }
 
+const char* name(DropMove m) {
+  static const char* const n[kDropMoves] = {"Echo", "Returns", "Thinner", "Goes On"};
+  return n[(size_t)m % kDropMoves];
+}
+
+Child drop(const Clip& c, DropMove m, int row, bool live) {
+  Child v = same(c);
+  v.ok = false;
+  if (c.notes.empty() || row < 0 || row >= (live ? kLiveDropRows : kSteps)) return v;
+  Child was = same(c);
+  tidy(c, was.notes);
+  const double e = c.ends.empty() ? c.len : c.ends.front().at;
+  const double sizes[kSteps] = {1, 2, c.bar, c.bar * 1.5, c.bar * 2, c.bar * 3, c.bar * 4};
+  const double t = sizes[row], from = e - t;
+  if (from < 1 - kEps || (row > 2 && t <= sizes[row - 1] + kEps)) return v;
+  std::vector<Note> out, tail;
+  for (const Note& x : was.notes) (x.s >= from - kEps && x.s < e - kEps ? tail : out).push_back(x);
+  switch (m) {
+    case DropMove::Echo:
+    case DropMove::GoesOn: {  // what leads up to it comes again: one beat fading, or (GoesOn) a whole bar as it was
+      const double unit = m == DropMove::GoesOn && t >= c.bar - kEps && from >= c.bar - kEps ? c.bar : 1;
+      std::vector<Note> src;
+      for (const Note& x : was.notes) if (x.s >= from - unit - kEps && x.s < from - kEps) src.push_back(x);
+      if (src.empty()) return v;
+      float level = 1;
+      for (int k = 0; from + k * unit < e - kEps; ++k) {
+        if (m == DropMove::Echo) level *= .7f;
+        for (Note x : src) {
+          x.s += unit * (k + 1);
+          x.v *= level;
+          if (x.s >= e - kEps) continue;
+          x.l = std::min(x.l, e - x.s);
+          out.push_back(x);
+        }
+      }
+      break;
+    }
+    case DropMove::Returns:  // it drops out, and is back where the clip goes on
+      for (Note& x : out) if (x.s < from && x.s + x.l > from) x.l = from - x.s;
+      break;
+    case DropMove::Thinner:
+      for (Note x : tail) {
+        if (std::fabs(x.s * 2 - std::round(x.s * 2)) > .02) continue;
+        x.v *= .7f;
+        out.push_back(x);
+      }
+      break;
+  }
+  tidy(c, out);
+  v.notes = std::move(out);
+  v.ok = !equal(v, was) && !v.notes.empty();
+  return v;
+}
+
+Bank drops(const Clip& origin, const Child& from, const Steer& s) {
+  Clip c = origin;
+  if (!from.notes.empty() && !s.live) {
+    c.notes = from.notes;
+    for (size_t i = 0; i < c.knobs.size() && i < from.knobs.size(); ++i) c.knobs[i].v = from.knobs[i];
+  }
+  Bank b;
+  for (int row = 0; row < kSteps; ++row)
+    for (int m = 0; m < kDropMoves; ++m) b.cell[(size_t)(row * kGrowers + m)] = drop(c, (DropMove)m, row, s.live);
+  return b;
+}
+
 }  // namespace fn::perform::grow
