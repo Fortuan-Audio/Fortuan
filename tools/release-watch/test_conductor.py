@@ -47,8 +47,10 @@ class Conductor(unittest.TestCase):
         self.assertNotIn('reports', names(c.judge([job('reports', 'success', 2, 'head')], 'new', OLD, NOW)[0]))
 
     def test_a_release_without_function_names_is_named(self):
-        self.assertEqual(c.unnamed('fortuan-1.878-build2040', ['symbols-1.878-2039-mac-arm64.txt.gz']), [])
-        self.assertEqual(len(c.unnamed('fortuan-1.878-build2040', ['symbols-1.877-2034-mac-arm64.txt.gz'])), 1)
+        out = ['Fortuan-macOS.pkg', 'Fortuan-Linux.AppImage']
+        both = ['symbols-1.879-2060-mac-arm64.txt.gz', 'symbols-1.879-2061-linux-x64.txt.gz']
+        self.assertEqual(c.unnamed('fortuan-1.879-build2061', out, both), [])
+        self.assertIn('for linux-x64', c.unnamed('fortuan-1.879-build2061', out, both[:1])[0])
 
     def test_no_check_starts_from_an_old_copy(self):
         old, asked = c.call, []
