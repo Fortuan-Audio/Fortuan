@@ -26,6 +26,19 @@ CHECKS = {
     'bugs': ('random clicks and pictures (bug watch)', 44, 'commit', False),
     'rtsan': ('whether the sound thread ever waits', 24, 'commit', True),
     'reports': ('crash reports people sent', 5, 'time', True),
+    'broken-files': ('whether damaged files are thrown out safely', 72, 'commit', True),
+    'tsan': ('whether threads get in each other\'s way', 72, 'commit', True),
+    'engine': ('the engine\'s own checks, with sanitizers', 72, 'commit', True),
+    'vst3': ('plug-ins in the engine, ARA too', 168, 'commit', False),
+    'instruments': ('whether every instrument still works', 168, 'commit', False),
+    'login': ('the login server', 24, 'commit', False),
+}
+# A check named here runs only when one of these changed (a ! leaves a folder out). The others: any change.
+ENGINE = ('native/', 'tools/native-lab/', '!native/app/')
+PATHS = {
+    'broken-files': ENGINE, 'tsan': ENGINE, 'engine': ENGINE, 'vst3': ENGINE, 'rtsan': ENGINE,
+    'instruments': ('native/instruments/', 'native/common/'),
+    'login': ('login/',),
 }
 DONE = ('success', 'failed')
 
@@ -43,7 +56,25 @@ def passes(runs):
     return n
 
 
-def judge(jobs, head, released, now, tight=False):
+def wanted(files, paths):
+    yes = [p for p in paths if p[0] != '!']
+    no = [p[1:] for p in paths if p[0] == '!']
+    return any(f.startswith(tuple(yes)) and not f.startswith(tuple(no)) for f in files)
+
+
+def touched(name, old, head):
+    """Did anything this check looks at change between the two commits? When GitLab cannot say, yes."""
+    if name not in PATHS:
+        return True
+    try:
+        d = call(f'{GITLAB}/repository/compare?from={old}&to={head}&straight=true')
+    except urllib.error.HTTPError:
+        return True
+    files = [x[k] for x in d.get('diffs') or [] for k in ('old_path', 'new_path')]
+    return bool(d.get('compare_timeout')) or len(files) >= 2000 or wanted(files, PATHS[name])
+
+
+def judge(jobs, head, released, now, tight=False, touched=lambda name, old, head: True):
     """jobs: GitLab's jobs, newest first. Returns ([(check, why)] to start, lines that are work for somebody)."""
     start, work = [], []
     for name, (what, hours, on, vital) in CHECKS.items():
@@ -53,9 +84,11 @@ def judge(jobs, head, released, now, tight=False):
         last = runs[0] if runs else None
         timed = on == 'time'   # reports arrive whether or not anything changed here
         pause = timedelta(hours=hours * (1 if timed else 2 ** min(max(passes(runs) - 1, 0), 2)))
+        changed = bool(last) and last['commit']['id'] != head and (now - when(last['created_at']) >= pause or last['status'] == 'failed') \
+            and touched(name, last['commit']['id'], head)
         if last and last['status'] == 'failed':
             work.append(f'{what}: "{name}" failed, repair it: {last["web_url"]}')
-        elif not busy and (not last or now - when(last['created_at']) > pause * 1.5 and (timed or last['commit']['id'] != head)):
+        elif not busy and (not last or now - when(last['created_at']) > pause * 1.5 and (timed or changed)):
             since = f'since {when(last["created_at"]):%d %b %H:%M} UTC' if last else 'yet'
             work.append(f'Nobody checked {what} {since}: conductor.py --start runs it.')
         if busy or (tight and not vital):
@@ -67,7 +100,7 @@ def judge(jobs, head, released, now, tight=False):
         elif timed:
             if now - when(last['created_at']) >= pause:
                 start.append((name, f'{hours} h have passed'))
-        elif last['commit']['id'] != head and (last['status'] == 'failed' or now - when(last['created_at']) >= pause):
+        elif changed:
             start.append((name, 'there are new changes since it failed' if last['status'] == 'failed'
                           else f'there are new changes and {pause.total_seconds() / 3600:.0f} h have passed'))
     return start, work
@@ -116,7 +149,7 @@ def read(tight=False):
     latest, now = call(LATEST), datetime.now(timezone.utc)
     out_at = when(latest['published_at'])
     commit = call(f'{LATEST.rsplit("/releases", 1)[0]}/commits/{latest["tag_name"]}')['sha']
-    start, work = judge(jobs, head, out_at, now, tight)
+    start, work = judge(jobs, head, out_at, now, tight, touched)
     files = [a['name'] for a in call(f'{LATEST.rsplit("/", 1)[0]}/tags/crash-symbols')['assets']]
     return start, work + unnamed(latest['tag_name'], [a['name'] for a in latest['assets']], files) + reminders((latest['tag_name'], out_at, commit), head, now)
 

@@ -18,7 +18,7 @@ def names(start):
 class Conductor(unittest.TestCase):
     def test_what_never_ran_starts_and_is_named(self):
         start, work = c.judge([], 'new', OLD, NOW)
-        self.assertEqual(names(start), ['installed', 'songs', 'tests', 'bugs', 'rtsan', 'reports'])
+        self.assertEqual(names(start), list(c.CHECKS))
         self.assertEqual(len(work), len(c.CHECKS))
 
     def test_nothing_changed_nothing_runs(self):
@@ -71,8 +71,15 @@ class Conductor(unittest.TestCase):
         finally:
             c.call = old
 
+    def test_a_check_of_one_part_waits_until_that_part_changed(self):
+        self.assertTrue(c.wanted(['native/engine/x.cpp'], c.PATHS['tsan']))
+        self.assertFalse(c.wanted(['native/app/x.cpp', 'docs/a.md'], c.PATHS['tsan']))
+        jobs = [job('tsan', 'success', 500)]
+        self.assertNotIn('tsan', names(c.judge(jobs, 'new', OLD, NOW, touched=lambda *a: False)[0]))
+        self.assertIn('tsan', names(c.judge(jobs, 'new', OLD, NOW)[0]))
+
     def test_tight_usage_keeps_only_the_protecting_ones(self):
-        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests', 'rtsan', 'reports'])
+        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), [n for n in c.CHECKS if c.CHECKS[n][3]])
 
     def test_a_running_one_is_not_started_twice(self):
         self.assertNotIn('tests', names(c.judge([job('tests', 'running', 1)], 'new', OLD, NOW)[0]))
