@@ -286,6 +286,23 @@ void skillsTest(const std::string& dir, const std::string& out) {
     check(text(p("trans", "bl")) == "true" && p("clip", "os").str() == "4x" && text(p("limit", "tp")) == "true" && p("deess", "mode").str() == "split", "an effect added by the assistant works as a new one does");
   }
 
+  {  // a bar number is the ruler's: in 3/4, bar 9 starts on beat 24
+    s->setSigMap({{0, 3, 4, 0}}, false);
+    const std::string said = ask("Riser and crash into bar 9");
+    check(said.find("bar 9") != std::string::npos, "3/4: the answer names bar 9 -> " + said.substr(0, 120));
+    double end = -1;  // the riser leads into the bar
+    const Value tracks = root().get("tracks");
+    for (size_t t = 0; t < tracks.size(); ++t)
+      for (size_t c = 0; c < tracks.at(t).get("clips").size(); ++c) {
+        const Value clip = tracks.at(t).get("clips").at(c);
+        if (clip.get("name").str() == "riser") end = clip.get("start").num() + clip.get("len").num();
+      }
+    check(std::fabs(end - 24) < 1e-6, "3/4: the riser ends on beat 24, where the ruler shows bar 9 (ends at " + std::to_string(end) + ")");
+    reset();
+    s->setSigMap({{0, 4, 4, 0}}, false);
+    reset();
+  }
+
   {  // "more of this": what sets the marked part apart is offered to carry on by itself
     Edit e(start);
     const int t = e.addInstrument("pad", "Riser");

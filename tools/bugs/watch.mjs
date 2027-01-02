@@ -183,6 +183,8 @@ async function main([cmd, out, arg]) {
     const table = names(process.env.SYMBOLS || join(ROOT, 'build/symbols')), all = list.map(c => clean(c));
     for (const c of all) c.frames = symbolise(c.stack, c.stack.length ? await table(c) : undefined);
     console.log(`${all.length} reports`);
+    const blind = all.filter(c => c.kind === 'crash' && !c.frames.some(f => f.name));
+    if (blind.length) console.log(`${blind.length} cannot be read, no function names: ${[...new Set(blind.map(c => `${c.ver} build ${/^\d{1,9}$/.test(c.build) ? c.build : '?'} ${/^[a-z]+-(arm64|x64)$/.test(c.plat) ? c.plat : '?'}`))].join(', ')}`);
     save(out, pick(group(all), ledger()));
   } else if (cmd === 'monkey') {
     const f = monkey(readFileSync(arg, 'utf8')), b = inLedger(ledger(), f.key);

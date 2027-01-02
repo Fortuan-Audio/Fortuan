@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
-import { truth, news, told } from '../src/downloads.js'; import worker from '../src/worker.js'; import Site from '../src/render.cjs';
+import { truth, news, told, osver } from '../src/downloads.js'; import worker from '../src/worker.js'; import Site from '../src/render.cjs';
 const start = JSON.parse(fs.readFileSync(new URL('../content.json', import.meta.url)));
 const rel = (v, b, at, files) => ({ tag_name: `fortuan-${v}-build${b}`, published_at: at, assets: Object.entries(files).map(([name, digest]) => ({ name, digest })) });
 const E = 'Fortuan-Windows-Setup.exe', M = 'Fortuan-macOS.pkg';
@@ -18,3 +18,16 @@ const shell = fs.readFileSync(new URL('../public/shell.html', import.meta.url), 
 test('the second domain leads to the first', async () => { for (const h of ['fortuanaudio.com', 'www.fortuanaudio.com', 'www.fortuan421.com']) { const r = await go(`https://${h}/get/pkg?a=1`); assert.equal(r.status, 301); assert.equal(r.headers.get('location'), 'https://fortuan421.com/get/pkg?a=1'); } });
 test('download links lead to the files, unknown ones to the list', async () => { for (const k in Site.LINK) assert.equal((await go('https://fortuan421.com/get/' + k)).headers.get('location'), Site.LINK[k]); for (const k of ['nothing', 'constructor']) assert.equal((await go('https://fortuan421.com/get/' + k)).headers.get('location'), 'https://fortuan421.com/#get'); });
 test('the page is filled in and closed to foreign scripts', async () => { const r = await go('https://fortuan421.com/'), h = await r.text(); assert.ok(h.includes('data-part="get"') && !h.includes('<!--page-->')); assert.match(r.headers.get('content-security-policy'), /script-src 'self'/); });
+test('the version of the Fortuan OS image', () => { assert.equal(osver('1.877 sha256:47ab'), '1.877'); for (const x of [null, '', 'Not Found', '<html>']) assert.equal(osver(x), undefined); });
+test('Fortuan OS: its part, its line under the downloads, and none of both when it is switched off', () => { const S = Site.clean(start.site), h = Site.page(S, { ...start.downloads, os: { img: '1.877' } }).html; assert.ok(h.includes('data-part="os"') && h.includes('class="osrow"') && h.includes('Version 1.877')); assert.ok(!/undefined|NaN/.test(h)); S.off.os = 1; assert.ok(!Site.page(S, start.downloads).html.includes('#os')); });
+test('a site saved before Fortuan OS existed gets the part', () => { const S = Site.clean(start.site); S.order = S.order.filter(i => i != 'os'); assert.ok(Site.clean(S).order.includes('os')); });
+
+test('when GitHub does not answer, the update lists tell the versions', async () => {
+  const was = globalThis.fetch, mac = { version: '1.878' }, win = { version: '1.877' };
+  globalThis.fetch = async u => { const k = /update-lists\/.*-(\w+)\.json$/.exec(u)?.[1]; return k === 'mac' ? Response.json(mac) : k === 'win' ? Response.json(win) : new Response('', { status: 403 }); };
+  try {
+    const { collect } = await import('../src/downloads.js');
+    const d = await collect({ win: { exe: '1.870', store: '1.871' }, mac: { pkg: '1.870' }, linux: { deb: '1.870', snap: '1.875' } });
+    assert.deepEqual([d.mac, d.win, d.linux], [{ pkg: '1.878' }, { exe: '1.877', store: '1.871' }, { deb: '1.870', snap: '1.875' }]);
+  } finally { globalThis.fetch = was; }
+});

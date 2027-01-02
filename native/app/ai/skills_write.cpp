@@ -31,7 +31,6 @@ namespace mw = fn::midiwin;
 
 double startOf(const Value& c) { return numOf(c.get("start")); }
 double endOf(const Value& c) { return startOf(c) + numOf(c.get("len")); }
-int barOf(double beat) { return (int)std::floor(beat / 4 + 1e-6) + 1; }
 Value put(const Value& o, const char* k, Value v) { return fm::objWith(o, key(k), std::move(v)); }
 std::pair<double, double> loopOf(const Edit& e) {
   const Value l = e.top("loopRange");
@@ -195,9 +194,9 @@ std::string writeDrums(Studio& st, Memory& mem, DrumAsk q) {
   Edit e(s->value());
   const Groove& G = grooveFor(q.genre, st.bpm());
   const auto [la, lb] = loopOf(e);
-  const int bars = std::clamp(q.bars > 0 ? q.bars : lb > la ? (int)std::lround((lb - la) / 4) : 8, 1, 32), bar = q.bar > 0 ? q.bar : lb > la ? barOf(la) : 1;
+  const int bars = std::clamp(q.bars > 0 ? q.bars : lb > la ? (int)std::lround((lb - la) / 4) : 8, 1, 32), bar = q.bar > 0 ? q.bar : lb > la ? s->sigs.number(la) : 1;
   Place old = byId(e, q.reuse);
-  double a = (bar - 1) * 4., b = a + bars * 4;
+  double a = s->sigs.startOfNumber(bar), b = a + bars * 4;
   int t = q.track.empty() ? -1 : e.track(q.track);
   bool made = false;
   if (t >= 0 && !freeAt(e, t, a, b, q.reuse)) return "Those bars on " + e.name(t) + " are taken. Name other bars or an empty track.";
@@ -387,7 +386,7 @@ std::string target(Studio& st, Edit& e, Target& T, const std::string& reuse, con
     p = byId(e, st.ai.bridge.openClip());
     if (p.t >= 0 && (isKit(e.tracks[(size_t)p.t]) || (!chords && chordClip(clipOf(e, p))))) {  // a melody never goes over the chords
       const Value c = clipOf(e, p);
-      bar = barOf(startOf(c));
+      bar = st.song()->sigs.number(startOf(c));
       bars = std::max(1, (int)std::lround(numOf(c.get("len")) / 4));
       p = {};
     }
@@ -396,7 +395,7 @@ std::string target(Studio& st, Edit& e, Target& T, const std::string& reuse, con
   if (p.t < 0) {
     const auto [la, lb] = loopOf(e);
     const int n = std::clamp(bars > 0 ? bars : lb > la ? (int)std::lround((lb - la) / 4) : 8, 1, 64);
-    start = ((bar > 0 ? bar : lb > la ? barOf(la) : 1) - 1) * 4.;
+    start = st.song()->sigs.startOfNumber(bar > 0 ? bar : lb > la ? st.song()->sigs.number(la) : 1);
     int t = track.empty() ? -1 : e.track(track);
     if (t >= 0 && e.kind(t) != "inst") return e.name(t) + " cannot hold notes.";
     if (t >= 0 && !freeAt(e, t, start, start + n * 4)) return "Those bars on " + e.name(t) + " are taken. Name other bars or an empty track.";
@@ -754,7 +753,7 @@ std::string rule(Studio& st, Memory& mem, const std::string& text) {
     // over the chords written last: the same bars
     if (over || chords) if (const Edit e(st.song()->value()); byId(e, mem.chordClip).t >= 0) {
       const Value c = clipOf(e, byId(e, mem.chordClip));
-      q.bar = barOf(startOf(c));
+      q.bar = st.song()->sigs.number(startOf(c));
       if (!q.bars) q.bars = std::max(1, (int)std::lround(numOf(c.get("len")) / 4));
     }
     return out + writeMelody(st, mem, q);
