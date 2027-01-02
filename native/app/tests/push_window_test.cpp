@@ -533,11 +533,10 @@ int pushWindowChecks(const std::string& out) {
       frames(20);
       check(!songs.making() && songs.ready() && songs.error().empty(), "Stop: the loop before is still there " + songs.error());
       const size_t was = songs.songs().size();
-      hub.push()->mirrorButton(p1::AddTrack, true); hub.push()->mirrorButton(p1::AddTrack, false);
-      check(songs.making(), "Add Track on the Push does the same");
-      until([&] { return !songs.making() && !songs.loading(); });
-      frames(2);
-      check(songs.ready() && songs.error().empty() && songs.songs().size() == was + 1, "its loop is on the pads, beside the others " + songs.error());
+      const auto made = [&] { until([&] { return !songs.making() && !songs.loading(); }); frames(2); };
+      songs.own();
+      made();
+      check(songs.ready() && songs.error().empty() && songs.songs().size() == was + 1 && songs.parts().empty(), "its loop is on the pads, beside the others " + songs.error());
       if (const auto l = songs.deck().loop()) {
         std::string all;
         for (auto& t : l->stemNames) all += t + " ";
@@ -546,8 +545,33 @@ int pushWindowChecks(const std::string& out) {
       shot("shapeshift-own.png");
       const auto before = songs.songs();
       songs.own();
-      until([&] { return !songs.making() && !songs.loading(); });
+      made();
       check(songs.songs() == before && songs.ready(), "the same bars again: the same loop, made anew " + songs.error());
+      // the whole song: a loop for every section, one after the other
+      hub.push()->mirrorButton(p1::AddTrack, true); hub.push()->mirrorButton(p1::AddTrack, false);
+      check(songs.making(), "Add Track on the Push takes the whole song");
+      for (int i = 0; i < 20 && songs.making(); ++i) until([&] { return !songs.making(); });
+      made();
+      const int n = (int)songs.parts().size();
+      std::string names;
+      for (auto& x : songs.parts()) names += x.name + " " + std::to_string((int)x.beats) + ", ";
+      check(n > 2 && songs.part() == 0 && songs.ready() && songs.error().empty(), std::to_string(n) + " parts: " + names + songs.error());
+      until([&] { songs.tick(); return songs.next() == 1; });
+      check(songs.next() == 1 && !songs.jumps(), "the second is next");
+      strip->sync();
+      frames(2);
+      shot("shapeshift-parts.png");
+      if (n > 2) {
+        click(strip, {strip->partRect(1).centerX(), strip->partRect(1).centerY()});
+        made();
+        check(songs.part() == 1 && !songs.deck().playing(), "stopped, a click on a part opens it: " + std::to_string(songs.part()));
+        hub.push()->mirrorButton(p1::Left, true); hub.push()->mirrorButton(p1::Left, false);
+        made();
+        check(songs.part() == 0, "Left on the Push: the one before");
+        songs.stay(true);
+        check(songs.next() == -1 && songs.stays(), "Repeat: nothing comes next");
+        songs.stay(false);
+      }
     }
     {
       ShapeshiftAdapt* ad = W3->adapt();

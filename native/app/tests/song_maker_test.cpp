@@ -14,6 +14,7 @@
 #include "ai/ai.h"
 #include "ai/stems.h"
 #include "ai/unmix.h"
+#include "ctl/own_song.h"
 #include "ctl/song_maker.h"
 #include "ctl/song_pads.h"
 #include "samples/library.h"
@@ -183,6 +184,37 @@ int main(int argc, char** argv) {
     }
     check(!ctl::makePadParts(mix, P, {"x", 120, 2 * beat, 8, 0xfff}, dir + "/own2", nullptr, stop, err) && !fs::exists(dir + "/own2"), "  no bar ahead of it: refused");
     check(!ctl::makePadParts(none(), P, g, dir + "/own2", nullptr, stop, err) && !fs::exists(dir + "/own2"), "  silence: refused, " + err);
+  }
+  {  // a whole song: each part is read from the long files where the one before ends
+    const double bpm = 127, beat = 44100 * 60 / bpm;
+    ai::Audio all;
+    all.sr = 44100; all.ch.assign(2, std::vector<float>((size_t)(30 * beat)));
+    for (size_t i = 0; i < all.ch[0].size(); ++i) all.ch[0][i] = (float)(.3 * std::sin((double)i * .031)), all.ch[1][i] = (float)(.2 * std::sin((double)i * .017));
+    ctl::OwnSound o;
+    std::string err;
+    o.mix = dir + "/mix.wav"; o.files = {dir + "/a.wav"};
+    ai::writeWav(o.mix, all, err); ai::writeWav(o.files[0], all, err);
+    o.before = 2 * beat / 44100;
+    o.plan.bars = {{"One", 8, 8, bpm, 0}, {"Two", 16, 12, bpm, 8 * beat / 44100}};
+    o.plan.parts.push_back({"lead", "lead", {{-1, 2, 60}, {7, 3, 62}, {9, 1, 64}}, false, "", ""});
+    long long pos = 0;
+    std::vector<float> got;
+    bool ok = true;
+    size_t notes[2] = {};
+    for (size_t k = 0; k < 2; ++k) {
+      ai::Audio mix;
+      std::vector<ctl::PadPart> parts;
+      ctl::PadGround g;
+      ok &= ctl::readOwn(o, k, pos, mix, parts, g, err) && parts.size() == 1 && parts[0].sound.frames() == mix.frames();
+      if (!ok) break;
+      notes[k] = parts[0].notes.size();
+      got.insert(got.end(), mix.ch[0].begin() + (long)g.first, mix.ch[0].begin() + (long)g.first + std::llround(g.beats * beat));
+    }
+    size_t wrong = 0;
+    const auto from = (size_t)std::llround(2 * beat);
+    for (size_t i = 0; i < got.size(); ++i) wrong += got[i] != all.ch[0][from + i];
+    check(ok && !wrong && got.size() == (size_t)(std::llround(8 * beat) + std::llround(12 * beat)), "the parts of a whole song are the song without a seam (" + std::to_string(wrong) + " wrong) " + err);
+    check(notes[0] == 2 && notes[1] == 2, "  each with its notes, one that rings over in both");
   }
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;
