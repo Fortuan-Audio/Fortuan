@@ -9,6 +9,8 @@
 // app between the song tabs and the transport bar. The gear, and a right-click on the title, open the window's menu; there it
 // also folds to its title. Dragging the title moves the window, as does every empty place in a window and the few points around
 // it (Window::route); a double-click on it is full size, where there is none it folds.
+// As Ilja picked it (28 Dec 2026, "Window tops"): every top is 28 points and a little lighter than the window, a small picture
+// stands before the name, and a window's own buttons have a grey box.
 // (The Mac's three round buttons are only on the web window of Fortuan OS: tools/own-system, userChrome.css.)
 #pragma once
 #include <functional>
@@ -29,6 +31,7 @@ struct TabTool {
   float wide = 0;                                      // the room of such a text; what is longer ends in …
   std::function<int()> dot;                            // a red dot before that text: 0 none, 1 a ring, 2 filled (Live)
   std::function<bool()> lit;                           // shown as on while this says so
+  bool tab = false;                                    // one of several places (Console, Focus, Stage): no box, a line under it while on
   SkColor lamp = 0;                                    // not 0: while on it is a lit button of the light engine in this colour, the same size on and off
   int half = 0;                                        // 1 the left, 2 the right half of one switch of two signs
   bool arrow = false;                                  // a text that opens a menu: a small arrow at its right end
@@ -60,11 +63,12 @@ class WinTab : public View {
  public:
   // Its parts are 18 points high. kBar: a bar of its own. kInset: the gear's distance from the window's edge in a first row;
   // kEnds: from the window's sides in a bar; kSplit: between two of its groups.
-  static constexpr float kH = 18, kBar = 28, kInset = 6, kEnds = 7, kSplit = 10, kMaxName = 260;
+  static constexpr float kH = 18, kBar = 28, kInset = 6, kEnds = 7, kSplit = 10, kMaxName = 260, kPicture = 19;
   static float corner() { return windowCorner(); }    // every window's corner radius, all four corners: the theme's
   WinTab(std::string name, std::function<void()> close, std::function<std::vector<MenuItem>()> own, bool inside);
   bool inside() const { return fInside; }
   void setName(const std::string& n);
+  void setPicture(const std::string& glyph);     // before the name, from core/ui/menu_icons ("plug"); by itself it goes by the window's name
   const std::string& name() const { return fName; }
   float nameWidth() const;                       // from its text, also before the first layout
   void leadIn(View* row);                        // inside: the name stands first in this row
@@ -95,7 +99,7 @@ class WinTab : public View {
   void laidOut() override;
   Button* addTool(TabTool t);                    // the window's own piece, in the order they are added
   Button* addSideTool(TabTool t);                // in a bar: next to the name (a plug-in's on/off and presets)
-  Button* addEndTool(TabTool t);                 // at the right end, between the gear and the X (the Mixer's A, B, compare and Ref)
+  Button* addEndTool(TabTool t);                 // at the right end, before the gear (the Mixer's A, B, compare and Ref)
   Button* addGearTool(TabTool t);                // in a bar: just before the gear (a plug-in's CPU)
   std::vector<MenuItem> menu();                  // what the gear shows
   void openMenuAt(SkPoint at);
@@ -106,6 +110,7 @@ class WinTab : public View {
                                                  // still opens the window's menu
   void plain();                                  // on something that is not a window (an editor inside a clip): a name and an X at the right,
                                                  // no gear, no menu, and it moves nothing
+  void drawPicture(SkCanvas* c, float left, float midY, SkColor ink) const;
   View* rowRoom = nullptr;                       // the free place at the end of the window's first row
 
   void paint(SkCanvas* c, const Ctx& x) override;
@@ -113,9 +118,17 @@ class WinTab : public View {
   std::string describe() const override { return fName; }
   WinTab* asWinTab() override { return this; }
   void covers(std::vector<SkRRect>&) const override {}  // the window it stands in does
+  void lay(View* win);                     // puts the lighter ground into a window (addWinTab and addFloatPill do it)
+  void thin();                             // its first row is kBar high at the window's upper edge
+  float bandHeight() const { return fBandH; }
+  View* firstRow = nullptr;
+  View* band = nullptr;                    // the lighter ground, behind everything
   bool titlePress(const PointerEvent& e);  // on the name: a right-click, a double-click
 
  private:
+  void bandToRow();
+  float fBandH = kBar;
+  std::string fPicture;
   struct Held { Button* b; View* seg; TabTool t; };
   void hold(Button* b, View* seg, TabTool t);
   bool out(const Held& h, int step) const;       // it shows at that step
@@ -124,7 +137,6 @@ class WinTab : public View {
   std::vector<Held> fHeld;
   float fRoom = 0, fNameMost = kMaxName, fNameWas = 0;  // the width to keep, the name's most room, its width as last laid out
   int fStep = 0;
-  float fEndSplit = 0;  // between the gear and the X, where the window has buttons there
   std::string shown(float* width) const;         // the name, shortened when it is very long
   View* layer() const;
   void settings(SkPoint at);

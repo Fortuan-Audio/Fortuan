@@ -527,7 +527,7 @@ int main(int argc, char** argv) {
     }
   }
   {  // the speaker button: the output's volume floats above the Mixer
-    const SkRect b = M->showButton()->winRect();
+    const SkRect b = M->showButton(3)->winRect();
     float got = -1;
     auto out0 = M->output;
     auto set0 = M->setOutput;
@@ -536,11 +536,8 @@ int main(int argc, char** argv) {
     M->setOutput = [&](float v) { got = vol = v; };
     click(b.centerX(), b.centerY());
     settle(0.2);
-    for (const auto& row : app.ui().topLayer()->children())
-      if (row->describe() == "Output volume\xE2\x80\xA6") { const SkRect q = row->winRect(); click(q.centerX(), q.centerY()); break; }
-    settle(0.2);
     ui::View* sl = M->volumeSlider();
-    check(sl != nullptr, "Output volume in the Show menu opens it");
+    check(sl != nullptr, "the title's speaker opens it");
     if (sl) {
       const SkRect r = sl->winRect();
       // above the Mixer when its 64 points, 6 of air and 4 from the window's top fit there (MixerPanel::openVolume), else on it
@@ -1393,23 +1390,21 @@ int main(int argc, char** argv) {
 
   // Level meters view and Compact
   {
-    auto show = [&](const char* what) {  // the title's Show menu
-      const SkRect b = M->showButton()->winRect();
+    auto press = [&] {  // the title's level meters button
+      const SkRect b = M->showButton(1)->winRect();
       click(b.centerX(), b.centerY());
       settle(0.1);
-      bool there = false;
-      for (const auto& row : app.ui().topLayer()->children()) if (row->describe() == what) { const SkRect q = row->winRect(); click(q.centerX(), q.centerY()); there = true; break; }
-      settle(0.1);
-      return there;
     };
-    check(show("Level meters") && M->opts.meters, "Level meters in the Show menu shows them");
+    press();
+    check(M->opts.meters, "the title's level meters button shows them");
     app.key({true, false, Key::Space, 0});
     check(A->playing() && M->opts.meters, "Space right after that click plays the song");
     for (int i = 0; i < 30; ++i) frame();
     shot("mixer-level-meters");
     app.key({true, false, Key::Space, 0});
     check(!A->playing() && M->opts.meters, "Space again stops the song");
-    check(show("Level meters") && !M->opts.meters, "the same entry again: back to the faders");
+    press();
+    check(!M->opts.meters, "the same button again: back to the faders");
   }
   settle(0.5);
   M->opts.meters = true;
@@ -1901,7 +1896,7 @@ int main(int argc, char** argv) {
     M->setPanelHeight(300);  // room to grow
     settle(0.1);
     const float h0 = M->panelHeight(), strip0 = M->strips()[0]->frame().height();
-    auto toggleCables = [&] { for (const auto& m : M->showItems()) if (m.label == "Cables") { m.run(); break; } };  // under Show
+    auto toggleCables = [&] { static_cast<ui::Button*>(M->showButton(2))->onClick(); };
     toggleCables();
     settle(0.3);
     ui::CableLane* L = M->cableLane();

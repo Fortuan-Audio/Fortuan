@@ -20,6 +20,7 @@
 #include "include/core/SkSurface.h"
 #include "include/encode/SkPngEncoder.h"
 #include "json.h"
+#include "core/ui/win_tab.h"
 #include "midiwin/midiwin.h"
 #include "files/audio.h"
 #include "midiwin/silence_gate.h"
@@ -695,7 +696,7 @@ void windowChecks(const std::string& out) {
   {  // Ilja, 25 Dec 2026: the window did not grow with a lane for a newly chosen track, so its rows lay on each other
     auto apart = [&] {
       std::vector<SkRect> r;
-      for (auto& k : cw->children()) if (!k->hidden() && k->winRect().height() > 0 && !k->asWinTab()) r.push_back(k->winRect());
+      for (auto& k : cw->children()) if (!k->hidden() && k->winRect().height() > 0 && !k->asWinTab() && k.get() != ui::winTabOf(cw)->band) r.push_back(k->winRect());
       for (size_t i = 1; i < r.size(); ++i) if (r[i].top() < r[i - 1].bottom() - 0.5f) return false;
       return r.size() >= 4 && r.back().bottom() <= cw->winRect().bottom();
     };

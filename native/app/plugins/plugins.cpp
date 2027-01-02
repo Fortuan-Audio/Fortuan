@@ -1169,6 +1169,16 @@ EditorFrame::EditorFrame(PluginHost& host, std::string key, std::string name, in
     fKeptH = l.getNum("h");
   }
   fPill = addFloatPill(this, fName, [this] { close(); }, [this] { return sizes(); });
+  fPill->setPicture("plug");
+  {
+    TabTool t{"Scale"};
+    t.live = [this] { return std::to_string((int)std::lround(fZoom * 100)) + " %"; };
+    t.wide = 44;
+    t.goes = 1;
+    t.tip = "Size of " + fName;
+    t.run = [this] { if (window()) openMenu(*window(), sizes(), {fPill->winRect().right() - 120, fPill->winRect().bottom() + 2}, this); };
+    fPill->addTool(std::move(t));
+  }
   if (fRoom) {  // one that takes a size of its own fills the app; the others are as big as they are
     fPill->isFull = [this] { return fFilled; };
     fPill->onFull = [this](bool on) { fillApp(on); };
