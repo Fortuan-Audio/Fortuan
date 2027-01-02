@@ -89,7 +89,7 @@ void quasarPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
     c->drawCircle(q, r2, stroke(withAlpha(kOr, .85f), 1.3f));
   }
   const std::string fate = v.text("fate", "Merge");
-  text(c, a, "Fate " + (fate == "Event" ? v.text("event", "Merge") : fate), 10, 14, kInk, 10);
+  text(c, a, "Note: " + (fate == "Event" ? v.text("event", "Merge") : fate), 10, 14, kInk, 10);
   text(c, a, on(v, "real") ? fmt("%.3g suns", v("msun", 10)) : "Mass " + pct(v("mass", 60)), w - kTwin - 8, 14, kInk, 10, 2);
   text(c, a, "click to hear it", G.cx, h - 6, kMut, 8.5f, 1);
   if (v("morph") > 0) text(c, a, "Morph " + pct(v("morph")) + " to B", w - 10, h - 6, kMut, 8.5f, 2);

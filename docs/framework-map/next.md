@@ -25,12 +25,14 @@ The order that everything follows: what is played goes to the engine first, the 
   what is drawn; `edgeBeat()` is the engine's, for what is sent to it.
 
 - Two keyboards, a track each (Ilja's pick `framework.two`): `ctl/key_tracks.h`.
+- Play while an edit loads (`thal::playAtOnce`): the song in memory starts with the next block, the edit joins it. Measured with
+  `fortuan_native_play_test --play-load`, all tracks but one coming back: heavy song 36 to 19 ms, small song 20 to 15 ms, light song 15 ms
+  both ways (10 ms of it is the sound card). With a helper computer Play keeps the ordered way, so that both start.
 
 ## Next, in this order
 1. Measure computer keys on a real Mac, Windows and Fortuan OS computer: `quickKeys().first` counts the presses that came the short way,
    `late` the ones that the window had first. If the Mac's stays 0, the way left is Input Monitoring, a permission: ask Ilja first.
-2. Play still waits behind a part of the song that is being loaded (`ThalEngine::post`, the engine's `cmdM`): 10 to 17 ms for a whole
-   small song on Linux, 190 ms for a very heavy one, nothing otherwise. (Stop: `thal::stopAtOnce`. Dials: see Done.)
+2. Play while another song opens still waits for that song, as it must. While an edit loads it no longer does (see Done).
 3. Lines of text (`thal::command`) are left for sound cards, recording, room correction, frozen tracks, export and reports. Nobody hears
    the difference there; make one a plain call when it is touched anyway.
 4. Fortuan OS: a processor core for sound, then blocks of 64 (1.3 ms, not 2.7).

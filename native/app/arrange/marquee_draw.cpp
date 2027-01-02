@@ -257,10 +257,10 @@ void ArrTimeline::lassoEnd() {
       const auto it = S->pauto.find(pid);
       if (it == S->pauto.end()) continue;
       const float top = fS->laneTop(t, l) - fS->fV.y0;
-      if (top > box.bottom() || top + fS->fV.laneH < box.top()) continue;
+      if (top > box.bottom() || top + fS->laneHeight(t, l) < box.top()) continue;
       for (int j = 0; j < (int)it->second.size(); ++j) {
         const song::Pt& p = it->second[(size_t)j];
-        if (!inside(L, {xOf(p.b), LaneHand::yOf(p.v, top, fS->fV.laneH, true)})) continue;
+        if (!inside(L, {xOf(p.b), LaneHand::yOf(p.v, top, fS->laneHeight(t, l), true)})) continue;
         pick.dots[pid].push_back(j);
         a = std::min(a, p.b);
         b = std::max(b, p.b);

@@ -443,6 +443,7 @@ std::string ArrRuler::hintAt(SkPoint p) const {
 // ---- the note editor
 
 std::string PrCanvas::hintAt(SkPoint p) const {
+  if (hiddenTab(true).contains(p.x(), p.y()) || hiddenTab(false).contains(p.x(), p.y())) return "Click: show every note";
   const std::string hint = plainHint(p);
   if (fR->screen()->moreTools().empty() || fR->shownAdded() >= 0) return hint;
   return withAdded(hint, [&](uint32_t keys) {

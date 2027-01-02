@@ -639,6 +639,14 @@ void windowChecks(const std::string& out) {
         R.find("chordMatch.hints"), "commands registered in the frame Registry");
   check(R.conflicts().empty(), "no shortcut conflicts (transport.capture = Shift+Primary+C)");
   check(R.find("transport.capture")->key == Key::C, "transport.capture has its shortcut");
+  {  // nothing played yet: both boxes show what will stand in them
+    ui::View* ew = openCapture(rig.win(), h);
+    h.sound.listen(SoundBuffer::Mix);
+    rig.shot("capture-empty");
+    h.sound.listen(SoundBuffer::Off);
+    rig.win().closeLayer(ew);
+    rig.settle();
+  }
   // something played over the last minute: two phrases on Keys, a bass line, filter moves
   clk = 940;
   for (int i = 0; i < 12; ++i) { h.noteOn("keys", 60 + (i * 5) % 12, 0.8f); clk += 0.3; h.noteOff("keys", 60 + (i * 5) % 12); clk += 0.2; h.control("keys", "Cutoff", 74, i / 12.0); }
@@ -648,7 +656,21 @@ void windowChecks(const std::string& out) {
   check(h.waiting() == 16, "16 notes of the last Keys phrase wait");
   check(std::fabs(h.ring.clockPeek("keys", 990) - 16.9) < 1e-6 && std::fabs(h.ring.clockPeek("keys", 2000) - 16.9) < 1e-6,
         "the Keys lane's clock stands at 16.9 s during the pause (it ran only while playing): " + std::to_string(h.ring.clockPeek("keys", 990)));
+  std::vector<std::pair<int, bool>> tapped;
+  h.tapKey = [&](int p, bool on) { tapped.push_back({p, on}); };
   ui::View* cw = openCapture(rig.win(), h);
+  {  // the small keyboard plays (roast r15-capture)
+    ui::View* keys = nullptr;
+    std::function<void(ui::View*)> w = [&](ui::View* v) { if (v->describe().rfind("capture keys", 0) == 0) keys = v; for (auto& k : v->children()) w(k.get()); };
+    w(cw);
+    rig.shot("capture-window");
+    if (keys) {
+      const SkRect r = keys->winRect();
+      for (auto k : {PointerEvent::Down, PointerEvent::Up}) rig.app->pointer({k, r.left() + 5, r.bottom() - 6, 0, 1, 0});
+    }
+    check(tapped == std::vector<std::pair<int, bool>>{{60, true}, {60, false}}, "a click on the small keyboard plays C4 and lets go");
+  }
+  h.tapKey = nullptr;
   double msCap = rig.shot("capture-window");
   // a shelf and its clips, as its describe() tells: track, left edge, width
   auto shelfOf = [&](ui::View* win, const char* what) {

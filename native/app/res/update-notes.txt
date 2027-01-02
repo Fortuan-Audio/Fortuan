@@ -7,6 +7,7 @@ v1.880 [fixed Help] Assistant. Stop and Clear end a question for good. Its Undo 
 v1.880 [fixed Help] Arrange My Loop keeps every clip. Parts that began before the loop are arranged too.
 v1.880 [fixed Notes] Sing to Notes hears how loud. Quiet notes stay quiet.
 v1.880 [fixed Controllers] Spring rings and held keys. A ring goes on from today's value; a tool held at unplugging is put back.
+v1.880 [new Clips] Other Ways. Mark a part and hear it differently: back later, thinner, jumps or swapped hits. Your own stays.
 v1.879 [better Speed] One performance test. One window: pick a quick or full test, see live numbers, send what was collected.
 v1.879 [better Speed] Quiet performance reports. Nothing pops up over the Mixer. Tick the box to send them together, at most every 3 days.
 v1.879 [fixed Controllers] MPE strikes keep bend, pressure and slide. Live playing lost them, and a panic right after a strike left the note held.
@@ -1318,3 +1319,9 @@ v1.773 Hit detection, the loudness map and the sample browser's listening (key, 
 v1.770 Long audio clips get their waveform (peaks, bands and loudness body) from 421Thalamus now, off the screen thread, with the same picture as before (needs the new app build; the page computes it as before otherwise).
 v1.766 The tabs above the devices are now off by default (more room); turn them on in Settings > Layout > Panels > Device tabs.
 v1.879 [new Playing] Your playing hears Shapeshift. Listens to: its track, or hits on the pads that play a song.
+v1.880 [new Playing] Takes keep pad moves. What Shapeshift pads did to a knob becomes its automation, so exports match.
+v1.880 [better Notes] Every note in sight. A clip opens with all its notes. When some hide, an arrow says how many: click it.
+v1.880 [better Notes] Steady note box. Nothing selected: it shows the values of all notes. Nothing moves when you select.
+v1.880 [better Automation] Thin lanes. Automation that hardly moves opens as a thin line. Click it for full height.
+v1.880 [better Playing] Capture shows what it does. An empty window has an example and small keys to play.
+v1.880 [better Instruments] Quasar says what you hear. Its tabs are Chirp, Noise, Wave, Tail, Echo and Loop.
