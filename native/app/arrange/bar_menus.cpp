@@ -12,6 +12,7 @@
 #include "arrange/arrange.h"
 #include "arrange/bar_buttons.h"
 #include "arrange/live_icons.h"
+#include "arrange/quick.h"
 #include "mixer/mixer.h"
 #include "arrange/bar_pics.h"
 #include "arrange/frame_bars.h"
