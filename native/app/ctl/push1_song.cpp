@@ -109,6 +109,7 @@ void Push1::songButton(int cc, bool down) {
   }
   switch (cc) {
     case User: showSong(false); break;
+    case AddTrack: if (s.making()) s.stopMaking(); else s.own(); break;  // the open song, track by track
     case Left: case Right: if (s.songs().size() > 1) s.choose(s.at() + (cc == Right ? 1 : -1)); break;
     case Play:
       if (!s.ready()) break;
@@ -199,6 +200,7 @@ void Push1::wantSongPads(Want& w) {
   w.glow.clear();
   const bool ready = s.ready();
   w.btn[User] = kFull;
+  w.btn[AddTrack] = s.making() ? kDim : kLit;
   if (ready) {  // Ilja's pick: all at full power, what is active dips slowly, down and up again in two beats
     const double u = beat / 2 - std::floor(beat / 2);
     const uint8_t dip = !s.deck().playing() || u >= .5 ? kFull : u < .125 || u >= .375 ? kLit : kDim;
@@ -235,7 +237,7 @@ void Push1::wantSongPads(Want& w) {
 
   auto& L = w.line;
   if (!ready) {
-    L = {cells4({kSongPadsName, s.loading() ? "Reading" : "", "", ""}), "", s.loading() ? "" : s.making() ? "  Making the loop" : "  " + (s.error().empty() ? "No song yet" : s.error()), "  User: back"};
+    L = {cells4({kSongPadsName, s.loading() ? "Reading" : "", "", ""}), "", s.loading() ? "" : s.making() ? "  Making the loop" : "  " + (s.error().empty() ? "No song yet" : s.error()), std::string("  User: back     Add Track: ") + (s.making() ? "stop" : "this song")};
   } else {
     auto& d = s.deck();
     const int bars = std::max(1, (int)std::lround(loop->song.len / 4)), at = (int)std::floor(d.beat() / 4) % bars + 1;

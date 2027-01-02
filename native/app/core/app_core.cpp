@@ -1091,6 +1091,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fCtlModel->app.metroLevel = [this] { return fFrame->prefs.number("midi.clickVolume") / 100; };
   fCtlModel->app.setMetroLevel = [this](double v) { fFrame->prefs.set("midi.clickVolume", frame::Json(std::round(std::clamp(v, 0.0, 1.0) * 100))); };
   fCtlModel->app.notify = [this](const std::string& t) { fUi.notify(t, 0); };
+  fCtlModel->app.rendering = [this](int by) { rest::bouncePending(*this, by); };
   fCtlModel->app.addInstrument = [this](const std::string& type, const fm::Value& inst) { cmds::addInstrumentTrack(*this, type, inst); };
   fDevices->knobItems = [this](const std::string& pid, std::vector<ui::MenuItem>& items) {
     fArr->partKnobItems(pid, items);

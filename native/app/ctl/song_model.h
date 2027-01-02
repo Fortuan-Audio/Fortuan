@@ -29,6 +29,7 @@ class SongModel : public Model {
     std::function<bool()> recording;
     std::function<void(const std::string& type, const fm::Value& inst)> addInstrument;  // a new track after the selected one, in its group
     std::function<void(const std::string& text)> notify;
+    std::function<void(int by)> rendering;                // +1 a render began, -1 it ended: its answer comes while the window draws
     std::function<int(bool* on)> fixedBars;               // files/record.cpp: recordings that end by themselves
     std::function<void(int bars, bool on)> setFixedBars;
     std::function<void(const std::string& kind, int first, int count, int device)> focus;
@@ -57,6 +58,7 @@ class SongModel : public Model {
   void setSongMaps(const std::string& json) override;
   std::vector<CDevice> devices(int track) override;
   void note(int track, bool on, int pitch, float vel) override;
+  std::unique_ptr<OwnRender> ownSong(std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err) override;
   void pressure(int track, int pitch, float v) override;
   void bend(int track, float v) override;
   void cc(int track, int num, float v) override;

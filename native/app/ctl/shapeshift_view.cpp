@@ -372,7 +372,6 @@ bool ShapeshiftScene::scroll(const ScrollEvent& e, SkPoint p) {
 
 // ---------------------------------------------------------------- the song
 static std::string clock(double s) { char b[24]; std::snprintf(b, sizeof b, "%d:%02d", (int)s / 60, (int)s % 60); return b; }
-constexpr float kSongX = 150;  // the button stands left of the picture
 
 ShapeshiftSong::ShapeshiftSong(Controllers& c) : fC(c) {
   height(46).row().alignItems(1);
@@ -385,7 +384,10 @@ ShapeshiftSong::ShapeshiftSong(Controllers& c) : fC(c) {
       if (auto* v = openShapeshift(*c)->song()) v->sync();
     });
   });
-  add<ui::View>()->grow(1);  // the picture is painted here
+  fOwn = add<ui::Button>("Use This Song", [this] { pads().own(); sync(); });
+  fOwn->tip = "Open song, track by track: loop or section at playhead";
+  fPic = add<ui::View>();  // the picture is painted here
+  fPic->grow(1);
   fBpm = add<ui::Label>("", 2, ui::Label::Ink);
   fBpm->oneLine();
   auto recut = [this](int what) {
@@ -403,10 +405,12 @@ ShapeshiftSong::ShapeshiftSong(Controllers& c) : fC(c) {
   gap(6);
   sync();
 }
+float ShapeshiftSong::songLeft() const { return fPic->frame().left() + 4; }
 float ShapeshiftSong::songRight() const { return fBpm->hidden() ? bounds().width() : fBpm->frame().left() - 8; }
 SongPads& ShapeshiftSong::pads() const { return fC.hub().songPads(); }
 void ShapeshiftSong::sync() {
   fChoose->setText(pads().making() ? "Stop" : "Choose Song…");
+  fOwn->setHidden(pads().making());
   if (pads().making()) animate();
   const SongPads& p = pads();
   const auto& src = p.source();
@@ -429,9 +433,9 @@ bool ShapeshiftSong::tick(double) {
   return s.making() || s.loading();
 }
 void ShapeshiftSong::paint(SkCanvas* c, const ui::Ctx& x) {
-  const SongPads& s = pads();
+  SongPads& s = pads();
   const auto& src = s.source();
-  const SkRect r = SkRect::MakeLTRB(kSongX, 2, songRight(), bounds().height() - 2);
+  const SkRect r = SkRect::MakeLTRB(songLeft(), 2, songRight(), bounds().height() - 2);
   SkPaint p;
   p.setAntiAlias(true);
   p.setColor(ui::withAlpha(x.th.ink, .06f));
@@ -442,13 +446,17 @@ void ShapeshiftSong::paint(SkCanvas* c, const ui::Ctx& x) {
   if (s.making()) {
     using S = SongPads::Step;
     const S st = s.step();
-    const char* what = st == S::Reading ? "Reading" : st == S::Loading ? "Getting stem model, once" : st == S::Splitting ? "Splitting into stems" : "Cutting parts and variations";
+    const char* what = st == S::Recording ? "Rendering your tracks" : st == S::Reading ? "Reading" : st == S::Loading ? "Getting stem model, once" : st == S::Splitting ? "Splitting into stems" : "Cutting parts and variations";
     p.setColor(ui::withAlpha(x.th.accent, .3f));
     c->drawRect(SkRect::MakeXYWH(r.left(), r.top(), r.width() * (float)std::clamp(s.done(), 0., 1.), r.height()), p);
     say(std::string(what) + (s.done() > 0 ? " " + std::to_string((int)(s.done() * 100)) + "%" : ""));
     return;
   }
   if (!s.error().empty()) { say(s.error()); return; }
+  if (const auto l = s.ready() && src.peaks.empty() ? s.deck().loop() : nullptr) {
+    say(l->name + ", " + std::to_string((int)std::lround(l->song.len)) + " beats, " + std::to_string((int)std::lround(l->song.bpm)) + " BPM");
+    return;
+  }
   if (src.peaks.empty()) { say("Drop a song here: its loudest 8 bars become the loop"); return; }
   const float mid = r.centerY(), k = r.width() / (float)src.peaks.size();
   const float a = r.left() + r.width() * (float)(src.from / src.secs), b = r.left() + r.width() * (float)(src.to / src.secs);
@@ -472,10 +480,10 @@ void ShapeshiftSong::paint(SkCanvas* c, const ui::Ctx& x) {
 }
 bool ShapeshiftSong::pointer(const PointerEvent& e, SkPoint p) {
   const auto& src = pads().source();
-  const bool on = !pads().making() && !src.peaks.empty() && pads().error().empty() && p.x() >= kSongX && p.x() < songRight() && bounds().contains(p.x(), p.y()) && e.kind != PointerEvent::Leave;
+  const bool on = !pads().making() && !src.peaks.empty() && pads().error().empty() && p.x() >= songLeft() && p.x() < songRight() && bounds().contains(p.x(), p.y()) && e.kind != PointerEvent::Leave;
   if (const float h = on ? p.x() : -1; h != fHot) fHot = h, invalidate();
   if (on && e.kind == PointerEvent::Down && e.button == 0) {
-    pads().again((p.x() - kSongX) / (songRight() - kSongX) * src.secs);
+    pads().again((p.x() - songLeft()) / (songRight() - songLeft()) * src.secs);
     sync();
   }
   return on && (e.kind == PointerEvent::Down || e.kind == PointerEvent::Up);

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "ai/audio.h"
+#include "ctl/own_song.h"
 #include "perform/deck.h"
 
 namespace fn::ctl {
@@ -47,7 +48,7 @@ class SongPads {
   bool hold(int pad);                 // a free pad keeps its variation, or takes the next one in each round again; true: held now
 
   // a song file cut into a loop (ctl/song_maker.h), on a thread of its own; then it opens. The loops there before stay
-  enum class Step : int { None, Reading, Loading, Splitting, Cutting };
+  enum class Step : int { None, Recording, Reading, Loading, Splitting, Cutting };
   using Split = std::function<bool(const ai::Audio& in, std::vector<ai::Audio>& out, const std::function<void(Step, double)>& say, const std::atomic<bool>& stop, std::string& err)>;
   Split split;                                                      // the app's stem splitter
   void make(const std::string& file, double start = -1);            // start: seconds, < 0: the loudest bars
@@ -57,10 +58,13 @@ class SongPads {
   bool canScale(double k) const { return !fSource.file.empty() && fSource.bpm * k >= kSlowest && fSource.bpm * k <= kFastest; }
   void scaleSpeed(double k) { if (canScale(k) && !making()) recut(fSource.bpm * k, fSource.want); }
   void length(int bars) { if (!fSource.file.empty() && !making()) recut(fSource.set, bars); }
-  bool making() const { return fMake.valid(); }
-  void stopMaking() { fStopMake = true; }
-  Step step() const { return (Step)fStep.load(); }
-  double done() const { return fDone.load(); }                      // of this step, 0..1
+  // the song that is open in the app, its tracks rendered one by one: the loop that is on, else the section at the playhead
+  std::function<std::unique_ptr<OwnRender>(OwnRender::Done, std::string&)> record;
+  void own();
+  bool making() const { return fMake.valid() || fRender; }
+  void stopMaking();
+  Step step() const { return fRender ? Step::Recording : (Step)fStep.load(); }
+  double done() const { return fRender ? fRender->progress() : fDone.load(); }                      // of this step, 0..1
   struct Source { std::string file, name; double secs = 0, from = 0, to = 0, bpm = 0; std::vector<float> peaks; double set = 0; int want = 8, bars = 8; };  // set: a speed chosen by hand (0: found); want: bars asked for  // the song that was cut last, and which bars
   const Source& source() const { return fSource; }
 
@@ -118,7 +122,10 @@ class SongPads {
   std::shared_ptr<perform::Deck> fDeck = std::make_shared<perform::Deck>();
   std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fRead;
   void recut(double bpm, int bars);
-  struct Made { Source from; std::shared_ptr<const ai::Audio> sound; std::string folder, err; };
+  std::string place(const std::string& tmp, std::string name, double bpm, int beats, std::string& err) const;
+  std::unique_ptr<OwnRender> fRender;
+  std::shared_ptr<bool> fAlive = std::make_shared<bool>(true);
+  struct Made { Source from; std::shared_ptr<const ai::Audio> sound; std::string folder, err, own; };
   std::future<Made> fMake;
   std::atomic<bool> fStopMake{false};
   std::atomic<int> fStep{0};

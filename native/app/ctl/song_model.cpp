@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NUI stage 12): ctl::Model over the open song (see song_model.h).
 #include "devices/plug_face.h"
+#include "ctl/own_song.h"
 #include "ctl/song_model.h"
 #include "core/parts_live.h"
 #include "core/safe_text.h"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <iterator>
 #include <set>
 
@@ -236,6 +238,23 @@ std::vector<CDevice> SongModel::devices(int track) {
 }
 
 void SongModel::padSong(std::shared_ptr<perform::Deck> d) { fArr.engine().padSong(std::move(d)); }
+std::unique_ptr<OwnRender> SongModel::ownSong(std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err) {
+  auto* s = fArr.song();
+  if (!s) { err = "No song is open"; return nullptr; }
+  if (recording()) { err = "Stop recording first"; return nullptr; }
+  double from = 0, to = 0;
+  std::string part;
+  ownStretch(*s, beat(), from, to, part);
+  OwnPlan p;
+  if (!planOwn(*s, from, to, p, err)) return nullptr;
+  p.name = (s->name.empty() ? "Song" : s->name) + " " + part;
+  p.scale = 0;
+  for (int d : scale()) p.scale |= 1u << (((keyRoot() + d) % 12 + 12) % 12);
+  if (!p.scale) p.scale = 0xfff;
+  if (app.rendering) app.rendering(1);
+  return std::make_unique<OwnRender>(fArr.engine(), *s, std::move(p), (std::filesystem::temp_directory_path() / "fortuan-render").string(),
+                                     std::move(done), [end = app.rendering] { if (end) end(-1); });
+}
 song::LiveSink SongModel::liveSink() { return fArr.engine().liveSink(); }
 
 void SongModel::note(int track, bool on, int pitch, float vel) { noteIn(0, track, on, pitch, vel); }

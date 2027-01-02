@@ -137,6 +137,53 @@ int main(int argc, char** argv) {
     const bool ok = ctl::makePadSong(m.mix, {"x"}, dir + "/no", [](auto&, auto&, auto&) { return false; }, nullptr, stop, g, err);
     check(!ok && !err.empty() && !fs::exists(dir + "/no"), "six seconds are refused: " + err);
   }
+  {  // your own song: its tracks and notes as they are, 2 bars ahead of an 8-beat loop at 120, in C major
+    const double R = 44100, beat = R / 2;
+    const size_t N = (size_t)(24 * beat);
+    auto none = [&] { ai::Audio a; a.sr = R; a.ch.assign(2, std::vector<float>(N, 0)); return a; };
+    auto put = [&](ai::Audio& a, double at, double len, double hz, double v) {
+      for (size_t i = 0; i < (size_t)(len * beat); ++i) { const double t = (double)i / R; for (auto& c : a.ch) c[(size_t)((at + 8) * beat) + i] += (float)(v * std::exp(-t * 4) * std::min(1., (double)i / 60) * std::sin(2 * 3.14159265358979 * hz * t)); }
+    };
+    auto hz = [](int p) { return 440 * std::pow(2., (p - 69) / 12.); };
+    std::vector<ctl::PadPart> P;
+    P.push_back({"kick", "kick", none(), {}});
+    P.push_back({"bass", "bass", none(), {}});
+    P.push_back({"chords", "chord", none(), {}});
+    P.push_back({"vocals", "vocal", none(), {}});
+    P.push_back({"lead", "lead", none(), {{1, 1, 72}}});  // a note that makes no sound
+    for (int b = 0; b < 8; ++b) { put(P[0].sound, b, .5, 55, .5); P[0].notes.push_back({(double)b, .25, 36}); }
+    for (int i = 0; i < 8; ++i) { const int q = i % 4 == 3 ? 43 : 36; put(P[1].sound, i + .5, .45, hz(q), .3); P[1].notes.push_back({i + .5, .45, q}); }
+    for (int i = 0; i < 4; ++i)  // C, F, C, G, strummed
+      for (int k = 0; k < 3; ++k) { const int root = i == 1 ? 53 : i == 3 ? 55 : 48, q = root + (k == 1 ? 4 : k == 2 ? 7 : 0); put(P[2].sound, i * 2 + k * .02, 1.8, hz(q), .08); P[2].notes.push_back({i * 2 + k * .02, 1.8, q}); }
+    for (int i = 0; i < 2; ++i) put(P[3].sound, i * 4, 3, hz(64), .1);
+    ai::Audio mix = none();
+    for (size_t c = 0; c < 2; ++c) for (size_t i = 0; i < N; ++i) { float v = 0; for (auto& p : P) v += p.sound.ch[c][i]; mix.ch[c][i] = v * .9f; }  // the Master turns it down
+    std::string err;
+    const ctl::PadGround g{"My Song Verse", 120, 8 * beat, 8, 0b101010110101};
+    const bool ok = ctl::makePadParts(mix, P, g, dir + "/own", nullptr, stop, err);
+    check(ok, "the open song: a loop " + err);
+    const auto l = ok ? ctl::readPadSong(dir + "/own", err) : nullptr;
+    check(l && l->stems && l->stems->stem.size() == 5, "  the tracks that sound, and the rest " + err);
+    if (l && l->stems) {
+      const auto& a = *l->stems;
+      double off = 0;
+      for (long long i = 0; i < a.frames; ++i) { double v = 0; for (auto& x : a.stem) v += x.l[(size_t)(a.pre + i)]; off = std::max(off, std::fabs(v - mix.ch[0][(size_t)(8 * beat) + (size_t)i])); }
+      check(off < 1e-6, "  together they are the mix, finer than 16 bits (" + std::to_string(off * 1e6) + " millionths beside it)");
+      int kicks = 0, bass = 0, chords = 0, beside = 0;
+      std::vector<int> names;
+      for (auto& s : l->song.slices) {
+        if (s.kind == 0) ++kicks, beside += std::fabs(s.at - std::round(s.at)) > 1e-3;
+        if (s.kind == 4) ++bass, beside += std::fabs(s.at - std::floor(s.at) - .5) > 1e-3 || (s.note != 36 && s.note != 43);
+        if (s.kind == 5) ++chords, names.push_back(s.note);
+        if (s.kind == 6) ++beside;
+      }
+      check(kicks == 8 && bass == 8 && chords == 4 && !beside, "  parts are the notes: " + std::to_string(kicks) + " kicks, " + std::to_string(bass) + " bass, " + std::to_string(chords) + " chords, " + std::to_string(beside) + " beside");
+      check(names.size() == 4 && names[0] >= 128 && names[0] == names[2] && names[0] != names[1] && names[1] != names[3], "  the same chord is the same part, another chord another");
+      check(!l->varied.empty(), "  " + std::to_string(l->varied.size()) + " variations");
+    }
+    check(!ctl::makePadParts(mix, P, {"x", 120, 2 * beat, 8, 0xfff}, dir + "/own2", nullptr, stop, err) && !fs::exists(dir + "/own2"), "  no bar ahead of it: refused");
+    check(!ctl::makePadParts(none(), P, g, dir + "/own2", nullptr, stop, err) && !fs::exists(dir + "/own2"), "  silence: refused, " + err);
+  }
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;
 }

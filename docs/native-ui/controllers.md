@@ -194,6 +194,11 @@ Brought back from the old app (commit `8264f85b`), with the same timings.
   **Fortuan Leads** and **Speed at Bar**, in the same row and in Settings under Controllers (`push.lead`, `push.speedAtBar`), both off at
   first. Leads on: Follow at 0, the song keeps its own time (off brings the Follow value back; turning Follow up switches Leads off). Speed at
   Bar on: one speed per bar, changed at the bar line; off: a new speed is taken at once. Sounds that always come together (kick and bass) go by place: the drum on the lower pad.
+  **The open song** goes on the pads too (`native/app/ctl/own_song.*`: Use This Song in the window, Add Track on the Push, command
+  `push.ownSong`): the loop if it is on, else the section at the playhead, else 8 bars; 32 beats at most, one tempo. Nothing is split by AI:
+  421Thalamus renders the mix and each kind of track alone (a drum kit: kick, snare, hats and the rest apart), at the same seed as an export;
+  the notes are the parts, chords by what they contain, recordings cut on the beat. What the tracks alone do not add up to (the Master's
+  work) is a part of its own that runs along, so together they are the mix, in 32-bit float. Its variations stay in the song's key.
   The dials turn sixteen effects (`native/perform/macros.*`), two each, and the two thin rows switch them, several at once: Stutter /
   Filter, Gate / Echo, Pump / Reverb, Slow / Reverse, Swing / Pitch, Drive / Crush, Vary / Width, Build / Freeze (upper / lower). A dial held still for a third of a second (not turned) shows the eight effects of one
   row in the pads under it, the top pad first: a hit there puts that effect on the dial's thin button (it changes places with the one

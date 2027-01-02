@@ -137,7 +137,7 @@ void SongPads::open(const std::string& folder) {
   });
 }
 
-SongPads::~SongPads() { fStopMake = true; save(); }
+SongPads::~SongPads() { fAlive.reset(); stopMaking(); save(); }
 
 void SongPads::recut(double bpm, int bars) {
   const Source was = fSource;
@@ -182,25 +182,69 @@ void SongPads::make(const std::string& file, double start) {
     if (!ok) { fs::remove_all(fs::u8path(tmp), ec); if (m.err.empty()) m.err = "Song can't be used"; return m; }
     m.from.bars = g.bars;
     m.from.from = g.first / 44100; m.from.bpm = g.bpm; m.from.to = m.from.from + g.bars * 240 / g.bpm;
-    // "Name 1-05": every place of a song is a loop of its own
-    std::string name;
-    for (char c : m.from.name) if ((unsigned char)c >= 32 && !std::strchr("/\\:*?\"<>|", c)) name += c;
-    while (!name.empty() && (name[0] == '.' || name[0] == ' ')) name.erase(0, 1);
-    if (name.empty()) name = "Song";
-    if (name.size() > 60) { name.resize(60); while (!name.empty() && ((unsigned char)name.back() & 0xC0) == 0x80) name.pop_back(); if (!name.empty() && (unsigned char)name.back() >= 0xC0) name.pop_back(); }
-    char at[16];
+    char at[16];  // "Name 1-05": every place of a song is a loop of its own
     std::snprintf(at, sizeof at, " %d-%02d", (int)m.from.from / 60, (int)m.from.from % 60);
-    const fs::path to = fs::u8path(dir) / fs::u8path(name + at);
-    // the same bars again: the map fits if the parts do. At another speed or length they are other parts
-    const Json old = readJson(to / "song.json");
-    const Json* at4 = old.find("sections");
-    if (at4 && !at4->a.empty() && std::fabs(old.getNum("bpm") - g.bpm) < .5 && std::fabs(at4->a[0].getNum("to") - at4->a[0].getNum("from") - g.bars * 4) < .5)
-      fs::copy_file(to / "map.json", fs::u8path(tmp) / "map.json", ec);
-    fs::remove_all(to, ec);
-    fs::rename(fs::u8path(tmp), to, ec);
-    if (ec) m.err = "Loop could not be saved"; else m.folder = text(to);
+    m.folder = place(tmp, m.from.name + at, g.bpm, g.bars * 4, m.err);
     return m;
   });
+}
+
+// a loop that is made, under its name among the others. Names are cut at 60 bytes, never inside a letter, and the end is kept
+std::string SongPads::place(const std::string& tmp, std::string from, double bpm, int beats, std::string& err) const {
+  std::string name;
+  for (char c : from) if ((unsigned char)c >= 32 && !std::strchr("/\\:*?\"<>|", c)) name += c;
+  while (!name.empty() && (name[0] == '.' || name[0] == ' ')) name.erase(0, 1);
+  if (name.empty()) name = "Song";
+  if (name.size() > 66) {
+    size_t tail = name.rfind(' ');
+    if (tail == std::string::npos || name.size() - tail > 20) tail = name.size();
+    size_t cut = 60;
+    while (cut && ((unsigned char)name[cut] & 0xC0) == 0x80) --cut;
+    name = name.substr(0, cut) + name.substr(std::max(tail, cut));
+  }
+  const fs::path to = fs::u8path(fDir) / fs::u8path(name);
+  std::error_code ec;
+  // the same bars again: the map fits if the parts do. At another speed or length they are other parts
+  const Json old = readJson(to / "song.json");
+  const Json* at = old.find("sections");
+  if (at && !at->a.empty() && std::fabs(old.getNum("bpm") - bpm) < .5 && std::fabs(at->a[0].getNum("to") - at->a[0].getNum("from") - beats) < .5)
+    fs::copy_file(to / "map.json", fs::u8path(tmp) / "map.json", ec);
+  fs::remove_all(to, ec);
+  fs::rename(fs::u8path(tmp), to, ec);
+  if (ec) { err = "Loop could not be saved"; return {}; }
+  return text(to);
+}
+
+void SongPads::stopMaking() {
+  fStopMake = true;
+  fRender.reset();
+}
+
+void SongPads::own() {
+  if (making()) return;
+  if (!record || fDir.empty()) { fErr = "Can't use this song here"; return; }
+  fErr.clear();
+  fStopMake = false;
+  fDeck->play(false);
+  fRender = record([this, alive = std::weak_ptr<bool>(fAlive)](std::shared_ptr<OwnSound> sound, std::string err) {
+    if (alive.expired()) { if (sound) dropOwn(*sound); return; }
+    fRender.reset();
+    if (!sound) { fErr = err; if (changed) changed(); return; }
+    fStep = (int)Step::Cutting; fDone = 0;
+    fMake = std::async(std::launch::async, [this, sound]() -> Made {
+      Made m;
+      m.own = sound->plan.name;
+      ai::Audio mix;
+      std::vector<PadPart> parts;
+      PadGround g;
+      if (!readOwn(*sound, mix, parts, g, m.err)) { m.err = "Song could not be read back"; return m; }
+      const std::string tmp = text(fs::u8path(fDir) / fs::u8path(".making"));
+      if (makePadParts(mix, std::move(parts), g, tmp, [this](double d) { if (d >= .65) fDone = (float)((d - .65) / .35); }, fStopMake, m.err)) m.folder = place(tmp, g.name, g.bpm, g.beats, m.err);
+      else { std::error_code ec; fs::remove_all(fs::u8path(tmp), ec); if (m.err.empty()) m.err = "Song can't be used"; }
+      return m;
+    });
+  }, fErr);
+  if (changed) changed();
 }
 
 // ---------------------------------------------------------------- the map
@@ -311,7 +355,7 @@ bool SongPads::tick() {
   if (fMake.valid() && fMake.wait_for(std::chrono::seconds(0)) == std::future_status::ready && !loading()) {
     Made m = fMake.get();
     fStep = 0;
-    if (!m.err.empty()) { fErr = fStopMake ? "" : m.err; if (m.sound && fSource.file.empty()) fSource = m.from, fSound = m.sound; }
+    if (!m.err.empty()) { fErr = fStopMake ? "" : m.err; if (m.own.empty() && m.sound && fSource.file.empty()) fSource = m.from, fSound = m.sound; }
     else {
       fSource = std::move(m.from); fSound = std::move(m.sound);
       open(m.folder);

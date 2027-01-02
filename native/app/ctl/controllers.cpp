@@ -165,6 +165,11 @@ Controllers::Controllers(frame::AppFrame& fr, ui::Window& w, Model& model, std::
            if (Push1* p = fHub->push()) p->showSong(!p->songOn());
            else fWin.notify("No Push 1 is on");
          }});
+  R.add({"push.ownSong", std::string(kSongPadsName) + ": use this song", "View", "ableton push 1 live perform loop own tracks section", Key::Unknown, 0, [this] {
+           auto* v = openShapeshift(*this);
+           fHub->songPads().own();
+           if (v && v->song()) v->song()->sync();
+         }});
   R.add({"push.grow", "Grow: variations of this clip on Push pads", "View", "ableton push 1 variations pads live build", Key::Unknown, 0, [this] {
            const bool was = fHub->push() && fHub->push()->growOn();
            if (!was) openPush();  // the window shows the pads, with a Push or without one

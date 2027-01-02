@@ -178,6 +178,7 @@ add_library(fn_core STATIC
   ctl/ump.cpp  # MIDI 2.0
   ctl/shapeshift_view.cpp  # the Push in 3D
   ctl/song_maker.cpp  # a song file cut into a loop for the pads
+  ctl/own_song.cpp  # the open song as such a loop: every track rendered alone
   ctl/direct.cpp  # what is played, straight to the engine
   ../perform/shapes.cpp ../perform/links.cpp ../perform/stage.cpp ../perform/deck.cpp ../perform/macros.cpp ../perform/adapt.cpp ../perform/grow.cpp  # Push live performer: shapes on the pads, which pad is which sound
   keyboard/quick_keys.cpp  # and the computer's keys

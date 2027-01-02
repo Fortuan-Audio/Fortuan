@@ -521,6 +521,34 @@ int pushWindowChecks(const std::string& out) {
       check(!songs.error().empty() && songs.ready(), "a file that can't be read says so, the loop stays: " + songs.error());
       frames(2);
     }
+    {  // the open song itself goes on the pads (the test engine's tones stand for its tracks)
+      SongPads& songs = hub.songPads();
+      ShapeshiftSong* strip = W3->song();
+      songs.own();
+      check(songs.making() && songs.step() == SongPads::Step::Recording, "Use This Song: its tracks are rendered " + songs.error());
+      strip->sync();
+      frames(1);
+      shot("shapeshift-own-making.png");
+      songs.stopMaking();
+      frames(20);
+      check(!songs.making() && songs.ready() && songs.error().empty(), "Stop: the loop before is still there " + songs.error());
+      const size_t was = songs.songs().size();
+      hub.push()->mirrorButton(p1::AddTrack, true); hub.push()->mirrorButton(p1::AddTrack, false);
+      check(songs.making(), "Add Track on the Push does the same");
+      until([&] { return !songs.making() && !songs.loading(); });
+      frames(2);
+      check(songs.ready() && songs.error().empty() && songs.songs().size() == was + 1, "its loop is on the pads, beside the others " + songs.error());
+      if (const auto l = songs.deck().loop()) {
+        std::string all;
+        for (auto& t : l->stemNames) all += t + " ";
+        check(l->stems->stem.size() > 2 && l->song.slices.size() > 8, l->name + ": " + all + std::to_string(l->song.slices.size()) + " parts");
+      }
+      shot("shapeshift-own.png");
+      const auto before = songs.songs();
+      songs.own();
+      until([&] { return !songs.making() && !songs.loading(); });
+      check(songs.songs() == before && songs.ready(), "the same bars again: the same loop, made anew " + songs.error());
+    }
     {
       ShapeshiftAdapt* ad = W3->adapt();
       SongPads& songs = hub.songPads();

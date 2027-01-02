@@ -68,6 +68,7 @@ class ShapeshiftSong : public ui::View {
   bool pointer(const PointerEvent& e, SkPoint p) override;
   bool tick(double now) override;
   void sync();
+  float songLeft() const;
   float songRight() const;  // where its picture ends
   ui::Button* half() const { return fHalf; }
   ui::Button* twice() const { return fTwice; }
@@ -77,6 +78,8 @@ class ShapeshiftSong : public ui::View {
   SongPads& pads() const;
   Controllers& fC;
   ui::Button* fChoose = nullptr;
+  ui::Button* fOwn = nullptr;
+  ui::View* fPic = nullptr;
   ui::Button *fHalf = nullptr, *fTwice = nullptr, *fBars = nullptr;
   ui::Label* fBpm = nullptr;
   float fHot = -1;
