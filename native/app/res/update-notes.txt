@@ -1,4 +1,5 @@
 v1.878 [better Clips] Cleaner Unmix. High takes vocals, drums and bass out with Stem Fission, a new model from Meta. Slow, and a big download once.
+v1.878 [new Clips] More parts in Unmix. Press More for kick, snare, toms, strings and synth.
 v1.878 [new Clips] Unmix in your order. Drag a part up to take it out first, then switch between new and last result while it plays.
 v1.877 [fixed Playing] One song key on every keyboard. Push and computer keyboard piano now set and follow key of song.
 v1.877 [better Look] Calmer top row. Undo, Redo, Time Machine stand beside song tabs; Help and Notifications keep the corner. Feedback opens from Help; menu marks show under pointer.

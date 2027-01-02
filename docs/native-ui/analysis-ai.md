@@ -84,7 +84,7 @@ Rules for a new one:
 
 ## Unmix, and splits beside the app (task UNM, 30 Dec 2026)
 
-Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other. The band comes from HTDemucs 6 (Fast) or BS-RoFormer SW, Sax & Brass from
+Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other; behind More also Kick, Snare, Toms, Strings and Synth. The band comes from HTDemucs 6 (Fast) or BS-RoFormer SW, Sax & Brass from
 the "wind" part of ZFTurbo's 53-instrument BS-RoFormer, cleaner vocals, drums and bass in High from Meta's Stem Fission (small). The parts always add up to the song:
 Other is the song minus every ticked part.
 
@@ -111,8 +111,10 @@ Other is the song minus every ticked part.
   time), the horns once more after the second pass (0.5 to 0.6 dB worse). Three short clips are few: measure again before
   trusting a difference under half a dB. Nobody has judged it by ear yet.
 - `fis`, Stem Fission v1-Small: two published weight files (1.7 GB), our own two small graphs beside them
-  (`tools/native-app/make_fission_graphs.py`) that read the weights in place. `StemSplitter::fission` first listens to the whole
-  song (`fissionMel`, encoder), lets that half go and then separates, so the peak is 2.4 GB. Their sizes stay open through the
+  (`tools/native-app/make_fission_graphs.py`) that read the weights in place. `StemSplitter::fission` goes chunk by
+  chunk: `fissionMel` and the encoder (what it hears is 80 MB for 8 seconds, too much to keep for a song), then the separator.
+  The spectrum goes in as left real, left imaginary, right real, right imaginary; the masks come back with all real parts first.
+  Mixing that up cost 7 dB and no error. Their sizes stay open through the
   input `one`: with known sizes ONNX Runtime holds on to freed values (7.9 GB). Same output as Meta's program: 123 and 126 dB.
   On Linux `splitWork` also tells the C library to hand memory back.
 - Every model but Quick runs in a program of its own: this same program with `--split-work <folder>` (`splitChild`, first in every
@@ -122,5 +124,6 @@ Other is the song minus every ticked part.
 - Licences: Stem Fission and Kim's vocals MIT. HTDemucs, BS-RoFormer SW and the 53-instrument weights have no licence of their own stated (the code
   around them is MIT), so they are downloads the user starts and never part of the app.
 - `wind`: the download is the published checkpoint; `unpackWind` turns it into the two weight files that our two small graphs read
-  (made by `tools/native-app/make_bsr53_graphs.py`). The trunk is the same in all of that model's instrument files, so more
-  instruments (strings, synth, kick, snare, toms) can share one pass.
+  (made by `tools/native-app/make_bsr53_graphs.py`). The trunk is the same in all of that model's instrument files and lies once, in
+  the folder `wind`; kick, snare, toms, strings and synth each add their own 25 MB. Strings and synth come out in the same pass as the
+  horns. The kit comes out of Drums (`UnmixStep::from`), which then shows as "Rest of drums".
