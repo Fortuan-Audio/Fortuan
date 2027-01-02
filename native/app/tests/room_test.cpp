@@ -551,6 +551,11 @@ int main(int argc, char** argv) {
       a.until([&] { return !got.empty(); }, 2);
       check(got.find("[[80,-3,2],[300,-1.5,4]]") != std::string::npos, "the engine has the curve: " + got);
     }
+    {
+      const SkRect rows = a.find("speaker list")->winRect();
+      a.click({rows.left() + 60, rows.top() + 10});
+      a.settle(0.2);
+    }
     a.png("speakers-6-curve.png");
     // an audience: kept in the room, and how loud it is for who stands nearest
     {
