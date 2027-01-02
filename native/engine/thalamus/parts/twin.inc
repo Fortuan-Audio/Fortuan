@@ -106,7 +106,8 @@ static bool wireSong(Sock s, const Out& m, std::map<std::string, std::string>& s
         if (ec || size > (1u << 30)) return {};
         const std::string key = path + "|" + std::to_string(size) + "|" + std::to_string((long long)fs::last_write_time(p, ec).time_since_epoch().count());
         if (const auto it = sent.find(key); it != sent.end()) return it->second;
-        const std::string name = "t" + std::to_string(sent.size()) + "_" + p.filename().u8string();
+        const auto u8 = p.filename().u8string();   // char8_t in C++20
+        const std::string name = "t" + std::to_string(sent.size()) + "_" + std::string(u8.begin(), u8.end());
         std::ifstream f(p, std::ios::binary);
         std::string body = name; body.push_back('\0');
         std::vector<char> piece(1 << 20);
@@ -246,7 +247,7 @@ static void follow(Sock door, std::string key) {
                 flush();
                 SceneDoc d; auto head = std::make_shared<JValue>(); std::string err;
                 if (al::parseJson(body, *head, err)) {
-                    d.dir = box.u8string();
+                    const auto u8 = box.u8string(); d.dir.assign(u8.begin(), u8.end());
                     std::set<std::string> leave;
                     { std::lock_guard<std::mutex> l(S.leaveM); leave = S.leave; }
                     std::function<void(JValue&)> walk = [&](JValue& v) { if (v.t == JValue::String && leave.count(v.s)) v.s.clear(); for (auto& x : v.a) walk(x); for (auto& x : v.o) walk(x.second); };
