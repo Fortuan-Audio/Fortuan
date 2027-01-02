@@ -38,6 +38,8 @@ DEVICES = {'cicad': dict(
          choice('from', 'Calls start', [('song', 'With the bars'), ('key', 'With the key')], 'song')] + SRC,
     presets=[
         # ---- under a whole song: they need no notes
+        # the first one is what a new Cicadas plays: Ilja's picks in the Desktop SDK (2 Jan 2027: the call Ticks and buzz)
+        ('ticksong', 'Ticks Behind the Song', 'Background', dict(many=26, song='ticks', rate='2', tog=55, call=92, det=14, haze=32, depth=62, space=34, vary=45, att=2.5, rel=3)),
         ('summer', 'Summer Behind the Song', 'Background', dict(many=26, tog=55, call=92, det=14, haze=32, depth=62, space=34, vary=45, att=2.5, rel=3)),
         ('chordfield', 'Field on the Chords', 'Background', dict(many=32, oct=1, tog=35, call=100, res=55, rate='8', glide=.35, haze=20, depth=70, space=45, att=4, rel=4, cut=9000)),
         ('farnight', 'Far Night', 'Background', dict(many=40, tog=20, call=100, reg=-6, res=48, haze=48, depth=100, space=58, cut=5200, vary=60, rate='8', att=6, rel=6)),
