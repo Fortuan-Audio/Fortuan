@@ -1193,3 +1193,12 @@ nothing of theirs is copied) and for Gemini's point 8 (guitar-catcher-new-year.m
   is a card of its own in the body (`DevicePanel::buildEasy`); while it shows, the picture, the parameters' card and the twin button are
   hidden. Its dials are stand-ins for the device's own (`DevicePanel::standIn`, the same as the Remote Controls').
 - It is kept as bit 16 of the shown bits (`DeviceHost::shownView`), with the song and without an undo step.
+
+## The strip of the closed panel (Ilja, 2 Jan 2027)
+- Closed (the arrow, Shift+D), the panel leaves one thin card: `FoldStrip` (devices/fold_strip.h), a child of `DevicesDock` that shows
+  while `stripShows()`. It is as wide as its devices; too many for the window: the longest names give way first, then the row scrolls.
+- In it: the track (colour, its picture, name), its devices in the order of the sound, a note or a wave where that is what flows, Add.
+  A device has its picture, name, preset or main dial, switch, level (30 a second, only its line is redrawn) and the CPU sign when it warns.
+- A click on a device opens the panel at it, a right-click its menu. A right-click beside them: `devicesMenu`, with Closed Panel (Details,
+  Names, Icons, Pictures, Arrow Only) and Open Button (Arrow, Panel, Expand, Grip). Prefs `devices.closedLook`, `devices.openButton`.
+- `foldButton()` gives the button that opens or closes the panel now: the arrow over the devices, or the strip's own.
