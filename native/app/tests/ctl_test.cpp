@@ -1053,6 +1053,37 @@ static void growPadsChecks() {
   shifted(p1::Double);
   pad(8 + 24);
   check(same(model.growClip.now.notes, tweaked), "kept pads come back with the clip");
+  // held past its start: it plays only while held
+  auto down = [&](int i) { m.inject("in:p1", {0x90, (uint8_t)(36 + i), 100}); };
+  auto up = [&](int i) { m.inject("in:p1", {0x80, (uint8_t)(36 + i), 0}); hub.tick(); };
+  pad(0);
+  down(8 + 24), now += 1, hub.tick();
+  check(same(model.growClip.now.notes, tweaked), "a held pad plays");
+  up(8 + 24);
+  check(same(model.growClip.now.notes, origin), "and letting go brings back what played before");
+  down(8 + 24), now += .1, up(8 + 24), now += .3;
+  check(same(model.growClip.now.notes, tweaked), "a tap stays");
+  pad(0);
+  model.play_ = true, model.beat_ = 1;
+  down(8 + 24), now += 1, hub.tick(), up(8 + 24);
+  model.beat_ = 4.1, now += .2, hub.tick();
+  check(same(model.growClip.now.notes, tweaked), "let go before its bar came: it still starts, as a tap");
+  pad(0);
+  model.beat_ = 8.1, now += .2, hub.tick();
+  down(8 + 24);
+  model.beat_ = 12.1, now += 1, hub.tick();
+  check(same(model.growClip.now.notes, tweaked), "held over the bar: it plays");
+  up(8 + 24);
+  check(same(model.growClip.now.notes, tweaked), "let go: it plays to the bar's end");
+  model.beat_ = 16.1, now += .2, hub.tick();
+  check(same(model.growClip.now.notes, origin), "then the one before is back");
+  model.play_ = false;
+  down(8 + 24), now += 1, hub.tick();
+  press(p1::Note);
+  check(!p->growOn() && same(model.growClip.now.notes, origin), "leaving Grow ends a held pad");
+  up(8 + 24);
+  shifted(p1::Double);
+  pad(8 + 24);
   press(p1::Note);
   check(!p->growOn(), "Note leaves Grow");
   // changed while Grow was closed, with a variation in the clip: the clip as it was is still there

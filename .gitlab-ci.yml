@@ -5,13 +5,20 @@ include:
 # that branch has the 6-hourly schedule, so merging main in there starts new builds without anyone pressing a button.
 workflow:
   rules:
+    # one check alone: tools/release-watch/conductor.py makes the branch check-<job> from main and starts it
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-installed"'
+      variables: { SYSTEM: installed }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-tests"'
+      variables: { SYSTEM: tests }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-bugs"'
+      variables: { SYSTEM: bugs }
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"'
 
 variables:
   SYSTEM:
     value: all
-    options: [all, mac, windows, linux, tests, own-system]
+    options: [all, mac, windows, linux, tests, own-system, bugs, installed]
     description: Choose which release builds to run.
   CCACHE_DIR: $CI_PROJECT_DIR/.ccache
   CCACHE_BASEDIR: $CI_PROJECT_DIR
@@ -147,6 +154,80 @@ tests:
     expire_in: 14 days
     paths: [checks/]   # what each test said; its pictures are too many to keep
 
+# Random clicks and pictures of every view (docs/bugs/README.md). They ran on GitHub, which starts nothing since 1 January
+# 2027. What they find is left in found/; the daily repair run makes the branches, so no key for GitHub is needed here.
+bugs:
+  allow_failure: true
+  needs: []
+  rules:
+    - if: '$SYSTEM == "bugs"'
+  tags: [saas-linux-medium-amd64]   # a minute counts twice here, six times on the largest
+  image: ubuntu:24.04
+  timeout: 3h
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+    CCACHE_DIR: $CI_PROJECT_DIR/.ccache
+  cache:
+    - key:
+        files: [native/app/skia.lock]
+        prefix: bugs
+      when: always
+      paths: [.skia/, .ccache/, looked-at.txt]
+  script:
+    - apt-get update -q > /dev/null
+    - >
+      apt-get install -y -q build-essential git curl ca-certificates unzip cmake ninja-build pkg-config ccache zstd nodejs
+      python3 python3-pil python3-numpy libfontconfig1-dev fonts-dejavu-core > /dev/null
+    - node --test tools/bugs/watch.test.mjs && node tools/bugs/watch.mjs check
+    - mkdir -p .skia && ln -sfn "$PWD/.skia" build-skia
+    - tools/bugs/build.sh fortuan_native_layout_test
+    - tools/bugs/build.sh --asan fortuan_native_monkey_test
+    - mkdir -p found monkey
+    - |
+      export ASAN_OPTIONS=detect_leaks=0:detect_container_overflow=0:detect_odr_violation=0
+      for i in 1 2 3; do
+        S=$(( CI_PIPELINE_IID * 10 + i )); R=0
+        timeout 1500 build-asan/fortuan_native_monkey_test --out monkey --song tools/test-songs/Fractals_remake.audiolab --seed $S --steps 3000 > monkey.log 2>&1 || R=$?
+        echo "seed $S" >> monkey.log
+        if [ $R = 124 ]; then echo "seed $S took longer than 25 minutes"
+        elif [ $R != 0 ]; then node tools/bugs/watch.mjs monkey found monkey.log; tail -c 6000 monkey.log; fi
+      done
+    - |
+      base=https://github.com/Fortuan421/Fortuan/releases/download/app-pictures
+      build/fortuan_native_layout_test --look 1 --out looks | tail -5
+      build/fortuan_native_layout_test --look 1 --out looks2 | tail -1
+      rm -rf looks/state looks2/state; mkdir -p good diff
+      curl -fsSL "$base/good.tar.zst" | zstd -qdc | tar -C good -xf -
+      curl -fsSL -o moves.json "$base/moves.json" || true
+      python3 tools/bugs/pictures.py good looks diff --again looks2 --moves moves.json
+      cp looks/findings.txt diff/; cp good/findings.txt diff/findings-good.txt
+      # changed looks become a finding once per published version, not every night: that would cost usage for nothing
+      V=$(head -n1 native/app/res/daw-version.txt)
+      if [ "$V" = "$(cat looked-at.txt 2>/dev/null)" ]; then PICTURES=no node tools/bugs/watch.mjs looks found diff
+      else node tools/bugs/watch.mjs looks found diff; echo "$V" > looked-at.txt; fi
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths: [found/, diff/sheet-*.png]
+
+# The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.
+installed:
+  stage: deploy   # it needs publish-linux, and a job may only need one of its own stage or an earlier one
+  allow_failure: true
+  needs: [{ job: publish-linux, optional: true }]
+  rules:
+    - if: '$SYSTEM == "installed"'
+    - if: '$CI_COMMIT_BRANCH == "main" && ($SYSTEM == "all" || $SYSTEM == "linux")'
+  tags: [saas-linux-small-amd64]
+  image: ubuntu:24.04
+  timeout: 20m
+  script:
+    - export DEBIAN_FRONTEND=noninteractive; apt-get update -q > /dev/null
+    - >
+      apt-get install -y -q python3 ca-certificates xvfb xauth libgl1-mesa-dri libgl1 libegl1 libasound2-dev libfontconfig1
+      libcurl4 libdbus-1-3 libxkbcommon0 libx11-6 libxext6 libxcursor1 libxfixes3 libxi6 libxrandr2 libxss1 libxtst6 fonts-dejavu-core > /dev/null
+    - python3 tools/release-watch/installed.py
+
 mac:
   allow_failure: true   # the Store package must stay downloadable if one system fails
   rules:
@@ -200,6 +281,8 @@ msix:
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
+    - if: $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "tests"   # a check's run packs nothing
+      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger"
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"
   script:

@@ -4,7 +4,8 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '../..');
 const A = vm.runInNewContext(fs.readFileSync(path.join(root, 'docs/assistant/team/animals.js'), 'utf8') + ';ANIMALS');
-const keys = ['fennec', 'bat', 'owl', 'cat', 'ibis', 'jackal', 'octopus', 'axolotl'];  // the order of ui::Animal
+const keys = ['fennec', 'bat', 'owl', 'cat', 'ibis', 'jackal', 'octopus', 'axolotl',
+  'falcon', 'scarab', 'cobra', 'hippo', 'croc', 'frog', 'hare', 'raven', 'bear', 'spider', 'bee', 'dolphin', 'whale', 'elephant', 'lyrebird', 'tortoise', 'peacock', 'horse', 'chameleon', 'rooster', 'woodpecker', 'butterfly'];  // the order of ui::Animal
 const n = v => (Number.isInteger(v) ? v + '.f' : v + 'f');
 const list = L => (L.length ? '{' + L.map(d => JSON.stringify(d)).join(',\n     ') + '}' : '{}');
 const out = keys.map(k => {
