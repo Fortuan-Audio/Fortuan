@@ -28,11 +28,18 @@ static LtcStamp gLtcStamp;   // written by renderBlock, read by whoever gets the
 
 // the input's thread: sample i arrived (latencyFrames - i) samples before nowNs
 static void ltcHear(const float* const* in, int ch, int frames, int64_t nowNs, double sr, double latencyFrames) {
-    LtcPort& L = LTC; if (ch < 1 || !(sr > 0)) return;
+    LtcPort& L = LTC; if (!(sr > 0)) return;
     L.inChans.store(ch, std::memory_order_relaxed);
+    const int channel = L.in.load(std::memory_order_relaxed);
+    if (channel < 0 || channel >= ch) {
+        L.fresh.store(true, std::memory_order_relaxed);
+        L.inPeak.store(0, std::memory_order_relaxed);
+        L.locked.store(false, std::memory_order_release);
+        return;
+    }
     if (L.fresh.exchange(false, std::memory_order_acq_rel) || L.reader.sr != sr) { L.reader.reset(sr); L.chase.reset(); }
     L.chase.freewheel = L.freewheel.load(std::memory_order_relaxed);
-    const float* x = in[std::max(0, std::min(ch - 1, L.in.load(std::memory_order_relaxed)))];
+    const float* x = in[channel];
     const double now = (double)nowNs * 1e-9;
     float pk = 0;
     for (int i = 0; i < frames; i++) {

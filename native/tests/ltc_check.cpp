@@ -114,6 +114,15 @@ static void engineChecks() {
     }
     // ---- follow: time code 30 ms ahead of the song, from a machine whose clock runs 100 ppm fast
     w.send = false; w.follow = false; w.startSec = 0; thal::ltcSet(w);
+    {
+        LTC.follow = true; LTC.fresh = true; LTC.in = 1;   // the saved choice was input 2; this device has one
+        ltc::Gen source;
+        std::vector<float> mono(SR / 3);
+        for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.3f * source.at(10 + i / (double)SR);
+        const float* inputs[] = {mono.data()};
+        ltcHear(inputs, 1, (int)mono.size(), clockNs, SR, (double)mono.size());
+        check(LTC.inChans.load() == 1 && !ltcLocked(clockNs), "an unavailable input never follows time code from another channel");
+    }
     LTC.follow = true; LTC.fresh = true; LTC.in = 0;
     ltc::Gen g; g.rate = ltc::k30; const double ppm = 100e-6; double tcAt0 = 0.030;
     const int64_t start = clockNs;

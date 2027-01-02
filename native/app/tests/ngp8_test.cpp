@@ -494,6 +494,31 @@ int main(int argc, char** argv) {
     { unsigned char c2 = 0xFC; rest::syncInput("Virtual in", &c2, 1, t + 0.1); }
     rest::syncFollowApply(*app);
     check(!A->playing(), "following: Stop stops it");
+    const unsigned char mmcPlay[] = {0xF0, 0x7F, 0x7F, 0x06, 0x03, 0xF7};
+    const unsigned char mmcStop[] = {0xF0, 0x7F, 0x7F, 0x06, 0x01, 0xF7};
+    rest::syncInput("Virtual in", mmcPlay, sizeof mmcPlay, t + 0.11);
+    rest::syncInput("Virtual in", mmcStop, sizeof mmcStop, t + 0.12);
+    rest::syncFollowApply(*app);
+    check(!A->playing(), "following: a Machine Control Stop cancels Play received in the same poll");
+    rest::syncInput("Virtual in", mmcStop, sizeof mmcStop, t + 0.13);
+    rest::syncInput("Virtual in", mmcPlay, sizeof mmcPlay, t + 0.14);
+    rest::syncFollowApply(*app);
+    check(A->playing(), "following: a Machine Control Play after Stop starts in the same poll");
+    if (A->playing()) A->stop();
+    const unsigned char start = 0xFA, stop = 0xFC;
+    A->locate(16);
+    rest::syncInput("Virtual in", &start, 1, t + 0.15);
+    rest::syncInput("Virtual in", &stop, 1, t + 0.16);
+    rest::syncInput("Virtual in", mmcPlay, sizeof mmcPlay, t + 0.17);
+    rest::syncFollowApply(*app);
+    check(A->playing() && std::fabs(A->engine().beat(now)) < 1e-6,
+          "following: Machine Control Play starts at beat zero after Start and Stop in the same poll");
+    if (A->playing()) A->stop();
+    A->locate(16);
+    rest::syncInput("Virtual in", &start, 1, t + 0.18);
+    rest::syncInput("Virtual in", &stop, 1, t + 0.19);
+    rest::syncFollowApply(*app);
+    check(!A->playing() && A->playBeat() == 0, "following: Start then Stop in the same poll leaves the playhead stopped at beat zero");
     { unsigned char sp[3] = {0xF2, 32, 0}; rest::syncInput("Virtual in", sp, 3, t + 0.2); }
     rest::syncFollowApply(*app);
     settle(0.05);

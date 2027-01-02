@@ -277,7 +277,8 @@ int syncFollowApply(AppCore& app) {
   // a song with its own tempo changes keeps them: the other device's tempo would overwrite the first one at every change
   if ((c & al::sync::SyncFollow::kTempo) && !S->tempo.on() && bpm >= 20 && bpm <= 999 && std::fabs(bpm - S->bpm) >= 0.05) { S->setBpm(bpm); A->edited(true); }
   if (c & al::sync::SyncFollow::kStop) { if (A->playing()) A->stop(); }
-  if (c & al::sync::SyncFollow::kPos) A->locate(pos);
+  if ((c & al::sync::SyncFollow::kRewind) && !(c & al::sync::SyncFollow::kStart)) A->locate(0);
+  else if (c & al::sync::SyncFollow::kPos) A->locate(pos);
   if ((c & al::sync::SyncFollow::kTime) && !(c & (al::sync::SyncFollow::kStart | al::sync::SyncFollow::kContinue)) && !A->playing() && tsec >= 0)
     A->locate(S->tempo.beatOf(tsec));
   if ((c & al::sync::SyncFollow::kLocate) && tsec >= 0) {   // Machine Control's Locate, also while playing
