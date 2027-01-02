@@ -165,6 +165,12 @@ Controllers::Controllers(frame::AppFrame& fr, ui::Window& w, Model& model, std::
            if (Push1* p = fHub->push()) p->showSong(!p->songOn());
            else fWin.notify("No Push 1 is on");
          }});
+  R.add({"push.grow", "Grow: variations of this clip on Push pads", "View", "ableton push 1 variations pads live build", Key::Unknown, 0, [this] {
+           const bool was = fHub->push() && fHub->push()->growOn();
+           if (!was) openPush();  // the window shows the pads, with a Push or without one
+           if (!fHub->push()) fHub->practise(true);
+           if (Push1* p = fHub->push()) p->showGrow(!was);
+         }});
   R.add({"push.window3d", std::string(kSongPadsName) + " window: the Push in 3D", "View", "ableton push 1 3d shapes live perform", Key::Unknown, 0, [this] { openShapeshift(*this); }});
   R.add({"push.lightCheck", "Push: light check", "View", "ableton push 1 pads brightness steps", Key::Unknown, 0, [this] { openPush()->learn("light"); }});
   R.add({"ctl.pushEditor", "Push editor (what the buttons do and how they light)", "View", "ableton push 1 buttons colours lights remap", Key::Unknown, 0, [this] { openPushEditor(); }});

@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "perform/grow.h"
 #include "song/live_event.h"
 
 namespace fn::midiwin { class Hub; }
@@ -109,6 +110,14 @@ struct CDrumPad {
   std::string name;
   uint32_t rgb = 0x555555;  // the pad type's colour (kick red, snare orange, ...); empty pads grey
   bool empty = true, mute = false;
+};
+
+// what Grow (ctl/grow_pads.h) reads of a track's MIDI clip: its notes and device knobs as they are now
+struct CGrow {
+  std::string clip, name;                          // clip "" = nothing to grow from
+  perform::grow::Clip now;
+  std::vector<perform::grow::Other> others;        // the rhythm of the song's other clips, for "Yours"
+  std::string saved;                               // what Grow kept in the clip before
 };
 
 class Model {
@@ -242,6 +251,9 @@ class Model {
   virtual std::vector<CSection> sections() { return {}; }           // in the order they are played
   virtual double songBeats() { return 0; }                          // where the song ends
   // the clip under the playhead (else its first); at = how far the playhead is in it, -1 = it is not
+  // Grow. growRead: that clip, or without one the clip Double would take; growWrite: its notes, the knobs and what Grow keeps with it
+  virtual CGrow growRead(int track, const std::string& clip = "") { return {}; }
+  virtual bool growWrite(const std::string& clip, const std::vector<perform::grow::Knob>& knobs, const perform::grow::Child& v, const std::string& saved) { return false; }
   virtual std::vector<CNote> clipNotes(int track, double* len, double* at) { if (len) *len = 0; if (at) *at = -1; return {}; }
   virtual int undoSteps(std::string* last = nullptr) { return -1; } // how many can be taken back, and what the last was; -1 = not known
   virtual int redoSteps() { return -1; }
