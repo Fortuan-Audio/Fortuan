@@ -442,6 +442,7 @@ const BarLine kBar[] = {
     line(),
     item("Room Correction…", "room.correct"),
     item("Speakers…", "audio.speakers"),
+    item("Listening Microphone…", "live.listenAlong"),
     item("Headphone Correction…", "head.correct"),
     line(),
     item("Hold Selected Track in Its Part", "live.hold"),

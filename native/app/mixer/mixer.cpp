@@ -1403,6 +1403,15 @@ std::vector<MenuItem> MixerPanel::outputItems(int tr) {
     }
   }
   if (!tracks.kids.empty()) { items.push_back({"-"}); items.push_back(tracks); }
+  if (std::vector<MenuItem> one = speakerItems && t->kind != "return" ? speakerItems(tr) : std::vector<MenuItem>(); !one.empty()) {
+    MenuItem m;
+    m.label = "One Speaker";
+    m.checked = !t->speaker.empty();
+    m.check = m.checked;
+    m.kids = std::move(one);
+    if (tracks.kids.empty()) items.push_back({"-"});
+    items.push_back(std::move(m));
+  }
   if (t->kind != "return") {
     items.push_back({"-"});
     MenuItem ng; ng.label = "Put in a new group";

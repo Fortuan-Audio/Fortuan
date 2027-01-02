@@ -188,7 +188,9 @@ private:
 struct RoomSweep {
     // the command thread; the streams are open. inCh: the input channel to listen to
     void arm(double outRate, double inRate, int inCh, double level, room::Plan p, bool withCorrection, bool fromRemote = false) {
-        disarm(); remote = fromRemote; early.clear(); found = false; through = withCorrection; plan = p; plan.top = std::min(room::topHz(outRate), room::topHz(inRate)); iRate = inRate; ch = std::max(0, inCh); sound.clear();
+        disarm(); remote = fromRemote; early.clear(); found = false; through = withCorrection; plan = p; plan.top = std::min({p.topOf(outRate), room::topHz(outRate), room::topHz(inRate)}); iRate = inRate; ch = std::max(0, inCh); sound.clear();
+        plan.tickRate = std::min(outRate, inRate);
+        if (p.tickRate > 0) plan.tickRate = std::min(plan.tickRate, p.tickRate);
         for (int k = 0; k < plan.speakers; k++) sound.push_back(plan.sound(outRate, k, level));
         heard.assign((size_t)(plan.length() * inRate), 0.f); oPos = 0; iPos = 0; finished = false; run.store(true);
     }
@@ -234,7 +236,7 @@ struct RoomSweep {
             if (found) take(x.data(), (int)x.size());
             else {
                 early.insert(early.end(), x.begin(), x.end()); const double now = early.size() / iRate; size_t drop = 0;
-                if (now > room::Plan::kTickLen + 0.3) { double strong = 0; const size_t at = room::detail::find(early, room::Plan::tick(iRate), &strong); const double t = at / iRate; found = strong > 12 && now > t + 0.3 && t > 0.3; if (found) drop = (size_t)std::max(0.0, (t - room::Plan::kTick - 0.05) * iRate); }
+                if (now > room::Plan::kTickLen + 0.3) { double strong = 0; const size_t at = room::detail::find(early, plan.ticks(iRate), &strong); const double t = at / iRate; found = strong > 12 && now > t + 0.3 && t > 0.3; if (found) drop = (size_t)std::max(0.0, (t - room::Plan::kTick - 0.05) * iRate); }
                 if (now > 5) found = true;   // no tick: measure() says what is wrong
                 if (found) { const std::vector<float> y(early.begin() + (long)drop, early.end()); early.clear(); take(y.data(), (int)y.size()); }
             }

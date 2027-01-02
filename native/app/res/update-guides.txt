@@ -2,6 +2,13 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== Listening microphone
+click: Play a song at the show's level
+click: Press Take soundcheck
+click: Switch on Listen along
+listen: It says when speakers sound different
+show: live.listenAlong
+
 == Speakers
 add: Press Add and pick a pair
 drag: Drag speakers and seat into place

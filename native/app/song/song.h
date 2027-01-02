@@ -171,6 +171,7 @@ struct Track {
   std::string out;                                      // "" = its group or the master, "master", or a track id
   std::string mxv;                                      // the Mixer picture of its own (t.mxv, the old app's names: wave, meter, spec, sgram, stereo, fun; field), "" = the Mixer's
   std::string vca;                                      // the VCA it belongs to (t.vca), "" = none
+  std::string speaker;                                  // the speaker it goes to alone (t.spk): "3", or "3+4" = its left and right; "" = none (core/speaker_set.h)
   std::string note;                                     // a note on its Mixer channel (t.note), "" = none
   std::vector<std::pair<std::string, double>> sends;    // return id -> level 0..1 (t.sends)
   std::vector<std::string> sendPre;                     // returns whose send is taken before the fader (t.sendPre)
@@ -1273,6 +1274,7 @@ class Song {
   // alsoKey: a top-level key that changes in the same undo step (the two mixes to compare: S.mxab)
   void recallMix(const fm::Value& tracksById, const fm::Value& master, bool lv, bool pn, bool mute, bool solo, bool sd, bool fx,
                  const char* alsoKey = nullptr, fm::Value alsoV = {});
+  void setSpeaker(int track, const std::string& which);      // the speaker it goes to alone, "" = with the rest of the song
   void setNote(int track, const std::string& note);          // a channel's note in the Mixer, "" = none
 
   // ---- undo names: label() names the next Mixer step, amendNext() merges it into the newest

@@ -911,6 +911,7 @@ void Song::rebuild() {
     }
     k.out = text(t.get("out"));
     k.vca = text(t.get("vca"));
+    k.speaker = text(t.get("spk"));
     k.note = text(t.get("note"));
     k.mxv = text(t.get("mxv"));
     k.mxw = (float)num(t.get("mxw"), 0);
@@ -1181,6 +1182,7 @@ void Song::setSongKey(const char* key, Value v, const char* label) {
   commitRoot(v.isNull() ? fm::objWithout(R, fm::key(key)) : fm::objWith(R, fm::key(key), v), label);
 }
 void Song::setMixValue(int t, const char* key, Value v) { if (t >= 0) mixSet("Mixer", t, key, v); }
+void Song::setSpeaker(int t, const std::string& which) { if (t >= 0) mixSet("Speaker", t, "spk", which.empty() ? Value() : Value::str(which)); }
 void Song::setNote(int t, const std::string& note) { if (t >= 0) mixSet("Channel note", t, "note", note.empty() ? Value() : Value::str(note)); }
 void Song::recallMix(const Value& byId, const Value& master, bool lv, bool pn, bool mute, bool solo, bool sd, bool fx, const char* alsoKey, Value alsoV) {
   fm::Tx x = tx(named("Recall snapshot").c_str(), false);

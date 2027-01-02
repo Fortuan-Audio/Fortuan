@@ -912,6 +912,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Live: Record makes always layers into the part |  | `live.recordTo.part` |
 | Live: ready check, then go live |  | `live.ready` |
 | Room correction |  | `room.correct` |
+| Listening microphone |  | `live.listenAlong` |
 
 ## Mixer
 

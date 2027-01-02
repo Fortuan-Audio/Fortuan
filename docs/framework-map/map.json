@@ -540,8 +540,23 @@
       "native/app/core/speaker_window.cpp",
       "native/app/core/speaker_advice.h"
      ],
-     "now": "Up to 16 speakers on any outputs, drawn in the room. It says the one move that helps most, estimated from the map, and holds every output under a limit of -12 dB until you raise it. Tried on pretend cards only.",
-     "next": "A correction curve for each speaker, and a try on real outputs."
+     "now": "Up to 16 speakers on any outputs, drawn in the room. It says the one move that helps most, estimated from the map, and holds every output under a limit of -12 dB until you raise it. Each speaker can have a measured curve of its own, and one track can go to one speaker. A woofer, midrange and tweeter can each get their own part. Tried on pretend cards only.",
+     "next": "A try on real outputs."
+    },
+    {
+     "id": "showear",
+     "kind": "work",
+     "icon": "mic",
+     "name": "Listening microphone",
+     "sub": "warns during a show",
+     "about": false,
+     "code": [
+      "native/dsp/al_showwatch.h",
+      "native/engine/thalamus/parts/showwatch.inc",
+      "native/app/core/show_ear.cpp"
+     ],
+     "now": "Compares what the speakers do with the soundcheck and says what differs. Changes nothing. Tried in a made-up hall only.",
+     "next": "An hour of real music: how many false warnings."
     },
     {
      "id": "soundhist",
