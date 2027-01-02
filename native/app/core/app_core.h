@@ -513,6 +513,7 @@ class AppCore {
   smp::SamplesFeature* fSamples = nullptr;
   sim::SimilarFeature* fSimilar = nullptr;
   ui::KeyPiano* fKeys = nullptr;
+  std::string fKeyFollowed;  // the song's key the keyboard piano last took
   bool fDevicesOn = true;
   void placeMap();  // shown or hidden as the user has it, or aside while the browser needs its place
   void mapSideAndOrder(bool sideFirst);

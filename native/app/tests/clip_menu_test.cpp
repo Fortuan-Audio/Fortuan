@@ -1873,6 +1873,7 @@ void testPitch(Rig& R) {
   R.A->setTool(ui::ArrangeScreen::Tool::Pointer);
 }
 #include "clip_dock_checks.h"
+#include "ctl/song_model.h"
 #include "key_voice_checks.h"
 #include "tuning_checks.h"
 }  // namespace
@@ -3270,7 +3271,7 @@ int main(int argc, char** argv) {
     if (only.empty() || only == "slices") testLongSlices(R);
     if (only.empty() || only == "timing") { testFollow(R); testLineUp(R); testTakes(R); testTimingAlone(R); }
     if (only.empty() || only == "timing" || only == "double") testDoubleTab(R);
-    if (only.empty() || only == "key") testKey(R);
+    if (only.empty() || only == "key") testKey(R), testOneKey(R);
     if (only.empty() || only == "tuning") testTuning(R);
     if (only.empty() || only == "voices") testVoices(R);
     if (only.empty() || only == "names") testNames(R);

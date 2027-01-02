@@ -687,7 +687,16 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     const std::string scaleWas = dev::picKeyScale();
     dev::setPicKey(key.isObj() && key.get("scale").str() != "none" && key.get("scale").str() != "chromatic" ? (int)key.get("root").num() : -1, std::string(key.get("scale").str()));
     if (keyWas != dev::picKeyRoot() || scaleWas != dev::picKeyScale()) fDevices->invalidate();  // Keystone and the Sing Synth draw the song's key
-    if (fm::Value k = s->value().get("prKey"); k.isObj()) fArr->pianoRoll()->setKey((int)k.get("root").num(), std::string(k.get("scale").str()));
+    if (fm::Value k = s->value().get("prKey"); k.isObj()) {
+      const int root = (int)k.get("root").num();
+      const std::string scale(k.get("scale").str());
+      fArr->pianoRoll()->setKey(root, scale);
+      // the keyboard piano follows when the key changes, so a scale only it has stays until then
+      if (const std::string now = std::to_string(s->plugsOpened()) + " " + std::to_string(root) + " " + scale; fKeys && now != fKeyFollowed) {
+        fKeyFollowed = now;
+        fKeys->followKey(root, scale);
+      }
+    }
     const int show = fArr->masterSelected() ? (int)s->tracks.size() : fArr->selTrack;
     // (a new track can be selected before the dock knows it: then the dock took the Master, which stood there until now)
     if (show != fDevTrack || show != fDevices->track()) { fDevTrack = show; fDevices->setTrack(fDevTrack); }
@@ -933,6 +942,11 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return true;
   };
   fKeys->buttonRect = [this] { return fArr->keysButton(); };
+  fKeys->onKey = [this](int root, const std::string& scale) {
+    ui::PianoRoll* r = fArr->pianoRoll();
+    r->setKey(root, scale);
+    if (r->scaleKey() == scale) r->keyPicked();  // a scale the note editor has too: it is the song's key now
+  };
   fKeys->apply(fFrame->prefs.text("keyboard.state"));
   fArr->pianoRoll()->newInstrument = [this](const char* type, const char* name, const char* label, const std::function<void(fm::Value&)>& more) {
     return cmds::addInstrumentTrack(*this, type, label, [&](fm::Value& t) {
