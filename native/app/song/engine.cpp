@@ -188,7 +188,7 @@ class SimEngine : public Engine {
     ++partsSent;
     al::PartCfg& c = fLiveCfg;
     c.on = s.on; c.to = s.to >= 0 ? frames(s.to) : -1; c.id = s.id; c.a = frames(s.a); c.b = frames(s.b); c.holds = 0;
-    c.next.id = s.next.id; c.next.a = frames(s.next.a); c.next.b = frames(s.next.b); c.next.now = s.next.now; c.next.stop = s.next.stop; c.next.pass = s.next.pass; c.next.n = 0;
+    c.next.id = s.next.id; c.next.a = frames(s.next.a); c.next.b = frames(s.next.b); c.next.now = s.next.now; c.next.stop = s.next.stop; c.next.mid = s.next.mid; c.next.pass = s.next.pass; c.next.n = 0;
     for (double b : s.next.at) if (c.next.n < al::PartCfg::PTS) c.next.at[c.next.n++] = frames(b);
     std::map<std::string, Held> h;
     if (s.on)

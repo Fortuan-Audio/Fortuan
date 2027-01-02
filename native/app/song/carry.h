@@ -26,6 +26,11 @@ double carryUntil(const Song& s, double b);
 // works on `w` only (write it with w.write, or read w.cl / w.pa). rise: the knobs go on moving for the first half
 bool carryOn(RangeWork& w, const RangeSel& r, double until, bool rise, CarryDone& done);
 
+// other ways into the drop, heard beside the user's own (each false: it would sound like nothing here, `w` is then not used)
+bool carryEcho(RangeWork& w, const RangeSel& r, double until);  // only the last beat echoes on and fades
+bool carryBack(RangeWork& w, const RangeSel& r, double until);  // silent at the drop, back after up to 4 bars
+bool carryThin(RangeWork& w, const RangeSel& r, double until);  // carried with its off-beat notes left out, softer
+
 // what was done, in words
 std::string carrySaid(const Song& s, const CarryDone& d, double b, bool rise);
 

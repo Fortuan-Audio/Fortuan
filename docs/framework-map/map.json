@@ -19,7 +19,7 @@
      "kind": "notes",
      "icon": "keys",
      "name": "MIDI controllers",
-     "sub": "keyboards, Push, MPE, ready layouts",
+     "sub": "keyboards, Push, MPE, keypads, game pads, finger pads",
      "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. Other programs link through MIDI clock, time code, Machine Control and, on the Mac, a port of its own called Fortuan. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
      "goal": "Under 0.1 ms, also with a busy screen.",
      "next": "Time it with your own keyboard. Windows MIDI Services is built in and starts by itself once Windows has it (2027).",
@@ -86,8 +86,10 @@
      "list": [
       "Knows its screen, fits size and lines to it",
       "HDR light on HDR screens (Mac, Windows)",
+      "Screen readers: VoiceOver, Narrator, NVDA",
       "Arrangement with cable bends per tab",
       "Clip launcher (Live)",
+      "Clip dials beside Hold (Live)",
       "Piano roll",
       "Vocal window: words to singing, rap flow grid",
       "Devices",
@@ -95,12 +97,14 @@
       "Automation",
       "Browser",
       "Help and tutorials",
+      "Terminal (commands and pasted fixes)",
       "Fortuan links (Mac and Windows): open a view",
       "Sound Lab",
       "Artist Name Lab, with names for songs",
       "Most seen words in Dutch, Spanish, German, French"
      ],
      "code": [
+      "native/app/core/ui",
       "native/app/core/screen_find.cpp",
       "native/app/core/place_link.h",
       "native/app/core/song_tabs.cpp",
@@ -109,7 +113,8 @@
       "native/app/pianoroll",
       "native/app/vocal",
       "native/app/devices",
-      "native/app/lessons"
+      "native/app/lessons",
+      "native/app/terminal"
      ],
      "now": "Drawn with Skia at the screen's own rate, up to 240. Playhead and levels wait for the ear: you see what you hear, on Bluetooth too (1.872). Dropped pictures are not counted yet.",
      "goal": "240 a second, none dropped, every edge sharp at any size.",
@@ -129,12 +134,14 @@
       "Upsample File",
       "Own tunings, scale files",
       "Group tracks edited together",
-      "Magnet and Play cable assignments"
+      "Magnet and Play cable assignments",
+      "Clean Up Project, your layout kept"
      ],
      "code": [
       "native/model",
       "native/app/mixer/cables.h",
-      "native/app/mixer/cables.cpp"
+      "native/app/mixer/cables.cpp",
+      "native/app/tidy"
      ]
     }
    ]
@@ -174,16 +181,10 @@
      "icon": "fx",
      "name": "Effects and MIDI tools",
      "sub": "107 built in",
-     "list": [
-      "Vocal tuning, doubles and choir in Voice Effects",
-      "Convert a recording offline with included voices"
-     ],
      "code": [
-      "native/engine/core",
-      "native/app/ai/voice.cpp"
+      "native/engine/core"
      ],
-     "note": "Catch hears the notes in a sound and plays another track or a MIDI output.",
-     "next": "XY pad and sung Vocal Patterns in Voice Effects."
+     "note": "Catch hears the notes in a sound and plays another track or a MIDI output."
     },
     {
      "id": "key-magnet",
@@ -196,12 +197,14 @@
       "native/engine/core/magnet_learning.h",
       "native/engine/mix/harmony.h",
       "native/engine/mix/bus_graph.h",
+      "native/engine/thalamus/parts/clips_live.inc",
       "native/app/core/magnet_learning.h",
+      "native/app/devices/dock.cpp",
       "native/app/ctl/push1_chords.cpp",
       "native/app/files/note_rec.cpp",
       "native/app/mixer/cables.cpp"
      ],
-     "now": "Follow song chords, played pitches or recognised leader chords. Auto learns by project, track and input. Record keeps played and corrected pitches."
+     "now": "Follow song chords, played pitches or recognised leader chords. Held notes can ring, move or stop. Written harmony follows the track’s clock. Auto learns by project, track and input. Record keeps played and corrected pitches."
     },
     {
      "id": "plugins",
@@ -213,7 +216,7 @@
       "native/engine/plug",
       "native/host"
      ],
-     "note": "Proven, light plug-ins share one process; new, heavy and once crashed ones each run alone. One that crashes turns grey and is loaded again. ARA plug-ins too, one process for each kind.",
+     "note": "A second computer can run heavy ones (View, Helper Computer). Proven, light plug-ins share one process; new, heavy and once crashed ones each run alone. One that crashes turns grey and is loaded again. ARA plug-ins too, one process for each kind.",
      "now": "Every system: kept apart, no added delay. ARA plug-ins (Melodyne) too.",
      "goal": "A broken plug-in never stops the music.",
      "next": "Try the ARA way with Melodyne itself.",
@@ -234,17 +237,14 @@
      "kind": "notes",
      "icon": "mod",
      "name": "Modulation",
-     "sub": "moves any dial"
+     "sub": "moves any dial, and learns from your hand as you play"
     },
     {
      "id": "record",
      "kind": "sound",
      "icon": "rec",
      "name": "Recorder",
-     "sub": "takes, Capture, play styles, kept through a power cut",
-     "now": "No count of lost or stuck notes yet.",
-     "goal": "Not one in a million notes.",
-     "next": "A test that plays a million notes and counts them."
+     "sub": "takes, Capture, play styles, kept through a power cut"
     }
    ]
   },
@@ -263,15 +263,40 @@
       "Linux: ALSA",
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
-      "Upsampling to DAC, off at start"
+      "DAC takes the record's rate while you listen",
+      "Upsampling to DAC, off at start",
+      "One choice: Best sound, Playing live, Own",
+      "Two filters compared blind",
+      "Listening level, marked on the slider",
+      "Headphone correction, by ear or lavalier mic",
+      "Crossfeed for headphones"
      ],
      "code": [
       "native/common"
      ],
-     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only.",
+     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only. An output guard mutes a blast, a feedback howl or a stuck signal, and \"Why no sound?\" says what is in the way.",
      "goal": "Key to sound under 3 ms on Fortuan OS with a fast sound card.",
      "next": "The same with a real sound card and a cable.",
      "step": 2
+    },
+    {
+     "id": "howl",
+     "kind": "sound",
+     "icon": "mic",
+     "name": "Howl guard",
+     "sub": "live mic monitoring",
+     "list": [
+      "Warns about a ringing tone",
+      "Watch only at start, counts false alarms and misses",
+      "Cuts only when you let it",
+      "Freeze, undo and change log"
+     ],
+     "code": [
+      "native/engine/mix/howl_guard.h",
+      "native/engine/thalamus/parts/howl.inc",
+      "native/app/core/sound_page.cpp"
+     ],
+     "next": "Try it with a real speaker and microphone."
     },
     {
      "id": "gear",
@@ -283,6 +308,21 @@
       "native/engine/mix",
       "native/app/rest/ltc_sync.cpp"
      ]
+    },
+    {
+     "id": "spare",
+     "kind": "sound",
+     "icon": "out",
+     "name": "Spare computer",
+     "sub": "takes over",
+     "code": [
+      "native/engine/thalamus"
+     ],
+     "note": "A second computer plays the same song silently and is heard when the first one stops making sound (View, Helper Computer).",
+     "now": "Proven with two programs on one computer. Not yet tried on two computers.",
+     "goal": "A show that a dead computer cannot stop.",
+     "next": "Try it on two Macs.",
+     "step": 2
     },
     {
      "id": "asio",
@@ -310,9 +350,9 @@
      "code": [
       "native/app/visuals"
      ],
-     "now": "Light follows the notes you play.",
+     "now": "Your videos follow the tempo and start on your sounds. Not tried on a real second screen.",
      "goal": "One cable to a projector, video synced to the song.",
-     "next": "Video clips in time with your playing.",
+     "next": "Try it on your screen.",
      "step": 1
     }
    ]
@@ -327,10 +367,11 @@
      "kind": "work",
      "icon": "split",
      "name": "Unmix and stem split",
-     "sub": "a program of its own",
+     "sub": "tracks, or layers in the clip",
      "code": [
       "native/app/ai/stems.h",
-      "native/app/ai/unmix.h"
+      "native/app/ai/unmix.h",
+      "native/app/spectral/layers.h"
      ]
     },
     {
@@ -360,7 +401,8 @@
      "name": "Your own devices",
      "sub": "patch, front, device file",
      "list": [
-      "Grid: instrument, effect, note effect",
+      "Device Workshop: build instrument, effect, note effect",
+      "Note steps, sound and effects in one device",
       "Steps or cables, own formulas and sounds",
       "Whole devices as modules",
       "Wishes and first steps",
@@ -373,6 +415,7 @@
       "native/app/devices/grid_help.cpp",
       "native/app/devices/grid_share.cpp",
       "native/app/rest/device_maker.cpp",
+      "native/app/rest/device_workshop.cpp",
       "native/instruments/grid_fx.h",
       "native/engine/core/dev_grid_notes.h",
       "native/common/formula.h"
@@ -384,6 +427,90 @@
      "icon": "check",
      "name": "Mix check",
      "sub": "levels, clashes, Start my mix"
+    },
+    {
+     "id": "foresight",
+     "kind": "work",
+     "icon": "check",
+     "name": "Look ahead",
+     "sub": "the whole song, before Play",
+     "about": false,
+     "code": [
+      "native/app/rest/foresight.cpp",
+      "native/engine/thalamus/parts/bounce.inc"
+     ],
+     "now": "While nothing plays, the song is rendered quietly. It finds where the Master clips, how loud the song is and which bars are too heavy. An edit renders only the parts it is heard in.",
+     "next": "Use the same quiet render to have an export ready at once."
+    },
+    {
+     "id": "playgoes",
+     "kind": "work",
+     "icon": "music",
+     "name": "Live follows you",
+     "sub": "play a part, the band goes there",
+     "about": false,
+     "code": [
+      "native/app/song/part_ear.h",
+      "native/app/song/play_goes.cpp"
+     ],
+     "now": "With Live on, your last bars are compared with every part of the song. A clear match sends the band there at the next bar line, at the bar you are in. In 200 pop songs it found the right part within two bars 9 times out of 10.",
+     "next": "Try it with a person at the keys."
+    },
+    {
+     "id": "still",
+     "kind": "work",
+     "icon": "music",
+     "name": "Stand still",
+     "sub": "a chord that stays while you edit",
+     "about": false,
+     "code": [
+      "native/app/arrange/stand_still.cpp",
+      "native/dsp/al_hold.h",
+      "native/engine/mix/pv_hold.h"
+     ],
+     "now": "The chord under the playhead goes on sounding, and edits are heard in it. In 200 made-up moments the chord was right 189 times.",
+     "next": "Sounds of plug-ins that play live."
+    },
+    {
+     "id": "sametake",
+     "kind": "work",
+     "icon": "mic",
+     "name": "Same as last time",
+     "sub": "what differs from the old take",
+     "about": false,
+     "code": [
+      "native/app/ai/take_compare.h",
+      "native/app/files/same_take.cpp"
+     ],
+     "now": "Sing a line and Fortuan says in words what differs from the old take. Closer or further is told only when the room gives it away.",
+     "next": "Tuning."
+    },
+    {
+     "id": "blind",
+     "kind": "work",
+     "icon": "speaker",
+     "name": "Blind spots",
+     "sub": "what your room hides",
+     "about": false,
+     "code": [
+      "native/app/core/blind_spots.h"
+     ],
+     "now": "What Room correction measured is shaded in the EQ, and the bass notes of the song that fall into a hole are named. In three recorded rooms a note was predicted within 3 dB.",
+     "next": "Try it in a real room."
+    },
+    {
+     "id": "soundhist",
+     "kind": "work",
+     "icon": "clock",
+     "name": "Sound history",
+     "sub": "when a part changed",
+     "about": false,
+     "code": [
+      "native/app/rest/sound_history.cpp",
+      "native/app/frame/time_machine.cpp"
+     ],
+     "now": "In the Time Machine: older versions of a few bars are rendered quietly and compared. It finds the version where they began to sound as they do, and says what changed.",
+     "next": "Songs with plug-ins."
     },
     {
      "id": "seal",
@@ -430,15 +557,23 @@
      "sub": "ideas, hum to notes"
     },
     {
+     "id": "grow",
+     "kind": "work",
+     "icon": "piano",
+     "name": "Grow",
+     "sub": "variations on Push pads",
+     "code": [
+      "native/perform/grow.cpp",
+      "native/app/ctl/grow_pads.cpp",
+      "native/app/ctl/push1_grow.cpp"
+     ]
+    },
+    {
      "id": "copies",
      "kind": "work",
      "icon": "rec",
      "name": "Keep dials",
      "sub": "copies of instruments, effects",
-     "list": [
-      "Snapshots start at Standard for the whole keyboard",
-      "Choose Song notes for a smaller copy"
-     ],
      "code": [
       "native/app/copies"
      ]
@@ -463,13 +598,16 @@
      "id": "assistant",
      "kind": "net",
      "icon": "chat",
-     "name": "Assistant",
-     "sub": "a team of animals",
+     "name": "Engineers",
+     "sub": "the axolotl and its team",
      "code": [
       "native/app/ai/team.cpp",
+      "native/app/ai/screens.cpp",
+      "native/app/ai/chat_parts.cpp",
+      "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],
-     "note": "One engine, a helper per job; runs on the service you choose."
+     "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."
     },
     {
      "id": "updates",
@@ -483,7 +621,7 @@
       "tools/native-app/keep_older.py",
       "tools/native-app/hand_publish.py"
      ],
-     "note": "Updates and older versions come from downloads.fortuan421.com first, with GitHub as a fallback. The app checks file size and SHA-256 before unpacking."
+     "note": "Updates and older versions come from downloads.fortuan421.com first, with GitHub as a fallback. Mac and Windows each get their update as soon as their own build passes. The app checks file size and SHA-256 before unpacking."
     },
     {
      "id": "splice",
@@ -519,9 +657,10 @@
      "sub": "an account if you want one",
      "status": "building",
      "code": [
-      "login"
+      "login",
+      "native/app/account"
      ],
-     "note": "Email, Google, Microsoft, Discord, GitHub and passkeys. Private Users page and app count are in draft. Account window is in a separate pull request."
+     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys. The website has the account page and a community closed to invited people: forum, shared presets and previews."
     },
     {
      "id": "daily-run",
@@ -545,13 +684,17 @@
      "sub": "sound and design picks",
      "about": false,
      "list": [
+      "Picks page: every open pick",
+      "Picks send themselves to Claude",
       "Sound Lab, straight to the DAC: key layouts, melodies that learn your taste",
       "Desktop SDK",
       "The same picks on phone and here",
       "Notes by voice"
      ],
      "code": [
-      "native/app/labs"
+      "native/app/labs",
+      "native/app/rest/picks_page.cpp",
+      "native/app/rest/pick_send.cpp"
      ]
     },
     {

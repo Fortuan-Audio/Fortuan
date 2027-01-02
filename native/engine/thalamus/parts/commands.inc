@@ -438,6 +438,7 @@ static bool commandLine(const std::string& line) {
     }
     else if (c == "played") {   // reduced latency: {"ids":"[...]"} the tracks that may be played, {"now":"[...]"} those about to be (armed), {"on":bool}
         if (m.has("on")) E.lowWay = m.flag("on") ? 1 : 0;
+        if (m.has("even")) E.evenKeys = m.flag("even");
         if (m.has("slow")) E.lowSlow = lowSlowOf(m.num("slow", 0));
         const std::string ids = m.str("ids"), now = m.str("now"); const int n = playedDeclare(m.has("ids") ? &ids : nullptr, m.has("now") ? &now : nullptr);
         say(re + "\"ok\":true,\"played\":" + std::to_string(n) + "}");

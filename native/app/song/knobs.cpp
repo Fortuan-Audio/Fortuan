@@ -726,6 +726,7 @@ struct ModText {
     } else if (ty == "hands") {  // the moments and where the knob stood: the hand still moves it beside what it learned
       e += "\"hands\"";
       n("rl", num(p, "sm", 90)); n("mo", findKnob(T, pid).base());
+      if (p.get("pads").isBool() && p.get("pads").boolean()) n("pads", 1);
       e += ",\"ex\":[";
       bool first = true;
       for (const auto& q : handsMoments(R.at(r))) { for (double x : q.f) { e += (first ? "" : ",") + jnum(x); first = false; } e += "," + jnum(q.v); }

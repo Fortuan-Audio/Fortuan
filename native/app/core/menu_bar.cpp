@@ -415,6 +415,7 @@ const BarLine kBar[] = {
     item("Play or Stop", "transport.play"),
     item("Play On from Where It Stopped", "transport.continue"),
     item("Stop", "transport.stop"),
+    item("Stand Still", "transport.still"),
     item("Record", "transport.record"),
     line(),
     item("Go to Start", "transport.home"),

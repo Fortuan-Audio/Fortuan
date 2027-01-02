@@ -531,6 +531,68 @@ void testScrub(Rig& R) {
   check(ground && !A->scrubbing().on, "Scrub: on empty ground of the tracks too");
   A->setTool(T::Pointer);
 }
+// how loud one tone is in a sound that goes round, against its whole loudness
+double tone(const std::vector<float>& x, double hz) {
+  double c = 0, s = 0, e = 0;
+  for (size_t i = 0; i < x.size(); ++i) { const double w = 6.283185307179586 * hz * (double)i / 48000; c += x[i] * std::cos(w); s += x[i] * std::sin(w); e += x[i] * x[i]; }
+  return e > 0 ? std::sqrt(2 * (c * c + s * s) / (double)x.size() / e) : 0;
+}
+// the chord under the playhead goes on sounding, and edits and moves are heard in it
+void testStill(Rig& R) {
+  R.fresh();
+  ui::ArrangeScreen* A = R.A;
+  song::Engine& E = A->engine();
+  E.keepHold = true;
+  A->locate(4.5);  // the loop's 229 Hz and the note A (220 Hz)
+  R.settle();
+  const std::string was = R.song();
+  auto cmd = [&] { R.app->frame().cmds.run("transport.still"); R.frame(); };
+  cmd();
+  check(A->standing().on, "Stand still: on");
+  if (gEngine) {
+    check(R.until([&] { return E.holds == 1; }, 10) && E.holding, "Stand still: it sounds");
+    const double loop = tone(E.heldNow, .03 * 48000 / 6.283185307179586);
+    check(E.heldNow.size() > 2 * 48000 && loop > .5, "Stand still: the loop's tone is in it (" + std::to_string(loop) + ")");
+    std::vector<double> ms;
+    auto after = [&](const std::function<void()>& edit) {
+      R.until([&] { return !A->standing().busy; });
+      const int h = E.holds;
+      const auto t0 = std::chrono::steady_clock::now();
+      edit();
+      for (int i = 0; i < 4000 && E.holds == h; ++i) { R.frame(1 / 240.0); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+      ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      return E.holds > h;
+    };
+    bool all = after([&] { A->pressFlag(ui::ArrangeScreen::Flag::Mute, {0}); });
+    const double gone = tone(E.heldNow, .03 * 48000 / 6.283185307179586);
+    check(all && gone < .1, "Stand still: its track muted, the tone leaves (" + std::to_string(gone) + ")");
+    all = after([&] { A->locate(7.2); });
+    std::string first;
+    for (double hz : {220.0, 261.63, 329.63}) first += " " + std::to_string(tone(E.heldNow, hz));
+    check(all && !E.heldNow.empty(), "Stand still: the playhead moved, the next note stands (A, C, E:" + first + ")");
+    for (int i = 0; i < 6; ++i) after([&] { A->locate(i & 1 ? 7.2 : 4.5); });
+    std::sort(ms.begin(), ms.end());
+    check(ms[ms.size() / 2] < 400, "Stand still: from the edit to its sound " + std::to_string(ms[ms.size() / 2]) + " ms in the middle, " + std::to_string(ms.back()) + " ms at most");
+    A->undo();
+    R.settle();
+  }
+  A->stop();
+  R.frame();
+  check(!A->standing().on && !E.holding, "Stand still: Stop ends it");
+  A->locate(4.5);
+  cmd(); cmd();
+  check(!A->standing().on && !E.holding, "Stand still: so does the command");
+  if (gEngine) {
+    cmd();
+    R.until([&] { return E.holding; }, 10);
+    A->play(4.5);
+    check(!A->standing().on && !E.holding, "Stand still: so does Play");
+    A->stop();
+    R.settle();
+  }
+  check(R.song() == was, "Stand still: the song is untouched");
+  E.keepHold = false;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -558,6 +620,7 @@ int main(int argc, char** argv) {
     testZoomBox(R);
     testListen(R);
     testScrub(R);
+    testStill(R);
   }
   std::printf("%s\n", gFails ? "FAILED" : "PASS");
   return gFails ? 1 : 0;

@@ -8,8 +8,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+#include <set>
 
 #include "../engine/jobs/aj_pitch.h"
+#include "song/knobs.h"
 
 namespace fn::ai::gen {
 
@@ -842,9 +846,135 @@ Found find(const Heard& h, double perChord, bool sevenths) {
     c.l = std::min(h.b, b0 + (double)(i + 1) * L) - c.b;
     c.r = T[(size_t)cp[i]].r;
     c.q = T[(size_t)cp[i]].q;
+    // not sure: another chord goes nearly as well with what sounds, or the note that tells major from minor is not there
+    double eg = 0, tot = 0, cc = 0, other = -1e9;
+    const auto has = sum(b0 + (double)i * L, L, eg);
+    for (double x : has) { tot += x; cc += x * x; }
+    const Kind& k = T[(size_t)cp[i]];
+    for (size_t j = 0; j < T.size(); ++j)
+      if (T[j].r != k.r || T[j].iv[1] != k.iv[1]) other = std::max(other, sc[i][j]);
+    double dot = 0, kk = 0;
+    for (size_t j = 0; j < 12; ++j) { dot += has[j] * k.v[j]; kk += k.v[j] * k.v[j]; }
+    c.u = sc[i][(size_t)cp[i]] - other < .05 || has[(size_t)((k.r + k.iv[1]) % 12)] < .06 * tot || (cc > 0 && dot / std::sqrt(cc * kk) < .6);
     if (c.l > 1e-6) F.chords.push_back(c);
   }
   return F;
+}
+
+std::vector<LaneChord> songChords(const song::Song& s) {
+  Heard all;
+  double a = 1e18, b = 0;
+  for (size_t i = 0; i < s.tracks.size(); ++i) {
+    const song::Track& t = s.tracks[i];
+    if (t.bus || t.mute) continue;
+    const fm::Value v = s.trackValue((int)i), pre = v.get("inst").get("preset"), fol = v.get("chf").get("m");
+    const std::string preset = pre.isStr() ? std::string(pre.str()) : std::string();
+    static const char* unpitched[] = {"quasar", "kick", "zsnare", "zclap", "zhat", "ztom", "perc", "sfx"};
+    if (song::playsAsKit(preset, t.name) || std::any_of(std::begin(unpitched), std::end(unpitched), [&](const char* u) { return preset == u; })) continue;
+    if (fol.isStr() && !fol.str().empty() && fol.str() != "fit") continue;  // it plays what the lane says: no news in it
+    for (const song::Clip& c : t.clips) {
+      if (!c.midi || c.mute) continue;
+      std::vector<pr::Note> ns = s.clipNotes(c.id);
+      for (auto& n : ns) if (n.p < 48) n.v *= 1.6f;  // the bass says most about the root
+      const Heard h = hearNotes(ns, c.start, c.off, c.len);
+      for (auto& [beat, x] : h.beats) {
+        Beat& to = all.beats[beat];
+        for (size_t j = 0; j < 12; ++j) to.ch[j] += x.ch[j];
+        to.e += x.e;
+        a = std::min(a, (double)beat);
+        b = std::max(b, beat + 1.0);
+      }
+    }
+  }
+  std::vector<LaneChord> out;
+  if (all.beats.empty()) return out;
+  all.a = std::floor(a / 4) * 4;
+  all.b = std::ceil(b / 4) * 4;
+  for (const LaneChord& c : find(all, 1, false).chords) {
+    const auto first = all.beats.lower_bound((int)std::floor(c.b));
+    if (first == all.beats.end() || first->first >= c.b + c.l - 1e-6) continue;  // silent: no chord to name
+    if (!out.empty() && out.back().r == c.r && out.back().q == c.q && out.back().u == c.u && std::fabs(out.back().b + out.back().l - c.b) < 1e-6) out.back().l += c.l;
+    else out.push_back(c);
+  }
+  return out;
+}
+
+StyleGuess styleFor(const song::Song& s) {
+  const double bpm = s.bpm;
+  std::string words = " ";
+  std::set<int> kicks, beatsOfBars;  // beats that carry a kick; bars that have one
+  int kickHits = 0, kickOn = 0, bass = 0, bassOff = 0, bassHalf = 0;
+  std::set<int> bassBars;
+  for (size_t i = 0; i < s.tracks.size(); ++i) {
+    const song::Track& t = s.tracks[i];
+    if (t.bus || t.mute) continue;
+    const fm::Value pre = s.trackValue((int)i).get("inst").get("preset");
+    const std::string preset = pre.isStr() ? std::string(pre.str()) : std::string();
+    words += t.name + " ";
+    for (const song::Clip& c : t.clips) words += c.name + " ";
+    const bool kit = song::playsAsKit(preset, t.name) || preset == "kick";
+    std::vector<int> pitches;
+    for (const song::Clip& c : t.clips) for (auto& n : c.notes) pitches.push_back(n.p);
+    if (pitches.empty()) continue;
+    std::sort(pitches.begin(), pitches.end());
+    const bool low = !kit && pitches[pitches.size() / 2] < 48;
+    if (!kit && !low) continue;
+    for (const song::Clip& c : t.clips) {
+      if (!c.midi || c.mute) continue;
+      for (auto& n : s.clipNotes(c.id)) {
+        const double at = n.s - c.off;
+        if (n.m || at < -1e-6 || at >= c.len - 1e-6) continue;
+        const double b = c.start + at, frac = b - std::floor(b + .02);
+        if (kit) {
+          if (preset != "kick" && n.p != 35 && n.p != 36) continue;
+          ++kickHits;
+          if (std::fabs(frac) < .06) { ++kickOn; kicks.insert((int)std::lround(b)); beatsOfBars.insert((int)std::floor(b / 4 + .005)); }
+        } else {
+          ++bass;
+          bassBars.insert((int)std::floor(b / 4 + .005));
+          if (std::fabs(frac) > .06) ++bassOff;
+          if (std::fabs(frac - .5) < .06) ++bassHalf;
+        }
+      }
+    }
+  }
+  for (char& c : words) c = c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+  auto says = [&](std::initializer_list<const char*> w) { return std::any_of(w.begin(), w.end(), [&](const char* x) { return words.find(x) != std::string::npos; }); };
+  const std::string tempo = std::to_string((int)std::lround(bpm)) + " BPM";
+  auto as = [&](const char* g, const std::string& why = {}) { return StyleGuess{g, why.empty() ? tempo : tempo + ", " + why}; };
+
+  // a style named in the song itself
+  static const std::pair<const char*, const char*> kNamed[] = {{"psytrance", "Psytrance"}, {"psy ", "Psytrance"}, {"goa", "Psytrance"},
+      {"amapiano", "Amapiano"}, {"log drum", "Amapiano"}, {"afrobeat", "Afrobeats"}, {"dembow", "Reggaeton"}, {"reggaeton", "Reggaeton"},
+      {"lofi", "Lo-fi hip-hop"}, {"lo-fi", "Lo-fi hip-hop"}, {"synthwave", "Synthwave"}, {"garage", "UK garage"}, {"dubstep", "Dubstep"},
+      {"wobble", "Dubstep"}, {"hardstyle", "Hardcore / hardstyle"}, {"hardcore", "Hardcore / hardstyle"}, {"dnb", "Drum & bass"},
+      {"drum & bass", "Drum & bass"}, {"reese", "Drum & bass"}, {"phonk", "Phonk"}, {"cowbell", "Phonk"}, {"trap", "Trap"}, {"techno", "Techno"},
+      {"trance", "Trance"}, {"house", "House"}, {"ambient", "Ambient / cinematic"}};
+  for (auto& [w, g] : kNamed)
+    if (words.find(w) != std::string::npos) return as(g, std::string("\"") + (w[std::strlen(w) - 1] == ' ' ? "psy" : w) + "\" in a name");
+
+  const bool drums = kickHits >= 4;
+  // every beat of the bars with a kick has one / the kicks fall elsewhere
+  const double four = drums && !beatsOfBars.empty() ? (double)kicks.size() / (4.0 * (double)beatsOfBars.size()) : 0;
+  const bool floor = four >= .85, broken = drums && four < .65;
+  const bool rolling = bass >= 16 && bassOff >= .6 * bass && bass >= 7 * (int)bassBars.size();
+  const bool offbeat = bass >= 8 && bassHalf >= .7 * bass;
+  const std::string feel = rolling && floor && bpm >= 134 ? "psy bass" : floor ? "kick on every beat" : broken ? "broken beat" : offbeat ? "off-beat bass" : rolling ? "rolling bass" : "";
+
+  if (bpm >= 160) return floor ? as("Hardcore / hardstyle", feel) : as("Drum & bass", feel);
+  if (bpm >= 150) return floor ? as("Hardcore / hardstyle", feel) : as("Trap", feel);
+  if (bpm >= 134) {
+    if (rolling && (floor || !drums)) return as("Psytrance", floor ? "psy bass" : "rolling bass");
+    if (broken) return says({"808"}) ? as("Trap", "808") : as("Dubstep", feel);
+    if (bpm >= 143) return as("Psytrance", feel);
+    return offbeat || bpm >= 137 ? as("Trance", offbeat ? "off-beat bass" : feel) : as("Techno", feel);
+  }
+  if (bpm >= 128.5) return broken ? as("UK garage", feel) : as("Techno", feel);
+  if (bpm >= 112) return broken && bpm >= 126 ? as("UK garage", feel) : as("House", feel);
+  if (bpm >= 100) return floor ? as("House", feel) : as("Afrobeats", feel);
+  if (bpm >= 92) return as("Hip-hop (boom bap)", feel);
+  if (bpm >= 68) return as("Lo-fi hip-hop", feel);
+  return as("Ambient / cinematic", feel);
 }
 
 std::string keyText(const Found& f) {

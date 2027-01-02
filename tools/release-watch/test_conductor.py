@@ -18,16 +18,16 @@ def names(start):
 class Conductor(unittest.TestCase):
     def test_what_never_ran_starts_and_is_named(self):
         start, work = c.judge([], 'new', OLD, NOW)
-        self.assertEqual(names(start), ['installed', 'tests', 'bugs'])
-        self.assertEqual(len(work), 3)
+        self.assertEqual(names(start), ['installed', 'songs', 'tests', 'bugs', 'reports'])
+        self.assertEqual(len(work), 5)
 
     def test_nothing_changed_nothing_runs(self):
-        jobs = [job(n, 'success', 500, 'head') for n in c.CHECKS]
+        jobs = [job(n, 'success', 500, 'head') for n in c.CHECKS if n != 'reports'] + [job('reports', 'success', 1, 'head')]
         self.assertEqual(c.judge(jobs, 'head', OLD, NOW), ([], []))
 
     def test_a_new_release_starts_the_installed_check(self):
-        jobs = [job(n, 'success', 5, 'head') for n in c.CHECKS]
-        self.assertEqual(names(c.judge(jobs, 'head', NOW - timedelta(hours=1), NOW)[0]), ['installed'])
+        jobs = [job(n, 'success', 5 if n != 'reports' else 1, 'head') for n in c.CHECKS]
+        self.assertEqual(names(c.judge(jobs, 'head', NOW - timedelta(hours=1), NOW)[0]), ['installed', 'songs'])
 
     def test_the_pause_grows_while_it_passes_and_resets_after_a_finding(self):
         calm = [job('tests', 'success', h) for h in (30, 60, 90)]
@@ -41,8 +41,36 @@ class Conductor(unittest.TestCase):
         self.assertTrue(any('"tests" failed' in w for w in work))
         self.assertIn('tests', names(c.judge([job('tests', 'failed', 1)], 'new', OLD, NOW)[0]))
 
+    def test_reports_are_read_by_the_clock_not_by_commits(self):
+        start = c.judge([job('reports', 'success', h, 'head') for h in (6, 12, 18)], 'head', OLD, NOW)[0]
+        self.assertIn('reports', names(start))
+        self.assertNotIn('reports', names(c.judge([job('reports', 'success', 2, 'head')], 'new', OLD, NOW)[0]))
+
+    def test_a_release_without_function_names_is_named(self):
+        self.assertEqual(c.unnamed('fortuan-1.878-build2040', ['symbols-1.878-2039-mac-arm64.txt.gz']), [])
+        self.assertEqual(len(c.unnamed('fortuan-1.878-build2040', ['symbols-1.877-2034-mac-arm64.txt.gz'])), 1)
+
+    def test_no_check_starts_from_an_old_copy(self):
+        old, asked = c.call, []
+
+        def fake(url, body=None, method=None):
+            asked.append((url, method))
+            if url.endswith('/commits/main'):
+                return {'sha': 'new'}
+            if '/refs?' in url:
+                return [{'name': 'main'}] if len(asked) > 4 else [{'name': 'other'}]
+            return None
+        c.call = fake
+        try:
+            self.assertTrue(c.sync(wait=lambda s: None))
+            self.assertTrue(any(u.endswith('/mirror/pull') and m == 'POST' for u, m in asked))
+            asked.clear()
+            self.assertFalse(c.sync(wait=lambda s: None, tries=2))
+        finally:
+            c.call = old
+
     def test_tight_usage_keeps_only_the_protecting_ones(self):
-        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'tests'])
+        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests', 'reports'])
 
     def test_a_running_one_is_not_started_twice(self):
         self.assertNotIn('tests', names(c.judge([job('tests', 'running', 1)], 'new', OLD, NOW)[0]))

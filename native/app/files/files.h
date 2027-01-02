@@ -210,6 +210,9 @@ class FileServices {
   // ---- sound from before Record (early.cpp)
   void syncEarly();                       // tells the engine which armed inputs to keep, and for how long (sent only when it changed)
   void keepPlayed();                      // what the armed tracks just heard becomes clips
+  void compareTake(int track);            // the microphone now against the take under the playhead, in words (same_take.cpp)
+  std::string takeSaid;                   // what it said last (tests)
+  std::function<void(std::function<std::function<void()>()>)> offThread;  // work on a job's thread; what it returns runs here. Unset: at once
   int earlySeconds() const;               // the setting rec.early, 0 = off
   std::string earlyLine() const { return fEarlySent; }  // tests
   // ---- a crash or a power cut leaves nothing behind (take_safe.h)

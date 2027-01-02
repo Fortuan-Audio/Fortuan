@@ -408,6 +408,7 @@ jobs:
         run: |
           build/fortuan_native_parts_test --out nui-out/parts
           build/fortuan_native_parts_test --out nui-out/parts-tempo --engine tempo
+          build/fortuan_native_parts_test --out nui-out/parts-inside --engine inside
       - name: Recording in Live - a new song of what was played against what was heard, layers of notes and sound
         run: |
           build/fortuan_native_play_style_test

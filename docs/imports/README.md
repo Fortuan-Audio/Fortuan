@@ -121,11 +121,14 @@ A panned mono recording sits a little differently (Logic's mono pan law is not a
 ## FL Studio, Studio One, Pro Tools (31 Dec 2026)
 
 File > Import > FL Studio Project…, Studio One Song… and Pro Tools Session…; a drop on the window and the Files tab too.
-Tested on small public projects (`native/app/tests/data/imports`), **not yet on a song of real size, and nothing compared by ear**.
+Tested on small public projects (`native/app/tests/data/imports`) and, for FL Studio, on 192 full-size projects by Misumi Yuko
+(github.com/MisumiYuko/MY-FL-Projects, CC BY 4.0, not kept here): all open. **Nothing compared by ear.**
+
+To send an FL Studio song: File > Export > Zipped loop package (unzip it here), and File > Export > Wave file to compare with.
 
 | | Carried | Not carried |
 | --- | --- | --- |
-| FL Studio `.flp` (`flp_read.cpp`) | a track for each channel that plays, pattern notes, audio clips, samplers with their sample, mixer inserts (level, pan, effects as plug-ins), markers, tempo; patterns without a playlist become scenes | automation clips, tempo changes, sends, plug-in settings (FL wraps them), FL's own instruments and effects |
+| FL Studio `.flp` (`flp_read.cpp`), FL 9 to 26 | a track for each channel that plays, pattern notes, audio clips, samplers with their sample, mixer inserts and buses (level, pan, effects), Parametric EQ 2, plug-ins with their settings (VST3, CLAP, Audio Unit; a VST2 whose VST3 is installed), markers, tempo and tempo automation, automation of channel and mixer level and pan and of VST3 knobs; patterns without a playlist become scenes | send buses and send levels, effect mix and on/off automation, channel pitch, EQ band sweeps, automation in FL's other own devices and in VST2 or CLAP knobs, event automation inside patterns, FL's own instruments and other effects |
 | Studio One `.song` (`s1_read.cpp`) | tracks, folders, notes, pedal and controllers, audio events, level, pan, sends, buses, effect channels, VST3 with settings, tempo, markers | automation, fades and gain of events, pattern parts, other takes, its own devices |
 | Pro Tools `.ptx .ptf .pts` (`ptx_read.cpp`, libptformat) | audio regions at their places, MIDI notes | tempo (120), levels, pan, fades, automation, plug-ins |
 

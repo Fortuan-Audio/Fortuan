@@ -54,3 +54,14 @@ To take a bad build back, upload the previous list to `update-lists` again as we
 
 After a late or failed update, the repair also adds what would have caught or prevented it: a check in `watch.py` with a
 test, or a line under "Traps already met".
+
+## Real songs and the scoreboard (songs.py, GitLab job `songs`)
+
+After each Linux release, and when the conductor asks: the songs named in SONGS (songs.py; today the three B1 songs) are rendered with the
+real 421Thalamus and compared at every point of the mixer with the run of the version before (docs/sound-seal.md).
+`songs-out/scoreboard.json` in the job's artifacts holds the release's numbers and the history of the earlier ones: delay,
+processor time, memory and load time of each song; download size, start time, processor use and memory of the released
+app. It fails when a song sounds different (old and new are in `songs-out/ab`, for Ilja's ears) or a number got clearly
+worse (`WORSE` in songs.py). A change that was meant fails once: the next run compares with this one. Every run checks
+itself with a track turned down by 0.2 dB. A public song is one line in SONGS. Ilja's own songs are the project's
+"Secure Files" on GitLab (private; their sound is never kept in the artifacts).
