@@ -412,9 +412,8 @@ void place(AppCore& app, const std::shared_ptr<Work>& w) {  // everything is mea
   }
   if (!(p.spare ? S->keepSpare(ti, I.build(), p.at) : S->keepDials(ti, I.build()))) { finish(app, w, "the track could not be changed"); return; }
   app.arrangement()->edited(true);
-  finish(app, w, "");
   if (p.whole) library::keepSnapshot(app, ti, p.name + " · " + S->tracks[(size_t)ti].name);  // playable anywhere: kept for other songs
-
+  finish(app, w, "");
 }
 
 void nextRuns(AppCore& app, const std::shared_ptr<Work>& w) {

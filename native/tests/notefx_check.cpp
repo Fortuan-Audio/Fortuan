@@ -1021,7 +1021,7 @@ int main() {
     }
     // ---- the Grid as a note effect (core/dev_grid_notes.h)
     {
-        struct Mo { const char* id; const char* ty; const char* p; };
+        struct Mo { std::string id; const char* ty; const char* p; };
         auto patch = [](const std::vector<Mo>& m, const std::vector<std::array<std::string, 4>>& c, const std::string& more = "") {
             std::string s = "\"g\":{\"mods\":[";
             for (size_t i = 0; i < m.size(); i++) s += std::string(i ? "," : "") + "{\"id\":\"" + m[i].id + "\",\"type\":\"" + m[i].ty + "\",\"p\":{" + m[i].p + "}}";
@@ -1038,6 +1038,37 @@ int main() {
         { auto v = run(one("nlength", "\"len\":0.125"), two, 4); ok(balanced(v) && std::labs(v[1].f - 3000) < 3 && std::labs(v[3].f - 27000) < 3, "grid notes: every note as long as the dial says"); }
         { auto v = run(one("nrepeat", "\"time\":0.25,\"n\":3,\"fade\":50,\"semi\":2"), N(60, 0, 1), 3); expect("grid notes: three times, each higher", ons(v), "60@0.000 62@0.250 64@0.500"); auto o = ons(v); ok(balanced(v) && o.size() == 3 && std::fabs(o[1].v / o[0].v - .5) < .02, "grid notes: and each softer"); }
         { auto v = run(one("nrepeat", "\"time\":0.25,\"fade\":0,\"how\":\"held\""), N(60, 0, 1), 3); expect("grid notes: repeats while the key is held", ons(v), "60@0.000 60@0.250 60@0.500 60@0.750"); ok(balanced(v), "grid notes: and they end with it"); }
+        {
+            const char* held = "\"time\":0.25,\"fade\":0,\"how\":\"held\"";
+            const std::vector<Mo> modules = {{"i", "nin", ""}, {"w", "nwait", "\"time\":0.5"},
+                                            {"a", "nrepeat", held}, {"b", "nrepeat", held}, {"o", "nout", ""}};
+            const std::vector<std::array<std::string, 4>> cables = {
+                {"i", "0", "w", "0"}, {"w", "0", "a", "0"}, {"a", "0", "b", "0"}, {"b", "0", "o", "0"}};
+            const std::string note = N(60, 0, .125);
+            const auto v = run(patch(modules, cables), note, 2);
+            expect("grid notes: a held repeat fed after key-up ends with its input note", ons(v), "60@0.500");
+            ok(balanced(v), "grid notes: the delayed repeat releases its output");
+
+            auto loop = cables;
+            loop.push_back({"b", "0", "w", "0"});
+            const auto feedback = run(patch(modules, loop), note, 5);
+            ok(ons(feedback).size() > 1 && ons(feedback, 4).empty() && balanced(feedback),
+               "grid notes: a delayed held repeat loop plays and then stops");
+
+            std::vector<Mo> chain = {{"i", "nin", ""}};
+            std::vector<std::array<std::string, 4>> links;
+            constexpr int transposesPerSide = 12;
+            for (int i = 0; i < 2 * transposesPerSide + 1; ++i) {
+                const std::string id = "m" + std::to_string(i);
+                links.push_back({chain.back().id, "0", id, "0"});
+                chain.push_back(i == transposesPerSide ? Mo{id, "nrepeat", held} : Mo{id, "ntrans", "\"semi\":1"});
+            }
+            links.push_back({chain.back().id, "0", "o", "0"});
+            chain.push_back({"o", "nout", ""});
+            const auto across = run(patch(chain, links), N(60, 0, 1), 2);
+            expect("grid notes: a held repeat connects two long chains of transpose modules", ons(across), "84@0.000 84@0.250 84@0.500 84@0.750");
+            ok(balanced(across), "grid notes: the long chain releases its output");
+        }
         expect("grid notes: the song's key", ons(run(one("nkey", "", "\"kp\":2741"), two, 4)), "60@0.000 60@1.000");
         expect("grid notes: a key of its own", ons(run(one("nkey", "\"scale\":\"major\",\"root\":1"), two, 4)), "60@0.000 61@1.000");
         expect("grid notes: a chord", ons(run(one("nchord", "\"a\":4,\"b\":7"), N(60, 0, 1), 2)), "60@0.000 64@0.000 67@0.000");

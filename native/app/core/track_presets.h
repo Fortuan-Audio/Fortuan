@@ -19,7 +19,7 @@ namespace trackpresets {
 // the text values of `v` (at any depth) that are ids in `map` (old, new), also inside keys like "p:t:<id>:vol"; names stay
 fm::Value reId(const fm::Value& v, const std::vector<std::pair<std::string, std::string>>& map);
 // tracks[track] (a group: with its tracks) without clips into a preset file; its samples go in too
-bool saveTrack(const song::Song& s, int track, const std::string& file, std::string& err);
+bool saveTrack(const song::Song& s, int track, const std::string& file, std::string& err, const fm::Value& instrument = {});
 // the preset's tracks with new ids, their samples added to `into`; sends go to the returns of the same name
 std::vector<fm::Value> loadTracks(song::Song& into, const std::string& file, const std::string& tempDir, std::string& err);
 

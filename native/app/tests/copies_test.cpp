@@ -24,6 +24,7 @@
 #include "copies/copies.h"
 #include "core/track_presets.h"
 #include "core/app_core.h"
+#include "core/library.h"
 #include "core/ui/widgets.h"
 #include "devices/copy_def.h"
 #include "devices/browser.h"
@@ -732,8 +733,34 @@ int main(int argc, char** argv) {
     p.set(fm::key("name"), Value::str("Omnisphere")); p.set(fm::key("key"), Value::str("kgone")); p.set(fm::key("path"), Value::str("/none/Omnisphere.vst3")); p.set(fm::key("uid"), Value::str("AB12"));
     I.set(fm::key("preset"), Value::str("vst3")); I.set(fm::key("vst3"), p.build());
     O.editTracks({0}, "Plug-in", [&](Value& t) { t = fm::objWith(t, fm::key("inst"), I.build()); });
+    const std::string savedState = "c25hcHNob3Q=";
+    check(O.setPlugState("kgone", savedState), "the original plug-in settings are in the song's state table");
     a.app->arrangement()->edited(true);
     check(O.keepSpare(0, copy, {{"p1", .4}, {"p2", .5}, {"p9", .1}}) && O.hasSpare(0) && !O.isCopy(0) && !O.spareOld(0), "a copy rests beside the plug-in");
+    library::keepSnapshot(*a.app, 0, "Portable Omnisphere");
+    const auto snapshots = a.app->devicesDock()->browser()->snapshots();
+    const auto portable = std::find_if(snapshots.begin(), snapshots.end(), [](const dev::BrowseItem& item) {
+      return item.name == "Portable Omnisphere";
+    });
+    song::Song snapshot;
+    std::string snapshotErr;
+    check(portable != snapshots.end() && portable->maker == f.name &&
+          snapshot.open(portable->path, snapshotErr) && snapshot.isCopy(0) &&
+          snapshot.trackValue(0).get("inst").get("preset").str() == copy.get("preset").str(),
+          "the library opens the recorded instrument directly, even when it is a spare in the song");
+    if (portable != snapshots.end()) {
+      song::Song imported;
+      const auto tracksKey = fm::key("tracks");
+      imported.openValue(fm::objWith(fm::emptyObj(), tracksKey, fm::emptyArr()), "Snapshot destination");
+      auto tracks = trackpresets::loadTracks(imported, portable->path, out, snapshotErr);
+      auto tx = imported.store().begin("Add tracks from a preset");
+      tx.set({fm::Seg::key(tracksKey)}, fm::makeArr(std::move(tracks)));
+      check(tx.commit() && imported.isCopy(0) && imported.dropCopy(0), "the snapshot can be imported and unfrozen in a fresh song");
+      const Value plug = dev::songPlug(imported.trackValue(0).get("inst"));
+      check(plug.isObj() && imported.plugState(std::string(plug.get("key").str())) == savedState,
+            "unfreezing the imported snapshot restores the original plug-in settings");
+    }
+    check(O.hasSpare(0) && !O.isCopy(0), "keeping the library snapshot leaves the plug-in playing in the song");
     O.followSpare(0, {{"p1", .8}, {"p2", .5}, {"p9", .1}});
     check(!O.spareOld(0), "a kept dial moves it along");
     O.followSpare(0, {{"p1", .8}, {"p2", .5}, {"p9", .3}});

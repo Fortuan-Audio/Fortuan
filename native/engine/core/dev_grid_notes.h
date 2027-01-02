@@ -9,6 +9,7 @@
 // The patch is built when the device is made (ready()); numbers arrive as "g<module>_<knob>" and change it live. No
 // allocation in the audio thread.
 #pragma once
+#include <bitset>
 #include "../../common/formula.h"
 #include "dev_midifx.h"
 
@@ -53,15 +54,18 @@ struct GridNotes : NoteFx {
             {"form", 2, false, 1, {{"a", 0, 10, 2}, {"b", 0, 10, 1}}}};
         return D[t];
     }
-    static constexpr int kGens = 64, kPackets = 64, kDeep = 24;
+    static constexpr int kModules = 128, kGens = 64, kPackets = 64, kDeep = 24, kFeedback = 12;
     struct Mod {
         int t = -1; double p[10] = {}; bool live = false;
         std::vector<std::pair<int, int>> to[2];   // a note output's cables: module, input
         std::vector<int> cv[2];                   // the control modules on each input
         int wave = 0, scale = 0; bool held = false; Formula f;
     };
-    struct Pk { int p; double v; long d, len; bool held; };   // d: frames after the moment it is worked out; held: until its key is up, d later
-    struct Gen { int m, k; Pk x; double next, end; long shift; };  // "held" repeats of one key
+    struct Pk {   // d: frames after the moment it is worked out; held: until its key is up, d later
+        int p; double v; long d, len; bool held;
+        std::bitset<kModules> repeats{}; int feedback = 0;
+    };
+    struct Gen { int m, k; Pk x; double next, end; long shift; };  // end is -1 while waiting for key-up
     std::vector<Mod> M; Gen g[kGens]; int ng = 0, budget = 0; uint16_t songKey = 0xFFF;
 
     void parse() override {}
@@ -78,7 +82,7 @@ struct GridNotes : NoteFx {
         const JValue& P = p.at("g"); const JValue& ms = P["mods"];
         std::vector<std::string> ids;
         if (ms.t == JValue::Array) for (const JValue& m : ms.a) {
-            if (M.size() >= 128) break;
+            if (M.size() >= kModules) break;
             Mod x; const std::string ty = m["type"].str();
             for (int t = 0; t < kTypes; t++) if (ty == type(t).name) x.t = t;
             if (x.t >= 0) for (int k = 0; k < 10 && type(x.t).p[k].k; k++) x.p[k] = type(x.t).p[k].def;
@@ -153,7 +157,15 @@ struct GridNotes : NoteFx {
             case Repeat: {
                 const long step = frames(m.p[0]), len = std::max(1L, (long)(step * .8));
                 if (m.held) {
-                    if (ng < kGens) { Gen& q = g[ng++]; q.m = j; q.k = k; q.x = x; q.x.d = 0; q.next = (double)at; q.end = -1; q.shift = x.d; }
+                    // Across scheduled pulses, count only returns to a Held Repeat already visited on this path.
+                    if (ng >= kGens || (x.repeats.test((size_t)j) && ++x.feedback > kFeedback)) return;
+                    x.repeats.set((size_t)j);
+                    Gen& q = g[ng++];
+                    q.m = j; q.k = k;
+                    q.x = x; q.x.d = 0;
+                    q.next = (double)at;
+                    q.end = x.held ? -1 : (double)at + std::max(1L, x.len);
+                    q.shift = x.d;
                     return;
                 }
                 const Pk first = x;

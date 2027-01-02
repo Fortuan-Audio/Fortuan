@@ -168,6 +168,14 @@ void saved(AppCore& app, const std::string& file) {
 void keepSnapshot(AppCore& app, int track, const std::string& name) {
   song::Song* S = app.arrangement()->song();
   if (!S || track < 0 || track >= (int)S->tracks.size()) return;
+  const fm::Value inst = S->trackValue(track).get("inst");
+  fm::Value instrument;
+  if (!S->isCopy(track)) {
+    const fm::Value spare = inst.get("spare");
+    if (!dev::isCopy(spare.get("preset").str())) return;
+    const fm::Value original = S->withPlugStates(fm::objWithout(inst, fm::key("spare")));
+    instrument = fm::objWith(spare, fm::key("orig"), original);
+  }
   const fs::path dir = u8(folder(app, Snapshots));
   std::error_code ec;
   fs::create_directories(dir, ec);
@@ -176,7 +184,7 @@ void keepSnapshot(AppCore& app, int track, const std::string& name) {
   for (int n = 2; fs::exists(dir / u8(use + ".421"), ec); ++n) use = base + " " + std::to_string(n);  // nothing is replaced
   const std::string file = str(dir / u8(use + ".421"));
   std::string err;
-  if (!trackpresets::saveTrack(*S, track, file, err)) { app.ui().notify("Snapshot could not be kept in your library: " + err, 3); return; }
+  if (!trackpresets::saveTrack(*S, track, file, err, instrument)) { app.ui().notify("Snapshot could not be kept in your library: " + err, 3); return; }
   saved(app, file);
 }
 

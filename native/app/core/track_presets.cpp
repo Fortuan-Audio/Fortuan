@@ -192,7 +192,7 @@ Value reId(const Value& v, const std::vector<std::pair<std::string, std::string>
   return v;
 }
 
-bool saveTrack(const song::Song& s, int track, const std::string& file, std::string& err) {
+bool saveTrack(const song::Song& s, int track, const std::string& file, std::string& err, const Value& instrument) {
   Value T = s.value().get("tracks");
   if (track < 0 || track >= (int)T.size()) { err = "no track is selected"; return false; }
   std::set<std::string> in = {text(T.at(track).get("id"))};
@@ -202,7 +202,10 @@ bool saveTrack(const song::Song& s, int track, const std::string& file, std::str
     if ((int)i != track && !in.count(text(t.get("grp")))) continue;
     in.insert(text(t.get("id")));
     t = fm::objWithout(with(t, "clips", fm::makeArr({})), fm::key("tv"));
-    if ((int)i == track) t = fm::objWithout(t, fm::key("grp"));
+    if ((int)i == track) {
+      t = fm::objWithout(t, fm::key("grp"));
+      if (instrument.isObj()) t = with(t, "inst", instrument);
+    }
     out.push_back(with(with(t, "mute", Value::boolean(false)), "solo", Value::boolean(false)));
   }
   Value names = fm::emptyObj();
