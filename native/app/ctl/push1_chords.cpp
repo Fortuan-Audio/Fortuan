@@ -80,7 +80,7 @@ std::vector<int> Push1::bestChord(int pitch, int type) const {
 // ---- straight to the engine (ctl/direct.h): what the pads play is said ahead, whenever it changes
 bool Push1::padsPlay() const {
   const Mode m = mode();
-  return fAttached && !songOn() && !fArp.on && !fCheck.on() && fView == View::None && !setsOpen() && (fBrKind < 0 || fBrKind == 2) && (m == Mode::Note || m == Mode::Drum);
+  return fAttached && !songOn() && !growOn() && !fArp.on && !fCheck.on() && fView == View::None && !setsOpen() && (fBrKind < 0 || fBrKind == 2) && (m == Mode::Note || m == Mode::Drum);
 }
 float Push1::hitVel(int vel) const {
   const float v = vel / 127.f;

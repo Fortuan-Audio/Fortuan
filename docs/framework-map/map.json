@@ -480,6 +480,18 @@
      "sub": "ideas, hum to notes"
     },
     {
+     "id": "grow",
+     "kind": "work",
+     "icon": "piano",
+     "name": "Grow",
+     "sub": "variations on Push pads",
+     "code": [
+      "native/perform/grow.cpp",
+      "native/app/ctl/grow_pads.cpp",
+      "native/app/ctl/push1_grow.cpp"
+     ]
+    },
+    {
      "id": "copies",
      "kind": "work",
      "icon": "rec",
