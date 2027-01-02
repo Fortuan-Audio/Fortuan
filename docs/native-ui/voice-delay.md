@@ -23,6 +23,7 @@ Total = the sound card's round trip + the number above.
 
 Both Mac and Windows need a row. Nobody has sung through the path yet.
 
-## Open from the idea review (26 Dec list, rank 4)
+## Doubles and consonants
 
-- Doubles sit 11 and 19 ms behind the lead, consonants included. Try keeping "s" and "t" tight (shorter offset or quieter on unvoiced sounds) and judge by ear.
+The doubles sit 11 and 19 ms behind the lead on vowels. "s", "t" and breaths come 1.5 and 2.5 ms behind it
+(`hiss` and `tighten` in `native/engine/core/dev_voice.h`). Not yet judged by ear on a dry voice.
