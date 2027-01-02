@@ -1143,6 +1143,12 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   browserStash();
   fArr->onOpenFile = [this] { fFrame->cmds.run("file.open"); };
   fFiles2 = std::make_unique<files::FileServices>(host, fUi, *fFrame, fArr);
+  fFiles2->savePathAllowed = [this](const std::string& path) {
+    const int other = tabWithFile(path, fTab);
+    if (other < 0) return true;
+    fUi.notify("Choose a different file. “" + tabName(other) + "” is open in another tab", 2);
+    return false;
+  };
   fFiles2->onSavedAs = [this] { noteTab(); showTabs(); fDevices->endDifference(); fDevices->endEar(); };
   fArr->onSaved = [this] { fDevices->endDifference(); fDevices->endEar(); };
   fFiles2->front = [this] { return !fInBack; };
@@ -2418,24 +2424,22 @@ void AppCore::showArrangement(bool on) {
 
 bool AppCore::openSong(const std::string& p) {
   if (imports::isForeign(p)) return rest::openOtherApp(*this, p);  // an Ableton Live Set: a new song made from it
-  noteTab();
-  for (int i = 0; i < (int)fTabs.size(); ++i) {  // open already: its tab (an unchanged one on screen is read again)
-    if (fTabs[i].path != p || p.empty()) continue;
-    if (i != fTab) { fSessionLive = true; return switchTab(i); }
-    if (fTabs[i].dirty) { fUi.notify("“" + fTabs[i].name + "” is open already, with unsaved changes", 0); return true; }
-    fTabs[i].blank = true;  // read into the same tab
-    fArr->song()->path.clear();
-  }
+  fSessionLive = true;
+  const int existing = tabWithFile(p);
+  if (existing >= 0 && existing != fTab) return switchTab(existing);
+  const bool reload = existing >= 0;
+  const std::string file = reload ? fArr->song()->path : p;
   showArrangement(true);
   std::string err;
-  fSessionLive = true;
-  if (!inNewTab([&] { return fArr->open(p, err); })) {
+  bool loaded = false;
+  if (!inNewTab([&] { return loaded = fArr->open(file, err); }, false, reload)) {
     if (!err.empty()) fUi.notify("This song " + err, 3);
-    if (fArr->song() && fArr->song()->path.empty() && !fTabs.empty()) fArr->song()->path = fTabs[fTab].path;  // still the old one
     return false;
   }
-  if (fArr->song() && !fArr->song()->damaged.empty()) fUi.notify(fArr->song()->damaged, 3);
-  fArr->revealTracks();
+  if (loaded) {
+    if (!fArr->song()->damaged.empty()) fUi.notify(fArr->song()->damaged, 3);
+    fArr->revealTracks();
+  }
   return true;
 }
 
@@ -2649,6 +2653,7 @@ void AppCore::engineReady() {
   cloudPump();   // a song was sent, or one came
   togetherPump();  // what the others sent, or a drag that was refused
   besidePump();  // the safety copy is written
+  takesPump();
   if (fVideo) fVideo->pump();  // a frame, the cuts or the sound of the film
 }
 

@@ -130,8 +130,8 @@ std::string tempoKey(const ClipJob& j) {
   }
   return k;
 }
-std::string renderKey(const ClipJob& j) {
-  std::string k = j.buf + "|" + fm::json::toText(N(j.off)) + "|" + fm::json::toText(N(j.len)) + "|" + fm::json::toText(j.clip.get("cd"));
+std::string renderKey(const ClipJob& j, const std::string& sourcePath) {
+  std::string k = sourcePath + "|" + j.buf + "|" + fm::json::toText(N(j.off)) + "|" + fm::json::toText(N(j.len)) + "|" + fm::json::toText(j.clip.get("cd"));
   if (j.warp.on) k += "|w" + fm::json::toText(j.clip.get("warp")) + "|" + fm::json::toText(N(j.bpm));
   else if (!j.gl.empty() || !j.pl.empty() || j.sl.on || j.tail > 0 || j.fxOn()) k += "|" + fm::json::toText(N(j.bpm));  // beats -> seconds
   k += tempoKey(j);

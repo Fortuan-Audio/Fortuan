@@ -18,6 +18,7 @@
 #include "json.h"
 #include "scene.h"
 #include "song/auto_trim.h"
+#include "song/range_work.h"
 #include "song/shape.h"
 
 namespace fn::song {
@@ -120,12 +121,17 @@ double lastBeat(const Value& root) {
 }  // namespace
 
 // one track's clips. Uncut clips keep everything; a chain of repeats stays a chain inside each piece, also when it is cut
-std::vector<Value> relayClips(const std::vector<Value>& in, const std::vector<TimeSeg>& segs, const TempoMap* tempo) {
+static std::vector<Value> relayClipsInto(const std::vector<Value>& in, const std::vector<TimeSeg>& segs, const TempoMap* tempo,
+                                        const std::vector<Value>& existing) {
   static const TempoMap even;
   const TempoMap& map = tempo ? *tempo : even;
   auto part = [&](const Value& c, double at, Value& l, Value& r) { cutRepeatBy(c, at, l, r, map); };
   std::vector<Value> out;
   std::set<std::string> used, chains;
+  for (const Value& clip : existing) {
+    used.insert(text(clip.get("id")));
+    chains.insert(text(clip.get("rg")));
+  }
   std::vector<TimeSeg> order = segs;
   std::stable_sort(order.begin(), order.end(), [](const TimeSeg& x, const TimeSeg& y) { return x.copy < y.copy; });
   for (const TimeSeg& g : order) {
@@ -163,6 +169,10 @@ std::vector<Value> relayClips(const std::vector<Value>& in, const std::vector<Ti
     }
   }
   return out;
+}
+
+std::vector<Value> relayClips(const std::vector<Value>& in, const std::vector<TimeSeg>& segs, const TempoMap* tempo) {
+  return relayClipsInto(in, segs, tempo, {});
 }
 
 const std::vector<SkColor>& sectionColors() {
@@ -343,6 +353,10 @@ bool Song::relayTime(const std::vector<TimeSeg>& in, const char* label) {
   const std::vector<TimeSeg> segs = joined(in);
   if (segs.empty() || (segs.size() == 1 && segs[0].a == 0 && segs[0].to == 0)) return false;
   fm::Tx t = tx(label, false);
+  return relayTime(t, segs) && t.commit();
+}
+
+bool Song::relayTime(fm::Tx& t, const std::vector<TimeSeg>& segs) const {
   const Value R = t.root();
   bool any = false;
   const Value T = R.get("tracks");
@@ -457,6 +471,74 @@ bool Song::relayTime(const std::vector<TimeSeg>& in, const char* label) {
     }
     t.set(rootKey("eArc"), fm::makeArr(std::move(out)));
   }
+  return true;
+}
+
+bool Song::pasteTime(const std::vector<RangeData>& ranges, const TimeMarks& marks, double at, double len) {
+  if (!(len > 0) || !(at >= 0) || ranges.empty()) return false;
+  const bool sameSong = marks.source == plugsOpened();
+  std::vector<RangeData> placed = ranges;
+  for (auto& range : placed) {
+    if (sameSong) {
+      auto destination = [&](int row) {
+        if (row < 0 || (size_t)row >= marks.tracks.size()) return -1;
+        const auto& from = marks.tracks[row];
+        const int to = trackIndex(from.id);
+        return to >= 0 && text(trackValue(to).get("tv").get("cur")) == from.version ? to : -1;
+      };
+      for (auto& row : range.rows) row.track = destination(row.track);
+      for (auto& lane : range.lanes) if (lane.track >= 0 && destination(lane.track) < 0) return false;
+    }
+    if (!rangeFits(range, 0)) return false;
+  }
+  std::vector<std::pair<int, size_t>> versionTargets;
+  if (sameSong) {
+    for (const auto& saved : marks.versions) {
+      const int track = trackIndex(saved.track);
+      if (track < 0) return false;
+      const Value versions = trackValue(track).get("tv"), list = versions.get("list");
+      size_t i = 0;
+      while (i < list.size() && text(list.at(i).get("id")) != saved.id) ++i;
+      if (i == list.size() || text(versions.get("cur")) == saved.id) return false;
+      versionTargets.emplace_back(track, i);
+    }
+  }
+
+  fm::Tx t = tx("Paste time", false);
+  relayTime(t, joined({{0, at, 0}, {at, kSongEnd, at + len}}));
+  std::unordered_map<std::string, std::vector<Pt>> shiftedLanes;
+  const Value lanes = t.root().get("pauto");
+  for (const RangeData& range : placed)
+    for (const auto& lane : range.lanes)
+      shiftedLanes.try_emplace(lane.pid, pointsOf(lanes.get(lane.pid)));
+  RangeWork work(*this, t.root(), shiftedLanes);
+  for (const RangeData& range : placed) work.put(range, at + range.at, 0);
+  work.write(t);
+  for (size_t i = 0; i < versionTargets.size(); ++i) {
+    const auto [track, index] = versionTargets[i];
+    const auto& saved = marks.versions[i];
+    const fm::Path path = {Seg::key(K("tracks")), Seg::idx(track), Seg::key(K("tv")), Seg::key(K("list")), Seg::idx(index)};
+    Value version = t.root().get("tracks").at(track).get("tv").get("list").at(index);
+    if (saved.clips.size()) {
+      auto clips = items(version.get("clips"));
+      auto pasted = relayClipsInto(items(saved.clips), {{0, marks.len, at, true}}, nullptr, clips);
+      clips.insert(clips.end(), pasted.begin(), pasted.end());
+      std::stable_sort(clips.begin(), clips.end(), [](const Value& x, const Value& y) { return num(x.get("start")) < num(y.get("start")); });
+      version = with(version, "clips", fm::makeArr(std::move(clips)));
+    }
+    if (const auto* savedLanes = saved.lanes.obj()) {
+      Value lanes = version.get("pauto");
+      for (uint32_t j = 0; j < savedLanes->size(); ++j) {
+        const auto key = savedLanes->keyAt(j);
+        const auto dst = pointsOf(lanes.get(fm::keyText(key)));
+        const auto src = pointsOf(savedLanes->valAt(j));
+        if (!src.empty()) lanes = fm::objWith(lanes, key, pointsValue(layPoints(dst, src, at, marks.len)));
+      }
+      version = with(version, "pauto", lanes);
+    }
+    t.set(path, version);
+  }
+  pasteMarks(t, marks, at);
   return t.commit();
 }
 
@@ -478,6 +560,7 @@ TimeMarks Song::copyMarks(double a, double b) const {
   TimeMarks m;
   const Value R = value();
   m.len = b - a;
+  m.source = plugsOpened();
   auto spans = [&](const char* list, const char* sk, const char* lk, std::vector<Value>& out) {
     for (const Value& v : items(R.get(list))) {
       const double s = num(v.get(sk)), lo = std::max(s, a), hi = std::min(s + num(v.get(lk), 4), b);
@@ -488,6 +571,14 @@ TimeMarks Song::copyMarks(double a, double b) const {
   spans("chords", "b", "l", m.chords);
   for (const Value& v : items(R.get("markers"))) if (const double x = num(v.get("b")); x >= a - 1e-6 && x < b - 1e-6) m.markers.push_back(with(v, "b", N(r6(x - a))));
   m.loops = keptIn(R.get("loops"), a, b);
+  for (const Value& track : items(R.get("tracks"))) {
+    m.tracks.push_back({text(track.get("id")), text(track.get("tv").get("cur"))});
+    const Value copied = relayVersions(track, {{a, b, 0, true}}, &tempo);
+    for (const Value& version : items(copied.get("list"))) {
+      const auto clips = version.get("clips"), lanes = version.get("pauto");
+      if (clips.size() || lanes.size()) m.versions.push_back({text(track.get("id")), text(version.get("id")), clips, lanes});
+    }
+  }
   return m;
 }
 
@@ -495,6 +586,11 @@ TimeMarks Song::copyMarks(double a, double b) const {
 bool Song::pasteMarks(const TimeMarks& m, double at) {
   if (m.sections.empty() && m.chords.empty() && m.markers.empty() && m.loops.empty()) return false;
   fm::Tx t = tx("Paste time", false);
+  pasteMarks(t, m, at);
+  return t.commit();
+}
+
+void Song::pasteMarks(fm::Tx& t, const TimeMarks& m, double at) {
   const Value R = t.root();
   auto put = [&](const char* list, const char* sk, const char* lk, const std::vector<Value>& in) {
     if (in.empty()) return;
@@ -520,7 +616,6 @@ bool Song::pasteMarks(const TimeMarks& m, double at) {
   put("chords", "b", "l", m.chords);
   put("markers", "b", nullptr, m.markers);
   if (!m.loops.empty()) t.set(rootKey("loops"), withKept(R.get("loops"), m.loops, at));
-  return t.commit();
 }
 
 // ------------------------------------------------------------------------------------------------ sections

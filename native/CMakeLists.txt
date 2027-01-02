@@ -627,10 +627,10 @@ if(VST3_SDK_ROOT)   # task NB N3 W4: also on Windows (module_win32, the scanner 
   target_sources(thalamus PRIVATE engine/plug/vst3_nodes.cpp engine/plug/apart.cpp engine/plug/ara_link.cpp engine/plug/plug_snap.cpp)   # ara_link: task ARA stage 2
   target_compile_definitions(thalamus PRIVATE AL_WITH_VST3)
   target_link_libraries(thalamus PUBLIC alhost)
-  if(WIN32)   # task NB N3 W4: the null-device engine the Windows checks run hosts plug-ins too (windows come in W4 part 2)
-    target_sources(thalamus_null PRIVATE engine/plug/vst3_nodes.cpp engine/plug/apart.cpp engine/plug/ara_link.cpp engine/plug/plug_ui_other.cpp engine/plug/plug_snap.cpp engine/plug/plug_snap_win.cpp)
+  if(WIN32)   # the null-device checks also exercise Windows' plug-in UI dispatch
+    target_sources(thalamus_null PRIVATE engine/plug/vst3_nodes.cpp engine/plug/apart.cpp engine/plug/ara_link.cpp engine/plug/plug_ui_win.cpp engine/plug/plug_snap.cpp engine/plug/plug_snap_win.cpp)
     target_compile_definitions(thalamus_null PRIVATE AL_WITH_VST3)
-    target_link_libraries(thalamus_null PUBLIC alhost user32 gdi32 avrt)
+    target_link_libraries(thalamus_null PUBLIC alhost ole32 user32 gdi32 avrt)
   endif()
   # task NB, VST3 part 3: the plug-ins' own windows (the main thread runs the window loop on the Mac)
   if(APPLE)

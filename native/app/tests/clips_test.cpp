@@ -907,7 +907,7 @@ int main(int argc, char** argv) {
     A->hShowInClips(tid[1], S->ses.scenes.back().id);
     settle(0.1);
     const SkRect cr = G->cellRect([&] { const auto c = G->cols(); for (size_t i = 0; i < c.size(); ++i) if (c[i] == tr) return (int)i; return 0; }(), S->ses.row(S->ses.scenes.back().id));
-    check(G->selTrack == tid[1] && cr.top() >= 0 && cr.bottom() <= G->bounds().height() + 1, "Show in the Clips view selects it and scrolls there");
+    check(G->selTrack == tid[1] && cr.top() >= 0 && cr.bottom() <= G->bounds().height() + 1, "Show in the Clips view selects it and scrolls there (" + std::to_string(cr.top()) + " to " + std::to_string(cr.bottom()) + " of " + std::to_string(G->bounds().height()) + ")");
     // one menu: the rules read and write the same keys wherever they are opened
     auto rules = ui::slotRules(A, tid[1], sceneId, [&] { A->edited(false); });
     std::string names;
