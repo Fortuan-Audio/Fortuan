@@ -292,7 +292,7 @@ void PrCanvas::drawNotes(SkCanvas* c, const Ctx& x, float gb, bool bright) {
       if (most.left() > start) most.fLeft += dot;
       a.r = most;
     }
-    drawWaveIn(c, a.r, a.sel ? 0x6b000000 : withAlpha(K.edge, 0.5f));
+    if (n.part == 0) drawWaveIn(c, a.r, a.sel ? 0x6b000000 : withAlpha(K.edge, 0.5f));
     if (fR->noteView == 2) drawLevelLine(c, a.r, n.v);
     if (!a.bent) drawMarks(c, n, a.r, ink);
     const bool outside = mask != 0xFFF && !pr::inScale(n.p, fR->root, mask);
@@ -566,7 +566,7 @@ void PrCanvas::braceTo(SkPoint p, bool free) {
     const double d = fG == G::BraceL ? fBraceB - sb : sb - fBraceA;
     S->resizeRepeats(fRep0, fRep, std::max(least, d), fG == G::BraceL, true);
   } else if (fG == G::BraceL) {
-    const double a = std::clamp(sb, 0.0, fBraceB - least);
+    const double a = std::clamp(sb, 0.0, std::max(0.0, fBraceB - least));
     S->setClipEdges(own().clipId, a, fBraceB - a, true);
   } else S->setClipEdges(own().clipId, fBraceA, std::max(least, sb - fBraceA), true);
   A->liveEdited();
@@ -616,7 +616,7 @@ double PrCanvas::overBeat(float px) const {
 }
 SkRect PrCanvas::overFrame() const {
   const SkRect r = overRect();
-  if (r.isEmpty()) return r;
+  if (r.width() <= 14 || r.isEmpty()) return r;
   const auto [from, till] = shown();
   const double k = r.width() / std::max(0.25, till - from);
   float a = std::clamp(r.left() + float((beatAt(KEYW) - from) * k), r.left(), r.right()), z = std::clamp(r.left() + float((beatAt(bounds().width()) - from) * k), r.left(), r.right());

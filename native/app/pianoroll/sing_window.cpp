@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
+
+#include "model/json.h"
 
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
@@ -86,8 +89,8 @@ class SingWindow : public Box {
     width(340).padding(10).gap(8);
     fSing.o = r->singOpts;
     fSing.onSound = [this](int p, float v, bool on) { fR->screen()->engine().note(fTrack, on, p, v); };
-    fSing.onMeasured = [this](int g) { window()->notify("Room noise measured. The gate is now at " + std::to_string(g) + " dB.", 1); changed(); };
-    fSing.onTaught = [this](int k) { window()->notify(std::string("Learned your ") + pr::singDrumName(k) + ".", 1); changed(); };
+    fSing.onMeasured = [this](int g) { if (window()) window()->notify("Room noise measured. The gate is now at " + std::to_string(g) + " dB.", 1); changed(); };
+    fSing.onTaught = [this](int k) { if (window()) window()->notify(std::string("Learned your ") + pr::singDrumName(k) + ".", 1); changed(); };
     View* h = add<View>();
     h->row().alignItems(1).gap(8);
     fLevel = h->add<LevelBar>();
@@ -134,6 +137,11 @@ class SingWindow : public Box {
     if (d != (fSing.o.mode == 2)) fSing.o.mode = d ? 2 : 0;
     refresh();
   }
+  ~SingWindow() override {
+    *fAlive = false;
+    stop();
+    if (fR->toolWindow(PianoRoll::WSing) == this) fR->toolWindowClosed(PianoRoll::WSing);
+  }
   std::string describe() const override { return "sing"; }
   bool key(const KeyEvent& e) override {
     if (e.down && e.key == Key::Escape) { close(); return true; }
@@ -149,7 +157,7 @@ class SingWindow : public Box {
   bool tick(double) override {
     if (!fOn) return false;
     song::Song* S = song();
-    if (!S) { stop(); return false; }
+    if (!S || (fSing.taking() && S != fTakeSong)) { stop(); return false; }
     if (fR->clipId != fClip) {  // another clip was opened: the take stays in its own clip
       finish(true);
       fSing.start(fRate);
@@ -167,7 +175,14 @@ class SingWindow : public Box {
       const uint64_t q = S->store().seq();
       if (q != fSeq) { rebase(); fSeq = q; }
       show();
-      if (fSing.wrapped()) { fR->commitLive("Sing to notes", false); fSeq = S->store().seq(); }  // the next round plays what this one wrote
+      if (fSing.wrapped()) {  // the next round plays what this one wrote
+        fR->commitLive("Sing to notes", false);
+        if (S->store().seq() != fSeq) {
+          fSeq = S->store().seq();
+          fStored = S->clipValue(fClip).get("notes");
+          fWrote = true;
+        }
+      }
       const bool play = fR->screen()->playing();
       fPlayed = fPlayed || play;
       if (play && !S->loopOn && fR->screen()->beatNow() >= fR->clipStart + fR->clipLen) finish(false);
@@ -215,6 +230,16 @@ class SingWindow : public Box {
     }
   }
   pr::Sing& sing() { return fSing; }
+  // A note edit can save the preview between loop wraps, after applying its own changes.
+  void notesWritten(song::Song& S, const fm::Value& before) {
+    if (&S != fTakeSong || fR->clipId != fClip || fm::equal(S.clipValue(fClip).get("notes"), before)) return;
+    std::vector<pr::Note> take;
+    for (const pr::Note& n : fR->notes) if (n.part == 0 && n.singPreview) {
+      take.push_back(n);
+      take.back().s -= fR->partAt(0).shift;
+    }
+    fCommitted = song::Song::notesValue(take);
+  }
 
  private:
   struct Row {
@@ -322,7 +347,7 @@ class SingWindow : public Box {
     fTrack = fR->trackId;
     fSing.clipStart = fR->clipStart;
     fSing.clipLen = fR->clipLen;
-    fSing.clipOff = fR->clipOff;
+    fSing.clipOff = fR->partAt(0).off;
     if (S) fSing.bpm = S->bpm;
     fSing.keyRoot = fR->root;
     fSing.keyMask = fR->scale > 0 ? pr::scales()[(size_t)fR->scale].mask : 0;
@@ -344,13 +369,18 @@ class SingWindow : public Box {
   void start(std::function<void()> then) {
     if (fOn) { if (then) then(); return; }
     if (fWait) return;
-    if (fR->clipId.empty()) { window()->notify("Open a MIDI clip first.", 2); return; }
+    if (fR->clipId.empty()) { if (window()) window()->notify("Open a MIDI clip first.", 2); return; }
     fWait = true;
     song::Engine* E = &fR->screen()->engine();
-    E->hear(true, fR->micInput ? fR->micInput() : "", [this, E, then, alive = fAlive](bool ok, const std::string&) {
+    E->hear(true, fR->micInput ? fR->micInput() : "", [this, E, then, alive = fAlive, owner = song(), clip = fR->clipId](bool ok, const std::string&) {
       if (!*alive || !fWait) { if (ok) E->hear(false, "", nullptr); return; }  // closed or stopped in the meantime
       fWait = false;
-      if (!ok) { window()->notify("The microphone could not be opened. Allow audio input for Fortuan first.", 3); refresh(); return; }
+      if (!ok) {
+        if (window()) window()->notify("The microphone could not be opened. Allow audio input for Fortuan first.", 3);
+        refresh();
+        return;
+      }
+      if (!owner || song() != owner || fR->clipId != clip || !window()) { E->hear(false, "", nullptr); return; }
       fX.clear();
       fBlk.clear();
       const double rate = E->hearTake(fX, fBlk);  // what an earlier time left over
@@ -382,12 +412,18 @@ class SingWindow : public Box {
       findPads();
       ArrangeScreen* A = fR->screen();
 
-      fBase = fR->notes;
-      if (fSing.o.replace) {
-        const double a = fR->clipOff, b = a + fR->clipLen;
-        fBase.erase(std::remove_if(fBase.begin(), fBase.end(), [&](const pr::Note& n) { return n.s + n.l > a && n.s < b; }), fBase.end());
-      }
-      fSeq = song()->store().seq();
+      song::Song* S = song();
+      if (!S || !S->anyClip(fClip)) return;
+      fTakeSong = S;
+      fTakingReplace = fSing.o.replace;
+      fFrom = fSing.clipOff;
+      fTill = fFrom + fSing.clipLen;
+      fWrote = false;
+      fCommitted = {};
+      fStored = S->clipValue(fClip).get("notes");
+      fBase = song::Song::notesFrom(fStored);
+      clearRange();
+      fSeq = S->store().seq();
       fSing.beginTake();
       fPlayed = A->playing();
       if (!fPlayed) A->play(std::max(0.0, fR->clipStart));
@@ -395,42 +431,70 @@ class SingWindow : public Box {
       refresh();
     });
   }
-  // the clip as it looks now: what was there and what was sung so far
-  void show() {
-    if (fR->clipId != fClip) return;
-    const size_t n = fBase.size() + fSing.notes.size();
-    const bool moved = n != fR->notes.size() || !fSing.notes.empty();
-    if (!moved) return;
-    fR->notes = fBase;
-    fR->notes.insert(fR->notes.end(), fSing.notes.begin(), fSing.notes.end());
+  void clearRange() {
+    if (!fTakingReplace) return;
+    fBase.erase(std::remove_if(fBase.begin(), fBase.end(), [&](const pr::Note& n) {
+      return n.s + n.l > fFrom && n.s < fTill;
+    }), fBase.end());
+  }
+  std::vector<pr::Note> combined(const std::vector<pr::Note>& take) const {
+    std::vector<pr::Note> all = fBase;
+    all.insert(all.end(), take.begin(), take.end());
+    return all;
+  }
+  void showNotes(std::vector<pr::Note> all) {
+    for (pr::Note& n : all) n.s += fR->partAt(0).shift;
+    for (const pr::Note& n : fR->notes) if (n.part != 0) all.push_back(n);
+    fR->notes = std::move(all);
     fR->sel.assign(fR->notes.size(), 0);
     fR->canvas()->invalidate();
   }
-  // the song was edited elsewhere while recording: its notes, without the ones this take wrote
-  void rebase() {
+  void show() {
     if (fR->clipId != fClip) return;
-    fBase = song()->clipNotes(fClip);
-    fBase.erase(std::remove_if(fBase.begin(), fBase.end(), [this](const pr::Note& n) {
-      for (const auto& m : fSing.notes) if (m.p == n.p && std::fabs(m.s - n.s) < 1e-4) return true;
-      return false;
-    }), fBase.end());
+    const size_t other = (size_t)std::count_if(fR->notes.begin(), fR->notes.end(), [](const pr::Note& n) { return n.part != 0; });
+    if (fBase.size() + fSing.notes.size() + other != fR->notes.size() || !fSing.notes.empty()) {
+      auto all = combined(fSing.notes);
+      for (size_t i = fBase.size(); i < all.size(); ++i) all[i].singPreview = true;
+      showNotes(std::move(all));
+    }
   }
-  // Record ends: the take, decoded again as a whole, goes into its clip as one undo step
+  // An unrelated edit leaves the stored notes alone. If this clip changed, remove
+  // only the occurrences of notes that this take already put into the song.
+  void rebase() {
+    const fm::Value stored = fTakeSong->clipValue(fClip).get("notes");
+    if (fm::equal(stored, fStored)) return;
+    fStored = stored;
+    fBase = song::Song::notesFrom(stored);
+    if (fCommitted.size()) {
+      std::map<std::string, size_t> committed;
+      for (size_t i = 0; i < fCommitted.size(); ++i) ++committed[fm::json::toText(fCommitted.at(i))];
+      const auto end = std::remove_if(fBase.rbegin(), fBase.rend(), [&](const pr::Note& n) {
+        const auto it = committed.find(fm::json::toText(n.raw));
+        if (it == committed.end() || !it->second) return false;
+        --it->second;
+        return true;
+      });
+      fBase.erase(fBase.begin(), end.base());
+    }
+    clearRange();
+  }
   void finish(bool quiet) {
     if (!fSing.taking()) return;
-    const bool wrote = !fSing.notes.empty() || fSing.o.replace;
-    const std::vector<pr::Note> take = fSing.endTake();
-    std::vector<pr::Note> all = fBase;
-    all.insert(all.end(), take.begin(), take.end());
-    if (fR->clipId == fClip) {
-      fR->notes = all;
-      fR->sel.assign(all.size(), 0);
-      if (wrote || !take.empty()) fR->commitLive("Sing to notes", true);
-      fR->canvas()->invalidate();
-    } else if (song::Song* S = song(); S && !take.empty()) {
-      S->endGesture();
-      if (S->setClipNotes(fClip, all, false, "Sing to notes")) { fR->screen()->timeline()->dropPictures(); fR->screen()->edited(true); }
+    const auto take = fSing.endTake();
+    if (song::Song* S = song(); S && S == fTakeSong) {
+      if (S->store().seq() != fSeq) rebase();
+      const bool write = fWrote || fCommitted.size() != 0 || fTakingReplace || !take.empty();
+      if (fR->clipId == fClip) {
+        showNotes(combined(take));
+        if (write) fR->commitLive("Sing to notes", true);
+      } else if (write) {
+        if (!fWrote || S->store().seq() != fSeq) S->endGesture();
+        const bool changed = S->setClipNotes(fClip, combined(take), true, "Sing to notes");
+        S->endGesture();
+        if (changed) { fR->screen()->timeline()->dropPictures(); fR->screen()->edited(true); }
+      }
     }
+    fTakeSong = nullptr;
     if (!quiet && fR->screen()->playing()) fR->screen()->stop();
     refresh();
   }
@@ -442,6 +506,10 @@ class SingWindow : public Box {
   double fRate = 48000;
   std::string fClip, fTrack;
   uint64_t fSeq = 0;
+  song::Song* fTakeSong = nullptr;
+  fm::Value fStored, fCommitted;
+  bool fTakingReplace = false, fWrote = false;
+  double fFrom = 0, fTill = 0;
   std::vector<pr::Note> fBase;
   std::vector<float> fX;
   std::vector<song::Engine::HearBlock> fBlk;
@@ -462,5 +530,8 @@ void PianoRoll::openSing() {
 }
 void PianoRoll::closeSing() { if (fWin[WSing]) static_cast<SingWindow*>(fWin[WSing])->close(); }
 pr::Sing* PianoRoll::sing() const { return fWin[WSing] ? &static_cast<SingWindow*>(fWin[WSing])->sing() : nullptr; }
+void PianoRoll::singNotesWritten(song::Song& song, const fm::Value& before) {
+  if (fWin[WSing]) static_cast<SingWindow*>(fWin[WSing])->notesWritten(song, before);
+}
 
 }  // namespace fn::ui

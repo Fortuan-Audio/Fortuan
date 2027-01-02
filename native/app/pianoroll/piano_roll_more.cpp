@@ -96,11 +96,11 @@ void PianoRoll::setPressure(int idx, const std::vector<double>& v) {
   pr::Note& n = notes[idx];
   Value raw = n.raw.isObj() ? n.raw : fm::emptyObj();
   Value nex = raw.get("nex").isObj() ? raw.get("nex") : fm::emptyObj();
-  // keep only the corners of the line (points where the slope changes), the page's pp [[t, 0..1]]
+  // Keep the sampled pressure curve. Small local slope changes can add up to a deep dip.
   std::vector<Value> pts;
   const size_t L = v.size() - 1;
+  pts.reserve(v.size());
   for (size_t i = 0; i <= L; ++i) {
-    if (i > 0 && i < L && std::fabs((v[i] - v[i - 1]) - (v[i + 1] - v[i])) < 1e-3) continue;
     pts.push_back(fm::makeArr({Value::num(std::round(i * 1e4 / L) / 1e4), Value::num(std::round(std::clamp(v[i], 0.0, 1.0) * 1e3) / 1e3)}));
   }
   bool flat = true;
@@ -346,7 +346,7 @@ StepGrid::StepGrid(PianoRoll* r) : fR(r) {
     fRes.push_back(b);
   }
   bar->add<View>()->width(8);
-  bar->add<Button>("Clear", [this] { for (auto& a : fR->steps.on) std::fill(a.begin(), a.end(), 0); fR->steps.cells.clear(); fR->stepsChanged("Clear steps"); })->tip = "Clear every step";
+  bar->add<Button>("Clear", [this] { for (auto& a : fR->steps.on) std::fill(a.begin(), a.end(), std::nullopt); fR->stepsChanged("Clear steps"); })->tip = "Clear every step";
   bar->add<Button>("Edit as notes", [this] { fR->stepsToNormal(); })->tip = "Make it a normal MIDI clip: the notes stay, the step pattern goes";
 }
 
@@ -435,7 +435,9 @@ bool StepGrid::pointer(const PointerEvent& e, SkPoint p) {
   if (e.kind == PointerEvent::Move && fRow >= 0) {
     if (std::fabs(p.y() - fY0) > 3) fMoved = true;
     if (fMoved) {
-      pr::Step s = *st.at(fRow, fStep);
+      const pr::Step* current = st.at(fRow, fStep);
+      if (!current) { fRow = -1; return true; }
+      pr::Step s = *current;
       s.lv = std::clamp(fLv0 - (p.y() - fY0) / 80.0, 0.05, 1.0);
       st.set(fRow, fStep, &s);
       invalidate();
@@ -443,6 +445,7 @@ bool StepGrid::pointer(const PointerEvent& e, SkPoint p) {
     return true;
   }
   if (e.kind == PointerEvent::Up && fRow >= 0) {
+    if (!st.at(fRow, fStep)) { fRow = -1; return true; }
     if (!fMoved && !fAdded) st.set(fRow, fStep, nullptr);
     fR->stepsChanged(fAdded ? "Add step" : fMoved ? "Step level" : "Clear step");
     fRow = -1;
@@ -453,10 +456,16 @@ bool StepGrid::pointer(const PointerEvent& e, SkPoint p) {
 
 // =====================================================================================================================
 // follow tracks
-int PianoRoll::followAll(bool force) {
+int PianoRoll::followAll(bool force, bool amend) {
   song::Song* S = fS->song();
   if (!S) return 0;
   const auto lane = S->chords();
+  auto editTrack = [&](int ti, const char* label, const std::function<bool(Value&)>& edit) {
+    if (amend) S->amendNext();
+    const bool changed = S->editTrack(ti, label, edit);
+    amend |= changed;
+    return changed;
+  };
   int written = 0;
   std::vector<std::string> paused;
   for (size_t ti = 0; ti < S->tracks.size(); ++ti) {
@@ -488,7 +497,7 @@ int PianoRoll::followAll(bool force) {
         any = true;
       }
       if (any) {
-        S->editTrack((int)ti, "Fit to chord lane", [&](Value& t) { t = with(t, "clips", fm::makeArr(std::move(out))); return true; });
+        editTrack((int)ti, "Fit to chord lane", [&](Value& t) { t = with(t, "clips", fm::makeArr(std::move(out))); return true; });
         ++written;
       }
       continue;
@@ -510,7 +519,7 @@ int PianoRoll::followAll(bool force) {
       if (!had.empty() && pr::notesHash(S->clipNotes(f.cid)) != had) {
         f.p = true;
         Value fv = pr::followValue(f);
-        S->editTrack((int)ti, "Follow paused", [&](Value& t) { t = with(t, "chf", fv); return true; });
+        editTrack((int)ti, "Follow paused", [&](Value& t) { t = with(t, "chf", fv); return true; });
         paused.push_back(S->tracks[ti].name);
         continue;
       }
@@ -521,7 +530,7 @@ int PianoRoll::followAll(bool force) {
     const std::string cid = f.cid;
     Value fv = pr::followValue(f), nv = song::Song::notesValue(ns);
     const double len = std::max(4.0, std::ceil((to - from) / 4 - 1e-9) * 4);
-    S->editTrack((int)ti, "Follow chord lane", [&](Value& t) {
+    editTrack((int)ti, "Follow chord lane", [&](Value& t) {
       std::vector<Value> cs = items(t.get("clips"));
       Value c = fm::emptyObj();
       for (auto& x : cs) if (x.get("id").str() == cid) c = x;
@@ -546,10 +555,10 @@ int PianoRoll::followAll(bool force) {
   return written;
 }
 
-void PianoRoll::chordLaneChanged() {
+void PianoRoll::chordLaneChanged(bool amend) {
   song::Song* S = fS->song();
   if (S) lane = S->chords();
-  followAll();
+  followAll(false, amend);
   if (fS->chordRow) { fS->chordRow->invalidate(); fS->updateChordRow(); }
   if (fCanvas) fCanvas->invalidate();
   refreshChords();
@@ -589,8 +598,9 @@ void ArrChordRow::sound(bool on) {
     fHeld.clear();
     return;
   }
+  sound(false);
   song::Song* S = fS->song();
-  if (fIdx < 0 || fS->selTrack < 0 || fS->selTrack >= (int)S->tracks.size()) return;
+  if (!S || fIdx < 0 || fIdx >= (int)fBase.size() || fS->selTrack < 0 || fS->selTrack >= (int)S->tracks.size()) return;
   fHeldTrack = S->tracks[(size_t)fS->selTrack].id;
   fHeld = pr::chordPitches(fBase[(size_t)fIdx].r, fBase[(size_t)fIdx].q, 48);
   for (int q : fHeld) fS->engine().note(fHeldTrack, true, q, 0.75f);
@@ -761,6 +771,7 @@ void PianoRoll::trackMenuMore(int ti, std::vector<MenuItem>& out, double beat) {
       const bool drums = song::playsAsKit(kind, nm) || kind == "kick" || kind == "perc" || nm.find("kick") != std::string::npos;
       pr::Steps s = pr::newSteps(drums, root, mask);
       Value sv = pr::stepsValue(s);
+      S->amendNext();
       S->editClip(id, "Add step sequencer clip", [&](Value& c) { c = with(with(c, "steps", sv), "name", Value::str("Steps")); return true; });
       fS->edited();
       fS->openPianoRoll(id);
@@ -773,8 +784,8 @@ void PianoRoll::trackMenuMore(int ti, std::vector<MenuItem>& out, double beat) {
     auto setF = [this, ti](std::optional<pr::Follow> nf, const char* label) {
       song::Song* S = fS->song();
       if (!nf) { leaveFollow(ti, label); fS->timeline()->dropPictures(); fS->edited(true); refreshChords(); return; }
-      S->editTrack(ti, label, [&](Value& t) { t = with(t, "chf", pr::followValue(*nf)); return true; });
-      followAll(true);
+      const bool changed = S->editTrack(ti, label, [&](Value& t) { t = with(t, "chf", pr::followValue(*nf)); return true; });
+      followAll(true, changed);
       refreshChords();
     };
     MenuItem off; off.label = "Off"; off.check = true; off.checked = !on; off.run = [setF] { setF(std::nullopt, "Stop following"); };
@@ -837,8 +848,9 @@ void PianoRoll::clipMenuMore(const std::string& id, std::vector<MenuItem>& out) 
   Value lp = cv.get("ltLoop");
   if (!c.midi && lp.isObj()) {
     MenuItem m; m.label = "Cut loop recording into takes";
-    m.run = [this, id, ti] {
+    m.run = [this, id] {
       song::Song* S = fS->song();
+      if (!S) return;
       const Value lp = S->clipValue(id).get("ltLoop");
       const double la = num(lp.get("a")), L = num(lp.get("L"));
       int t, ci;
@@ -851,7 +863,7 @@ void PianoRoll::clipMenuMore(const std::string& id, std::vector<MenuItem>& out) 
         return true;
       });
       S->amendNext();
-      if (takes::recorded(*S, ti, id, true, la, la + L, "Cut into takes") < 2) {
+      if (takes::recorded(*S, t, id, true, la, la + L, "Cut into takes") < 2) {
         S->undo();
         if (window()) window()->notify("This recording has fewer than two passes of the loop.", 1);
         return;

@@ -28,6 +28,8 @@ double padAt(const Glide& g, double t);
 void setPad(Note& n, Glide g);
 Glide pressOf(const Note& n);                   // its pressure as it is heard, 0..1; empty = none
 double glidePeak(const Glide& g);               // the value furthest from the note's pitch
+// Keep the expression inside the given clip beats, mapped onto the audible part.
+void trimExpression(Note& n, double from, double to);
 // the note gets another place and length; its points stay where they are in time (what is past the ends goes)
 void reframe(Note& n, double s, double l);
 // a note cut in two at `at` (clip beats): both keep their part of the path, the right one starts at the pitch it had reached

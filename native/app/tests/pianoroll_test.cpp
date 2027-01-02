@@ -21,6 +21,7 @@
 #include "arrange/bar_parts.h"
 #include "arrange/warp_bar.h"
 #include "core/app_core.h"
+#include "core/safe_text.h"
 #include "core/ui/anim.h"
 #include "frame/keyboard_pic.h"
 #include "keyboard/quick_keys.h"
@@ -67,6 +68,67 @@ struct TestHost : Host {
   double displayHz() override { return 60; }
 };
 pr::Note mk(double s, double l, int p, double v = 0.8) { pr::Note n; n.s = s; n.l = l; n.p = p; n.v = v; return n; }
+
+void auditOpsChecks() {
+  check(pr::snapToScale(0, 2, 0xAB5) == 1, "Fit to key chooses an in-range pitch at the bottom of MIDI");
+  check(pr::lockPitch(127, 1, 0xAB5) == 126, "Scale lock chooses an in-key pitch at the top of MIDI");
+  check(pr::chordOf(125, 0, 0xAB5, 3) == std::vector<int>{125}, "chord preview drops tones above MIDI pitch 127");
+
+  std::vector<pr::Note> ns = {mk(0, 0, 60), mk(1, .5, 62)};
+  pr::Warp warp;
+  warp.x = .75;
+  warp.lengths = true;
+  pr::warp(ns, {}, warp);
+  check(std::isfinite(ns[0].qo) && std::isfinite(ns[0].ql), "warping a zero-length note keeps its timing offsets finite");
+
+  ns = {mk(1, .25, 60), mk(4.2, .3, 62)};
+  ns[1].part = 1;
+  pr::nudge(ns, {0, 1}, -1, [](const pr::Note& n) { return n.part ? 4.2 : 0.0; });
+  check(approx(ns[0].s, 1) && approx(ns[1].s, 4.2), "nudge stops all selected notes at the first clip boundary reached");
+
+  auto a = mk(0, 1, 60), b = mk(1, 1, 60);
+  pr::setPressShape(b, "in", .4);
+  pr::setPad(b, {{0, .2}, {1, .8}});
+  const auto press = pr::pressOf(b);
+  pr::glueNotes(a, b);
+  check(!press.empty() && approx(a.l, 2) && approx(pr::padAt(pr::pressOf(a), .75), pr::padAt(press, .5)) &&
+        approx(pr::padAt(pr::padOf(a), .75), .5) && !pr::padOf(a).empty(), "Glue carries pressure and pad slide from the second note");
+  a = mk(0, 1, 60); b = mk(0, 2, 60);
+  pr::setGlide(a, {{0, 0}, {1, 8}});
+  pr::glueNotes(a, b);
+  check(approx(a.l, 2) && approx(pr::glideAt(pr::glideOf(a), .25), 4) &&
+        approx(pr::glideAt(pr::glideOf(a), .75), 8), "Glue preserves the first glide's timing when notes share a start");
+  pr::setGlide(a, {});
+  a.raw = fm::objWith(a.raw, fm::key("nex"), fm::objWith(fm::emptyObj(), fm::key("extra"), fm::Value::num(1)));
+  pr::setGlide(a, {});
+  check(a.raw.get("nex").get("extra").num() == 1, "clearing a glide keeps independent expression fields");
+
+  a = mk(0, 1, 60); b = mk(1, 1, 60);
+  pr::setGlide(b, {{0, 12}});
+  pr::glueNotes(a, b);
+  pr::trimExpression(a, 0, 1.5);
+  const auto trimmed = pr::glideOf(a);
+  check(approx(pr::glideAt(trimmed, .5), 0) && approx(pr::glideAt(trimmed, .8), 12),
+        "trimming a glued note keeps the pitch jump at the join");
+
+  const std::string header("MThd\0\0\0\x06\0\0\0\x01\x01\xe0", 14);
+  auto readTrack = [&](const std::string& data, size_t missing = 0) {
+    std::string track("MTrk\0\0\0", 7);
+    track += char(data.size() + missing);
+    return pr::readMidi(header + track + data);
+  };
+  const std::string sysex("\0\xf0\x05\x7e\x7f\x09\x01\xf7"
+                          "\0\xf7\x03\x01\x02\x03", 14);
+  const std::string notes("\0\x90\x3c\x50\x83\x60\x80\x3c\0\0\xff\x2f\0", 13);
+  const auto midi = readTrack(sysex + notes);
+  check(midi.size() == 1 && midi[0].p == 60 && midi[0].v == 80 && approx(midi[0].len, 1),
+        "MIDI import skips both forms of SysEx and reads the note after them");
+  const auto truncated = readTrack(notes.substr(0, notes.size() - 2), 2);
+  check(truncated.size() == 1 && truncated[0].p == 60 && truncated[0].v == 80 && approx(truncated[0].len, 1),
+        "MIDI import keeps a complete note before a truncated end-of-track event");
+  const auto zero = readTrack(std::string("\0\x90\x3c\x50\0\x80\x3c\0", 8));
+  check(zero.size() == 1 && zero[0].len > 0, "MIDI notes with coincident on and off have a positive length");
+}
 
 void opsChecks() {
   pr::QOpts o;
@@ -220,6 +282,32 @@ void opsChecks10b() {
   check(pr::stepsNotes(st, 4).size() == 4 && pr::stepsNotes(st, 8).size() == 8, "a step pattern writes its notes (ratchet = 2 hits), repeated over the clip");
   pr::Steps back = pr::stepsFrom(pr::stepsValue(st));
   check(back.at(7, 4) && back.at(0, 8) && back.at(0, 8)->rt == 2 && back.at(0, 8)->ac && !back.at(1, 1), "the step pattern survives writing and reading (c.steps)");
+  st.n = 32;
+  st.fit();
+  check(st.at(7, 16) && approx(st.at(7, 16)->lv, a.lv), "expanding repeats earlier steps");
+  pr::Step accent = a;
+  accent.ac = true;
+  st.set(7, 16, &accent);
+  check(st.at(7, 0) && !st.at(7, 0)->ac && st.at(7, 16) && st.at(7, 16)->ac,
+        "an expanded step can change independently of its source");
+  st.set(7, 16, nullptr);
+  check(st.at(7, 0) && !st.at(7, 16), "clearing a repeated step leaves its source");
+  st.n = -1;
+  st.fit();
+  check(st.n == 1 && st.at(7, 0), "negative step count is bounded before resizing");
+
+  pr::CcPts cc{{0, .1}, {2, .4}, {50002, .7}};
+  const auto from = cc[1];
+  pr::ccDraw(cc, 50001, .8, false, &from);
+  check(cc.size() <= 4098 && cc.front() == std::make_pair(0.0, .1) &&
+        cc[1] == from && cc[cc.size() - 2].first == 50001.0 && approx(cc[cc.size() - 2].second, .8) &&
+        cc.back() == std::make_pair(50002.0, .7), "a long controller stroke keeps both ends and nearby points");
+  const auto right = std::make_pair(3.0, 1.0);
+  cc = {{1, .2}, right, {4, .4}};
+  pr::ccDraw(cc, 2.875, 0, false, &right);
+  check(cc.size() == 7 && approx(cc[2].first, 2.90625) && approx(cc[2].second, .25) && cc.back().first == 4,
+        "a reverse controller stroke preserves the grid and adjacent points");
+
   std::vector<pr::LaneChord> lane = {{0, 4, 0, "maj"}, {4, 4, 9, "min"}};
   pr::Follow f;
   check(pr::followNotes(lane, f, 0).size() == 6, "follow: chords mode holds each chord's three notes");
@@ -228,6 +316,29 @@ void opsChecks10b() {
   check(bass.size() == 8 && bass[0].p % 12 == 0 && bass[4].p % 12 == 9, "follow: bass plays the roots on the beats");
   f.m = "arp"; f.r = 0;
   check(pr::followNotes(lane, f, 0).size() == 16, "follow: arpeggio in eighths");
+  f.m = "chords";
+  const auto held = pr::followNotes(lane, f, 2);
+  check(held.size() == 6 && approx(held.front().s, 0) && approx(held.front().l, 1.92),
+        "chord followers keep the sounding tail when starting inside a chord");
+  f.rh = "hold";
+  const auto patterned = pr::followNotes(lane, f, 2);
+  check(patterned.size() == 6 && approx(patterned.front().s, 0) && approx(patterned.front().l, 1.84),
+        "held chord patterns keep the sounding tail");
+  const auto shortTail = pr::followNotes(lane, f, 3.835);
+  check(shortTail.size() == 3 && pr::notesHash(shortTail) == pr::notesHash(song::Song::notesFrom(song::Song::notesValue(shortTail))),
+        "a held-chord tail shorter than the song's minimum is skipped and the follower hash survives writing");
+  f.rh.clear();
+  f.m = "arp";
+  f.r = .5;
+  const auto clipped = pr::followNotes({{0, .6, 0, "maj"}}, f, 0);
+  check(clipped.size() == 2 && approx(clipped.back().s + clipped.back().l, .6), "the last arp hit stops at the chord end");
+  const auto shortArp = pr::followNotes({{0, .51, 0, "maj"}}, f, 0);
+  check(shortArp.size() == 1 && pr::notesHash(shortArp) == pr::notesHash(song::Song::notesFrom(song::Song::notesValue(shortArp))),
+        "an arp hit with less than the song's minimum before the chord ends is skipped");
+  f.r = 1e-7;
+  const auto tiny = pr::followNotes({{0, .0625, 0, "maj"}}, f, 0);
+  check(tiny.size() == 4, "a damaged follower rhythm cannot generate hundreds of thousands of hits");
+
   pr::Takes T;
   T.P = pr::loopPasses(17, 4, 1);
   T.comp = {{0, 4, 3}};
@@ -353,6 +464,67 @@ void singChecks() {
     n = s.endTake();
     check(!w0 && w1 && n.size() == 2 && n[0].p == 60 && approx(n[0].s, 0) && n[1].p == 67 && approx(n[1].s, 2), "Sing: the song loops back, both rounds are kept: " + text(n));
   }
+  {
+    pr::Sing s;
+    s.clipLen = 12;
+    s.start(48000);
+    s.beginTake();
+    Voice a, b;
+    a.sing(60, .45, .35);
+    b.sr = 44100;
+    b.sing(67, .45, .35);
+    run(s, a.x, 0);
+    s.start(44100);
+    run(s, b.x, 4, 44100);
+    n = s.endTake();
+    check(n.size() == 2 && n[0].p == 60 && approx(n[0].s, 0) && n[1].p == 67 && approx(n[1].s, 4),
+          "Sing: changing the microphone rate keeps the positions on both sides: " + text(n));
+  }
+  {
+    std::vector<pr::SingFrame> frames(80);
+    for (size_t i = 0; i < frames.size(); ++i)
+      frames[i] = {i * .004, i < 40 ? 60.0 : 40000.0, -20, 0, 0, true};
+    const auto decoded = pr::singTake(frames, -48, .03, {});
+    check(decoded.size() == 1 && decoded.front().p == 60, "Sing: out-of-range tracker frames are ignored");
+  }
+  {
+    pr::Sing s;
+    s.start(48000);
+    s.beginTake();
+    Voice melody, drums;
+    melody.sing(60, .45, .35);
+    drums.rest(.1);
+    drums.kick();
+    run(s, melody.x, 0);
+    s.o.mode = 2;
+    run(s, drums.x, 2);
+    n = s.endTake();
+    check(n.size() == 2 && n[0].p == 60 && n[1].p == 36, "Sing: a take keeps both melody and beatbox notes: " + text(n));
+  }
+  {
+    pr::Sing s;
+    s.clipLen = 2.500001;
+    s.o.mode = 2;
+    s.start(48000);
+    s.beginTake();
+    Voice drums;
+    drums.rest(.1);
+    drums.kick();
+    run(s, drums.x, 2.3);
+    n = s.endTake();
+    check(n.empty(), "Sing: a drum hit too close to the clip edge is skipped");
+  }
+  {
+    pr::Sing s;
+    s.clipLen = .500004;
+    s.start(48000);
+    s.beginTake();
+    Voice melody;
+    melody.sing(60, .45, .35);
+    run(s, melody.x, .5);
+    n = s.endTake();
+    check(n.empty(), "Sing: a decoded note too close to the clip edge is skipped");
+  }
   {  // beatbox, Teach, Measure
     pr::Sing s; s.o.mode = 2; s.clipLen = 8; s.start(48000);
     Voice w; w.rest(.1); for (int i = 0; i < 4; ++i) { w.kick(); w.hat(); }
@@ -396,15 +568,36 @@ int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   fs::create_directories(out + "/state");
   for (auto& e : fs::directory_iterator(out + "/state")) fs::remove_all(e.path());
+  auditOpsChecks();
   opsChecks();
   opsChecks10b();
   singChecks();
   laneChecks();
 
+  {
+    ui::ArrangeScreen empty(song::makeSimEngine());
+    auto* roll = empty.pianoRoll();
+    double a = 0, b = 0;
+    roll->fillRange(6, a, b);
+    roll->setLaneChord(0, {}, "Change chord");
+    roll->deleteChord(0);
+    roll->splitChord(0);
+    roll->duplicateChord(0);
+    roll->fillProgression(0, 8, {{0, 4, 0, "maj"}}, "Chords");
+    check(roll->addChord(0) == -1 && roll->laneItems({0, 0}, 0).empty() && approx(a, 4) && approx(b, 36),
+          "chord actions without a song are safe");
+    check(roll->canvas()->rowStep(60, 1) == 60 && !roll->canvas()->stepSel(1),
+          "pad stepping without computed rows is safe");
+  }
   TestHost host;
   host.dir = out + "/state";
   const int W = 1440, H = 900;
   AppCore app(host, 0, false);
+  {
+    const SkFont font = app.ui().text().inter(600, 7);
+    const float room = utf8::width(font, "é…");
+    check(utf8::ellipsize(font, "éabcdef", room) == "é…", "pad labels keep the whole accented letter when shortened");
+  }
   auto surf = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(W, H, SkColorSpace::MakeSRGB()));
   double now = 0;
   using clk = std::chrono::steady_clock;
@@ -1767,6 +1960,17 @@ int main(int argc, char** argv) {
       R->openSlide();
       frame();
       shot("slide");
+      auto shaped = mk(z + 1, 1, P);
+      pr::setSlideShape(shaped, "up", 2);
+      pr::setPressShape(shaped, "in", .7);
+      put({shaped});
+      R->selectAll();
+      press1("Reset notes");
+      check(pr::slideShapeOf(now2()[0], nullptr).empty() && pr::pressShapeOf(now2()[0], nullptr).empty(), "Reset notes clears both shapes");
+      A->undo();
+      frame();
+      check(!pr::slideShapeOf(now2()[0], nullptr).empty() && !pr::pressShapeOf(now2()[0], nullptr).empty(), "one undo restores both note shapes");
+
       R->openSlide();
       frame();
       // Live quantize: halfway, and back to the played timing at 0
@@ -1831,9 +2035,30 @@ int main(int argc, char** argv) {
         check(S->history().undoSteps().size() == undoN + 1, "the take is one undo step");
         A->undo(); frame();
         check(now2().size() == before.size(), "undo takes the whole take out");
+        // A pre-existing note with exactly the same pitch and start is a separate occurrence.
+        press1("● Record");
+        R->sing()->notes = {before[0]};
+        S->setTrackValue(pad, "pan", .321, false);
+        frame();
+        check(R->notes.size() == before.size() + 1, "an unrelated edit keeps the old note and the sung note at the same beat");
+        press1("■ Stop");
+        put({before[0], mk(z + 1, .25, 50)});
+        press1("● Record");
+        R->sing()->notes = {before[0]};
+        frame();
+        check(R->notes.size() == 3 && R->notes[1].p == 50, "the take shows both occurrences before editing the clip");
+        R->selectIdx({1}, false);
+        R->transposeSel(12);
+        frame();
+        check(R->notes.size() == 3, "editing the clip while singing keeps exactly one preview of the take");
+        press1("■ Stop");
+        v = now2();
+        check(v.size() == 3 && v[0].p == 40 && v[1].p == 40 && v[2].p == 62,
+              "stopping keeps the edited note and both matching occurrences");
         // Replace, the end of the clip stops it, closing the window mid-take keeps the take
         R->sing()->o.replace = true;
         press1("● Record");
+        S->setTrackValue(pad, "pan", .123, false);
         w.x.clear(); w.rest(spb); w.sing(62, spb * .9, spb * .6);
         hearFor(w.x);
         key(Key::Escape);
@@ -1855,6 +2080,32 @@ int main(int argc, char** argv) {
         if (w.x.size() < 48000 * 60) { hearFor(w.x); check(!A->playing() && !R->sing()->taking(), "Record stops at the end of the clip"); }
         R->openSing();
         check(!R->sing(), "Sing closes");
+        if (A->playing()) A->stop();
+        R->openSing();
+        press1("Listen");
+        w.x.clear(); w.sing(60, .5, 0);
+        hearFor(w.x);
+        const auto offs = eng.notesOff;
+        if (auto* singLayer = R->toolWindow(ui::PianoRoll::WSing)) app.ui().closeLayer(singLayer);
+        app.ui().freeClosedLayers();
+        check(!R->sing() && eng.notesOff > offs, "destroying the Sing layer releases its held note and clears the editor's handle");
+        if (R->toolWindow(ui::PianoRoll::WSing)) R->toolWindowClosed(ui::PianoRoll::WSing);
+        if (A->playing()) A->stop();
+        const auto primary = S->clipNotes(cid);
+        const std::string other = S->addMidiClip(pad, R->clipStart, 4);
+        S->setClipNotes(other, {mk(.25, .25, 72)}, false);
+        check(R->openClips({cid, other}) && R->several(), "record with two clips open");
+        R->singOpts.replace = true;
+        R->openSing();
+        press1("● Record");
+        press1("■ Stop");
+        const auto preserved = S->clipNotes(other);
+        check(preserved.size() == 1 && preserved[0].p == 72 && approx(preserved[0].s, .25),
+              "Sing Replace leaves notes in the other open clip alone");
+        R->closeSing();
+        R->openClip(cid);
+        S->deleteClips({other});
+        put(primary);
         eng.heard = {};
         if (A->playing()) A->stop();
         if (loop0) A->toggleLoop();
@@ -1871,6 +2122,16 @@ int main(int argc, char** argv) {
       shot("lane-pitch-bend");
       drag(w.left() + C->xOf(z + 0.9), ly, w.left() + C->xOf(z + 3.1), ly, 1);
       check(!S->clipValue(cid).get("cc").isObj(), "a right-drag erases the points");
+      const double ccLeft = C->beatAt(C->KEYW);
+      const double ccRight = C->beatAt(C->bounds().width());
+      for (int i = 2048; i > 0; --i) R->ccPts.emplace_back(ccLeft - i, 0);
+      R->ccPts.emplace_back((ccLeft + ccRight) / 2, .5);
+      for (int i = 1; i <= 2048; ++i) R->ccPts.emplace_back(ccRight + i, 1);
+      C->invalidate();
+      frame();
+      check(C->ccPointsDrawn == 1, "the CC path takes only visible points plus its interpolated edges");
+      R->ccPts.clear();
+      C->invalidate();
       size_t l1 = popups();
       const SkRect lb = C->viewBtn();
       click(w.left() + lb.centerX(), w.top() + lb.centerY());
@@ -2372,7 +2633,32 @@ int main(int argc, char** argv) {
       for (double t : {0., .25, .5, .8, 1.}) ok = ok && approx(pr::glideAt(pr::glideOf(noteOf(0)), t), pr::glideAt(pr::glideOf(en[0]), t), .15) && approx(pr::padAt(pr::pressOf(noteOf(0)), t), .45 + .55 * t, .04) && approx(pr::padAt(pr::padOf(noteOf(1)), t), t, .04);
       check(ok && pr::padOf(noteOf(0)).empty() && pr::glideOf(noteOf(1)).empty(), "Export MIDI: one note's bend, pressure and slide come back from the file, a plain note stays plain" + (back.size() == 3 ? " " + fm::json::toText(back[0].raw) + fm::json::toText(back[1].raw) : std::string()));
     }
+    {
+      song::Song T = *S;
+      T.editClip(cid, "Trim clip", [](fm::Value& clip) {
+        clip = fm::objWith(clip, fm::key("off"), fm::Value::num(1));
+        clip = fm::objWith(clip, fm::key("len"), fm::Value::num(1));
+        return true;
+      });
+      auto n = mk(0, 2, 60);
+      pr::setGlide(n, {{0, 0}, {1, 12}});
+      pr::setPad(n, {{0, 0}, {1, 1}});
+      T.setClipNotes(cid, {n}, false);
+      const auto back = pr::readMidi(pr::midiFile(T, {cid}));
+      if (back.size() == 1) n.raw = back[0].raw;
+      check(back.size() == 1 && approx(pr::glideAt(pr::glideOf(n), 0), 6, .05) &&
+            approx(pr::padAt(pr::padOf(n), 0), .5, .02), "MIDI export begins bend and pad slide at the trimmed clip edge");
+    }
     auto one = pr::readMidi(pr::midiFile(*S, {cid}));
+    {
+      song::Song T = *S;
+      constexpr double start = 600000;
+      const auto distant = T.addMidiClip(pad, start, 1);
+      T.setClipNotes(distant, {mk(0, .5, 60)}, false);
+      const auto back = pr::readMidi(pr::midiFile(T, {distant}));
+      check(!distant.empty() && back.size() == 1 && approx(back[0].beat, start) && approx(back[0].len, .5),
+            "MIDI export round-trips a note after a gap longer than one MIDI delta");
+    }
     auto cn = S->clipNotes(cid);
     size_t w1 = 0;
     double first = 1e9;
@@ -2512,6 +2798,12 @@ int main(int argc, char** argv) {
     const pr::Note ln = R->notes[li];
     C->ppb = 40; C->x0 = ln.s - 0.5; C->y0 = std::max(0.f, (127 - ln.p) * C->rowH - 80); C->invalidate(); frame();
     R->setTool(ui::PianoRoll::Tool::Velocity);
+    {
+      const auto count = R->stats.commits;
+      const SkRect note = C->noteRect(ln), canvas = C->winRect();
+      click(canvas.left() + note.centerX(), canvas.top() + note.centerY());
+      check(R->stats.commits == count, "clicking a note with Velocity leaves Undo alone");
+    }
     {
       SkRect nr = C->noteRect(ln), w = C->winRect();
       float y = w.top() + nr.centerY();
@@ -2744,6 +3036,95 @@ int main(int argc, char** argv) {
         A->select({}, false);
       }
     }
+    {
+      const bool host = R->inClip, fold = R->fold;
+      const double snap = R->snap;
+      const std::string audit = S->addMidiClip(pad, 0, 1);
+      const auto putAudit = [&](const std::vector<pr::Note>& notes) {
+        S->setClipNotes(audit, notes, false);
+        R->loadNotes();
+      };
+      R->setHost(false);
+      check(A->openPianoRoll(audit), "open a short clip for note editor regression checks");
+      R->setFold(false);
+      settle(.2);
+      auto* canvas = R->canvas();
+      R->snap = 4;
+      canvas->x0 = -.5;
+      canvas->ppb = 50;
+      const SkPoint left{canvas->xOf(canvas->brace().first) + 1, ui::PrCanvas::RUL - 3};
+      const SkPoint moved{left.x() - 15, left.y()};
+      canvas->pointer({PointerEvent::Down, 0, 0, 0, 1, 0}, left);
+      canvas->pointer({PointerEvent::Move, 0, 0, 0, 1, 0}, moved);
+      canvas->pointer({PointerEvent::Up, 0, 0, 0, 1, 0}, moved);
+      const auto* clip = S->anyClip(audit);
+      check(clip && approx(clip->start, 0) && approx(clip->len, 1), "left resize keeps the right edge of a one-beat clip on a four-beat grid");
+
+      const float keys = canvas->KEYW;
+      canvas->KEYW = canvas->bounds().width() - 8;
+      const SkRect overview = canvas->overFrame();
+      check(!overview.isEmpty() && approx(overview.left(), canvas->KEYW) &&
+            approx(overview.right(), canvas->bounds().width() - 3), "overview handle fits in five pixels");
+      canvas->KEYW = keys;
+      R->snap = snap;
+
+      putAudit({mk(0, .5, 60)});
+      std::vector<double> pressure(33);
+      for (int i = 0; i <= 32; ++i) {
+        const double x = (i - 16) / 16.0;
+        pressure[(size_t)i] = .88 + .12 * x * x;
+      }
+      R->setPressure(0, pressure);
+      check(approx(R->pressureOf(0)[16], .88, .005), "a smooth pressure dip survives writing");
+      pr::setGlide(R->notes[0], {{0, 0}, {1, 6}});
+      pr::setPad(R->notes[0], {{0, .25}, {1, .6}});
+      pr::setRatchet(R->notes[0], 3);
+      R->commit("Set expression");
+      const auto expected = R->notes[0].raw.get("nex");
+      R->selectIdx({0}, false);
+      R->copySel(true);
+      A->locate(0);
+      R->paste();
+      const auto pasted = S->clipNotes(audit);
+      check(pasted.size() == 1 && fm::equal(pasted[0].raw.get("nex"), expected) && pr::ratchetOf(pasted[0]) == 3,
+            "cut and paste keeps bend, pressure, pad slide and ratchet");
+      song::Groove groove;
+      groove.t.assign(16, 0);
+      groove.v.assign(16, 1);
+      groove.hit.assign(16, 1);
+      groove.t[0] = .24;
+      S->setGroove({audit}, &groove, {}, false);
+      R->loadNotes();
+      R->selectIdx({0}, false);
+      R->copySel(true);
+      R->paste();
+      const auto grooved = S->clipNotes(audit);
+      check(grooved.size() == 1 && approx(grooved[0].s, .06) && approx(song::Song::ownStart(grooved[0]), 0),
+            "a pasted note follows the groove at its destination");
+      S->setGroove({audit}, nullptr, {}, false);
+
+      auto bent = mk(0, 2, 60);
+      pr::setGlide(bent, {{0, 0}, {.5, 12}, {1, 0}});
+      putAudit({bent});
+      const float crossing = canvas->pitchY(66);
+      const auto cuts = canvas->cutsOf({canvas->xOf(0), crossing}, {canvas->xOf(2), crossing}, R->opts.sliceGrid);
+      check(cuts.size() == 1 && approx(cuts[0].at, .5, .12), "a slice through two bends cuts at the first crossing");
+      putAudit({mk(0, .25, 60), mk(.5, .25, 62)});
+      R->selectAll(true);
+      R->openMoves(ui::MoveEdit::Speed);
+      R->moves().apply(true);
+      pr::setGlide(R->notes[0], {{0, 0}, {1, 5}});
+      R->commit("Draw glide");
+      R->moves().curve.x = .75;
+      R->moves().apply(true);
+      check(!R->notes.empty() && approx(pr::glideAt(pr::glideOf(R->notes[0]), 1), 5), "speed edit keeps expression added after opening Moves");
+      R->close();
+      check(R->moves().kind == ui::MoveEdit::None && !R->moves().made(), "closing the editor releases Moves history");
+      S->deleteClips({audit});
+      A->edited(false);
+      R->setHost(host);
+      R->setFold(fold);
+    }
     // ---- step sequencer clip from the track menu
     {
       std::vector<ui::MenuItem> items;
@@ -2762,6 +3143,14 @@ int main(int argc, char** argv) {
       drag(c4.x(), c4.y(), c4.x(), c4.y() + 30);
       double lv = R->steps.at(7, 4) ? R->steps.at(7, 4)->lv : 1;
       check(lv < 0.6, "dragging a step down lowers its level (" + std::to_string(lv) + ")");
+      const SkRect cell = G->cellRect(7, 4);
+      const SkPoint local{cell.centerX(), cell.centerY()};
+      G->pointer({PointerEvent::Down, 0, 0, 0, 1, 0}, local);
+      R->steps.set(7, 4, nullptr);
+      G->pointer({PointerEvent::Move, 0, 0, 0, 1, 0}, {local.x(), local.y() + 30});
+      G->pointer({PointerEvent::Up, 0, 0, 0, 1, 0}, local);
+      check(!R->steps.at(7, 4) && S->clipNotes(sid).size() == 2, "step drag cancels when its step disappears");
+      R->loadNotes();
       size_t layers = app.ui().layers().size();
       click(c4.x(), c4.y(), 1);
       check(app.ui().layers().size() == layers + 1, "right-click on a step opens its options");
@@ -2776,6 +3165,11 @@ int main(int argc, char** argv) {
       std::vector<ui::MenuItem> cm;
       R->clipMenuMore(sid, cm);
       check(runItem(cm, "Make a normal clip") && !R->stepClip && !S->clipValue(sid).get("steps").isObj() && S->clipNotes(sid).size() == 1, "Make a normal clip keeps the notes and drops the pattern");
+      R->close();
+      check(runItem(items, "Add step sequencer clip"), "create another step clip for Undo");
+      const std::string added = R->clipId;
+      A->undo();
+      check(!added.empty() && !S->anyClip(added), "one Undo removes the new step clip");
       R->close();
     }
     // ---- the chord lane row in the arrangement + a follow track
@@ -2848,6 +3242,16 @@ int main(int argc, char** argv) {
       const SkRect rw = row->winRect();
       auto X = [&](double b) { return rw.left() + float(b * A->view().ppb); };
       const float y = rw.centerY();
+      {
+        const auto on = A->engine().notesOn, off = A->engine().notesOff;
+        const SkPoint first{float(A->view().ppb), row->bounds().centerY()};
+        const SkPoint second{float(A->view().ppb * 5), row->bounds().centerY()};
+        row->pointer({PointerEvent::Down, 0, 0, 0, 1, 0}, first);
+        const auto firstOns = A->engine().notesOn - on;
+        row->pointer({PointerEvent::Down, 0, 0, 0, 1, 0}, second);
+        check(firstOns > 0 && A->engine().notesOff - off == firstOns, "a second chord press releases the first audition");
+        row->pointer({PointerEvent::Up, 0, 0, 0, 1, 0}, second);
+      }
       drag(X(1), y, X(9), y);
       check(str() == "Am@4+4 C@8+4 ", "a chord drags to another place: " + str());
       drag(X(12) - 2, y, X(14), y);
@@ -2887,6 +3291,20 @@ int main(int argc, char** argv) {
       hit(W, "Fill");
       check(str() == "Cmaj7@0+4 G7@4+4 Am7@8+4 Fmaj7@12+4 ", "Fill writes sevenths over 4 bars from bar 1: " + str());
       shot("chords-window");
+      const int validProg = R->chordOpts.prog;
+      hit(W, "Clear");
+      check(S->chords().empty(), "clear the lane before testing the displayed progression");
+      R->root = 9;
+      R->scale = 2;
+      R->chordOpts.prog = -1;
+      R->refreshChords();
+      check(within(W, "Pop: Cmaj7 G7 Am7 Fmaj7 ▾") != nullptr, "the Pop progression in A minor displays its relative major chords");
+      hit(W, "Fill");
+      check(str() == "Cmaj7@0+4 G7@4+4 Am7@8+4 Fmaj7@12+4 ", "Fill writes the relative major progression shown for an out-of-range index");
+      R->root = 0;
+      R->scale = 1;
+      R->chordOpts.prog = validProg;
+      R->refreshChords();
       const size_t nt = S->tracks.size();
       hit(W, "New chord track");
       check(S->tracks.size() == nt + 1 && A->selTrack >= 0 && S->tracks[(size_t)A->selTrack].name == "Chords" && S->clipNotes(S->tracks[(size_t)A->selTrack].clips[0].id).size() == 16, "New chord track: 4 chords of 4 notes");
@@ -2918,9 +3336,12 @@ int main(int argc, char** argv) {
       A->edited(true);
       hit(R->followWindow(), "Fit notes");
       check(S->clipNotes(own).size() == 1 && S->clipNotes(own)[0].p == 60, "Fit notes moves the clip's note onto the chord");
-      S->setChords({{32, 4, 2, "maj"}});
-      R->chordLaneChanged();
+      R->writeLane({{32, 4, 2, "maj"}}, "Change chord");
       check(S->clipNotes(own)[0].p == 62, "another chord: fitted again from the note as written (" + std::to_string(S->clipNotes(own)[0].p) + ")");
+      S->undo();
+      check(S->chords().size() == 1 && S->chords()[0].r == 0 && S->clipNotes(own)[0].p == 60,
+            "one Undo restores both the chord and the note fitted to it");
+      R->writeLane({{32, 4, 2, "maj"}}, "Change chord");
       hit(R->followWindow(), "Off");
       check(S->clipNotes(own)[0].p == 61 && !S->clipValue(own).get("clnS").isArr(), "Off brings the written note back");
       hit(R->followWindow(), "Close");  // the X of its pill
@@ -2977,6 +3398,11 @@ int main(int argc, char** argv) {
         });
         std::vector<ui::MenuItem> cm;
         R->clipMenuMore(ac.id, cm);
+        const int before = ati;
+        const std::string track = S->tracks[ati].id, group = S->tracks[ati].grp;
+        S->moveTrack(ati, ati ? 0 : (int)S->tracks.size(), group);
+        ati = S->trackIndex(track);
+        check(ati >= 0 && ati != before, "the audio track moves after its clip menu opens");
         check(runItem(cm, "Cut loop recording into takes"), "clip menu: Cut the loop recording into takes");
         pr::Takes T = pr::takesFrom(S->trackValue(ati).get("tk"));
         int comp = 0;
@@ -2992,6 +3418,8 @@ int main(int argc, char** argv) {
         tm.clear();
         R->trackMenuMore(ati, tm);
         check(runItem(tm, "Takes", "Keep comp") && !S->trackValue(ati).get("tk").isObj(), "Keep comp, drop takes");
+        if (ati != before) S->moveTrack(ati, before + (ati < before ? 1 : 0), group);
+        A->edited(false);
         settle(0.2);
       }
     }
@@ -3101,6 +3529,7 @@ int main(int argc, char** argv) {
       check(R->waveRuns() == r0, "the render waits for a quiet moment");
       waitWave(r0 + 1);
       check(R->waveReady() && R->waveRuns() == r0 + 1, "the clip's sound is rendered once (" + std::to_string(R->waveRuns() - r0) + ")");
+      check(R->wavePeak(R->clipOff - 2, R->clipOff - 1, false) == 0, "wave ghost is silent before the clip offset");
       for (int m = 1; m < 4; ++m) {
         R->waveItems()[1 + m].run();
         frame();
@@ -3121,6 +3550,33 @@ int main(int argc, char** argv) {
       check(R->waveRuns() == r0 + 2, "but once it is quiet");
       waitWave(r0 + 2);
       settle(0.1);
+      {
+        const double start = R->clipStart;
+        const std::string other = S->addMidiClip(cti, start, 4);
+        S->setClipNotes(other, {mk(2, 1, 62)}, false);
+        check(R->openClips({id, other}) && R->several(), "open a second clip while Wave Ghost is ready");
+        auto* waveCanvas = R->canvas();
+        waveCanvas->fit();
+        auto primary = [&] { return std::count_if(R->notes.begin(), R->notes.end(), [](const pr::Note& n) { return n.part == 0; }); };
+        for (int mode : {2, 3}) {
+          R->setWave(mode);
+          frame();
+          check(waveCanvas->waveDrawn > 0 && waveCanvas->waveDrawn <= primary(), "wave ghost only paints the clip that was rendered");
+        }
+        R->openClip(id);
+        S->deleteClips({other});
+        settle(.1);
+      }
+      {
+        auto* render = app.ui().root()->add<ui::PianoRoll>(A);
+        render->openClip(id);
+        render->setWave(1);
+        render->wake(app.ui().now() + 1);
+        check(render->waveRuns() == 1, "the wave render is pending when its editor is destroyed");
+        auto owned = render->parent()->takeChild(render);
+        owned.reset();
+        A->engine().poll();
+      }
       const std::string js7 = R->settingsJson();
       R->setWave(0);
       R->waveAlpha = 0.3;

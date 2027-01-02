@@ -49,38 +49,48 @@ void PianoRoll::writeLane(pr::Lane l, const char* label, double selectAt) {
   song::Song* S = fS->song();
   if (!S) return;
   fCommitting = true;
-  S->setChords(pr::laneNorm(std::move(l)), label);
+  const bool changed = S->setChords(pr::laneNorm(std::move(l)), label);
   fCommitting = false;
   lane = S->chords();
   chordSel = selectAt >= 0 ? pr::laneFind(lane, selectAt) : std::min(chordSel, (int)lane.size() - 1);
   fS->edited(true);
-  chordLaneChanged();
+  chordLaneChanged(changed);
 }
 void PianoRoll::setLaneChord(int i, const pr::LaneChord& c, const char* label) {
-  pr::Lane l = fS->song()->chords();
+  const auto* S = fS->song();
+  if (!S) return;
+  pr::Lane l = S->chords();
   if (i < 0 || i >= (int)l.size()) return;
   l.erase(l.begin() + i);
   writeLane(pr::lanePlace(l, c), label, c.b);
 }
 void PianoRoll::deleteChord(int i) {
-  pr::Lane l = fS->song()->chords();
+  const auto* S = fS->song();
+  if (!S) return;
+  pr::Lane l = S->chords();
   if (i < 0 || i >= (int)l.size()) return;
   l.erase(l.begin() + i);
   writeLane(l, "Remove chord");
 }
 void PianoRoll::splitChord(int i) {
-  pr::Lane l = fS->song()->chords();
+  const auto* S = fS->song();
+  if (!S) return;
+  pr::Lane l = S->chords();
   if (i < 0 || i >= (int)l.size()) return;
   const double b = l[(size_t)i].b;
   if (pr::splitChord(l, i)) writeLane(l, "Split chord", b);
 }
 void PianoRoll::duplicateChord(int i) {
-  pr::Lane l = fS->song()->chords();
+  const auto* S = fS->song();
+  if (!S) return;
+  pr::Lane l = S->chords();
   const int j = pr::repeatChord(l, i);
   if (j >= 0) writeLane(l, "Duplicate chord", l[(size_t)j].b);
 }
 int PianoRoll::addChord(double sb) {
-  pr::Lane l = fS->song()->chords();
+  const auto* S = fS->song();
+  if (!S) return -1;
+  pr::Lane l = S->chords();
   const int i = pr::addChordAt(l, sb, laneKey7());
   if (i >= 0) writeLane(l, "Add chord", l[(size_t)i].b);
   return chordSel;
@@ -88,14 +98,16 @@ int PianoRoll::addChord(double sb) {
 // over the loop when the click is inside it, else eight bars from the clicked bar
 void PianoRoll::fillRange(double sb, double& a, double& e) const {
   song::Song* S = fS->song();
-  if (S->loopB > S->loopA && sb >= S->loopA - 1e-6 && sb < S->loopB && S->loopOn) { a = S->loopA; e = S->loopB; return; }
+  if (S && S->loopB > S->loopA && sb >= S->loopA - 1e-6 && sb < S->loopB && S->loopOn) { a = S->loopA; e = S->loopB; return; }
   a = std::floor(std::max(0.0, sb) / 4 + 1e-6) * 4;
   e = a + 32;
 }
 void PianoRoll::fillProgression(double a, double e, const pr::Lane& pattern, const std::string& name) {
+  const auto* S = fS->song();
+  if (!S) return;
   const pr::Lane f = pr::fillBars(pattern, a, e);
   if (f.empty()) return;
-  writeLane(pr::replaceRange(fS->song()->chords(), a, e, f), "Fill a progression");
+  writeLane(pr::replaceRange(S->chords(), a, e, f), "Fill a progression");
   chordSel = -1;
   if (window()) window()->notify(name + ": " + std::to_string(f.size()) + " chords, one per bar from bar " + barNo(a) + ".", 1);
 }
@@ -163,6 +175,7 @@ void PianoRoll::chordPick(SkPoint at, int i) {
 
 std::vector<MenuItem> PianoRoll::laneItems(SkPoint at, double sb) {
   song::Song* S = fS->song();
+  if (!S) return {};
   std::vector<MenuItem> it;
   double a, e;
   fillRange(sb, a, e);
@@ -232,7 +245,7 @@ void PianoRoll::showChordRow(bool on) {
 }
 
 void PianoRoll::newFollower(const std::string& m, const char* inst, const char* name) {
-  if (!newInstrument) return;
+  if (!fS->song() || !newInstrument) return;
   pr::Follow f;
   f.m = m;
   f.rh = "qtr";
@@ -241,9 +254,10 @@ void PianoRoll::newFollower(const std::string& m, const char* inst, const char* 
   const int t = newInstrument(inst, name, "New track that follows", [v](Value& tr) { tr = fm::objWith(tr, fm::key("chf"), v); });
   if (t < 0) return;
   fS->selTrack = t;
-  if (fS->song()->chords().empty()) window()->notify("The new track plays as soon as the chord lane has chords.", 0);
+  Window* w = window() ? window() : fS->window();
+  if (w && fS->song()->chords().empty()) w->notify("The new track plays as soon as the chord lane has chords.", 0);
   showChordRow(true);
-  chordLaneChanged();
+  chordLaneChanged(true);
   fS->edited(true);
   openFollow(t);
 }
@@ -439,7 +453,7 @@ class ChordsWindow : public LaneWindow {
     for (Button* b : fEdit) b->setEnabled(cur() != nullptr);
     fClear->setEnabled(!fLane.empty());
     fKey->setText("Key: " + fR->laneKeyName() + " ▾");
-    fProg->setText(pr::progressionName(fR->laneKey7(), pr::progressions()[(size_t)std::clamp(o().prog, 0, (int)pr::progressions().size() - 1)], o().sevenths) + " ▾");
+    fProg->setText(pr::progressionName(fR->laneKey7(), progression(), o().sevenths) + " ▾");
     fSev->setOn(o().sevenths);
     View* row = fR->screen()->chordRow;
     fShow->setOn(row && !row->hidden(), false);
@@ -479,10 +493,14 @@ class ChordsWindow : public LaneWindow {
     l.push_back(n);
     fR->writeLane(l, "Add chord", n.b);
   }
+  const pr::Progression& progression() {
+    const auto& choices = pr::progressions();
+    return choices[(size_t)std::clamp(o().prog, 0, (int)choices.size() - 1)];
+  }
   void fill() {
-    const auto& p = pr::progressions()[(size_t)o().prog];
-    pr::Lane pat;
-    for (int d : p.deg) pat.push_back(pr::degree(fR->laneKey7(), d, o().sevenths));
+    if (!song()) return;
+    const auto& p = progression();
+    const pr::Lane pat = pr::progressionChords(fR->laneKey7(), p, o().sevenths);
     const double a = (start() - 1) * 4;
     const std::string n = p.name;
     fR->fillProgression(a, a + o().bars * 4, pat, n.substr(0, n.find(':')));
@@ -492,12 +510,19 @@ class ChordsWindow : public LaneWindow {
   void toClip() {
     if (fLane.empty()) { window()->notify("Add some chords first.", 0); return; }
     if (fR->clipId.empty()) { window()->notify("Open a MIDI clip in the note editor first, or use New chord track.", 0); return; }
-    std::vector<pr::Note> ns = pr::laneNotes(fLane, o().voicing, o().octave, fR->clipStart, fR->clipStart + fR->clipLen);
+    const int part = fR->into;
+    const auto& target = fR->partAt(part);
+    std::vector<pr::Note> ns = pr::laneNotes(fLane, o().voicing, o().octave, target.start, target.start + target.len);
     if (ns.empty()) { window()->notify("No chord falls inside this clip.", 0); return; }
-    for (auto& n : ns) n.s += fR->clipOff;
     const size_t k = ns.size();
-    fR->notes = std::move(ns);
-    fR->sel.assign(k, 0);
+    auto& notes = fR->notes;
+    notes.erase(std::remove_if(notes.begin(), notes.end(), [part](const pr::Note& n) { return n.part == part; }), notes.end());
+    for (auto& n : ns) {
+      n.s += target.from();
+      n.part = part;
+      notes.push_back(std::move(n));
+    }
+    fR->sel.assign(notes.size(), 0);
     fR->commit("Chords into clip");
     window()->notify("Wrote " + std::to_string(k) + " notes of the chords into the clip.", 1);
   }
@@ -642,8 +667,8 @@ void PianoRoll::openFollow(int ti) {
 void PianoRoll::setFollow(int ti, const pr::Follow& f, const char* label) {
   if (ti < 0 || !fS->song()) return;
   const Value v = pr::followValue(f);
-  fS->song()->editTrack(ti, label, [&](Value& t) { t = fm::objWith(t, fm::key("chf"), v); return true; });
-  followAll();
+  const bool changed = fS->song()->editTrack(ti, label, [&](Value& t) { t = fm::objWith(t, fm::key("chf"), v); return true; });
+  followAll(false, changed);
   fS->edited(true);
 }
 
