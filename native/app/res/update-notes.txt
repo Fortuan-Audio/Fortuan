@@ -1,3 +1,4 @@
+v1.876 [better Playing] Effects that see the band coming. A Ducker, Compressor or Gate that listens to another track no longer delays you live.
 v1.876 [new Controllers] Grow. Shift + Double puts variations of a clip on the Push pads: eight ways, seven steps each, and a Live setting that adds nothing you did not play.
 v1.876 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers in its Spectrum view: hide one, or move a sound to another.
 v1.876 [fixed Clips] Spectral edits. They stay on their sound after a trim or a tempo change; Extract takes only what you marked.
