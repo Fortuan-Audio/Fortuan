@@ -46,6 +46,10 @@ class Conductor(unittest.TestCase):
         self.assertIn('reports', names(start))
         self.assertNotIn('reports', names(c.judge([job('reports', 'success', 2, 'head')], 'new', OLD, NOW)[0]))
 
+    def test_a_release_without_function_names_is_named(self):
+        self.assertEqual(c.unnamed('fortuan-1.878-build2040', ['symbols-1.878-2039-mac-arm64.txt.gz']), [])
+        self.assertEqual(len(c.unnamed('fortuan-1.878-build2040', ['symbols-1.877-2034-mac-arm64.txt.gz'])), 1)
+
     def test_tight_usage_keeps_only_the_protecting_ones(self):
         self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests', 'reports'])
 
