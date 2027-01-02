@@ -830,7 +830,7 @@ void AppCore::wireSettings() {
   headroom();
   fArr->engine().reducedLatency(p.flag("audio.lowMonitor"));
   const auto even = [this] { fArr->engine().send(std::string("{\"cmd\":\"played\",\"even\":") + (fFrame->prefs.flag("audio.evenKeys") ? "true}" : "false}"), [](const std::string&) {}); };
-  if (!p.flag("audio.evenKeys")) even();
+  if (p.flag("audio.evenKeys")) even();
   fArr->engine().guardOn(p.flag("audio.guard"));
   fArr->engine().skipSlow(std::atof(p.text("audio.skipSlow").c_str()));
   p.observe([this, wheel, undoFile, inputs, arming, headroom, apart, even](const std::string& id) {

@@ -82,6 +82,42 @@ CGrow SongModel::growRead(int track, const std::string& clipId) {
     std::sort(g.ties.begin(), g.ties.end());
   }
 
+  // ... and what harmony sounds: the chord lane, else three notes or more the other instruments play together, half a bar at a time
+  if (!g.drums) {
+    const auto all = tracks();
+    const auto lane = s->chords();
+    const double half = std::max(1.0, g.bar / 2);
+    for (double at = 0; at < g.len - 1e-6; at += half) {
+      const double a = c.start + at, b = std::min(c.start + g.len, a + half), mid = (a + b) / 2;
+      unsigned mask = 0;
+      for (const auto& h : lane)
+        if (mid >= h.b && mid < h.b + h.l) {
+          const char* q = h.q.c_str();
+          const std::string_view k = q;
+          const unsigned shape = k == "min" ? 0x089 : k == "dim" ? 0x049 : k == "aug" ? 0x111 : k == "sus2" ? 0x085 : k == "sus4" ? 0x0a1
+                                 : k == "maj7" ? 0x891 : k == "min7" ? 0x489 : k == "dom7" ? 0x491 : 0x091;
+          const int root = ((h.r % 12) + 12) % 12;
+          mask = ((shape << root) | (shape >> (12 - root))) & 0xfff;
+        }
+      if (!mask) {
+        for (size_t k = 0; k < s->tracks.size() && k < all.size(); ++k) {
+          if ((int)k == track || all[k].drum || s->tracks[k].mute) continue;
+          for (const song::Clip& x : s->tracks[k].clips) {
+            if (!x.midi || x.mute || x.start >= b || x.start + x.len <= a) continue;
+            for (const auto& n : x.notes) {
+              const double from = x.start + std::max(0.0, (double)n.s), to = x.start + std::min(x.len, (double)n.s + n.l);
+              if (std::min(to, b) - std::max(from, a) >= .25) mask |= 1u << (n.p % 12);
+            }
+          }
+        }
+        int notes = 0;
+        for (int p = 0; p < 12; ++p) notes += (mask >> p) & 1;
+        if (notes < 3) mask = 0;  // a bass root alone is no chord
+      }
+      if (mask) g.harmony.push_back({at, at + half, mask});
+    }
+  }
+
   for (const CDevice& d : devices(track)) {
     if (d.track) continue;
     for (const std::string& id : d.params) {

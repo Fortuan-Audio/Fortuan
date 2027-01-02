@@ -240,6 +240,25 @@ ChosenKey chosenKey(const Value& song) {
   return k;
 }
 
+HeardKey keyFromNotes(const std::vector<std::pair<int, double>>& notes) {
+  static const double MAJ[12] = {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88},
+                      MIN[12] = {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
+  double h[12] = {};
+  for (auto& [p, l] : notes) h[pc(p)] += std::min(4.0, l > 0 ? l : .25);
+  HeardKey best;
+  for (int r = 0; r < 12; ++r)
+    for (int m = 0; m < 2; ++m) {
+      const double* P = m ? MIN : MAJ;
+      double mp = 0, mc = 0, A = 0, B = 0, D = 0;
+      for (int i = 0; i < 12; ++i) { mp += P[i]; mc += h[(i + r) % 12]; }
+      mp /= 12; mc /= 12;
+      for (int i = 0; i < 12; ++i) { const double u = P[i] - mp, v = h[(i + r) % 12] - mc; A += u * v; B += u * u; D += v * v; }
+      const double c = A / std::sqrt(B * D > 0 ? B * D : 1);
+      if (c > best.fit) best = {r, m == 1, c};
+    }
+  return best;
+}
+
 int keyMoved(const Value& v) { return (int)std::lround(num(v.get("kmv"))); }
 
 bool keyTrack(const Value& t) {

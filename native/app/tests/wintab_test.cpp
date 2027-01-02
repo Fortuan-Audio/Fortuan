@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
       const SkRect T = t->winRect(), W = M->winRect();
       std::string bad;
       if (T.right() > W.right() + .5f || T.left() < W.left() - .5f || T.top() < W.top() - .5f) bad += " outside the Mixer;";
-      for (const char* n : {"Show", "Window menu", "Close", "Full size"}) if (!r.has(t, n)) bad += std::string(" no ") + n + ";";
+      for (const char* n : {"Cables", "Window menu", "Close", "Full size"}) if (!r.has(t, n)) bad += std::string(" no ") + n + ";";
       const size_t was = r.win().layers().size();
       r.click(mid(t->gear));
       if (r.win().layers().size() <= was) bad += " the gear opens nothing;";
@@ -321,6 +321,8 @@ int main(int argc, char** argv) {
     const SkRect L = l->winRect();
     const SkSize scr = r.win().size();
     std::string bad;
+    if (!t->band || t->band->hidden() || std::fabs(t->band->winRect().height() - ui::WinTab::kBar * l->winScale()) > 1.5f || std::fabs(t->band->winRect().top() - l->winRect().top()) > 1.5f)
+      bad += " its top is not " + std::to_string((int)ui::WinTab::kBar) + " high (" + std::to_string(t->band ? t->band->winRect().height() / l->winScale() : 0.f) + ");";
     if (!r.win().hasLayer(l)) { check(false, who + "went away by itself"); continue; }
     t = ui::winTabOf(l);  // a window that built itself anew has a new pill
     if (!t) { check(false, who + "its pill is gone after a while"); continue; }

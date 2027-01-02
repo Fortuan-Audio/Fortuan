@@ -58,6 +58,12 @@ Built on 2 Jan 2027, the live half (for 1.874):
   are worse off by the third take, one of them by 2.7 points. A new note sung within 28 cents is never taken away (`voice_check`).
   Knowing each whole note beforehand, which live singing cannot, would give 4.8; the two people differ by a half step in 1.6.
   Tried without gain: following the singer's own tuning, trusting a gliding pitch less, learning only from the middle of a note.
+- **It proves itself first** (`NoteJudge`, 2 Jan 2027, after Ilja's "better literally in all ways"). Three of the 40 were worse off. What
+  was sung between two pauses or clear steps is one note, its mean says which was meant, and the device adds up how much longer the
+  learned way held it than the nearest note did. Only from 500 ms of gain on, or when it foretells the notes very well, is it heard.
+  Whole recordings, against both people's notes: nobody worse in the first, second or third take (mean of both, limit a quarter point);
+  third take 21.1 to 19.2 and 24.0 to 21.5 percent wrong, jumps 3950 to 3381. The price is one point of the gain and a later start.
+  The same singers begun at other places: none worse in the first take, none to two of 40 later, by up to 1.8 points. Singers outside these 40: not tried.
 - **Lessons fit the player** (`hands::fit`): each moment reaches half way to the next one, at most .16 and at least .04 of the range.
   With a simulated player the knob's error after 10 lessons went from .160 to .113 for somebody who uses a quarter of the range,
   from .111 to .080 for half of it, and stayed the same (.067) for all of it. No person has tried it.

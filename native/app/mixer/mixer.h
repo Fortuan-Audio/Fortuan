@@ -765,8 +765,8 @@ class MixerPanel : public View {
   void openVolume();
   void outputChanged();
   View* volumeSlider() const;       // while it is open
-  View* showButton() const { return (View*)fShowBtn; }  // the title's Show menu
-  std::vector<MenuItem> showItems();
+  static constexpr int kShows = 5;
+  View* showButton(int i) const { return (View*)fShow[i]; }  // the title's Pictures, Level meters, Cables, Output volume and history
   bool masterStands() const { return fMaster && fPinned && !fMaster->hidden(); }
   static constexpr float kNamesW = 20;                  // the parts' names left of the channels
   float namesW() const;
@@ -776,6 +776,7 @@ class MixerPanel : public View {
   void popGone(const View* v) { if (fHistPop == v) fHistPop = nullptr; if (fVol == v) fVol = nullptr; }
   View* compareButton() const { return (View*)fCmpBtn; }    // the square arrow that opens the compare bar
   View* refButton() const { return (View*)fRefBtn; }
+  SkRect buttonRows() const;  // the pill's buttons and the open compare row under them, in window points
   View* mixButton(int k) const { return (View*)fMixBtn[k]; }  // A and B on the pill
   void liveTitle(bool onOff);  // what Live says in the title changed, or Live went on or off
   View* linkedMark() const { return (View*)fLinkBtn; }      // "2 linked" on the pill, hidden with fewer than two
@@ -889,7 +890,7 @@ class MixerPanel : public View {
   float fMatchDb = 0;
   void doSwitch(int to);
   void compareChanged();                     // the bar and the pill's buttons show the new state
-  Button *fShowBtn = nullptr, *fCmpBtn = nullptr, *fRefBtn = nullptr;
+  Button *fShow[kShows] = {}, *fCmpBtn = nullptr, *fRefBtn = nullptr;
   std::vector<Step> fHist;
   int fHistAt = -1;
   fm::Value fHistBase;                       // after a switch of the mix: the mix that came on. The next line says what moved from there

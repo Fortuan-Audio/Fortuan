@@ -150,7 +150,7 @@ static void applyLiveTo(BusGraph* g, const Eng::LiveEv& e, int64_t now, int off 
 }
 // Steady timing (Ilja's pick S15): what is played sounds a fixed moment after it was played, at its own sample, so its spacing stays as
 // it was played. The moment is one buffer (or a quantum, when that is longer), at most 8 ms: no later than a note that came at the
-// worst time before; half a buffer later than the average one ("played" with "even":false leaves it out). What was given a time (an arpeggiator, a strum) sounds at that sample.
+// worst time before, but half a buffer later than the average one: so only where the player asked for it (E.evenKeys). What was given a time (an arpeggiator, a strum) sounds at that sample.
 static int64_t steadyHold(int frames, int Q, double rate) {
     const int hold = frames % Q == 0 || Q % std::max(1, frames) == 0 ? std::max(frames, Q) : frames + Q;
     return (int64_t)(std::min(hold / rate, 0.008) * 1e9);
@@ -190,7 +190,7 @@ static void applyLive(BusGraph* g, int frames) {
     uint64_t r = E.lvR.load(std::memory_order_relaxed); const uint64_t w = E.lvW.load(std::memory_order_acquire);
     bool lost = E.lvLost.exchange(false, std::memory_order_acq_rel);
     if (r == w && !lost) return;
-    const int64_t hold = !E.evenKeys.load(std::memory_order_relaxed) ? 0 : steadyHold(frames, g ? g->quantum : frames, rate);
+    const int64_t hold = E.evenKeys.load(std::memory_order_relaxed) ? steadyHold(frames, g ? g->quantum : frames, rate) : 0;
     for (; r < w; r++) {
         Eng::LiveEv e = E.liveQ[r % Eng::LIVEN];
         if (e.kind == LV_PANIC) { dropLater(e); applyLiveTo(g, e, now); continue; }

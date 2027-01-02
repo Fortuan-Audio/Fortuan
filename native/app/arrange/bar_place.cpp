@@ -12,6 +12,7 @@
 
 #include "core/live_parts.h"
 #include "arrange/arrange.h"
+#include "mixer/mixer.h"
 #include "arrange/bar_parts.h"
 #include "arrange/float_glass.h"
 #include "arrange/frame_bars.h"
@@ -53,6 +54,8 @@ void ArrangeScreen::placeBarParts() {
   const bool top = fTransportRow->parent() == fTopSlot;
   // notices come out under the bell on the top row and stand clear of the transport bar
   w->noteUnder = [bell = (View*)fBell] { return bell && View::alive(bell) && inTree(bell) ? bell->winRect() : SkRect::MakeEmpty(); };
+  // and below the Mixer's A, B, Ref and close buttons, with the row that compares two mixes
+  w->noteClear = [mix = fMixer, w] { return mix && View::alive(mix) && inTree(mix) && mix->window() == w ? mix->buttonRows() : SkRect::MakeEmpty(); };
   {
     const SkRect r = seen ? fTransportRow->winRect() : SkRect::MakeEmpty();
     if (w->noteAvoidTop != r.top() || w->noteAvoidBottom != r.bottom()) { w->noteAvoidTop = r.top(); w->noteAvoidBottom = r.bottom(); }

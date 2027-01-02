@@ -634,8 +634,7 @@ inline void mixerStageChecks(MixRig& R) {
   // ------------------------------------------------------------------------------------------ and back
   {
     auto tapOn = [&](ui::View* v) { const SkRect r = v->winRect(); R.click(r.centerX(), r.centerY(), 1, 0); R.settle(0.1); };
-    tapOn(M->showButton());
-    for (const auto& row : app.ui().topLayer()->children()) if (row->describe() == "Cables") { tapOn(row.get()); break; }
+    tapOn(M->showButton(2));
   }
   R.settle(0.2);
   check(M->view() == MO::kConsole && M->opts.cables, "Cables goes to the Console: no channels stand in the Stage for them");
