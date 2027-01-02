@@ -403,7 +403,7 @@ void Run::line(const std::string& l) {
   const size_t b = rest.find(' ');
   const std::string more = b == std::string::npos ? "" : rest.substr(b + 1);
   if (k == "song") { fAt = i; r.state = Result::Plays; fPress.clear(); }
-  else if (k == "say") r.says.push_back(more);
+  else if (k == "say" && !more.empty()) { r.says.push_back(more); char& c = r.says.back()[0]; if (c >= 'a' && c <= 'z') c = (char)(c - 32); }
   else if (k == "load") { int p = -1, n = 0; std::sscanf(more.c_str(), "%d %d", &p, &n); r.load = p; r.presses = n; }
   else if (k == "done") r.state = Result::Done;
 }
@@ -433,6 +433,7 @@ void Run::over(int code) {
   frame::writeFileAtomic(lastFile(fA), j.dump());
   if (onChange) onChange();
   const int n = toLook();
+  if (rest::findSheet("rehearsal")) return;  // it says so itself
   fA.ui().notify("rehearsal", n ? "Rehearsal: " + std::to_string(n) + (n == 1 ? " song" : " songs") + " to look at" : "Rehearsal: every song is fine", n ? 2 : 1, {{"Show", [a = &fA] { if (!rest::findSheet("rehearsal")) openRehearsal(*a); }}}, 10);
 }
 

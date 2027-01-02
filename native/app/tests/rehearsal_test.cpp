@@ -152,11 +152,11 @@ int main(int argc, char** argv) {
   check(q.size() == 5, "all five songs");
   for (auto& r : q) check(r.state == rehearse::Result::Done, r.name + " was played");
   // on a busy computer a good song may be late or near the limit: that is its result, and not a fault of the rehearsal
-  for (int i : {0, 1}) check(all(q[(size_t)i]).find("Fortuan stopped") == std::string::npos && all(q[(size_t)i]).find("take over") == std::string::npos && all(q[(size_t)i]).find("could not") == std::string::npos, q[(size_t)i].name + " is fine: " + all(q[(size_t)i]));
+  for (int i : {0, 1}) check(all(q[(size_t)i]).find("Fortuan stopped") == std::string::npos && all(q[(size_t)i]).find("take over") == std::string::npos && all(q[(size_t)i]).find("ould not") == std::string::npos, q[(size_t)i].name + " is fine: " + all(q[(size_t)i]));
   check(q[0].presses >= 5 && q[0].load > 0, "it was played with " + std::to_string(q[0].presses) + " presses and measured");
   check(all(q[2]).find("Fortuan stopped after: ") != std::string::npos, "the one that falls is found, with the last press");
   check(all(q[3]).find("1 sound is missing") != std::string::npos, "the missing sound is found");
-  check(all(q[4]).find("could not be opened") != std::string::npos, "the file that is no song is found");
+  check(all(q[4]).find("Could not be opened") != std::string::npos, "the file that is no song is found");
   for (size_t i = 0; i < files.size(); ++i) check(bytes(files[i]) == was[i], fs::path(files[i]).filename().string() + " is as it was");
 #ifndef _WIN32
   unsetenv("AL_NULL_RECORD");
