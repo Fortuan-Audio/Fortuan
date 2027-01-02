@@ -17,6 +17,7 @@
 #include "ai/studio.h"
 #include "devices/catalog.h"
 #include "edits.h"
+#include "frame/frame.h"
 #include "scene.h"
 #include "song/arrange_time.h"
 #include "song/carry.h"
@@ -821,17 +822,31 @@ std::string carry(Studio& st, const WishAsk& q) {
   set.title = "Keep going into bar " + std::to_string(s->sigs.number(r.b));
   set.off = s->value();
   std::string said, why;
+  set.keepOff = true;
+  // each way beside the user's own, which stays on
+  auto other = [&](bool (*how)(song::RangeWork&, const song::RangeSel&, double), const char* name, const char* note, const char* id) {
+    song::RangeWork w(*s, set.off);
+    if (how(w, r, until)) set.v.push_back({name, note, id, carried(*s, w)});
+  };
+  other(song::carryEcho, "Echo", "only the last beat echoes into it", "echo");
+  other(song::carryBack, "Comes back", "silent at first, then back", "back");
+  other(song::carryThin, "Thinner", "fewer notes, softer", "thin");
   for (const bool rise : {false, true}) {
-    song::RangeWork w(*s, s->value());
+    song::RangeWork w(*s, set.off);
     song::CarryDone d;
     if (!song::carryOn(w, r, until, rise, d)) { why = d.why; break; }
     if (!rise) said = song::carrySaid(*s, d, r.b, false);
-    if (rise && !d.lanes) break;  // no knob moves: both versions would sound the same
-    set.v.push_back({rise ? "Keep rising" : "Hold build", rise ? "the knobs keep moving for half the way, then hold" : "everything stays where the build ended",
+    if (rise && !d.lanes) break;  // no knob moves: it would sound as All The Way
+    set.v.push_back({rise ? "Keep rising" : "All the way", rise ? "the knobs keep moving for half the way, then hold" : "everything stays where the build ended",
                      rise ? "rise" : "hold", carried(*s, w)});
   }
   if (set.v.empty()) return why;
-  if (q.rising && set.v.size() > 1) std::swap(set.v[0], set.v[1]);  // A is the one that is on: what was asked for
+  // what was chosen before comes first, and what was asked for before that
+  const frame::Json picks = st.ai.frame.prefs.get("carry.picks");
+  std::stable_sort(set.v.begin(), set.v.end(), [&](const Variant& x, const Variant& y) {
+    auto rank = [&](const Variant& v) { return (q.rising && v.id == "rise" ? 1e9 : 0) + picks.getNum(v.id); };
+    return rank(x) > rank(y);
+  });
   st.did("Carried build over", "The drop usually resets the sound. Carrying one part straight through keeps the flow while the rest changes around it.");
   return st.make(std::move(set), said) + st.why();
 }

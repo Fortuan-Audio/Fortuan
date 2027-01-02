@@ -198,14 +198,15 @@ std::string letter(int i) { return std::string(1, (char)('A' + i)); }
 
 std::string Studio::make(VariantSet s, const std::string& extra) {
   fSet = std::move(s);
-  fSet.cur = 0;
-  commit(fSet.v[0].song, fSet.title);
+  fSet.cur = fSet.keepOff ? -1 : 0;
+  if (!fSet.keepOff) commit(fSet.v[0].song, fSet.title);
   fStamp = song()->value();
   levelMatchSet();
   std::string out = fSet.title + ": ";
   for (size_t i = 0; i < fSet.v.size(); ++i)
     out += (i ? ", " : "") + (fSet.v.size() > 1 ? letter((int)i) + " " : "") + fSet.v[i].name + (fSet.v[i].note.empty() ? "" : " (" + fSet.v[i].note + ")");
-  out += fSet.v.size() > 1 ? ". A is on: say “hear B” or “off” to compare, “keep B” to choose, or use the buttons below." : ". It is on.";
+  out += fSet.keepOff ? ". Your own is on: say “hear A” to compare, “keep A” to choose, or use the buttons below."
+         : fSet.v.size() > 1 ? ". A is on: say “hear B” or “off” to compare, “keep B” to choose, or use the buttons below." : ". It is on.";
   if (ai.bridge.listen && ai.bridge.mixTrim) out += " Once measured, all play at one loudness while you compare.";
   return out + (extra.empty() ? "" : " " + extra) + why();
 }
@@ -214,6 +215,7 @@ VariantSet* Studio::set() {
   if (fSet.v.empty()) return nullptr;
   song::Song* s = song();
   if (s) {
+    if (s->value().sameNode(fStamp)) return &fSet;  // made with the user's own left on: no step yet
     const auto& steps = s->history().undoSteps();
     for (size_t i = steps.size(); i-- > 0;) if (steps[i].after.sameNode(fStamp)) return &fSet;
   }
@@ -256,6 +258,12 @@ std::string Studio::keep(int i) {
   if (i < 0 || i >= (int)s->v.size()) return "Say which one to keep, for example “keep A”.";
   pick(i);
   const std::string out = "Kept " + letter(i) + " " + fSet.v[(size_t)i].name + ".";
+  if (fSet.kind == "carry") {  // what is chosen comes first next time
+    frame::Json picks = ai.frame.prefs.get("carry.picks");
+    const std::string& id = fSet.v[(size_t)i].id;
+    picks.set(id, frame::Json(picks.getNum(id) + 1));
+    ai.frame.prefs.set("carry.picks", picks);
+  }
   untrim();
   fSet = {};
   return out;
