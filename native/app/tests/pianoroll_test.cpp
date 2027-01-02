@@ -2658,9 +2658,12 @@ int main(int argc, char** argv) {
       constexpr double start = 600000;
       const auto distant = T.addMidiClip(pad, start, 1);
       T.setClipNotes(distant, {mk(0, .5, 60)}, false);
-      const auto back = pr::readMidi(pr::midiFile(T, {distant}));
+      const std::string gapFile = pr::midiFile(T, {distant});
+      const auto back = pr::readMidi(gapFile);
       check(!distant.empty() && back.size() == 1 && approx(back[0].beat, start) && approx(back[0].len, .5),
             "MIDI export round-trips a note after a gap longer than one MIDI delta");
+      // the format allows four bytes a delta: a longer wait is split by an empty text event, or other programs refuse the file
+      check(gapFile.find(std::string("\xff\x01\0", 3)) != std::string::npos, "MIDI export splits a gap too long for one delta");
       T.undo(), T.undo();  // both edits (a count, not the history's size: it drops old steps)
     }
     auto cn = S->clipNotes(cid);

@@ -1,3 +1,5 @@
+v1.879 [fixed Notes] Edits keep bend and slide. Paste, Glue, Moves and MIDI export no longer lose them or put notes in the wrong place.
+v1.879 [fixed Notes] Note editor crashes and lost notes. Sing to Notes, chords, steps and several open clips hold up in the corners that broke them.
 v1.879 [better Speed] One performance test. One window: pick a quick or full test, see live numbers, send what was collected.
 v1.879 [better Speed] Quiet performance reports. Nothing pops up over the Mixer. Tick the box to send them together, at most every 3 days.
 v1.879 [fixed Controllers] MPE strikes keep bend, pressure and slide. Live playing lost them, and a panic right after a strike left the note held.
