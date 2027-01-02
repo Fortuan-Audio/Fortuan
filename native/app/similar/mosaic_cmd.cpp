@@ -34,7 +34,7 @@ void rebuildFromSamples(AppCore& app, const std::string& clipId, int stray) {
   static uint64_t turn = 0;  // another try, another choice
   const uint64_t seed = std::hash<std::string>{}(clipId) + 7919 * turn++;
   const std::string track = S->tracks[(size_t)ti].id;
-  app.ui().notify("Rebuilding the loop…", 0);
+  app.ui().notify("Rebuilding loop…", 0);
   song::Song::BouncePart part;
   part.tracks = {track};
   part.clips = {clipId};
