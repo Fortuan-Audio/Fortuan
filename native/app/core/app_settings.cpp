@@ -749,6 +749,7 @@ void AppCore::wireSettings() {
 
   // ---- the outputs and inputs of this computer, as drop-downs
   fSound = std::make_unique<SoundPage>(*fArr, *fFrame, fUi, [this](bool say) { openAudioDevice(say); });
+  fSound->movedDirect();
   {  // the speaker button on the Mixer's tab
     ui::MixerPanel* m = fArr->mixer();
     m->output = [this] { const SoundPage::Volume v = fSound->volume(); return ui::MixerPanel::OutputInfo{v.name, (float)v.v, v.own, v.bluetooth, (float)fSound->listenLevel()}; };
@@ -854,7 +855,7 @@ void AppCore::wireSettings() {
     if (id == "audio.skipSlow") fArr->engine().skipSlow(std::atof(p.text(id).c_str()));
     if (id == "export.seedOn") song::fixedSeed = p.flag(id);
     if (fSound->applying() && id.rfind("audio.", 0) == 0) return;  // it opens the output itself, once
-    if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.buffer" || id == "audio.direct") openAudioDevice(!fSound->switching());
+    if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.buffer" || id == "audio.direct" || id == "audio.directHow") openAudioDevice(!fSound->switching());
     else if (id == "audio.upsample" || (id == "audio.upsampleFilter" && p.text("audio.upsample") != "off")) { openAudioDevice(false); fSound->sayUpsampling(); }
     else if (id == "audio.swapLR" || id == "audio.monoCheck" || id == "audio.limiter" ||
              id == "audio.ceiling" || id == "audio.balance" || id == "audio.dcBlock") sendListen();

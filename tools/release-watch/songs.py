@@ -6,12 +6,12 @@
 Renders the songs of SONGS with the real 421Thalamus and compares them with the run of the version before: every point of
 the mixer (docs/sound-seal.md). It also writes a scoreboard of each release: the delay, processor time, memory and load
 time of each song, and the size, start time, processor use and memory of the released app. The run before is read from
-GitLab's own artifacts, so there is no state to keep.
+the project's package registry on GitLab.
 
 A song that sounds different fails the job and leaves old and new side by side in songs-out/ab for Ilja's ears: a change
 of sound may well be meant, but nobody should learn of it by chance. The next run compares with this one, so it fails once.
 Each run also checks itself: one song with a track turned down by 0.2 dB must be noticed."""
-import argparse, glob, hashlib, io, json, os, resource, shutil, subprocess, sys, tempfile, time, urllib.request, zipfile
+import argparse, glob, hashlib, io, json, os, resource, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 GITLAB = 'https://gitlab.com/api/v4/projects/90964595'
@@ -49,25 +49,45 @@ def private_songs():
     return sorted(out)
 
 
-def before(version, fetch=get):
-    """The artifacts (a zip) of the newest finished run of another version, else of the newest finished run; None."""
-    found = None
-    for page in range(1, 11):
-        jobs = json.loads(fetch(f'{GITLAB}/jobs?per_page=100&page={page}'))
-        for j in jobs:
-            if j['name'] != 'songs' or j['status'] not in ('success', 'failed') or not j.get('artifacts_file'):
-                continue
-            if str(j['id']) == os.environ.get('CI_JOB_ID'):
-                continue
-            z = zipfile.ZipFile(io.BytesIO(fetch(f'{GITLAB}/jobs/{j["id"]}/artifacts')))
-            if f'{OUT}/scoreboard.json' not in z.namelist():
-                continue   # it broke before it measured anything
-            if json.loads(z.read(f'{OUT}/scoreboard.json'))['version'] != version:
-                return z
-            found = found or z
-        if len(jobs) < 100:
-            break
-    return found
+def package(slot, data=None):
+    """The run kept for the next one, in the project's package registry (a job's own token may read and write that, but
+    not list jobs). slot: 'current' or 'previous'. With data it is stored; without, read: None when there is none."""
+    token = os.environ.get('CI_JOB_TOKEN')
+    if not token:
+        return None
+    req = urllib.request.Request(f'{GITLAB}/packages/generic/songs-baseline/{slot}/baseline.zip', data=data,
+                                 headers={'JOB-TOKEN': token}, method='PUT' if data else 'GET')
+    try:
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and not data:
+            return None
+        raise
+
+
+def version_of(blob):
+    return json.loads(zipfile.ZipFile(io.BytesIO(blob)).read(f'{OUT}/scoreboard.json'))['version']
+
+
+def before(version, fetch=package):
+    """(the run to compare with: the newest of another version, else the newest; or None, the newest run as stored)"""
+    current = fetch('current')
+    if current and version_of(current) != version:
+        return zipfile.ZipFile(io.BytesIO(current)), current
+    older = fetch('previous') or current
+    return (zipfile.ZipFile(io.BytesIO(older)) if older else None), current
+
+
+def keep(version, current, store=package):
+    """This run becomes the one the next compares with; the last run of the version before stays beside it."""
+    if current and version_of(current) != version:
+        store('previous', current)
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w') as z:   # no private song's sound is among these: it was never made into a FLAC
+        for f in [os.path.join(OUT, 'scoreboard.json')] + glob.glob(os.path.join(OUT, '*.seal')) + glob.glob(os.path.join(OUT, '*.flac')):
+            z.write(f, f'{OUT}/{os.path.basename(f)}')
+    store('current', b.getvalue())
 
 
 def worse(old, new):
@@ -181,7 +201,12 @@ def main():
         except Exception as e:  # noqa: BLE001 - any way of not measuring is the finding
             findings.append(f'the released app could not be measured: {e}')
 
-    old = before(version)
+    try:
+        old, current = before(version)
+        reached = True
+    except Exception as e:  # noqa: BLE001
+        old, current, reached = None, None, False
+        findings.append(f'the run before could not be read: {e}')
     history = []
     if not old:
         print('No run before this one: its numbers and sounds are what the next one is compared with.')
@@ -236,6 +261,11 @@ def main():
     board['findings'] = findings
     with open(os.path.join(OUT, 'scoreboard.json'), 'w') as f:
         json.dump(board, f, indent=1)
+    if reached and board['songs']:   # not over a run that could not be read: its history would be lost
+        try:
+            keep(version, current)
+        except Exception as e:  # noqa: BLE001
+            findings.append(f'this run could not be kept for the next one: {e}')
     print(json.dumps({k: v for k, v in board.items() if k != 'history'}, indent=1))
     for line in findings:
         print('FINDING', line)

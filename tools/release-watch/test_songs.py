@@ -21,14 +21,13 @@ class Songs(unittest.TestCase):
         self.assertEqual(s.worse({'startSec': None}, {'startSec': 9}), [])
 
     def test_it_compares_with_the_version_before_not_with_a_rerun(self):
-        jobs = [{'name': 'songs', 'status': 'success', 'id': n, 'artifacts_file': {}} for n in (3, 2, 1)]
-        for j in jobs:
-            j['artifacts_file'] = {'size': 1}
-        zips = {3: archive('1.878'), 2: archive('1.877'), 1: archive('1.876')}
-
-        def fetch(url):
-            return json.dumps(jobs).encode() if 'per_page' in url else zips[int(url.split('/')[-2])]
-        pick = lambda v: json.loads(s.before(v, fetch).read('songs-out/scoreboard.json'))['version']
+        slots = {}
+        pick = lambda v: json.loads(s.before(v, slots.get)[0].read('songs-out/scoreboard.json'))['version']
+        self.assertIsNone(s.before('1.877', slots.get)[0])
+        slots['current'] = archive('1.877')
+        self.assertEqual(pick('1.878'), '1.877')
+        self.assertEqual(pick('1.877'), '1.877')   # only a rerun: compared with itself
+        slots.update(current=archive('1.878'), previous=archive('1.877'))
         self.assertEqual(pick('1.878'), '1.877')
         self.assertEqual(pick('1.879'), '1.878')
 
