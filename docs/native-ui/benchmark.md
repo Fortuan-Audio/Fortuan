@@ -72,6 +72,15 @@ One press runs the web app's Benchmark B1 in the native C++ app, so the numbers 
   measure is the GPU's own time and the flush (llvmpipe is a CPU). With `--engine 1` the sound runs too. It is off in
   CI (it needs libEGL and Mesa).
 
+## The dropout test (2 Jan 2027)
+Help, Performance, "Dropouts": the normal song, silent, on the sound card that is chosen, at 64, 128 and 256 samples, each once playing
+and once scrolling, 20 s each. Counted from 4 s into each step: blocks that were not ready in time (`overloads`), blocks the shield
+faded over (`holes`), skips of the card (`deviceSkips`) and look-ahead that was late. The window at the end says "Safe at 128 samples
+(2.7 ms)": the smallest size at which nothing was late, with every larger one clean, too. "2 hours each" plays 64 and 128 that long.
+- The buffer in Settings is never written. The test's own (`B1Runner::buffer`) counts while it runs, so a crash leaves nothing behind.
+- macOS and Fortuan OS on the same MacBook: run it on both with the same card. On Fortuan OS the report also lands in "Fortuan
+  performance reports" on the part macOS reads. Not done yet on a real MacBook (2 Jan 2027).
+
 ## What the first Mac mini run found (1.833, 23 Dec 2026)
 
 Light and Normal ran at 226 to 231 frames a second while playing. Heavy (64 tracks): 142, with 93 frames over 33 ms.

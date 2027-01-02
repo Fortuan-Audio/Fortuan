@@ -224,6 +224,17 @@ if {'start', 'unplug', 'power'} & set(do):
             if a.deb:
                 r2 = m.wait('Fortuan back on the USB card', lambda r: r.get('playing_on') == usb[0], 12)
                 check(r2.get('playing_on') == usb[0], 'and Fortuan plays through it again by itself', r2.get('playing_on') or 'nothing')
+                # on stage: with Live on (Shift + L) nothing may come out of the computer's own speakers
+                m.say('sendkey shift-l'); time.sleep(3 * slow); m.picture('3-live')
+                m.say('device_del zoom')
+                r = m.wait('the card gone', lambda r: not any(c['usb'] for c in r['cards']) and r['default_card'] not in ('', usb[0]), 20)
+                other = []
+                for _ in range(3): time.sleep(2 * slow); r = m.report() or r; other.append(r.get('playing_on') or '')
+                m.picture('3-live-unplugged')
+                check(app(r) and not any(other), "Live is on, USB card pulled out: silent, nothing on the computer's own sound", other)
+                m.say('device_add usb-audio,id=zoom,audiodev=usb,bus=x.0')
+                r = m.wait('Fortuan back on the USB card', lambda r: r.get('playing_on') == usb[0], 20)
+                check(r.get('playing_on') == usb[0], 'and back on the USB card by itself', r.get('playing_on') or 'nothing')
             seen['unplug'] = r; time.sleep(5 * slow)
         if 'power' in do:
             m.say('system_powerdown')

@@ -314,6 +314,16 @@ void SetList::pickSet(int i) {
   changed();
 }
 
+void SetList::here(int set, int i) {
+  const song::Song* s = fA.fArr->song();
+  if (!s || s->path.empty() || set < 0 || set >= (int)fSets.size()) return;
+  const std::vector<SetSong>& L = fSets[(size_t)set].songs;
+  if (i < 0 || i >= (int)L.size() || L[(size_t)i].path != s->path) return;
+  pickSet(set);
+  fNow = i;  // a song may be in the set twice
+  changed();
+}
+
 void SetList::newSet(const std::string& name) {
   fSets.push_back({name, {}});
   pickSet((int)fSets.size() - 1);

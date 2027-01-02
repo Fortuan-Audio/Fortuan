@@ -79,6 +79,31 @@ const std::vector<StepDef>& heatSteps() {
   };
   return s;
 }
+// ---- the dropout test: one buffer size after the other
+const std::vector<StepDef>& dropSteps(bool hours) {
+  static const std::vector<StepDef> s = {
+      {"64.play", "64 samples, plays", 20, "play", nullptr, 64},    {"64.scroll", "64 samples, scrolls", 20, "scroll", nullptr, 64},
+      {"128.play", "128 samples, plays", 20, "play", nullptr, 128}, {"128.scroll", "128 samples, scrolls", 20, "scroll", nullptr, 128},
+      {"256.play", "256 samples, plays", 20, "play", nullptr, 256}, {"256.scroll", "256 samples, scrolls", 20, "scroll", nullptr, 256},
+  };
+  static const std::vector<StepDef> l = {
+      {"64.play", "64 samples, 2 hours", 7200, "play", nullptr, 64},
+      {"128.play", "128 samples, 2 hours", 7200, "play", nullptr, 128},
+  };
+  return hours ? l : s;
+}
+
+std::string dropVerdict(const std::vector<DropRow>& all) {
+  const DropRow* safe = nullptr;
+  std::vector<DropRow> rows;  // a run that was stopped has sizes that were never counted
+  for (const DropRow& r : all) if (r.late >= 0) rows.push_back(r);
+  if (rows.empty()) return "No sound card was measured";
+  for (size_t i = rows.size(); i-- > 0 && rows[i].late == 0;) safe = &rows[i];  // the smallest one with every larger one clean, too
+  if (!safe) return "Late sound at " + std::to_string(rows.back().got) + " samples, too. Use a larger buffer";
+  char b[96];
+  std::snprintf(b, sizeof b, "Safe at %d samples (%.1f ms)", safe->got, safe->rate > 0 ? safe->got / safe->rate * 1000 : 0);
+  return b;
+}
 constexpr double kHeatSettles = 4;  // seconds of a step before its readings count
 
 // ---- web 1.761 numbers (Mac mini M4, 4K at 240 Hz, zoom 1.85, look Full; the Chromium trace was on in those runs):
@@ -229,7 +254,7 @@ std::string exeDir() {
 }
 
 // engine status numbers: render time so far (µs), callbacks, overloads, worst buffer (µs), buffer frames, rate
-struct Eng { bool ok = false; double sumUs = 0, cb = 0, worstUs = 0, buffer = 0, rate = 0; long long ov = 0, late = -1; std::string device; };
+struct Eng { bool ok = false; double sumUs = 0, cb = 0, worstUs = 0, buffer = 0, rate = 0; long long ov = 0, late = -1, gaps = 0; std::string device; };
 Eng engineNow(song::Engine& e) {
   Eng r;
   std::string s = e.statusJson();
@@ -246,6 +271,9 @@ Eng engineNow(song::Engine& e) {
   r.rate = j.getNum("rate");
   r.device = j.get("device");
   if (const Json* t = j.find("twoBuf"); t && t->get("state") != "off") r.late = (long long)t->getNum("late", -1);
+  // heard as a gap: a block too late for the card, one the shield had to fade over, a skip of the card, look-ahead that was not ready
+  r.gaps = r.ov + (long long)j.getNum("deviceSkips") + std::max(0LL, r.late);
+  if (const Json* t = j.find("shield")) r.gaps += (long long)t->getNum("holes");
   return r;
 }
 }  // namespace
@@ -442,6 +470,7 @@ void B1Runner::stopRun() {
 }
 
 void B1Runner::ended() {
+  wantBuffer(0);
   fApp.ui().dropNote("bench");
   paceSay("");
   fSoundAt = std::max(fNow, fApp.ui().now()) + 3;  // the reverbs' tails end unheard, too
@@ -461,7 +490,7 @@ void B1Runner::frame(const FrameTiming& t, double dirty) {
   if (blit != fBlit) { fBlit = blit; dirty = 0; }
   const ui::DrawStats& d = fApp.ui().stats();
   const uint64_t loads = fApp.arrangement()->stats.loads;
-  if (fRunning && fStage == Step && fFrames.size() < 2000000) {
+  if (fRunning && fStage == Step && fFrames.size() < (fCur.size == "drop2h" ? 100000u : 2000000u)) {
     FrameRec r{fApp.ui().now() - fT0, t.cpuMs, t.gpuMs, t.intervalMs, (float)dirty};
     r.tickMs = (float)d.tickMs;
     r.layoutMs = (float)d.layoutMs;
@@ -503,7 +532,7 @@ void B1Runner::nextSize() {
   fSizes.erase(fSizes.begin());
   fCur = SizeResult{};
   fCur.size = size;
-  fCur.file = songDir() + "/bench-B1-" + (size == "heat" ? "normal" : size) + ".421";
+  fCur.file = songDir() + "/bench-B1-" + (size == "heat" || size == "drop" || size == "drop2h" ? "normal" : size) + ".421";
   if (a->playing()) a->stop();
   for (ui::View* l : fApp.ui().layers()) fApp.ui().closeLayer(l);  // start screen, menus, notifications' layers
   fApp.showArrangement(true);
@@ -519,7 +548,7 @@ void B1Runner::nextSize() {
   fCur.tracks = a->song() ? (int)a->song()->tracks.size() : 0;
   fStage = Loading;
   // it stays for the whole run and does not move, so it costs no frame
-  fApp.ui().notify("bench", size == "heat" ? "Heat test, silent, 4 minutes. Hands off. Esc stops it" : "Performance test, silent. Hands off. Esc stops it", 0, {{"Stop", [this] { stopRun(); }}});
+  fApp.ui().notify("bench", size == "heat" ? "Heat test, silent, 4 minutes. Hands off. Esc stops it" : size == "drop" ? "Dropout test, silent, 2 minutes. Hands off. Esc stops it" : size == "drop2h" ? "Dropout test, silent, 4 hours. Hands off. Esc stops it" : "Performance test, silent. Hands off. Esc stops it", 0, {{"Stop", [this] { stopRun(); }}});
 }
 
 void B1Runner::beginStep(double now) {
@@ -540,6 +569,9 @@ void B1Runner::beginStep(double now) {
   }
   fCur.steps.push_back(r);
   if (d.pace) paceSay(d.pace);
+  if (d.buffer) paceSay("busy live");  // as on stage
+  fGaps0 = -1;
+  wantBuffer(d.buffer);
   fHeat0 = Heat{};
   fT0 = now;
   fSlot = -1;
@@ -591,6 +623,22 @@ void B1Runner::beginStep(double now) {
   else if (act == "mutesolo") { if (!a->playing()) a->play(a->beatNow()); }
   if (it != fPorts.end() && it->second.start) it->second.start();
   fStage = Step;
+}
+
+void B1Runner::wantBuffer(int samples) {
+  if (samples == fBuffer) return;
+  fBuffer = samples;
+  if (bufferChanged) bufferChanged();
+}
+
+void B1Runner::count() {  // the card has opened with its new size, and the start of the song is over
+  const Eng e = engineNow(fApp.arrangement()->engine());
+  fGaps0 = e.gaps;
+  fOv0 = e.ov;
+  fLate0 = std::max(0LL, e.late);
+  fEngSum0 = e.sumUs;
+  fEngCb0 = e.cb;
+  fCountT0 = fNow;
 }
 
 void B1Runner::endStep(double now) {
@@ -696,6 +744,10 @@ void B1Runner::endStep(double now) {
     }
     r.overloads = e.ov - fOv0;
     if (e.late >= 0) r.late = e.late - fLate0;
+    if (d.buffer) {
+      r.drop = {d.buffer, (int)e.buffer, e.rate, fGaps0 >= 0 ? now - fCountT0 : 0, r.engLoad, -1};
+      if (fGaps0 >= 0 && e.cb > fEngCb0) r.drop.late = std::max(0LL, e.gaps - fGaps0);  // no block went out: nothing was measured
+    }
   }
   fStage = Between;
 }
@@ -773,6 +825,8 @@ bool B1Runner::advance(double now) {
       double t = now - fT0;
       const std::string k = d.act();
       if (d.pace && !fHeat0.ok() && t >= kHeatSettles * stepScale) fHeat0 = heatNow();
+      if (d.buffer && fGaps0 < 0 && t >= kHeatSettles * stepScale) count();
+      if (d.buffer && a->song() && a->beatNow() >= a->song()->endBeat - 0.5) a->play(0);  // round and round
       if (k == "scroll") {
         // the web's pattern in spirit: wheel scrolling right and down, then back, with a zoom in and out every 2 s
         // by the clock, not by the frame (23 Dec 2026): 0.6 beats and 6 points per 1/60 s, so a 240 Hz display does not
@@ -805,6 +859,10 @@ bool B1Runner::advance(double now) {
             const std::string also = fDone.back().steps.empty() || !outDirOverride.empty() ? "" : heatPlace();
             if (!also.empty()) frame::writeFileAtomic(also + "/" + fs::path(fLastPath).filename().string(), fLastReport);
             ui::openDialog(fApp.ui(), "Heat test", heatPage(fDone.back()) + "\nTake a photo of this and send it to us" + (also.empty() ? "." : ", or send the file: macOS shows it on FORTUANSWAP, Fortuan performance reports."), {"Done"}, {});
+          } else if (!fDone.empty() && fDone.back().size.rfind("drop", 0) == 0) {
+            const std::string also = fDone.back().steps.empty() || !outDirOverride.empty() ? "" : heatPlace();  // macOS reads it there, beside its own
+            if (!also.empty()) frame::writeFileAtomic(also + "/" + fs::path(fLastPath).filename().string(), fLastReport);
+            ui::openDialog(fApp.ui(), "Dropout test", dropPage(fDone.back()), {"Done"}, {});
           } else {
             fApp.ui().notify("Performance test done. Report in " + (outDirOverride.empty() ? reportDir() : outDirOverride), 1);
           }
@@ -830,6 +888,7 @@ bool B1Runner::advance(double now) {
   if (fStage == Settle) due = fT0 + 2.0;
   if (fStage == Step) {
     due = fT0 + list()[fStep].seconds * stepScale;
+    if (list()[fStep].buffer) due = std::min(due, fGaps0 < 0 ? std::max(fT0 + kHeatSettles * stepScale, now + 0.01) : now + 0.2);
     if (list()[fStep].pace && !fHeat0.ok()) due = std::min(due, std::max(fT0 + kHeatSettles * stepScale, now + 1));
   }
   wakeAt(std::max(due, now + 0.001));
@@ -846,7 +905,8 @@ std::string B1Runner::report(const SizeResult& r) const {
   char b[512];
   std::string o;
   static const std::unordered_map<std::string, std::string> sizeName = {
-      {"light", "Light (8 tracks)"}, {"normal", "Normal (24 tracks, like a real song)"}, {"heavy", "Heavy (64 tracks, with stress tracks)"}, {"heat", "Heat (24 tracks, one setting after the other)"}};
+      {"light", "Light (8 tracks)"}, {"normal", "Normal (24 tracks, like a real song)"}, {"heavy", "Heavy (64 tracks, with stress tracks)"}, {"heat", "Heat (24 tracks, one setting after the other)"},
+      {"drop", "Dropouts (24 tracks, one buffer size after the other)"}, {"drop2h", "Dropouts (24 tracks, 2 hours each)"}};
   auto sn = sizeName.find(r.size);
   const std::string label = h.buildLabel();
   o += "FORTUAN NATIVE BENCHMARK B1 · size " + (sn != sizeName.end() ? sn->second : r.size) + " · Fortuan Native " + shownVersion(app) +
@@ -887,6 +947,7 @@ std::string B1Runner::report(const SizeResult& r) const {
     o += l + "\n";
   }
   if (r.size == "heat") o += "\n== HEAT\n" + heatReport(r) + "\n" + systemLines();
+  if (r.size.rfind("drop", 0) == 0) o += "\n== DROPOUTS\n" + dropPage(r) + systemLines();
   if (!skipped.empty()) {
     o += "  not in the native app yet (skipped, no waiting): ";
     for (size_t i = 0; i < skipped.size(); ++i) o += (i ? ", " : "") + skipped[i];
@@ -1008,6 +1069,34 @@ std::string B1Runner::heatPage(const SizeResult& r) const {
   return o;
 }
 
+std::vector<DropRow> B1Runner::dropRows(const SizeResult& r) const {
+  std::vector<DropRow> v;
+  for (const auto& s : r.steps) {
+    const DropRow& x = s.drop;
+    if (!x.asked) continue;
+    if (v.empty() || v.back().asked != x.asked) { v.push_back(x); continue; }
+    DropRow& y = v.back();
+    y.late = x.late < 0 || y.late < 0 ? -1 : y.late + x.late;
+    y.secs += x.secs;
+    y.load = std::max(y.load, x.load);
+  }
+  return v;
+}
+
+// what the window at the end shows: a line a buffer size. The sound card may take another size than it was asked for
+std::string B1Runner::dropPage(const SizeResult& r) const {
+  const std::vector<DropRow> rows = dropRows(r);
+  std::string o = dropVerdict(rows) + "\n\nFortuan " + shownVersion(fApp) + ", " + fApp.frame().info.platform + "\n" + engineNow(fApp.arrangement()->engine()).device + "\n";
+  for (const DropRow& x : rows) {
+    o += std::to_string(x.asked) + " samples: ";
+    if (x.late < 0) { o += "not measured\n"; continue; }
+    o += (x.late ? std::to_string(x.late) : std::string("none")) + " late in " + (x.secs < 600 ? fmt("%.0f s", x.secs) : fmt("%.0f min", x.secs / 60)) + ", load " + fmt("%.0f %%", x.load);
+    if (x.got != x.asked) o += ", card took " + std::to_string(x.got);
+    o += "\n";
+  }
+  return o;
+}
+
 std::string B1Runner::reportJson(const SizeResult& r) const {
   Json j = Json::object();
   const frame::FrameInfo& fi = fApp.frame().info;
@@ -1034,6 +1123,11 @@ std::string B1Runner::reportJson(const SizeResult& r) const {
       y.set("cores", t.cores).set("switches", t.switches).set("interrupts", t.interrupts).set("acpi", t.acpi).set("slowed", t.slowed).set("deep", t.deep);
       y.set("cpuC", t.cpuC).set("gpuC", t.gpuC).set("fan", t.fan);
       x.set("heat", std::move(y));
+    }
+    if (s.drop.asked) {
+      Json y = Json::object();
+      y.set("asked", s.drop.asked).set("got", s.drop.got).set("rate", s.drop.rate).set("seconds", s.drop.secs).set("load", s.drop.load).set("late", (double)s.drop.late);
+      x.set("dropouts", std::move(y));
     }
     x.set("layouts", s.layouts).set("songsSent", s.songsSent);
     Json wf = Json::array();

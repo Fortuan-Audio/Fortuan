@@ -199,6 +199,35 @@ int main(int argc, char** argv) {
     check(bench::between(bench::Heat{}, h1).secs == 0, "no readings, no numbers");
     go(3);
   }
+  {  // the dropout test: 64, 128 and 256 samples in turn, and the buffer is as before however it ends
+    using bench::DropRow;
+    auto says = [](std::vector<DropRow> v) { return bench::dropVerdict(v); };
+    check(says({{64, 64, 48000, 30, 20, 3}, {128, 128, 48000, 30, 20, 0}, {256, 256, 48000, 30, 20, 0}}) == "Safe at 128 samples (2.7 ms)", "the smallest size with nothing late");
+    check(says({{64, 64, 48000, 30, 20, 0}, {128, 128, 48000, 30, 20, 1}, {256, 256, 48000, 30, 20, 0}}) == "Safe at 256 samples (5.3 ms)", "a small one is not safe when a larger one was late");
+    check(says({{64, 64, 48000, 30, 20, 0}, {128, 0, 0, 0, 0, -1}}) == "Safe at 64 samples (1.3 ms)", "a size that was not counted says nothing");
+    check(says({{64, 64, 48000, 30, 20, 9}, {256, 256, 48000, 30, 20, 2}}).rfind("Late sound at 256", 0) == 0 && says({}) == "No sound card was measured", "nothing safe, nothing measured");
+    std::vector<int> asked;
+    auto opens = b.bufferChanged;
+    b.bufferChanged = [&] { asked.push_back(b.buffer()); if (opens) opens(); };
+    const std::string set = app->frame().prefs.text("audio.buffer");
+    auto go = [&](double s) { for (const double e = now + s; now < e;) { now += 1 / 60.0; if (app->needsFrame(now)) { app->draw(surf->getCanvas(), W, H, 1, now); app->frameDone({1.5, 0.8, 1000 / 60.0}); } if (real) std::this_thread::sleep_for(std::chrono::milliseconds(16)); } };
+    b.start("drop", false, false);
+    const double from = now;
+    while (b.running() && now < from + 200) go(0.1);
+    check(!b.running() && asked == std::vector<int>({64, 128, 256, 0}), "the dropout test asks for 64, 128, 256 samples, then for the buffer in Settings");
+    check(app->frame().prefs.text("audio.buffer") == set, "Settings are untouched");
+    const auto& R = b.results();
+    check(R.size() == 1 && R[0].steps.size() == 6 && b.lastReport().find("== DROPOUTS") != std::string::npos, "six steps and a report");
+    if (real && R.size() == 1) for (auto& s : R[0].steps) check(s.drop.late >= 0 && s.drop.got == s.drop.asked && s.drop.secs > 0, s.name + ": counted, the card took " + std::to_string(s.drop.got) + ", late " + std::to_string(s.drop.late));
+    for (ui::View* l : app->ui().layers()) app->ui().closeLayer(l);
+    go(3.5);
+    asked.clear();
+    b.start("drop", false, false);
+    while (asked.empty() && now < from + 300) go(0.1);
+    b.stopRun();
+    check(asked == std::vector<int>({64, 0}), "stopped in the middle: the buffer is as before");
+    go(4);
+  }
   late = 0;
   for (double end = now + 4; now < end;) {
     now += 1 / 60.0;

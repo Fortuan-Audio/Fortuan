@@ -6,10 +6,13 @@
 //    gives the state before that place, never a wrong one;
 //  - the app is killed while it plays and is edited: the next start has the edits, their sounds and one Undo step before them;
 //  - a file that was saved elsewhere since is never written over, and nothing comes back after a save.
-// fortuan_native_edit_safe_test --out <folder> [--only log|app]. (--edit <folder> is the app that gets killed.)
+//  - killed in the middle of a show: one press goes on at that bar or part, in Live and at that place of the set (core/show_place.h).
+// fortuan_native_edit_safe_test --out <folder> [--only log|app|show]. (--edit and --show <folder> are the apps that get killed.)
 #include <algorithm>
 #include <random>
 
+#include "core/set_list.h"
+#include "core/show_place.h"
 #include "edit_log.h"
 #include "killed_app.h"
 
@@ -285,28 +288,129 @@ void killed(const std::string& exe, const std::string& out, const std::string& k
   r.start(dir);
   check(!r.app->fileServices().edits.lost() && r.app->fileServices().safe.lost().empty(), what + "and nothing comes back twice");
 }
+// ---- the app that dies in the middle of a show. The folder's "kind": live | bar | stopped
+Json placeIn(const std::string& dir) { return Json::parse(bytesOf(dir + "/playing.json")); }
+bool saysPlaying(const std::string& dir) { const Json j = placeIn(dir); const Json* p = j.find("playing"); return p && p->boolean(); }
+
+int showUntilKilled(const std::string& dir) {
+  const std::string kind = bytesOf(dir + "/kind");
+  Rig r;
+  r.start(dir, true);
+  if (!r.until(20, [&] { return r.app->frame().startupComplete(); })) return 2;
+  r.run(0.3);
+  for (View* l : r.app->ui().layers()) r.app->ui().closeLayer(l);
+  r.app->newSong("", 240);
+  auto* A = r.app->arrangement();
+  if (!r.loaded()) return 3;
+  std::vector<float> L(48000, 0.1f), R(48000, 0.1f);
+  std::string err;
+  const std::string buf = A->song()->addAudio(L, R, 48000, err);
+  A->song()->addAudioTrack(0, "Keys", buf, 0, "Keys", "Add sound");
+  for (int i = 0; i < 3; ++i) A->song()->addSection(std::vector<const char*>{"Intro", "Verse", "Chorus"}[(size_t)i], i * 16, 16);
+  A->edited();
+  if (kind == "live") {
+    if (!A->song()->save(dir + "/Tour.421", err)) return 4;
+    SetList& S = r.app->setList();
+    S.newSet("Tonight");
+    S.add({dir + "/Tour.421", dir + "/Tour.421"});
+    S.here(S.set(), 1);
+    A->livePlay().setOn(true, 16);
+  } else r.app->frame().prefs.set("general.restoreSession", Json(false));
+  A->play(kind == "live" ? 16 : 20);
+  if (!r.until(5, [&] { return A->playing() && saysPlaying(dir); })) return 5;
+  r.run(3);  // it is written again while the song goes on
+  if (kind == "stopped") { A->stop(); if (!r.until(5, [&] { return !saysPlaying(dir); })) return 6; }
+  r.app->showPlace().settle();
+  r.app->fileServices().edits.settle(5);
+  std::ofstream(dir + "/now") << "playing";
+  r.run(30);
+  return 7;
+}
+
+void showGoesOn(const std::string& exe, const std::string& out, const std::string& kind) {
+  const std::string dir = out + "/show-" + kind, what = kind == "live" ? "Live, a set: " : kind == "bar" ? "A song that was never saved: " : kind == "other" ? "Another start: " : "A song that stood still: ";
+  fs::create_directories(dir);
+  std::ofstream(dir + "/kind") << (kind == "other" ? "bar" : kind);
+  Other app;
+#ifndef _WIN32
+  app.exe = exe;
+  bool dead = !app.start(dir, true, "--show");
+#else
+  (void)exe;
+  bool dead = !app.start(dir, true, L"--show");
+#endif
+  int code = 0;
+  for (int i = 0; i < 600 && !fs::exists(dir + "/now") && !dead; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(100)); dead = app.ended(code); }
+  check(!dead && fs::exists(dir + "/now"), what + "it was on" + (dead ? " (it ended with " + std::to_string(code) + ")" : ""));
+  if (dead) return;
+  app.kill();
+  const Json was = placeIn(dir);
+  const int bar = (int)was.getNum("bar");
+  Rig r;
+  r.start(dir, true);
+  auto* A = r.app->arrangement();
+  r.until(3, [&] { return r.named("Start normally") || r.named("Continue at"); });
+  View* go = r.named("Continue at");
+  if (kind == "stopped") { check(!go && r.named("Start normally"), what + "nothing to go on with, the usual question"); return; }
+  check(go && go->describe().find(kind == "live" ? "Continue at Verse" : "Continue at Bar " + std::to_string(bar)) != std::string::npos, what + (go ? go->describe() : "no offer"));
+  if (!go) return;
+  check(!A->playing(), what + "nothing plays before the press");
+  if (kind == "other") {
+    r.click(r.named("Other ways to start"));
+    check(r.until(3, [&] { return r.named("Start normally") != nullptr; }), what + "then the usual question");
+    r.click(r.named("Start normally"));
+    check(r.until(20, [&] { return r.app->frame().startupComplete(); }), what + "and the usual start");
+    r.run(1);
+    r.app->showPlace().settle();
+    check(!A->playing() && !saysPlaying(dir), what + "nothing plays, and it is not offered again");
+    return;
+  }
+  const double t0 = r.now();
+  KeyEvent k;
+  k.key = Key::Enter; k.down = true;
+  r.app->key(k);
+  check(r.until(20, [&] { return A->playing(); }), what + "Enter: it plays");
+  std::printf("     %.2f s after the press\n", r.now() - t0);
+  r.run(0.3);
+  const song::Song* s = A->song();
+  const double beat = A->beatNow();
+  check(s && s->sections.size() == 3 && s->tracks.size() == 2, what + "the song is that one");
+  if (kind == "live") {
+    check(A->livePlay().on() && A->livePlay().part() == was.get("part") && beat >= 16 && beat < 32, what + "in Live, in the same part, beat " + std::to_string(beat));
+    check(r.app->setList().now() == 1 && r.app->setList().names()[(size_t)r.app->setList().set()] == "Tonight", what + "at its place in the set");
+  } else {
+    check(s && std::fabs(beat - (bar - 1) * 4) < 4, what + "at the start of bar " + std::to_string(bar) + ", beat " + std::to_string(beat));
+  }
+  check(!r.app->ui().dialogOpen(), what + "nothing opened over it");
+  A->stop();
+  r.app->showPlace().settle();
+  check(r.until(5, [&] { return !saysPlaying(dir); }), what + "Stop: nothing to go on with any more");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string only, out = "edit-safe-out", edit;
+  std::string only, out = "edit-safe-out", edit, show;
   bool saved = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i];
     if (a == "--out") out = argv[i + 1];
     if (a == "--edit") edit = argv[i + 1];
+    if (a == "--show") show = argv[i + 1];
     if (a == "--only") only = argv[i + 1];
     if (a == "--saved") saved = argv[i + 1][0] == '1';
   }
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   env("AL_NULL_INPUT_TONE", "440");
-  if (only != "app" && edit.empty()) logChecks();
+  if ((only.empty() || only == "log") && edit.empty() && show.empty()) logChecks();
   if (only == "log") { std::printf("%d failed\n", gFails); return gFails ? 1 : 0; }
   song::useThalamus();
   if (!edit.empty()) return editUntilKilled(edit, saved);
+  if (!show.empty()) return showUntilKilled(show);
   out = fs::absolute(out).string();
   fs::remove_all(out);
   fs::create_directories(out);
-  for (const char* k : {"saved", "new", "torn", "elsewhere", "beside", "slow", "undone", "blocked"}) killed(argv[0], out, k);
+  for (const char* k : {"saved", "new", "torn", "elsewhere", "beside", "slow", "undone", "blocked"}) if (only != "show") killed(argv[0], out, k);
+  for (const char* k : {"live", "bar", "other", "stopped"}) if (only != "app") showGoesOn(argv[0], out, k);
   std::printf("%d failed\n", gFails);
   return gFails ? 1 : 0;
 }

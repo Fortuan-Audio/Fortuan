@@ -24,6 +24,11 @@
 // Size "heat" (Fortuan OS, "Heat Test"): the normal song, still, playing and scrolling, each with another setting of the
 // processor and the graphics chip (bench/heat.h). Watts, degrees, fans and speeds beside the frames say which one is coolest
 // without costing anything.
+//
+// Size "drop" (every system): the normal song at 64, 128 and 256 samples, still and scrolling, on the sound card that is chosen;
+// counted are the blocks that were not ready in time. "drop2h" plays two hours each at 64 and 128. The same test and the same
+// report on macOS and on Fortuan OS, so the two can be laid side by side. The buffer in Settings is never written: it is the
+// test's own (AppCore asks buffer()), so it is as before however the test ends.
 #pragma once
 #include <functional>
 #include <string>
@@ -53,11 +58,16 @@ struct StepDef {
   double seconds;
   const char* does = nullptr;  // what happens in it: another step's key (nullptr = its own)
   const char* pace = nullptr;  // "heat": the setting it holds
+  int buffer = 0;              // "drop": samples the sound card is asked for
   std::string act() const { return does ? does : key; }
 };
 // the web's BMK.STEPS (B1), then the native-only steps
 const std::vector<StepDef>& steps();
 const std::vector<StepDef>& heatSteps();
+const std::vector<StepDef>& dropSteps(bool hours = false);
+// "drop": what was counted at one buffer size. late = blocks that were not ready in time, -1 = no sound card was counted
+struct DropRow { int asked = 0, got = 0; double rate = 0, secs = 0, load = 0; long long late = -1; };
+std::string dropVerdict(const std::vector<DropRow>& rows);  // "Safe at 128 samples (2.7 ms)"
 
 struct FrameRec {
   double t, cpuMs, gpuMs, intervalMs;
@@ -94,6 +104,7 @@ struct StepResult {
   struct Area { SkRect r = SkRect::MakeEmpty(); int frames = 0; double paintMs = 0, uiMs = 0; std::vector<std::pair<std::string, int>> askedBy; };
   std::vector<Area> areas;
   HeatStep heat;                      // size "heat"
+  DropRow drop;                       // size "drop"
 };
 
 struct SizeResult {
@@ -119,6 +130,8 @@ class B1Runner : public ui::View {
   const std::vector<SizeResult>& results() const { return fDone; }
   std::string lastReport() const { return fLastReport; }
   std::string lastReportPath() const { return fLastPath; }
+  int buffer() const { return fBuffer; }  // the samples a running test wants from the sound card, 0 = as in Settings
+  std::function<void()> bufferChanged;    // the sound card opens again with them (AppCore)
   std::function<void(bool)> silent;  // the output makes no sound while a run goes (AppCore)
   // tests: run faster (seconds per step) and write reports to this folder
   double stepScale = 1;
@@ -137,7 +150,11 @@ class B1Runner : public ui::View {
   void endStep(double now);
   void finishSize();
   void ended();                      // however it ended: sound and speed as before
-  const std::vector<StepDef>& list() const { return fCur.size == "heat" ? heatSteps() : steps(); }
+  const std::vector<StepDef>& list() const { return fCur.size == "heat" ? heatSteps() : fCur.size == "drop" ? dropSteps() : fCur.size == "drop2h" ? dropSteps(true) : steps(); }
+  void wantBuffer(int samples);
+  void count();                      // from here on the sound's late blocks count
+  std::vector<DropRow> dropRows(const SizeResult& r) const;  // one a buffer size
+  std::string dropPage(const SizeResult& r) const;
   std::string heatReport(const SizeResult& r) const;
   std::string heatPage(const SizeResult& r) const;    // short enough for one picture of the screen
   std::string report(const SizeResult& r) const;
@@ -153,7 +170,9 @@ class B1Runner : public ui::View {
   int fStep = -1, fSlot = -1;
   double fWait = -1, fT0 = 0, fLoadT0 = 0, fCpu0 = 0, fNow = 0;
   double fEngSum0 = 0, fEngCb0 = 0;
-  long long fOv0 = 0, fLate0 = 0;
+  long long fOv0 = 0, fLate0 = 0, fGaps0 = -1;  // fGaps0: "drop", -1 = its step has not settled yet
+  int fBuffer = 0;
+  double fCountT0 = 0;
   uint64_t fSame0 = 0;
   bool fRunning = false, fTrace = false, fQuit = false;
   uint64_t fLoads0 = 0, fBlit = 0, fSeenLoads = 0, fSeenLayouts = 0;

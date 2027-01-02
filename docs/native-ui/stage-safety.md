@@ -104,3 +104,16 @@ system pointed it at the computer's own card, and nothing played any more, not e
 - "default" chosen by name (a rank, the list) follows the computer as an empty choice does (`default-output` in sound_page.cpp).
 - The engine keeps the song's time also when the first open fails while the song plays (device.inc).
 - Checks: stage_safe_test ("held by the system", the null device's `busy`), and `unplug` in tools/own-system/test/start_test.py.
+
+## Going on at the same bar (2 Jan 2027)
+- While a song plays, `<settings folder>/playing.json` says which one, the beat, the part of Live that sounds and the place in the set
+  (`core/show_place.h`): every 2 s, and at once when the part or the song changes. A thread of its own writes it, after everything
+  else, with the disk asked to keep it. Stop takes it back.
+- After a crash or a power cut, the next start asks one thing first: "Continue at Verse" in Live, else "Continue at Bar 65". One press,
+  or Enter: no splash, no news, the song opens, Live goes on and that part plays from its start, or the song from the start of
+  that bar. It never plays without the press: nobody may be ready for the sound.
+- "Other ways to start…" or Escape leads to the usual question with safe mode. After three crashes in a row that one comes at once.
+- A crash report waits until the song has stood still for 10 s and Live is off.
+- Not offered: after 12 hours, for loops that play without the song, for a recording (it comes back by itself, see above), and in a
+  second open Fortuan. Not brought back: tracks held in Live, and which loops ran.
+- Check: `edit_safe_test --only show`. The app is killed in Live, in a song that was never saved, and after Stop.

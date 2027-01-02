@@ -1,3 +1,5 @@
+v1.882 [new! Live] Back at the same bar. If the power goes or Fortuan stops in a show, one press goes on at that bar or part, in Live and in your set.
+v1.882 [new Speed] Dropout test. It finds the smallest buffer your sound card plays without gaps, silently, in 2 minutes. In Help, Performance.
 v1.882 [new! Controllers] Your own song on Push pads. Shapeshift takes your open song track by track, a part or the whole song, section by section. Nothing is split by AI.
 v1.882 [new Controllers] Rehearse in Shapeshift. It asks which pad is which when two sounds always come together, and says what you missed in which bar.
 v1.882 [new Controllers] Keep Timing. Notes in your song move to where you played them on the pads, in one undo step.

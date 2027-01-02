@@ -19,6 +19,7 @@
 #include <set>
 
 #include "core/app_core.h"
+#include "core/show_place.h"
 #include "core/daily_run.h"
 #include "frame/start_sound.h"
 #include "core/ui/notice_heard.h"
@@ -333,6 +334,17 @@ std::vector<AppCore::SongTab> AppCore::lastTabs(int& cur) {
     if (!t.kept.empty()) t.name = readKept(u8(fHost.settingsDir()) / "autosave" / u8(t.kept + ".421")).name;
     add(std::move(t), true);
   }
+  if (fShow && fShow->going()) {  // the song that played is the one on screen, whichever tab was noted last
+    auto is = [&](const SongTab& t) { return (!fShow->kept().empty() && t.kept == fShow->kept()) || (!fShow->path().empty() && t.path == fShow->path()); };
+    size_t i = 0;
+    while (i < tabs.size() && !is(tabs[i])) ++i;
+    if (i < tabs.size()) cur = (int)i;
+    else {
+      SongTab t;
+      t.name = fShow->name(); t.path = fShow->path(); t.kept = fShow->kept();
+      add(std::move(t), true);
+    }
+  }
   return tabs;
 }
 
@@ -548,7 +560,11 @@ void AppCore::wireKeep() {
     if (fFiles2->edits.lost()) editsBack(fFiles2->edits.back(song::Song::undoInFile, song::Song::undoKeep), false);  // safe mode, or no song was to come back
     takesBack(true);
     reportDailyRun(*this);
+    fShow->started();
   };
+  fShow = std::make_unique<ShowPlace>(*this);
+  fFrame->goOnOffer = [this](std::string& body) { body = fShow->words(); return fShow->offers() ? fShow->button() : std::string(); };
+  fFrame->goOnChosen = [this](bool goesOn) { fShow->choose(goesOn); };
   fFrame->reopenLast = [this] { return reopenLast(); };
   fFrame->reopenStep = [this] { return reopenStep(); };
   fFrame->playStartSound = [this] {

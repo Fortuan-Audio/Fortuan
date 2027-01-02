@@ -28,6 +28,7 @@
 #include "devices/catalog.h"
 #include "cloud/cloud.h"
 #include "copies/copies.h"
+#include "bench/b1.h"
 #include "core/app_core.h"
 #include "feedback/feedback.h"
 #include "core/ui/materials.h"
@@ -225,7 +226,7 @@ void AppCore::openAudioDevice(bool say, bool again) {
   fArr->engine().outputUpsample = fSound && !daw ? fSound->wantedUpsample() : 0;
   fArr->engine().outputDirect = fSound && !daw ? fSound->wantedDirect() : 0;
   fArr->engine().outputUpsampleFilter = p.text("audio.upsampleFilter");
-  fArr->engine().setOutput(daw ? std::string(fArr->engine().dawUid()) : p.text("audio.output"), daw ? 0 : fSound ? fSound->wantedRate() : std::atof(p.text("audio.sampleRate").c_str()), std::atoi(p.text("audio.buffer").c_str()),
+  fArr->engine().setOutput(daw ? std::string(fArr->engine().dawUid()) : p.text("audio.output"), daw ? 0 : fSound ? fSound->wantedRate() : std::atof(p.text("audio.sampleRate").c_str()), fB1 && fB1->buffer() ? fB1->buffer() : std::atoi(p.text("audio.buffer").c_str()),
                            [this, say, turn](bool ok, std::string) {
     if (turn != fOutTurn) return;  // another open is on its way
     const bool plays = fArr->engine().outputPlays;

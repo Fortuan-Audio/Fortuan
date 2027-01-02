@@ -76,6 +76,7 @@ class ShowEar;
 namespace clipfx { class ClipFx; class ClipDock; }
 
 class SetList;
+class ShowPlace;
 
 // what Save a Copy suggests: the song, date and time (local), ".421"
 std::string copyFileName(const std::string& song, std::time_t at);
@@ -264,6 +265,7 @@ class AppCore {
   void showArrangement(bool on);
   cloud::Cloud* cloudIf() { return fCloud.get(); }
   together::Together* togetherIf() { return fTogether.get(); }
+  ShowPlace& showPlace() { return *fShow; }
   SetList* setListIf() { return fSet.get(); }  // null while the app closes: windows go after it
   SetList& setList() { return *fSet; }      // songs in a row for a show (core/set_list.h)
   bool openSong(const std::string& path);   // false: not a song, or it could not be read (said in a notification)
@@ -417,6 +419,7 @@ class AppCore {
   void togetherPlugs();                // a scan found other plug-ins
   bool togetherHolds(std::function<void()> then);  // unsent changes: "Send changes first?"
   std::unique_ptr<SetList> fSet;
+  std::unique_ptr<ShowPlace> fShow;        // after a crash or a power cut the song goes on where it was (core/show_place.h)
   // a song of the set list, on screen: read already (own), waiting in a tab, or now = the engine plays it
   void showSetSong(std::unique_ptr<song::Song> own, const song::Song* tab, const ui::ArrangeScreen::Adopted* now);
   bool openSetSong(const std::string& path, std::unique_ptr<song::Song> own, std::string& err);

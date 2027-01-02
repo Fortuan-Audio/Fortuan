@@ -40,6 +40,7 @@
 #include "core/library.h"
 #include "core/parts_live.h"
 #include "core/live_setup.h"
+#include "core/show_place.h"
 #include "core/set_list.h"
 #include "core/track_presets.h"
 #include "mixer/mixer.h"
@@ -1358,6 +1359,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   B("help.benchmarkLight", "Run benchmark, Light only…", [this] { fB1->start("light", false); }, "performance test quick");
   if (bench::fortuanOS()) B("help.heatTest", "Heat Test, 4 Minutes…", [this] { fB1->start("heat", false); }, "fans hot watts performance test");
   fB1->silent = [this](bool on) { if (fSound) fSound->hush(on); rest::syncHold(on); };
+  fB1->bufferChanged = [this] { openAudioDevice(false); };
   B("help.benchmarkStop", "Stop benchmark", [this] { fB1->stopRun(); }, "performance test cancel");
   {  // the one Performance test window (frame/perf.cpp): its tests, and the reports feedback/trouble.cpp collects
     auto about = [](const std::vector<bench::StepDef>& steps, int songs) {
@@ -1366,13 +1368,15 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
       return ", about " + std::to_string(std::max(1, (int)std::lround(songs * (s + 10) / 60))) + " min";
     };
     frame::PerfPage& p = fFrame->perfPage;
-    p.tests = {"Quick: light song" + about(bench::steps(), 1), "Full: light, normal, heavy songs" + about(bench::steps(), 3)};
+    p.tests = {"Quick: light song" + about(bench::steps(), 1), "Full: light, normal, heavy songs" + about(bench::steps(), 3),
+               "Dropouts: 64, 128, 256 samples, silent" + about(bench::dropSteps(), 1), "Dropouts: 2 hours each at 64 and 128, silent"};
     if (bench::fortuanOS()) p.tests.push_back("Heat, silent" + about(bench::heatSteps(), 1));
 #if defined(__APPLE__)
     p.canTrace = true;
 #endif
     p.run = [this](int test, bool trace) {
-      if (test == 2) fFrame->cmds.run("help.heatTest");
+      if (test == 4) fFrame->cmds.run("help.heatTest");
+      else if (test >= 2) fB1->start(test == 2 ? "drop" : "drop2h", false);
       else if (test == 1) fFrame->cmds.run(trace ? "help.benchmarkTrace" : "help.benchmark");
       else fB1->start("light", trace);
     };
@@ -2197,6 +2201,7 @@ AppCore::~AppCore() {
   fBar.reset();      // it reads the song and the sound page
   if (fSimilar) fSimilar->close();  // its prints are saved; a render that is still out finds nobody
   fReading.reset();  // a file still being read for the start: wait for it
+  fShow.reset();     // it asks the set list
   fSet.reset();      // so is the next song of the set list
   frame::axolotlHost().later = nullptr;
   ui::noticeHeard = nullptr;
@@ -2291,6 +2296,7 @@ void AppCore::timeUp() {
   if (fFiles2) fFiles2->hearLater();
   if (std::exchange(fTakesDue, false)) takesBack(false);
   keepTimeUp();
+  if (fShow) fShow->step();
   outputTimeUp();
   if (fSealer) fSealer->timeUp();
   if (fForesight) fForesight->timeUp();
@@ -2662,6 +2668,7 @@ void AppCore::engineReady() {
 }
 
 void AppCore::noteAwake() {
+  if (fShow) fShow->step();
   const bool on = fArr && (fArr->playing() || (fFiles2 && fFiles2->recording()));
   if (on != fAwake) fHost.keepAwake(fAwake = on);
   // Fortuan OS: full speed while it plays or records, and between two songs, too, while Live is on
