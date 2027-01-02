@@ -889,6 +889,7 @@ void VocalWindow::play() {
   if (fOffer && !fOffer->hidden() && arr() && !arr()->playing()) static_cast<Offer*>(fOffer)->point();  // no voice yet: the silence has a reason
   if (!arr() || !S()) return;
   if (arr()->playing()) {
+    if (arr()->lock && !arr()->lock->again("stop")) return;
     arr()->stop();
     beatAt(0, false);
     return;

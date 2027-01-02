@@ -1260,6 +1260,7 @@ void FileServices::openExport(bool stems, bool only) {
 
 void FileServices::runExport(Exporter* ex, ui::View* panel, const ExportSettings& es, const std::string& out, bool only) {
   auto* p = static_cast<ExportPanel*>(panel);
+  if (fArr->held()) return;
   if (fArr->playing()) fArr->stop();
   std::string err;
   if (!ex->start(es, out, fArr->cursor(), err)) { p->status()->setText("Could not start: " + err); return; }
@@ -1316,7 +1317,7 @@ void FileServices::quickExport(bool stems) {
   const std::string name = exportFileName(es.fileName, s.name) + formatExt(es.format);
   const std::string dir = s.path.empty() ? "" : fs::path(s.path).parent_path().string();
   fHost.saveFileDialog(dir.empty() ? name : (fs::path(dir) / name).string(), [this, es, work](std::string out) {
-    if (out.empty() || !fArr->song()) return;
+    if (out.empty() || !fArr->song() || fArr->held()) return;
     if (fArr->playing()) fArr->stop();
     fExp = std::make_unique<Exporter>(*fArr->song(), fArr->engine(), work);
     Exporter* ex = fExp.get();
@@ -1333,6 +1334,7 @@ void FileServices::quickExport(bool stems) {
 void FileServices::renderTracks(const TrackRender& how, std::function<void(const std::vector<Exporter::Stem>&)> done) {
   if (!fArr || !fArr->song()) { fWin.notify("Open a song first", 2); return; }
   if (fExp && fExp->busy()) { fWin.notify("An export is running already", 2); return; }
+  if (fArr->held()) return;
   if (fArr->playing()) fArr->stop();
   ExportSettings es;  // the plain sound: nothing made louder, nothing limited
   es.mix = es.report = es.limiter = false;

@@ -383,6 +383,7 @@ std::vector<SettingTab> build() {
     T("live.stepBack", "Building tools step back", false, "Editing buttons are fainter while Live is on. They come back under the pointer", "live dim quiet tools"),
     H("Before going live"),
     T("live.readyCheck", "Ready check at Live button", true, "Sound card, late buffers, controllers, samples and power, then Go live", "live perform stage check show"),
+    T("live.lock", "Stage lock", false, "While the song plays in Live, Stop needs two presses. Opening songs, export, quitting and sound card changes wait", "live stage lock safe stop quit accident show"),
     // the playhead (Ilja's pick of 23 Dec 2026): Settings > Arrange > Playhead shows these beside a small playhead that
     // does what they say (frame/settings_playhead.cpp); arrange/playhead.h says what each one draws
     H("Playhead marker"),

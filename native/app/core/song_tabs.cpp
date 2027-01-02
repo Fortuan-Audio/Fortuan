@@ -97,6 +97,7 @@ void AppCore::lookBack(SongTab& t, bool place) {
 bool AppCore::openExample(std::unique_ptr<song::Song> s) { return inNewTab([&] { return fArr->openSong(std::move(s)); }, true); }
 
 bool AppCore::inNewTab(const std::function<bool()>& open, bool blank) {
+  if (fLock.holds()) return false;
   writeLiveTakes();
   if (fDevices) fDevices->flush();  // a dial moved a moment ago belongs to the song on screen, not to the next one
   settlePlugs();
@@ -171,6 +172,7 @@ bool AppCore::loadTab(const SongTab& t, std::string& err) {
 bool AppCore::switchTab(int i) {
   if (i == fTab) return true;
   if (i < 0 || i >= (int)fTabs.size()) return false;
+  if (fLock.holds()) return false;
   if (fFiles2 && fFiles2->taking()) { fUi.notify("Stop recording first (F9)", 2); return false; }
   if (fDevices) fDevices->flush();  // a dial moved a moment ago belongs to the song on screen, not to the next one
   settlePlugs();
@@ -269,6 +271,7 @@ bool AppCore::openSetSong(const std::string& path, std::unique_ptr<song::Song> o
 
 bool AppCore::closeTab(int i, Close how) {
   if (i < 0 || i >= (int)fTabs.size()) return false;
+  if (i == fTab && fLock.holds()) return false;
   if (fDevices) fDevices->flush();  // a dial moved a moment ago belongs to the song on screen, not to the next one
   settlePlugs();
   if (i == fTab) fArr->finishAutoTrim();

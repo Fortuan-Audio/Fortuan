@@ -634,6 +634,7 @@ void AppCore::endNow() {
 
 bool AppCore::mayQuit(bool system) {
   if (fFrame->down()) return true;
+  if (!system && fLock.holds()) { fFrame->restart = frame::AppFrame::NoRestart; return false; }
   fFrame->systemEnds = system;
   if (fFiles2 && !fFiles2->taking()) fQuitWaits = false;
   if (fFiles2 && fFiles2->taking() && !fQuitWaits) {  // the take becomes a clip first; a second Quit does not wait

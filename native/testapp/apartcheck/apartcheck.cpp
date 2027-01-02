@@ -134,9 +134,12 @@ void trouble(const PluginInfo& info, bool all) {
         };
         double longest; int gone; char line[200];
         play(false, 200, longest, gone); std::snprintf(line, sizeof line, "a slow one, nobody says how long there is: the longest block %.1f ms, left out of %d", longest, gone); need(longest > 20, line);
+        apartRan();
         play(true, 400, longest, gone); std::snprintf(line, sizeof line, "a slow one in a song: the longest block %.1f ms, left out of %d of 400, %d held up; this computer itself was up to %.1f ms late", longest, gone, over, lazy);
         // (a hosted machine sometimes takes the processor away for 20 ms: that is one block. A wait that does not end in time holds up each of the ten or more)
         need((longest < 12 || over < 3) && gone > 20 && gone < 250 && !p->dead(), line); need(!lost, "and it gets every note, once");
+        { const std::string told = apartRan(); const auto n = [&](const char* k) { const size_t at = told.find(k); return at == std::string::npos ? -1. : std::atof(told.c_str() + at + std::strlen(k)); };
+          std::snprintf(line, sizeof line, "its health says so: late %d times, the slowest block %.1f times its length", (int)n("\"late\":"), n("\"worst\":")); need(n("\"late\":") == gone && n("\"worst\":") > 5, line); }
         s.c.offline = true; play(false, 100, longest, gone); s.c.offline = false; need(!gone && longest > 20, "an export waits for it");
         p->setParam(3, 0); rest(150); s.block(*p, kN); rest(50); s.block(*p, kN); need(s.block(*p, kN) && std::fabs(s.a[5] - .125f) < 1e-4f, "and it sounds again after");
     }

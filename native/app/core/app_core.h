@@ -404,6 +404,9 @@ class AppCore {
   void togetherPlugs();                // a scan found other plug-ins
   bool togetherHolds(std::function<void()> then);  // unsent changes: "Send changes first?"
   std::unique_ptr<SetList> fSet;
+  song::StageLock fLock;               // core/stage_lock.cpp
+  bool fHand = false;                  // a press of the mouse or a key is being worked on
+  void wireStageLock();
   // a song of the set list, on screen: read already (own), waiting in a tab, or now = the engine plays it
   void showSetSong(std::unique_ptr<song::Song> own, const song::Song* tab, const ui::ArrangeScreen::Adopted* now);
   bool openSetSong(const std::string& path, std::unique_ptr<song::Song> own, std::string& err);

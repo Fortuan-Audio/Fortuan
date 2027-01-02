@@ -1376,6 +1376,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return true;
   };
   cmds::installMoreCommands(*this);  // task NGP3: the parity list's missing commands (cmds/more_commands.cpp)
+  wireStageLock();
   fSet = std::make_unique<SetList>(*this);  // before the Live commands: some are about it
   cmds::installLiveCommands(*this);     // Live with parts, behind core/parts_live.h
   installProjectPage(*this);  // Settings > Project: this song and the songs to open (core/project_page.h)
@@ -2772,7 +2773,7 @@ void AppCore::sayKeys() {
 namespace { struct After { std::function<void()> f; ~After() { f(); } }; }
 
 void AppCore::pointer(const PointerEvent& e) {
-  const After said{[this, move = e.kind == PointerEvent::Move] { if (!move) sayKeys(); }};
+  const After said{[this, move = e.kind == PointerEvent::Move, was = std::exchange(fHand, true)] { fHand = was; if (!move) sayKeys(); }};
   const use::Busy busy(e.kind == PointerEvent::Down ? "a press" : e.kind == PointerEvent::Up ? "letting go" : "a move");
   feedback::usePointer(*this, e);
   if (phonePointer && phonePointer(e)) return;
@@ -2844,7 +2845,7 @@ bool AppCore::partKey(const KeyEvent& e) {
 }
 
 void AppCore::key(const KeyEvent& ev) {
-  const After said{[this] { sayKeys(); }};
+  const After said{[this, was = std::exchange(fHand, true)] { fHand = was; sayKeys(); }};
   const use::Busy busy("a key");
   feedback::useKey(*this, ev);
   KeyEvent e = ev;
