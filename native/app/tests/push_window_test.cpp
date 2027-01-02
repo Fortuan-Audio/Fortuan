@@ -492,7 +492,7 @@ int pushWindowChecks(const std::string& out) {
       check(std::fabs(src.bpm - 120) < .01 && src.from > 18 && src.to < 46, "120 bpm, its loud bars (" + std::to_string(src.from) + " to " + std::to_string(src.to) + " s)");
       ShapeshiftSong* strip = W3->song();
       ui::View* sv = strip;
-      const float X = 150 + (strip->songRight() - 150) * .1f;
+      const float X = strip->songLeft() + (strip->songRight() - strip->songLeft()) * .1f;
       at(sv, {X, 20}, PointerEvent::Move);
       shot("shapeshift-song.png");
       at(sv, {X, 20}, PointerEvent::Down); at(sv, {X, 20}, PointerEvent::Up);
@@ -520,6 +520,86 @@ int pushWindowChecks(const std::string& out) {
       until([&] { return !songs.making(); });
       check(!songs.error().empty() && songs.ready(), "a file that can't be read says so, the loop stays: " + songs.error());
       frames(2);
+    }
+    {  // the open song itself goes on the pads (the test engine's tones stand for its tracks)
+      SongPads& songs = hub.songPads();
+      ShapeshiftSong* strip = W3->song();
+      if (song::Song* S = app->arrangement()->song())
+        for (int t = 0; t < (int)S->tracks.size(); ++t) {
+          const std::string id = S->tracks[(size_t)t].sound() ? S->addMidiClip(t, 0, 64) : std::string();
+          if (id.empty()) continue;
+          std::vector<song::Song::ENote> ns;
+          for (int b = 0; b < 64; ++b) { song::Song::ENote e; e.s = b; e.l = .5; e.p = b % 2 ? 38 : 36; ns.push_back(e); }
+          S->setClipNotes(id, ns, false);
+        }
+      songs.own();
+      check(songs.making() && songs.step() == SongPads::Step::Recording, "Use This Song: its tracks are rendered " + songs.error());
+      strip->sync();
+      frames(1);
+      shot("shapeshift-own-making.png");
+      songs.stopMaking();
+      frames(20);
+      check(!songs.making() && songs.ready() && songs.error().empty(), "Stop: the loop before is still there " + songs.error());
+      const size_t was = songs.songs().size();
+      const auto made = [&] { for (int i = 0; i < 30 && (songs.making() || songs.loading()); ++i) until([&] { return !songs.making() && !songs.loading(); }); frames(2); };
+      songs.own();
+      made();
+      check(songs.ready() && songs.error().empty() && songs.songs().size() == was + 1 && songs.parts().empty(), "its loop is on the pads, beside the others " + songs.error());
+      if (const auto l = songs.deck().loop()) {
+        std::string all;
+        for (auto& t : l->stemNames) all += t + " ";
+        check(l->stems->stem.size() > 2 && l->song.slices.size() > 8, l->name + ": " + all + std::to_string(l->song.slices.size()) + " parts");
+      }
+      shot("shapeshift-own.png");
+      const auto before = songs.songs();
+      songs.own();
+      made();
+      check(songs.songs() == before && songs.ready(), "the same bars again: the same loop, made anew " + songs.error());
+      // two sounds that come together can't be told apart: it asks, and the answer changes the pads
+      if (const auto l = songs.deck().loop()) {
+        fn::perform::Learned map;
+        for (auto& x : l->song.slices)
+          for (auto& y : l->song.slices)
+            if (map.links.empty() && x.stem < y.stem && std::fabs(x.at - y.at) < .01) {
+              map.links.push_back({10, x.stem, x.kind, x.note, .8f, {x.id}, {}, });
+              map.links.push_back({20, y.stem, y.kind, y.note, .8f, {y.id}, {}});
+            }
+        songs.deck().restore(map);
+        songs.learn(true); songs.learn(false);
+        ShapeshiftAdapt* ask = W3->adapt();
+        ask->sync();
+        check(map.links.size() == 2 && songs.doubt().a == 10 && songs.doubt().b == 20 && !ask->map()->hidden() && ask->map()->describe() == "Swap", "it asks: " + songs.askText());
+        frames(2);
+        shot("shapeshift-ask.png");
+        const int was10 = songs.deck().learned().of(10) ? songs.deck().learned().of(10)->stem : -1;
+        click(ask->map(), {8, 8});
+        check(!songs.doubt().any() && songs.askText().empty() && songs.deck().learned().of(20) && songs.deck().learned().of(20)->stem == was10, "Swap: the two pads change places, and it is not asked again");
+      }
+      // the whole song: a loop for every section, one after the other
+      hub.push()->mirrorButton(p1::AddTrack, true); hub.push()->mirrorButton(p1::AddTrack, false);
+      check(songs.making(), "Add Track on the Push takes the whole song");
+      for (int i = 0; i < 20 && songs.making(); ++i) until([&] { return !songs.making(); });
+      made();
+      const int n = (int)songs.parts().size();
+      std::string names;
+      for (auto& x : songs.parts()) names += x.name + " " + std::to_string((int)x.beats) + ", ";
+      check(n > 2 && songs.part() == 0 && songs.ready() && songs.error().empty(), std::to_string(n) + " parts: " + names + songs.error());
+      until([&] { songs.tick(); return songs.next() == 1; });
+      check(songs.next() == 1 && !songs.jumps(), "the second is next");
+      strip->sync();
+      frames(2);
+      shot("shapeshift-parts.png");
+      if (n > 2) {
+        click(strip, {strip->partRect(1).centerX(), strip->partRect(1).centerY()});
+        made();
+        check(songs.part() == 1 && !songs.deck().playing(), "stopped, a click on a part opens it: " + std::to_string(songs.part()));
+        hub.push()->mirrorButton(p1::Left, true); hub.push()->mirrorButton(p1::Left, false);
+        made();
+        check(songs.part() == 0, "Left on the Push: the one before");
+        songs.stay(true);
+        check(songs.next() == -1 && songs.stays(), "Repeat: nothing comes next");
+        songs.stay(false);
+      }
     }
     {
       ShapeshiftAdapt* ad = W3->adapt();

@@ -27,8 +27,11 @@ struct Offer { Shape shape; std::vector<Link> links; bool any() const { return !
 
 class Adapt {
  public:
+  struct Timing { double late = 0; int n = 0; };  // of a pad
   void load(const Section* s, const std::vector<Vary>& v);  // another loop: all is forgotten. The section must stay
   void mapped();                                            // learned anew: nothing is held any more
+  std::map<int, Timing> timings() const { return fPads; }
+  void timings(std::map<int, Timing> t) { fPads = std::move(t); show(); }  // the same hands, in another part of the song
   void start();                                             // the loop begins again: its rounds count from 0. What is held stays
   void set(Adapting a) { fSet = a; if (!shapes()) fOffer = {}; show(); }
   const Adapting& get() const { return fSet; }
@@ -50,7 +53,6 @@ class Adapt {
   void show();
   void like(float keep);
   void newRound(long long r);
-  struct Timing { double late = 0; int n = 0; };
   struct Pin { int base = 0, id = 0; long long round = 0; };  // id: as in Bias::pin
   void favour(int id);
   const Section* fSong = nullptr;

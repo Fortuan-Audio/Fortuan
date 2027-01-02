@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "ai/audio.h"
+#include "ctl/own_song.h"
 #include "perform/deck.h"
+#include "perform/rehearse.h"
 
 namespace fn::ctl {
 
@@ -47,7 +49,7 @@ class SongPads {
   bool hold(int pad);                 // a free pad keeps its variation, or takes the next one in each round again; true: held now
 
   // a song file cut into a loop (ctl/song_maker.h), on a thread of its own; then it opens. The loops there before stay
-  enum class Step : int { None, Reading, Loading, Splitting, Cutting };
+  enum class Step : int { None, Recording, Reading, Loading, Splitting, Cutting };
   using Split = std::function<bool(const ai::Audio& in, std::vector<ai::Audio>& out, const std::function<void(Step, double)>& say, const std::atomic<bool>& stop, std::string& err)>;
   Split split;                                                      // the app's stem splitter
   void make(const std::string& file, double start = -1);            // start: seconds, < 0: the loudest bars
@@ -57,10 +59,26 @@ class SongPads {
   bool canScale(double k) const { return !fSource.file.empty() && fSource.bpm * k >= kSlowest && fSource.bpm * k <= kFastest; }
   void scaleSpeed(double k) { if (canScale(k) && !making()) recut(fSource.bpm * k, fSource.want); }
   void length(int bars) { if (!fSource.file.empty() && !making()) recut(fSource.set, bars); }
-  bool making() const { return fMake.valid(); }
-  void stopMaking() { fStopMake = true; }
-  Step step() const { return (Step)fStep.load(); }
-  double done() const { return fDone.load(); }                      // of this step, 0..1
+  // the song that is open in the app, its tracks rendered one by one: the loop that is on, else the section at the playhead
+  std::function<std::unique_ptr<OwnRender>(bool whole, OwnRender::Done, std::string&)> record;
+  void own(bool whole = false);       // whole: every section, one after the other
+  // how it was played in Perform, into the open song's notes (an undo step of the song). Only for loops of the open song
+  std::function<int(const std::vector<OwnTiming>&, std::string&)> timing;
+  bool canKeepTiming() const;
+  std::string keepTiming();            // what came of it, in words
+  // the parts of a whole song (a folder with arrangement.json and a loop for each). They play in turn and end with the last; the map goes along
+  struct Part { std::string folder, name; double beats = 0; };
+  const std::vector<Part>& parts() const { return fParts; }
+  int part() const { return fPart; }
+  int next() const { return fNext; }   // the part that comes, -1: none
+  bool jumps() const { return fGo >= 0; }
+  void go(int k);                      // plays: at the next bar; stopped: at once
+  bool stays() const { return fStay; }
+  void stay(bool on);                  // this part goes round
+  bool making() const { return fMake.valid() || fRender; }
+  void stopMaking();
+  Step step() const { return fRender ? Step::Recording : (Step)fStep.load(); }
+  double done() const { return fRender ? fRender->progress() : fDone.load(); }                      // of this step, 0..1
   struct Source { std::string file, name; double secs = 0, from = 0, to = 0, bpm = 0; std::vector<float> peaks; double set = 0; int want = 8, bars = 8; };  // set: a speed chosen by hand (0: found); want: bars asked for  // the song that was cut last, and which bars
   const Source& source() const { return fSource; }
 
@@ -87,6 +105,12 @@ class SongPads {
   void lead(bool on);
   std::function<void(bool)> keepLead;                  // to the settings
   void answer(bool map);                               // the shape on offer: it is mapped, or not offered again
+  // rehearsing: a question about the map (two sounds that always come together), answered with answer() while no shape is on offer: yes = they change places
+  perform::Doubt doubt() const { return fDeck->offer().any() || fDoubts.empty() || fDeck->learning() ? perform::Doubt{} : fDoubts[0]; }
+  std::string askText() const;                         // "New shape: Row of 3, lead", or "Swap kick and bass?"; empty: nothing is asked
+  const char* yesText() const { return doubt().any() ? "Swap" : "Map"; }
+  const char* noText() const { return doubt().any() ? "Keep" : "Dismiss"; }
+  const std::string& roundText() const { return fRound; }                       // "46 of 48 hits. Missed: snare, bar 6"; empty: no round was played
   std::string offerText() const;                       // "Row of 3, lead"; empty: none
   std::function<void()> changed;                       // the window: a switch moved or an offer came or went
 
@@ -107,18 +131,37 @@ class SongPads {
  private:
   void learned();
   void save();
-  perform::Learned kept(const perform::Loop& l) const;
+  void keepMap(const std::string& folder, const perform::Loop& l, const perform::Learned& m);
+  std::string made(const OwnSound& s, std::string& err);
+  void openPart(int k);
+  void prepare();
+  bool arrived();
+  void requeue();
+  std::vector<OwnTiming> played() const;
+  perform::Learned mapFor(const std::string& folder, const perform::Loop& l) const;
+  perform::Learned kept(const std::string& folder, const perform::Loop& l) const;
   std::string fFolder, fKept, fOpening;
   int fHome = -1;
   void flip(int i, bool on);
   bool flag(int i) const;
   perform::Adapting fAdapt;
   std::string fOffered;
+  std::vector<perform::Doubt> fDoubts;
+  perform::Rehearsal fRehearsal;
+  int fRounds = 0;
+  std::string fRound;                    // roundText()
+  void told();
+  bool takeHeard();
+  std::shared_ptr<const perform::Loop> fRehearsed;
+  std::string fRehearsedIn, fOwnSong;
   std::string fDir, fErr;
   std::shared_ptr<perform::Deck> fDeck = std::make_shared<perform::Deck>();
   std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fRead;
   void recut(double bpm, int bars);
-  struct Made { Source from; std::shared_ptr<const ai::Audio> sound; std::string folder, err; };
+  std::string place(const std::string& tmp, std::string name, double bpm, int beats, std::string& err) const;
+  std::unique_ptr<OwnRender> fRender;
+  std::shared_ptr<bool> fAlive = std::make_shared<bool>(true);
+  struct Made { Source from; std::shared_ptr<const ai::Audio> sound; std::string folder, err, own; };
   std::future<Made> fMake;
   std::atomic<bool> fStopMake{false};
   std::atomic<int> fStep{0};
@@ -127,6 +170,16 @@ class SongPads {
   std::shared_ptr<const ai::Audio> fSound;  // of fSource: other bars need no reading
   bool fOn = false, fTold = false;
   int fAt = 0;
+  std::vector<Part> fParts;
+  int fPart = 0, fNext = -1, fGo = -1;
+  bool fStay = false, fQueuedJump = false, fMapped = false;  // fMapped: the map of this part was changed here
+  std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fAhead;
+  std::string fAheadOf;
+  std::vector<OwnTiming> fPlayed;        // of the parts before this one
+  double fOwnFrom = -1;                  // the loop's first beat in the open song; -1: it is not from one
+  std::shared_ptr<const perform::Loop> fAheadLoop, fQueued, fWasLoop;
+  perform::Learned fWasMap;              // of fWasLoop, the part before
+  std::vector<std::pair<std::string, std::string>> fGone;  // maps that Clear took from the other parts
   float fFollow = 1, fReach = .5f;
   bool fAtBar = false;
   float fBefore = 1;  // the Follow value before Fortuan led

@@ -57,8 +57,9 @@ for inst in ("pad", "psyb"):
         check(a == b and rms(a) > 1e-3, "%s: %s renders bit for bit like the chord written out" % (inst, what), {"maxDiff": diff, "rms": rms(a)})
 check(render(chord([0]), mel) == plain, "a Chord of one note changes nothing")
 check(render([{"type": "chord", "p": {}}], mel) == plain, "a Chord with no settings plays the note itself")
-for ty in ("arp", "mutil", "bnotes"):
-    check(render([{"type": ty, "p": {"rate": "1/16"}}], mel) == plain, "%s passes the sound bit for bit (its notes come from the page)" % ty)
+for ty in ("arp", "mutil", "bnotes"):  # the engine plays the Arpeggiator and Beat Notes itself (core/dev_midifx.h)
+    x = render([{"type": ty, "p": {"rate": "1/16"}}], mel)
+    check(rms(x) > 1e-3 and all(math.isfinite(v) for v in x) and (x == plain) == (ty == "mutil"), "%s: %s" % (ty, "passes the sound bit for bit" if ty == "mutil" else "plays notes of its own"), rms(x))
 
 # ---- live, on the null device
 def session(name, fx, steps):

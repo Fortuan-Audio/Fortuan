@@ -182,7 +182,7 @@ void AppCore::wireAra() {
     if (prev) prev(s);
     if (&s != fArr->song() || !fAra || fAraSettling) return;
     fAraSettling = true;
-    fAra->settle();
+    if (!fAra->settle()) fUi.notify("ARA edits timed out. Using last known edits.", 2);
     fAraSettling = false;
   };
 }

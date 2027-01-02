@@ -47,7 +47,7 @@ E, out, wav = engine("speakers", AL_NULL_OUT_CH=str(CH), AL_NULL_RECORD_ALL="1",
 t0 = time.time(); marks = {}
 def mark(name): marks[name] = time.time() - t0
 bad = [speakers(E, [{}]), speakers(E, [sp("a", 40)]), speakers(E, [sp("a", 0), sp("a", 1)]), speakers(E, [sp("a", 0, ms=900)]), speakers(E, [sp("a", 0, l=3)]),
-       speakers(E, [sp(str(k), 0) for k in range(17)]), E.cmd(cmd="speakerline"), E.cmd(cmd="speakerfind", id="nobody"), speakers(E, [dict(sp("a", 0), top=3)])]
+       speakers(E, [sp(str(k), 0) for k in range(17)]), E.cmd(cmd="speakerline"), E.cmd(cmd="speakerfind", id="nobody"), speakers(E, [dict(sp("a", 0), top=3)]), speakers(E, [dict(sp("a", 0), lo=5)]), speakers(E, [dict(sp("a", 0), lo=3000, hi=2000)])]
 check(all(b.get("ok") is False for b in bad), "what makes no sense is refused", [b.get("error") for b in bad])
 E.cmd(cmd="source", type="tone"); time.sleep(1.2); mark("plain")
 # four speakers on the first card: left, right, both 6 dB down and 10 ms later, left turned over
@@ -57,7 +57,11 @@ check(s.get("ok") and [x["state"] for x in s["speakers"]] == ["plays"] * 4, "fou
 time.sleep(1.5); mark("four")
 # the limit: 26 dB down holds output 1, two speakers on output 2 add up and stay under it, output 3 is below its own
 speakers(E, [dict(sp("a", 0, 1, 0), top=-26), dict(sp("b", 1, 0, 1), top=-16), dict(sp("b2", 1, 0, 1), top=-16), dict(sp("c", 2, .5, .5, -6), top=-20)])
-time.sleep(1.5); mark("held"); speakers(E, FOUR); time.sleep(.3)
+time.sleep(1.5); mark("held")
+# a woofer up to 440 Hz, a tweeter from 440 Hz (the tone stands on the seam: half to each, in step), a tweeter from 3 kHz
+speakers(E, [dict(sp("a", 0, 1, 0), hi=440), dict(sp("b", 1, 1, 0), lo=440), dict(sp("c", 2, 1, 0), lo=3000), sp("d", 3, 1, 0)])
+time.sleep(4); mark("ways")   # the limits that held just before have let go again
+E.cmd(cmd="speakerfind", id="c", seconds=1); time.sleep(1.3); speakers(E, FOUR); time.sleep(.3)
 s = speakers(E, FOUR + [sp("e", 7), sp("f", 0, uid="al-null-2"), sp("g", 1, uid="nobody")])
 check([x["state"] for x in s["speakers"]] == ["plays"] * 4 + ["off"] * 3 and all(x["error"] for x in s["speakers"][4:]), "an output or a card that is not there is named, the others play on", s["speakers"][4:])
 speakers(E, FOUR); time.sleep(.3)
@@ -110,6 +114,9 @@ check(abs(a[3][0] - .1) < .001 and turns(a[3][1], a[0][1] + .5) < .003, "output 
 p = part("held"); top = [max(map(abs, x)) for x in p]
 check(top[0] <= 10 ** (-26 / 20) + 1e-6 and top[0] > .045 and top[1] <= 10 ** (-16 / 20) + 1e-6 and top[1] > .14, "no output above its limit, two speakers on one output included", top)
 check(abs(sine(p[2])[0] - .1 * 10 ** (-6 / 20)) < .001, "below its limit a speaker is as it was", sine(p[2]))
+p = part("ways"); a = [sine(x) for x in p]; whole = [x + y for x, y in zip(p[0], p[1])]
+check(all(abs(x[0] - a[3][0] / 2) < .001 for x in a[:2]) and abs(sine(whole)[0] - a[3][0]) < .001, "two ways that meet: half each at the seam, whole together", [x[0] for x in a] + [sine(whole)[0]])
+check(a[2][0] < a[3][0] * 10 ** (-60 / 20), "a tweeter from 3 kHz gets 60 dB less of a 440 Hz tone", a[2][0] / a[3][0])
 p = part("find", -.15, .9); check(rms(p[2]) > .003 and rms(p[0]) < 1e-5 and rms(p[1]) < 1e-5 and rms(p[3]) < 1e-5, "found: noise from that one alone", [rms(x) for x in p])
 check(max(max(map(abs, c)) for c in ch) <= .35 and all(math.isfinite(v) for v in one[::7]), "nothing loud, nothing broken", max(max(map(abs, c)) for c in ch))
 p = part("none"); check(abs(rms(p[0]) - .0707) < .002 and rms(p[2]) == 0, "and afterwards left and right on outputs 1 and 2 again", [rms(x) for x in p])

@@ -71,6 +71,12 @@ class Stage {
  public:
   static constexpr int STEMS = 16;
   void start(Set* s);                  // from the loop's first beat; the caller keeps the Set alive
+  // Another part of the song comes in where this one is left, at beat `at`, to the sample: both run for a moment. enter() is called on
+  // a copy of the stage that leave() is called on, `lead` and a chunk before `at` at least
+  void enter(Set* s, double at);
+  void leave(double at);
+  void cut() { fLeaveAt = 0; for (auto& x : fLane) { x.left = true; for (auto& v : x.v) v.on = false; } }
+  bool gone() const;                   // left, and nothing of it sounds any more
   void swap(Set* s);                   // the same song and stems, newly learned: nothing stops
   void fader(float f) { const auto x = FollowYou::joined(f); fader(x.song, x.you); }
   void fader(float song, float you) { fClock.fader(song); fYou = you; }
@@ -123,6 +129,7 @@ class Stage {
     double want = 0, have = 0;          // energy of the original and of what was played, the last seconds
     float fix() const;                  // so much louder or softer the next variation comes, that the stem stays as loud as the song's
     int next = 0; long long round = 0;  // the stem's own player: the seg it comes to
+    bool left = false;
   };
   void lane(Lane& x, int stem, float* l, float* r, int n);
   void begin(Lane& x, int seg, const Sound* var, bool onBeat, double ref, double now, float gain = 1);
@@ -146,6 +153,7 @@ class Stage {
   std::array<Hold, Table::PADS> fHit{};     // each pad's last hit in the song: what follows it until the next hit comes by itself
   double fHomeAt = -1;                  // song frame of that bar
   int fHomed = 0;
+  long long fLeaveAt = -1;              // song frame where the next part is
   double fSpeed = 1;
   long long fFrame = 0;                 // rendered since start
   std::array<Lane, STEMS> fLane;

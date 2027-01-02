@@ -55,6 +55,7 @@ Json shown(AppCore* ap) {
 }
 
 void bring(AppCore* ap, const Json& s) {
+  ap->ui().endPress();
   Screen* A = ap->arrangement();
   ap->showArrangement(true);
   if (const int m = std::clamp((int)s.getNum("mode"), 0, 2); m != (int)A->mode()) A->setMode((Screen::Mode)m);

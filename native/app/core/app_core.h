@@ -5,6 +5,7 @@
 // one frame into the window's single surface when needsFrame() says something changed.
 // Stage 4: the content is the retained view tree (core/ui/), here the widget gallery; the contract with the platform stays.
 #pragma once
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -71,6 +72,7 @@ class RoomFix;
 class HeadFix;
 class SoundCards;
 class SpeakerSet;
+class ShowEar;
 namespace clipfx { class ClipFx; class ClipDock; }
 
 class SetList;
@@ -182,6 +184,8 @@ class AppCore {
   SoundCards& cards() { return *fCards; }      // several sound cards at once
   SoundCards* cardsIf() { return fCards.get(); }
   SpeakerSet& speakers() { return *fSpeakers; }  // your speakers, where they stand and what each plays
+  ShowEar& ear() { return *fEar; }  // a microphone that listens along during a show
+  ShowEar* earIf() { return fEar.get(); }
   SpeakerSet* speakersIf() { return fSpeakers.get(); }
   RoomFix* roomIf() { return fRoom.get(); }    // null while the app closes
   HeadFix& head() { return *fHead; }           // headphone correction
@@ -324,6 +328,7 @@ class AppCore {
   void setDesktops(std::unique_ptr<DeskSystem> s);
 
   void endNow();                // the system or a script ends the app: unsaved changes into the autosave, then a clean end (no question)
+  bool keepSong(song::Song& s);  // an unsaved song goes into the autosave folder; false = it could not be written
   bool keepBeside(song::Song& s);  // keepSong while the song plays: written by a thread of its own (core/keep_beside.h)
   KeepBeside& beside() { return fBeside; }
   void openAudioDevice(bool say, bool again = false);  // the output of Settings > Sound, or the DAW Fortuan sits in
@@ -359,7 +364,6 @@ class AppCore {
   int backupSongs(bool& ok);     // a copy of every open song now, where the backups of its saves are; how many
   void besidePump();               // that copy is there
   std::string keptText(const song::Song& s, double asof) const;  // what stands beside such a file
-  bool keepSong(song::Song& s);  // an unsaved song goes into the autosave folder; false = it could not be written
   bool keepAll();               // the shown one and the ones in the other tabs
   static int nextTab() { static int n = 0; return ++n; }
   // core/song_tabs.cpp: several songs open, one tab each
@@ -390,6 +394,7 @@ class AppCore {
   void showTabs();
   void parkTab(SongTab& t, std::unique_ptr<song::Song> s);
   void lookBack(SongTab& t, bool place = true);  // place: the playhead too
+  int tabWithFile(const std::string& path, int except = -1) const;
   friend class SetList;
   friend class cloud::Cloud;
   std::unique_ptr<cloud::Cloud> fCloud;  // songs in the user's own cloud (cloud/); null in the web build and while the app closes
@@ -419,7 +424,7 @@ class AppCore {
   void showSetSong(std::unique_ptr<song::Song> own, const song::Song* tab, const ui::ArrangeScreen::Adopted* now);
   bool openSetSong(const std::string& path, std::unique_ptr<song::Song> own, std::string& err);
   void leaveSetTab(int i);             // the tab of the song before
-  bool inNewTab(const std::function<bool()>& open, bool blank = false);
+  bool inNewTab(const std::function<bool()>& open, bool blank = false, bool reload = false);
   bool loadTab(const SongTab& t, std::string& err);
   std::string tabFile(const SongTab& t, bool& kept) const;       // the file a tab is read from; "" = it is not there any more
   void tabRead(const SongTab& t, bool kept, song::Song& s) const;  // a read song gets the tab's name and file back
@@ -432,7 +437,10 @@ class AppCore {
   // (writing a big song takes a moment), at the latest when its tab is opened or the song it came from goes
   struct LiveTake { fm::Value root; std::string name, kept; song::Song* from = nullptr; std::shared_ptr<song::Song> own; };  // own: its song is closed, the take could not be written yet
   void songGone(std::unique_ptr<song::Song> s);  // a song that closes: kept in memory while a take still needs its sound
-  std::vector<LiveTake> fLiveTakes;
+  std::deque<LiveTake> fLiveTakes;
+  bool fWritingLiveTakes = false;
+  void takesPump();        // it is there
+  void writeTakeBeside();  // while it plays: the next of them goes to the disk on a thread of its own
   std::string addLiveTake(fm::Value root);
   bool writeLiveTakes(const song::Song* from = nullptr);  // null = all; false = one could not be written
   void wireLiveTakes();
@@ -485,7 +493,7 @@ class AppCore {
   double fMoveDue = 0;      // when nowAndThen() has something to do; 0 = nothing waits
   bool fSessionLive = false;  // the last session was looked at, or a song was opened: from now on this run writes it
   double fFileSaveT = -1, fAutosaveT = -1, fSnapT = -1;
-  KeepBeside fBeside;
+  KeepBeside fBeside, fTakeBeside;  // (the second: a live take that ended while the song goes on playing)
   // the Time Machine (core/song_versions.cpp): fSnapT = when the changes since the last version began, fSeenT = the last one
   bool keepVersion(const std::string& kind, const std::string& label);
   void versionTick();
@@ -663,6 +671,7 @@ class AppCore {
   rest::DetailRun* fDetail = nullptr;    // renders the Detail devices of the song
   rest::AutoFreeze* fFreeze = nullptr;  // Settings > Performance: freeze heavy tracks in the background (a view of the window)
   std::unique_ptr<SoundCards> fCards;  // several sound cards (core/sound_cards.cpp)
+  std::unique_ptr<ShowEar> fEar;  // core/show_ear.cpp
   std::unique_ptr<SpeakerSet> fSpeakers;  // your speakers (core/speaker_set.cpp)
   std::unique_ptr<RoomFix> fRoom;     // room correction (core/room_fix.cpp)
   std::unique_ptr<HeadFix> fHead;

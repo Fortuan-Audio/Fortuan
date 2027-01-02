@@ -18,30 +18,42 @@ uint32_t u32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_
 uint16_t u16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
 }  // namespace
 
-bool readWav(const std::string& path, Audio& out, std::string& err) {
-  std::ifstream f(path, std::ios::binary);
+bool readWav(const std::string& path, Audio& out, std::string& err) { return readWav(path, out, err, 0, -1); }
+bool readWav(const std::string& path, Audio& out, std::string& err, long long from, long long frames) {
+  std::ifstream f(path, std::ios::binary | std::ios::ate);
   if (!f) { err = "cannot open " + path; return false; }
-  std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
-  if (b.size() < 12 || std::memcmp(b.data(), "RIFF", 4) || std::memcmp(b.data() + 8, "WAVE", 4)) { err = "not a WAV file"; return false; }
+  const long long size = (long long)f.tellg();
+  uint8_t h[40] = {};
+  auto get = [&](long long at, size_t n) { f.clear(); f.seekg(at); return (bool)f.read((char*)h, (std::streamsize)n); };
+  if (size < 12 || !get(0, 12) || std::memcmp(h, "RIFF", 4) || std::memcmp(h + 8, "WAVE", 4)) { err = "not a WAV file"; return false; }
   int fmt = 0, chans = 0, bits = 0;
   double sr = 0;
+  long long start = -1, dlen = 0;
+  for (long long p = 12; p + 8 <= size && get(p, 8);) {
+    const uint32_t len = u32(h + 4);
+    const long long avail = std::min<long long>(len, size - p - 8);
+    if (!std::memcmp(h, "fmt ", 4) && avail >= 16) {
+      if (!get(p + 8, (size_t)std::min<long long>(avail, 40))) break;
+      fmt = u16(h); chans = u16(h + 2); sr = u32(h + 4); bits = u16(h + 14);
+      if (fmt == 0xFFFE && avail >= 26) fmt = u16(h + 24);  // WAVE_FORMAT_EXTENSIBLE: the sub-format's first 2 bytes
+    } else if (!std::memcmp(h, "data", 4)) start = p + 8, dlen = avail;
+    p += 8 + (long long)len + (len & 1);
+  }
+  std::vector<uint8_t> b;
   const uint8_t* data = nullptr;
-  size_t dlen = 0;
-  for (size_t p = 12; p + 8 <= b.size();) {
-    uint32_t len = u32(&b[p + 4]);
-    const uint8_t* c = &b[p + 8];
-    size_t avail = std::min<size_t>(len, b.size() - p - 8);
-    if (!std::memcmp(&b[p], "fmt ", 4) && avail >= 16) {
-      fmt = u16(c); chans = u16(c + 2); sr = u32(c + 4); bits = u16(c + 14);
-      if (fmt == 0xFFFE && avail >= 26) fmt = u16(c + 24);  // WAVE_FORMAT_EXTENSIBLE: the sub-format's first 2 bytes
-    } else if (!std::memcmp(&b[p], "data", 4)) {
-      data = c; dlen = avail;
-    }
-    p += 8 + len + (len & 1);
+  if (start >= 0 && chans > 0 && bits >= 8) {  // only what is asked for is read
+    const long long one = bits / 8 * chans, all = dlen / one;
+    from = std::clamp(from, 0LL, all);
+    const long long n = frames < 0 ? all - from : std::min(frames, all - from);
+    b.resize((size_t)(n * one) + 1);
+    f.clear(); f.seekg(start + from * one);
+    f.read((char*)b.data(), (std::streamsize)(n * one));
+    dlen = f.gcount();
+    data = b.data();
   }
   if (!data || chans < 1 || sr <= 0 || (fmt != 1 && fmt != 3)) { err = "unsupported WAV format"; return false; }
   const int bps = bits / 8, keep = std::min(chans, 2);
-  const size_t n = dlen / (size_t)(bps * chans);
+  const size_t n = (size_t)dlen / (size_t)(bps * chans);
   out.sr = sr;
   out.ch.assign(keep, std::vector<float>(n));
   for (size_t i = 0; i < n; ++i)

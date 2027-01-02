@@ -6,6 +6,19 @@
 play: Fortuan notes the bar while a song plays
 click: After a crash press Continue at Bar 65
 settings: Other ways to start leads to safe mode
+== Your own song on Push pads
+click: Open Shapeshift window
+click: Press Whole Song, or This Part
+play: Press Play and play along on any pads
+click: Press Record: now pads play it
+show: push.window3d
+
+== Listening microphone
+click: Play a song at the show's level
+click: Press Take soundcheck
+click: Switch on Listen along
+listen: It says when speakers sound different
+show: live.listenAlong
 
 == Speakers
 add: Press Add and pick a pair

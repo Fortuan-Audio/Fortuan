@@ -50,14 +50,14 @@ void makeSounds(song::Song& S, song::Engine& eng, const std::string& dir, const 
   for (const song::Track& t : S.tracks)
     for (const song::Clip& c : t.clips) {
       std::string key;
-      if (S.warpJob(c, dir + "/audio", "", key).empty()) continue;
+      if (S.warpJob(c, "", key).empty()) continue;
       // `part` files of its own: the song on screen may make the same sound at this moment
       const std::string h = dir + "/warp/" + song::Song::warpName(key), wav = h + ".wav", raw = h + ".next.raw";
       if (!fs::exists(wav, ec)) {
         const auto au = S.audio.find(c.buf);
         const int sr = au != S.audio.end() ? (int)std::lround(au->second.sr) : 48000;
         const double secs = std::strtod(key.c_str() + key.rfind(',') + 1, nullptr);
-        const bool ok = eng.runJob(S.warpJob(c, dir + "/audio", raw, key)).find("\"ok\":true") != std::string::npos &&
+        const bool ok = eng.runJob(S.warpJob(c, raw, key)).find("\"ok\":true") != std::string::npos &&
                         song::Song::warpRawToWav(raw, wav + ".next", secs, sr);
         if (ok) fs::rename(wav + ".next", wav, ec);
         fs::remove(raw, ec);
@@ -98,7 +98,7 @@ struct SetList::Prep {
     S.nameParts();
     S.playSides = true;
     S.hearParts(song::LivePlay::partOf(S, part), {});  // the part it starts with has its own Mutes
-    scene.scene = S.sceneLive(48000, dir + "/audio");
+    scene.scene = S.sceneLive(48000, S.audioDir());
     scene.dir = dir;
     scene.tempo = S.tempo;
     song::Song::AutoArgs a;
