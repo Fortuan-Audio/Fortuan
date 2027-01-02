@@ -1876,7 +1876,7 @@ bool MixerStrip::pointer(const PointerEvent& e, SkPoint p) {
 // what shows only while the pointer is here: "+ effect", and the dB numbers in full
 void MixerStrip::hoverChanged() {
   if (!hovered()) fOnGrip = false, voiceHover({-1, -1});
-  if (fP->opts.meters) return;
+  if (fP->opts.meters) { invalidate(fPeak); invalidate(fAvg); return; }  // its peak and average come with the pointer
   invalidate();
 }
 

@@ -214,6 +214,7 @@ void installB(AppCore& app, Reg& C) {
   P.define("album.oneFile", Json(true));
 
   installRefs(app, C);
+  installKickBass(app, C);
   installOsc(app, C);
   installWorkshop(app, C);
   installPhone(app, C);

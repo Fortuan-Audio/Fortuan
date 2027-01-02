@@ -89,7 +89,8 @@ class Studio {
   // ---- listening (ear.h). `work` runs on a job thread and returns what to do on the UI thread when it is ready: change the
   // song and say what was found. Answers with `first` meanwhile, or with why it cannot listen now
   using Then = std::function<std::string()>;
-  std::string listen(const std::string& first, std::function<Then(Ear&)> work);
+  // `to`: a window that asked gets the answer, not the chat
+  std::string listen(const std::string& first, std::function<Then(Ear&)> work, std::function<void(const std::string&)> to = {});
   // a change worked out on the song as it was, made on the song as it is now
   void apply(const Value& was, const Value& want, const std::string& label);
 

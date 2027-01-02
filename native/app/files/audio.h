@@ -28,6 +28,13 @@ bool wavInfo(const std::string& path, WavInfo& out);  // from the head of a WAV 
 enum class Format { Wav, Flac, Mp3, Iamf };
 inline constexpr int kIamfRate = 48000;
 inline constexpr int kIamfBits = 24;
+// what an exported file says about the song in it: phones and players show it. Empty = not written
+struct Tags {
+  std::string title, artist, key;  // key as it is shown, "F# minor"
+  int bpm = 0;
+  std::string picture;             // a JPEG or PNG
+  bool any() const { return !title.empty() || !artist.empty() || !key.empty() || bpm > 0 || !picture.empty(); }
+};
 struct WriteOpts {
   Format format = Format::Wav;
   int bits = 24;            // 16, 24, 32 (= float, WAV only; FLAC takes 24)
@@ -37,10 +44,14 @@ struct WriteOpts {
   bool flacBest = true;     // FLAC: the smaller file, a little slower
   uint32_t seed = 0x2f6b3a1u;  // the dither's noise (a fixed seed: the same export twice = the same file)
   bool madeBy = false;      // writes kMadeBy into the file's standard tag (exports)
+  Tags tags;                // the song's own, beside it (exports; not IAMF)
 };
 // the tag of an exported file: WAV = LIST INFO ISFT, FLAC = Vorbis comment ENCODER, MP3 = ID3v2 TSSE. It says which app
-// wrote the file, not who made the sounds in it (docs/native-ui/ears.md).
+// wrote the file, not who made the sounds in it (docs/native-ui/ears.md). The song's Tags go into the same places:
+// WAV = LIST INFO INAM IART and an "id3 " chunk (BPM, key, picture), FLAC = comments and a PICTURE block, MP3 = ID3v2.4.
+// "F# minor" -> "F#m", as TKEY wants it; "" = not a key
 inline constexpr const char* kMadeBy = "Fortuan 4:2:1";
+std::string shortKey(const std::string& key);
 // whether that many frames fit a WAV file: its two size fields hold 32 bits
 bool wavFits(size_t frames, int channels, int bits);
 // encodes to bytes; false + err (MP3 at a rate it cannot take, ...)

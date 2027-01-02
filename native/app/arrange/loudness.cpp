@@ -24,7 +24,7 @@ constexpr float kNone = -69;  // below: no sound
 constexpr SkColor kAmber = 0xffffb627, kCyan = 0xff4cc9f0, kYellow = 0xfff5c84c, kRed = 0xffff6b6b, kGreen = 0xff3ecf8e;
 const Icon kPin{16, {{"M6 2h4l-.5 4 2.5 2.5H4L6.5 6zM8 8.5V14", 1.6f}}};
 const Icon kClose{16, {{"M4 4l8 8M12 4l-8 8", 1.6f}}};
-constexpr float kW = 400, kH = 280, kPinH = 142;
+constexpr float kW = 440, kH = 280, kPinH = 142;
 
 float dB(float lin) { return lin > 1e-6f ? 20 * std::log10(lin) : -90; }
 std::string fixed1(float v) {
@@ -143,6 +143,7 @@ void LoudModel::step(double now, const song::Meter* m, bool playing) {
     tpMax = m->tpMax;
     pk[0] = m->l;
     pk[1] = m->r;
+    if (playing) punch.push(now, m->tp, m->lufsS);
   } else if (!playing) {
     pk[0] = pk[1] = 0;
   }
@@ -345,7 +346,7 @@ std::string LoudWindow::message() const { return fHead ? fHead->text() + " " + f
 void LoudWindow::numbers() {
   const LoudTarget& T = fM.target();
   const float tp = dB(fM.tpMax);
-  std::string now = fM.foretold() + "|" + loudNumber(fM.S) + "|" + loudNumber(fM.I) + "|" + (tp > -89 ? fixed1(tp) : "") + "|" + T.id +
+  std::string now = fM.foretold() + "|" + loudNumber(fM.S) + "|" + loudNumber(fM.I) + "|" + (tp > -89 ? fixed1(tp) : "") + "|" + fM.punch.text() + "|" + T.id +
                     (LoudModel::settle && fM.plusMinus() >= 0 ? "|" + std::to_string(std::lround(fM.plusMinus() * 100)) : "");
   if (now == fShown) return;
   fShown = now;
@@ -380,11 +381,12 @@ void LoudWindow::paint(SkCanvas* c, const Ctx& x) {
   // the three read-outs
   const LoudTarget& T = fM.target();
   const float tp = dB(fM.tpMax);
-  const std::string v[3] = {loudNumber(fM.S), loudNumber(fM.I), tp > -89 ? fixed1(tp) : "\u2013"};
-  const char* n[3] = {"Short-term", "Integrated", "True peak max"};
-  const float x0 = fPinned ? 4 : 8, w = ((fPinned ? kW - 70 : kW - 16) - 8) / 3;
+  const float punch = fM.punch.value();
+  const std::string v[4] = {loudNumber(fM.S), loudNumber(fM.I), tp > -89 ? fixed1(tp) : "\u2013", fM.punch.text()};
+  const char* n[4] = {"Short-term", "Integrated", "True peak", "Punch"};
+  const float x0 = fPinned ? 4 : 8, w = ((fPinned ? kW - 70 : kW - 16) - 12) / 4;
   SkFont lf = x.text.inter(400, 9.5f), vf = x.text.inter(600, 12);
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 4; ++i) {
     const SkRect r = SkRect::MakeXYWH(x0 + i * (w + 4), fPinned ? 4 : 37, w, fPinned ? 31 : 24);
     c->drawRRect(SkRRect::MakeRectXY(r, cardCorner(7), cardCorner(7)), fillP(pageC(SkColorSetARGB(fPinned ? 120 : 153, 6, 7, 10))));
     utf8::draw(c, n[i], r.left() + 7, fPinned ? r.top() + 12 : r.centerY() + 3.5f, lf, fillP(pageC(0xff8d92a3)));
@@ -400,7 +402,7 @@ void LoudWindow::paint(SkCanvas* c, const Ctx& x) {
                         fillP(pm < 0.1f ? kGreen : 0xff8d92a3));
     }
     utf8::draw(c, v[i], fPinned ? r.left() + 7 : r.right() - 7 - tw, fPinned ? r.top() + 25 : r.centerY() + 4.3f, vf,
-                      fillP(i == 2 && tp > T.dbtp ? pageC(0xffff8a8a) : pageC(0xffe8ebf3)));
+                      fillP(i == 2 && tp > T.dbtp ? pageC(0xffff8a8a) : i == 3 && punch > -90 ? punch < Punch::kFlat ? pageC(0xffff8a8a) : punch < Punch::kTight ? pageC(0xffffc766) : kGreen : pageC(0xffe8ebf3)));
   }
   const SkRect g = graphRect();
   c->drawRRect(SkRRect::MakeRectXY(g, cardCorner(7), cardCorner(7)), fillP(fPinned ? pageC(SkColorSetARGB(130, 5, 6, 9)) : pageC(0xff0b0c11)));

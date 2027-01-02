@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "arrange/punch.h"
 #include "mixer/impact.h"
 #include "arrange/split_pan.h"
 #include "include/core/SkPicture.h"
@@ -426,6 +427,7 @@ class MixerStrip : public View {
   SkRect fAvg{0, 0, 0, 0}, fReads{0, 0, 0, 0};
   double fAvgPow = 0, fAvgT = -1, fNumT = -9;
   float fAvgShown = 0, fLufsI = -70, fLra = 0;
+  Punch fPunch;  // the Master's: how much the hits still stand out (arrange/loudness.h)
   MixerPanel* fP;
   int fTrack;
   float fW = 88, fH = 300;

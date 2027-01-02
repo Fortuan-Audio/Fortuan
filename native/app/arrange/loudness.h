@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "arrange/frame_bars.h"
+#include "arrange/punch.h"
 #include "song/engine.h"
 
 namespace fn::ui {
@@ -38,6 +39,7 @@ class LoudModel {
   int count() const { return fCount; }
   const Pt& at(int i, int of) const { return fRing[(size_t)((fHead - of + i + kN * 2) % kN)]; }  // i-th of the newest `of`
 
+  Punch punch;
   inline static bool settle = true;  // Settings > Look > Plus-minus on the integrated loudness
   float plusMinus() const { return fPm; }  // LU the integrated loudness could still move, -1 = too little heard yet
   const LoudTarget& target() const;

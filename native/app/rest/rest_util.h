@@ -70,6 +70,7 @@ void installClips(AppCore& app, Reg& C);
 void installPicker(AppCore& app, Reg& C);  // sound_picker.cpp
 void installNames(AppCore& app, Reg& C);  // name_lab.cpp
 void installB(AppCore& app, Reg& C);      // listen.cpp: references, album, Fit to headroom
+void installKickBass(AppCore& app, Reg& C);  // kick_bass.cpp: the two waves and the button that lines them up
 void installViews(AppCore& app, Reg& C);  // song_views.cpp: phrases, build, energy arc, maps, tour
 void installC(AppCore& app, Reg& C);      // files_c.cpp: DAWproject, bundle, signing, device import, zones, warp tool
 void installRefs(AppCore& app, Reg& C);   // references.cpp: reference tracks

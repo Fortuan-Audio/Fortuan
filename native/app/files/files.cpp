@@ -282,6 +282,39 @@ std::string nextVersion(const std::string& path) {
 
 // ------------------------------------------------------------------------------------------------ exporter
 
+Tags songTags(const song::Song& s, const std::string& artist) {
+  const fm::Value I = s.value().get("info");
+  auto info = [&](const char* k) { fm::Value v = I.get(k); return v.isStr() ? std::string(v.str()) : std::string(); };
+  Tags t;
+  t.title = !info("title").empty() ? info("title") : s.name;
+  t.artist = !info("artist").empty() ? info("artist") : artist;
+  const fm::Value b = I.get("tagBpm");  // typed in the Export window; else the song's tempo
+  t.bpm = b.isStr() && !b.str().empty() ? std::atoi(std::string(b.str()).c_str()) : (int)std::lround(s.bpm);
+  t.key = info("key");
+  if (t.key.empty()) {
+    const KeyFit k = fittingKey(s);
+    static const char* kNames[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+    if (k.root >= 0) t.key = std::string(kNames[k.root % 12]) + (k.minor ? " minor" : " major");
+  }
+  t.picture = s.cover(info("coverId"));
+  // a phone reads the picture from every file: a big one is carried 1400 points wide
+  if (t.picture.size() > 600u << 10) {
+    if (sk_sp<SkImage> im = decodePicture(t.picture)) {
+      const float k = std::min(1.f, 1400.f / (float)std::max(im->width(), im->height()));
+      sk_sp<SkSurface> surf = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(std::max(1, (int)std::lround(im->width() * k)), std::max(1, (int)std::lround(im->height() * k))));
+      SkPixmap pm;
+      SkDynamicMemoryWStream out;
+      SkJpegEncoder::Options jo;
+      jo.fQuality = 90;
+      if (surf) {
+        surf->getCanvas()->drawImageRect(im, SkRect::MakeWH((float)surf->width(), (float)surf->height()), SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear));
+        if (surf->peekPixels(&pm) && SkJpegEncoder::Encode(&out, pm, jo)) { sk_sp<SkData> d = out.detachAsData(); t.picture.assign((const char*)d->data(), d->size()); }
+      }
+    }
+  }
+  return t;
+}
+
 Exporter::Exporter(song::Song& s, song::Engine& e, std::string workDir) : fSong(s), fEngine(e), fWork(std::move(workDir)) {}
 Exporter::~Exporter() {
   if (fState == Bouncing) fEngine.cancelBounce();
@@ -487,7 +520,8 @@ void Exporter::bounced(bool ok, const std::string& res) {
   for (const Job& j : js) levels.push_back(es.level && es.preFader && !j.only.empty() && !j.ret ? imports::levelOf(fSong, j.only[0]) : imports::Level());
   const double allow = heldByMaster(fSong, fES.ceiling) ? .15 : 0;
   const double played = es.renderRate();
-  fWorker = std::thread([this, js, es, srcs, seed, allow, levels, played] {
+  const Tags tags = es.songTags ? songTags(fSong, es.artist) : Tags();
+  fWorker = std::thread([this, js, es, srcs, seed, allow, levels, played, tags] {
     // one file: read, finished and written; "" = done, else what went wrong
     auto write = [&](size_t k) -> std::string {
       const Job& j = js[k];
@@ -530,6 +564,13 @@ void Exporter::bounced(bool ok, const std::string& res) {
         wo.shape = shapeFor(es.dither, es.format, es.bits);
         wo.flacBest = es.flacBest;
         wo.madeBy = true;
+        if (es.songTags) {
+          wo.tags = tags;
+          if (!mainFile) {  // a stem says which track it is, and carries no picture
+            wo.tags.title += " - " + j.name;
+            wo.tags.picture.clear();
+          }
+        }
         // the dither's noise: the song's own, or another one each time
         if (seed != 1) wo.seed = seed < 0 ? std::random_device{}() | 1u : (uint32_t)(seed * 2654435761u) | 1u;
         ok = writeAudio(j.out, pcm, wo, err);
@@ -924,6 +965,98 @@ class ImprovePanel : public Box {
   bool fMine = false;
 };
 
+// what the file will say about the song, filled in from it; a change is kept in Song info (tempo and the song stay as they are)
+class SongTags : public ui::View {
+ public:
+  class Thumb : public ui::View {
+   public:
+    Thumb() { width(40).height(40); }
+    sk_sp<SkImage> im;
+    void paint(SkCanvas* c, const ui::Ctx& x) override {
+      const SkRect b = bounds();
+      SkPaint p;
+      p.setColor(ui::pageC(0xff0b0c11));
+      c->drawRect(b, p);
+      if (im) c->drawImageRect(im, b, SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear));
+    }
+  };
+  SongTags(Host& host, std::function<song::Song*()> song, std::string artist, std::function<void()> changed)
+      : fHost(host), fSong(std::move(song)), fArtist(std::move(artist)), fChanged(std::move(changed)) {
+    gap(4);
+    add<Label>("In the file", 2, Label::Lab);
+    View* a = add<View>();
+    a->row().alignItems(1).gap(6);
+    field(0, a, "Title", 200);
+    field(1, a, "Artist", 200);
+    View* b = add<View>();
+    b->row().alignItems(1).gap(6);
+    field(2, b, "BPM", 60);
+    field(3, b, "Key", 100);
+    fThumb = b->add<Thumb>();
+    b->add<Button>("Picture…", [this] { pick(); });
+    b->add<Button>("No picture", [this] { setCover(""); });
+    look();
+  }
+  void look() {
+    song::Song* s = fSong();
+    if (!s) return;
+    const Tags t = songTags(*s, fArtist);
+    const std::string v[4] = {t.title, t.artist, t.bpm > 0 ? std::to_string(t.bpm) : std::string(), t.key};
+    for (int i = 0; i < 4; ++i) { fShown[i] = v[i]; fField[i]->setValue(v[i]); }
+    fThumb->im = t.picture.empty() ? nullptr : decodePicture(t.picture);
+    fThumb->invalidate();
+  }
+  // only what was changed is written into the song: what was filled in keeps following it
+  void commit() {
+    static const char* kKeys[4] = {"title", "artist", "tagBpm", "key"};
+    song::Song* s = fSong();
+    if (!s) return;
+    fm::Value I = s->value().get("info");
+    if (!I.isObj()) I = fm::emptyObj();
+    bool any = false;
+    for (int i = 0; i < 4; ++i)
+      if (fField[i]->value() != fShown[i]) { fShown[i] = fField[i]->value(); I = fm::objWith(I, fm::key(kKeys[i]), fm::Value::str(fShown[i])); any = true; }
+    if (!any) return;
+    s->setSongKey("info", I, "Song info");
+    if (fChanged) fChanged();
+  }
+
+ private:
+  void field(int i, View* row, const char* name, float w) {
+    row->add<Label>(name, 1, Label::Mut)->width(36);
+    fField[i] = row->add<TextField>("", name, w);
+    fField[i]->onEnter = [this](const std::string&) { commit(); };
+  }
+  void pick() {
+    fHost.openFileDialog([this, alive = std::weak_ptr<bool>(fAlive)](std::vector<std::string> paths) {
+      if (alive.expired() || paths.empty()) return;
+      std::string bytes, err;
+      song::Song* s = fSong();
+      if (!s || !frame::readFile(paths[0], &bytes)) { window()->notify("Picture could not be read", 2); return; }
+      if (!prepCover(bytes, err)) { window()->notify(err, 2); return; }
+      setCover(s->keepCover(std::move(bytes)));
+    });
+  }
+  void setCover(const std::string& id) {
+    song::Song* s = fSong();
+    if (!s) return;
+    commit();
+    fm::Value I = s->value().get("info");
+    if (!I.isObj()) I = fm::emptyObj();
+    I = id.empty() ? fm::objWithout(I, fm::key("coverId")) : fm::objWith(I, fm::key("coverId"), fm::Value::str(id));
+    s->setSongKey("info", I, "Song info");
+    if (fChanged) fChanged();
+    look();
+  }
+  Host& fHost;
+  std::function<song::Song*()> fSong;
+  std::string fArtist, fShown[4];
+  std::function<void()> fChanged;
+  TextField* fField[4] = {};
+  Thumb* fThumb = nullptr;
+  std::shared_ptr<bool> fAlive = std::make_shared<bool>(true);
+};
+
 class ExportPanel : public Box {
  public:
   ExportPanel(FileServices& fsv, frame::AppFrame& fr, Exporter& ex, bool stemsOnly, std::function<void(ExportPanel*)> go,
@@ -936,7 +1069,7 @@ class ExportPanel : public Box {
     if (stemsOnly) top->add<Label>("One file per track", 2, Label::Lab);
     ui::addWinTab(this, top, stemsOnly ? "Export stems" : "Export", [this] {
       if (fEx.busy()) fEx.cancel();
-      else window()->closeLayer(this);
+      else { fTags->commit(); window()->closeLayer(this); }
     }, [this] {
       return std::vector<ui::MenuItem>{{"Save as preset…", [this] { fFr.cmds.run("export.savePreset"); }},
                                        {"Delete preset", [this] { fFr.cmds.run("export.deletePreset"); }}};
@@ -948,6 +1081,7 @@ class ExportPanel : public Box {
             big->add<BigChoice>(fr.prefs, "archive", "Archive", "Exactly as mixed, 32 bit")};
     auto* sv = add<ScrollView>();
     sv->height(330);
+    fTags = sv->content()->add<SongTags>(fsv.host(), [&fsv] { return fsv.song(); }, fr.prefs.text("names.mine"), [&fsv] { fsv.songEdited(); });
     sv->content()->addChild(frame::makeSettingsList(fr.prefs, {"export.preset", "export.format", "export.bitDepth", "export.flac", "export.mp3", "export.rate", "export.range",
                                                              "export.tail", "export.loudness", "export.normalize", "export.truePeak", "export.ceiling",
                                                              "export.dither", "export.render", "export.filter", "export.seedOn", "export.seed", "export.midi", "export.stems", "export.stemsByGroup", "export.returns", "export.report", "export.fileName"},
@@ -976,12 +1110,13 @@ class ExportPanel : public Box {
     row->add<View>()->grow();
     fClose = row->add<Button>("Close", [this] {
       if (fEx.busy()) fEx.cancel();
-      else window()->closeLayer(this);
+      else { fTags->commit(); window()->closeLayer(this); }
     });
-    fAgain = row->add<Button>("Export again", [this, &fsv] { if (!fEx.busy()) fsv.exportAgain(); });
+    fAgain = row->add<Button>("Export again", [this, &fsv] { if (!fEx.busy()) { fTags->commit(); fsv.exportAgain(); } });
     fAgain->tip = again.empty() ? "Once more with these choices, as the next version" : "Once more with these choices, as " + again;
     fAgain->setHidden(again.empty());  // this song was not exported yet
-    fStart = row->add<Button>("Export…", [this] { if (!fEx.busy() && fGo) fGo(this); });
+    row->add<Button>("Hear as stream…", [this, &fsv] { if (!fEx.busy()) { fTags->commit(); fsv.openStream(); } })->tip = "Hear the song as Spotify or YouTube will send it";
+    fStart = row->add<Button>("Export…", [this] { if (!fEx.busy() && fGo) { fTags->commit(); fGo(this); } });
     fStart->setOn(true);
     lookNow();
     fObs = fr.prefs.observe([this](const std::string& id) {
@@ -1025,7 +1160,7 @@ class ExportPanel : public Box {
     return false;
   }
   bool key(const KeyEvent& e) override {
-    if (e.key == Key::Escape && !fEx.busy()) { window()->closeLayer(this); return true; }
+    if (e.key == Key::Escape && !fEx.busy()) { fTags->commit(); window()->closeLayer(this); return true; }
     return false;
   }
   Label* status() const { return fStatus; }
@@ -1037,6 +1172,7 @@ class ExportPanel : public Box {
   std::function<std::vector<std::string>()> fLook;
   std::vector<BigChoice*> fBig;
   RenderPath* fPathView = nullptr;
+  SongTags* fTags = nullptr;
   int fObs = 0;
   View* fCheck;
   Label* fStatus;
@@ -1174,6 +1310,7 @@ void FileServices::registerCommands() {
   C("file.improve", "Upsample file…", "File", [this] { openImprove(); }, Key::Unknown, 0, "upsample resample clarity sharpen enhance detail wav hqplayer");
   C("file.quickMix", "Quick export: mixdown", "File", [this] { quickExport(false); }, Key::Unknown, 0, "bounce render fast");
   C("file.quickStems", "Quick export: stems", "File", [this] { quickExport(true); }, Key::Unknown, 0, "bounce render tracks fast");
+  C("file.hearStream", "Hear as Stream…", "File", [this] { openStream(); }, Key::Unknown, 0, "spotify youtube codec lossy ogg opus streaming preview");
   C("file.exportStems", "Export stems…", "File", [this] { openExport(true); }, Key::Unknown, 0, "bounce render tracks separately");
   if (fArr) fArr->importAudioAt = [this](int track, double beat) {  // a double-click on an empty audio track
     fHost.openFileDialog([this, track, beat](std::vector<std::string> paths) {
@@ -1230,6 +1367,20 @@ std::string FileServices::electronMigrateDir() const {
   return (fs::path(fHost.settingsDir()).parent_path() / "AudioLab" / "migrate").string();
 }
 
+song::Song* FileServices::song() const { return fArr ? fArr->song() : nullptr; }
+void FileServices::songEdited() { if (fArr) fArr->edited(false); }
+
+void FileServices::openStream() {
+  if (!fArr || !fArr->song()) { fWin.notify("Open a song first", 2); return; }
+  if (fExp && fExp->busy()) { fWin.notify("An export is still running", 2); return; }
+  if (fArr->playing()) fArr->stop();
+  std::function<void()> begin;
+  const std::string work = (fs::temp_directory_path() / ("fortuan-stream-" + std::to_string(std::random_device{}()))).string();
+  auto panel = makeStreamPanel(*fArr->song(), fArr->engine(), ExportSettings::fromPrefs(fFrame.prefs), fArr->cursor(), work, begin);
+  fWin.openLayer(std::move(panel), {0, 0}, true);
+  begin();
+}
+
 void FileServices::openExport(bool stems, bool only) {
   if (!fArr || !fArr->song()) { fWin.notify("Open a song first", 2); return; }
   if (stems && !only) fFrame.prefs.set("export.stems", Json(true));
@@ -1239,6 +1390,8 @@ void FileServices::openExport(bool stems, bool only) {
   Exporter* ex = fExp.get();
   auto settings = [this, only] {
     ExportSettings es = ExportSettings::fromPrefs(fFrame.prefs);
+    es.songTags = true;
+    es.artist = fFrame.prefs.text("names.mine");
     if (only) { es.stems = true; es.mix = false; }
     return es;
   };
@@ -1302,6 +1455,8 @@ void FileServices::exportAgain() {
   for (ui::View* l : fWin.layers()) open = open || l == fPanel;
   if (!open) openExport(only, only);
   ExportSettings es = ExportSettings::fromPrefs(fFrame.prefs);
+  es.songTags = true;
+  es.artist = fFrame.prefs.text("names.mine");
   if (only) { es.stems = true; es.mix = false; }
   runExport(fExp.get(), fPanel, es, nextVersion(withExt(last, es.format)), only);
 }
@@ -1312,6 +1467,8 @@ void FileServices::quickExport(bool stems) {
   song::Song& s = *fArr->song();
   ExportSettings es = ExportSettings::fromPrefs(fFrame.prefs);
   es.stems = stems;
+  es.songTags = true;
+  es.artist = fFrame.prefs.text("names.mine");
   const std::string work = s.audioDir().empty() ? (fs::temp_directory_path() / "fortuan-export").string() : fs::path(s.audioDir()).parent_path().string();
   const std::string name = exportFileName(es.fileName, s.name) + formatExt(es.format);
   const std::string dir = s.path.empty() ? "" : fs::path(s.path).parent_path().string();

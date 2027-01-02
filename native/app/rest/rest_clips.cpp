@@ -629,7 +629,7 @@ const std::vector<std::string>& ids() {
     "export.groupStems", "clip.linkedDup", "clip.unique", "clip.tie", "clip.lock", "clip.rotateLater", "clip.rotateEarlier", "auto.stay", "clip.dragCopy", "clip.marquee", "edit.bounce", "edit.pasteAudio", "note.chance", "note.expr",
     "auto.range", "auto.piece", "auto.curve", "auto.box", "auto.random", "song.key", "song.tuning", "clip.splitVoices", "fx.fair", "fx.fairOff", "fx.blind", "ses.record",
     // part B
-    "ref.panel", "ref.flip", "ref.mode", "ref.loopLoud", "album.page", "album.export", "mix.mfit", "arr.phrases", "arr.build",
+    "mix.kickBass", "ref.panel", "ref.flip", "ref.mode", "ref.loopLoud", "album.page", "album.export", "mix.mfit", "arr.phrases", "arr.build",
     "ni.energyArc", "ni.drawArc", "ni.mixCheck", "ni.gainStaging", "ni.clashes", "ni.monoLoss", "ni.hpHints", "ni.freqMap", "ni.kickBass", "ni.levelJourney", "ni.clipExplain", "ni.harmonicRuler", "help.tour",
     // part C
     "file.exportDawproject", "file.exportAbleton", "file.importDawproject", "file.importAbleton", "file.importBitwig", "file.importReaper", "file.importCubase", "file.importLogic", "file.importFlStudio", "file.importStudioOne", "file.importProTools", "file.importSampled", "file.bundle", "share.sign", "osc.panel", "device.import", "smp.zones", "wz.tool",

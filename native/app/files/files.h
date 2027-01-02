@@ -69,8 +69,12 @@ struct ExportSettings {
   std::string returnsMode = "each";  // stems: the returns in each stem | separate (dry stems, a stem per return) | both
   std::string stemDir;         // where the stems go, "" = "<name> stems/" beside the file
   bool songInStemName = true;  // "Fractals 1 Kick.wav" (false = "1 Kick.wav", for renders the app takes in again)
+  bool songTags = false;       // the song's title, artist, picture, BPM and key go into the mix and the stems (a person's export)
+  std::string artist;          // when Song info names none: the artist name of this computer
   static ExportSettings fromPrefs(const frame::Prefs& p);
 };
+// what an exported file says about the song: Song info first, else the song itself (its name, tempo, the key its notes fit)
+Tags songTags(const song::Song& s, const std::string& artist);
 // presets of your own, kept in this computer's settings: under a name, deleted (false = none of yours is picked)
 void saveExportPreset(frame::Prefs& p, const std::string& name);
 bool deleteExportPreset(frame::Prefs& p);
@@ -153,6 +157,7 @@ class FileServices {
   FileServices(Host& host, ui::Window& win, frame::AppFrame& frame, ui::ArrangeScreen* arr);
   ~FileServices();
   void openExport(bool stems, bool only = false);  // only = the stems without the mix
+  void openStream();                              // hear the song as a streaming service would send it
   // "Upsample or add detail to a file": the window for one finished audio file ("" = asks for it)
   void openImprove(const std::string& path = "");
   Improver* improver() { return fImprove.get(); }  // tests
@@ -246,6 +251,9 @@ class FileServices {
   // at start: takes the old app's hand-over when it is new (READY differs from the stamp we kept); shows a notice
   void autoImportFromElectron();
   Exporter* exporter() { return fExp.get(); }  // tests
+  Host& host() { return fHost; }
+  song::Song* song() const;   // the open one, null = none
+  void songEdited();          // it was changed here
 
  private:
   friend class LiveRecorder;
@@ -318,6 +326,9 @@ class FileServices {
   std::vector<std::pair<double, float>> fTakeLevels;  // beat and input level of the running pass, for the wave in the red clip
   std::string fMonSent;                           // the monitor list the engine has
 };
+
+// the "Hear as stream" window (stream_window.cpp); begin() starts its render once it is open
+std::unique_ptr<ui::View> makeStreamPanel(song::Song& s, song::Engine& e, const ExportSettings& es, double cursorBeat, const std::string& work, std::function<void()>& begin);
 
 // the song's key: what Song info says, else the key that fits its notes best (then guessed). root -1 = nothing to say.
 // The start screen's picture and the chord windows both ask here, so they never give two answers

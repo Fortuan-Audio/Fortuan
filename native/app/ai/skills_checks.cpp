@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ai/kick_bass.h"
 #include "ai/ai.h"
 #include "ai/ear.h"
 #include "ai/moves.h"
@@ -60,18 +61,10 @@ int named(const Edit& e, const std::string& s) {
 }
 
 // ---------------------------------------------------------------------------------------------------- kick and bass
-std::string wayText(const PhaseWay& w) {
-  std::string s = w.flip ? "flipped" : "";
-  if (std::fabs(w.ms) >= .05) s += (s.empty() ? "" : " and ") + fmtNum(std::fabs(w.ms)) + " ms " + (w.ms > 0 ? "later" : "earlier");
-  return s.empty() ? "as it is" : s;
-}
 std::string phase(Studio& S, bool apply, std::string kick = "", std::string bass = "") {
   if (!S.song()) return "Open a song first, then I can listen to it.";
   const Edit now(S.song()->value());
-  if (kick.empty()) kick = withRole(S, now, "^kick$", false);
-  if (kick.empty()) kick = withRole(S, now, "^drums$", false);
-  if (bass.empty()) bass = withRole(S, now, "^sub$", false);
-  if (bass.empty()) bass = withRole(S, now, "^bass$", false);
+  kickBassTracks(S, now, kick, bass);
   if (kick.empty() || bass.empty() || kick == bass) return "I need a kick (or drum kit) track and a bass track that play together. Name them Kick and Bass, or tell me which ones.";
   return S.listen("Listening to the kick and the bass…", [&S, apply, kick, bass](Ear& ear) -> Then {
     const Ear::Span w = ear.busiest(8, {kick, bass});
@@ -83,31 +76,21 @@ std::string phase(Studio& S, bool apply, std::string kick = "", std::string bass
     const Phase P = kickBass(k, b, 8);
     if (!P.ok) return saying("The " + kn + " and the " + bn + " do not sound together in " + w.where + ", so there is no low end to line up.");
     const double gain = P.best.db - P.asIs.db;
-    std::string t = "Kick and bass phase (" + w.where + "): where the " + kn + " hits, the low end under 150 Hz adds up to " + fmtDb(P.asIs.db) + " dB as it is, against the two side by side. " + bn + " " + wayText(P.flip) + ": " + fmtDb(P.flip.db) + " dB";
-    for (const PhaseWay* x : {&P.nudge, &P.both}) if (std::fabs(x->ms) >= .05) t += "; " + wayText(*x) + ": " + fmtDb(x->db) + " dB";
+    std::string t = "Kick and bass phase (" + w.where + "): where the " + kn + " hits, the low end under 150 Hz adds up to " + fmtDb(P.asIs.db) + " dB as it is, against the two side by side. " + bn + " " + kickBassWay(P.flip) + ": " + fmtDb(P.flip.db) + " dB";
+    for (const PhaseWay* x : {&P.nudge, &P.both}) if (std::fabs(x->ms) >= .05) t += "; " + kickBassWay(*x) + ": " + fmtDb(x->db) + " dB";
     t += ". Correlation " + fmtNum(P.corr, 2) + ".";
     if (gain < 1) return saying(t + "\nThey line up well: less than 1 dB to win, so nothing needs to change.");
     const std::string more = gain > 40 ? "more than 40 dB" : fmtNum(gain) + " dB";
-    if (!apply) return saying(t + "\nBest: " + bn + " " + wayText(P.best) + ", " + more + " more low end on the hits. Say “Line up the kick and bass phase” and I do it.");
+    if (!apply) return saying(t + "\nBest: " + bn + " " + kickBassWay(P.best) + ", " + more + " more low end on the hits. Say “Line up the kick and bass phase” and I do it.");
     Whys whys;
-    if (P.best.flip) {
-      const bool on = !fm::scene::truthy(e.tracks[(size_t)B].get("phase"));
-      e.set(B, "phase", on ? vBool(true) : Value());
-      whys.push_back({bn + ": polarity " + (on ? "flipped" : "back to normal"), "The two waves pushed against each other under the hits; flipped they push together."});
-    }
-    if (std::fabs(P.best.ms) >= .05) {
-      const double ms = std::clamp(std::round((numOf(e.tracks[(size_t)B].get("ltNg")) + P.best.ms) * 100) / 100, -50., 50.);
-      e.set(B, "ltNg", ms != 0 ? vNum(ms) : Value());
-      whys.push_back({bn + ": timing nudge " + fmtNum(ms, 2) + " ms", "The shift moves the bass wave under the kick wave, so the lows add up instead of cancelling."});
-    }
+    const Value done = kickBassLinedUp(ear.song, bass, P.best, &whys);
     ear.say("Listening again…");
-    const Value done = e.build();
     const Audio k2 = ear.render(done, {kick}, w.from, w.to, false), b2 = ear.render(done, {bass}, w.from, w.to, false);
     if (ear.off()) return nullptr;
     const double after = kickBass(k2, b2, 1).asIs.db;
-    if (after < P.asIs.db + .5) return saying(t + "\nI tried " + bn + " " + wayText(P.best) + " and heard no gain (" + fmtDb(after) + " dB), so I changed nothing.");
+    if (after < P.asIs.db + .5) return saying(t + "\nI tried " + bn + " " + kickBassWay(P.best) + " and heard no gain (" + fmtDb(after) + " dB), so I changed nothing.");
     return changing(S, ear.song, done, "Line up kick and bass", whys,
-                    "Lined up: " + bn + " " + wayText(P.best) + ". The low end on the hits went from " + fmtDb(P.asIs.db) + " to " + fmtDb(after) + " dB.");
+                    "Lined up: " + bn + " " + kickBassWay(P.best) + ". The low end on the hits went from " + fmtDb(P.asIs.db) + " to " + fmtDb(after) + " dB.");
   });
 }
 
@@ -644,6 +627,37 @@ std::string rule(Studio& S, const std::string& text, std::shared_ptr<ExportSeen>
 }
 
 }  // namespace
+
+void kickBassTracks(const Studio& S, const Edit& e, std::string& kick, std::string& bass) {
+  if (kick.empty()) kick = withRole(S, e, "^kick$", false);
+  if (kick.empty()) kick = withRole(S, e, "^drums$", false);
+  if (bass.empty()) bass = withRole(S, e, "^sub$", false);
+  if (bass.empty()) bass = withRole(S, e, "^bass$", false);
+}
+
+std::string kickBassWay(const PhaseWay& w) {
+  std::string s = w.flip ? "flipped" : "";
+  if (std::fabs(w.ms) >= .05) s += (s.empty() ? "" : " and ") + fmtNum(std::fabs(w.ms)) + " ms " + (w.ms > 0 ? "later" : "earlier");
+  return s.empty() ? "as it is" : s;
+}
+
+Value kickBassLinedUp(const Value& song, const std::string& bass, const PhaseWay& w, std::vector<std::pair<std::string, std::string>>* whys) {
+  Edit e(song);
+  const int B = e.track(bass);
+  if (B < 0) return song;
+  const std::string bn = e.name(B);
+  if (w.flip) {
+    const bool on = !fm::scene::truthy(e.tracks[(size_t)B].get("phase"));
+    e.set(B, "phase", on ? vBool(true) : Value());
+    if (whys) whys->push_back({bn + ": polarity " + (on ? "flipped" : "back to normal"), "The two waves pushed against each other under the hits; flipped they push together."});
+  }
+  if (std::fabs(w.ms) >= .05) {
+    const double ms = std::clamp(std::round((numOf(e.tracks[(size_t)B].get("ltNg")) + w.ms) * 100) / 100, -50., 50.);
+    e.set(B, "ltNg", ms != 0 ? vNum(ms) : Value());
+    if (whys) whys->push_back({bn + ": timing nudge " + fmtNum(ms, 2) + " ms", "The shift moves the bass wave under the kick wave, so the lows add up instead of cancelling."});
+  }
+  return e.build();
+}
 
 void addCheckSkills(Studio& st) {
   Studio* S = &st;

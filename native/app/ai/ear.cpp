@@ -156,7 +156,7 @@ std::shared_ptr<const MixHeard> Ear::mix(int bars) {
 }
 
 // ---------------------------------------------------------------------------------------------------- Studio
-std::string Studio::listen(const std::string& first, std::function<Then(Ear&)> work) {
+std::string Studio::listen(const std::string& first, std::function<Then(Ear&)> work, std::function<void(const std::string&)> to) {
   song::Song* s = song();
   if (!s) return "Open a song first, then I can listen to it.";
   if (!ai.bridge.listen) return "This build has no sound engine, so I cannot listen here.";
@@ -172,9 +172,11 @@ std::string Studio::listen(const std::string& first, std::function<Then(Ear&)> w
   ear->end = 4;
   for (auto& t : s->tracks) for (auto& c : t.clips) ear->end = std::max(ear->end, c.start + c.len);
   if (fMixOf.sameNode(ear->song)) ear->fMix = fMix;
-  const Assistant::Answer answer = ai.assistant.later();
+  Assistant::Answer answer;
+  if (to) answer = [to](const std::function<std::string()>& say) { to(say()); };
+  else answer = ai.assistant.later();
   fEar = ear;
-  ai.assistant.stopped = [this] { if (auto e = fEar.lock()) e->giveUp("Stopped."); };
+  if (!to) ai.assistant.stopped = [this] { if (auto e = fEar.lock()) e->giveUp("Stopped."); };
   ai.work([this, ear, answer, work](Jobs::Cancel cancel) -> std::function<void()> {
     (void)cancel;
     const Then then = work(*ear);

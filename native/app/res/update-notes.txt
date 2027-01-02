@@ -1,3 +1,8 @@
+v1.878 [new Export] Hear as stream. The button beside Export plays your song as Spotify or YouTube send it, and counts new peaks over 0.
+v1.878 [new Export] Names inside your files. Title, artist, picture, BPM and key go into the exported song. Change them in Export.
+v1.878 [new Mixer] Kick and bass. Both waves on one hit, how much low end is lost, and a button that lines the bass up.
+v1.878 [new Mixer] Punch beside loudness. Green while hits stand out, red once they are squashed. In Level meters and Loudness.
+v1.878 [better Mixer] Calmer level meters. One number under each bar; point at a channel for its peak and average.
 v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
 v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.

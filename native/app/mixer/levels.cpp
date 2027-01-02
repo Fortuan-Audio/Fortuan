@@ -98,12 +98,12 @@ void MixerStrip::levelNumbers(const song::Meter& m) {
     const double k = fAvgT < 0 || t - fAvgT > 1 ? 1 : 1 - std::exp(-(t - fAvgT) / 0.8);
     fAvgPow += (double(m.rms) * m.rms - fAvgPow) * k;
     fAvgT = t;
-    if (master()) { fLufsI = m.lufsI; fLra = m.lra; }
+    if (master()) { fLufsI = m.lufsI; fLra = m.lra; fPunch.push(t, m.tp, m.lufsS); }
   }
   if (t >= fNumT && t - fNumT < 0.25) return;
   fNumT = t;
   const float avg = (float)std::sqrt(std::max(0., fAvgPow));
-  if (levelText(avg) != levelText(fAvgShown)) { ++readsDrawn; invalidate(fAvg); }
+  if (levelText(avg) != levelText(fAvgShown)) { ++readsDrawn; if (hovered()) invalidate(fAvg); }
   fAvgShown = avg;
   if (!fReads.isEmpty()) { ++readsDrawn; invalidate(fReads); }
 }
@@ -116,10 +116,11 @@ void MixerStrip::paintLevels(SkCanvas* c, const Ctx& x, Lit& lit) {
     c->drawRRect(SkRRect::MakeRectXY(r, corner(3, kCtlR), corner(3, kCtlR)), fillP(well));
     lit.screen(r, corner(3, kCtlR));
   };
-  // the highest peak: amber close to 0 dB, a red box over it
-  if (fPeak.height() > 12) {
-    const float pk = fP->peakOf(t ? t->id : "@master");
-    const bool over = pk > 1;
+  // Under a bar stands one number, the volume (Ilja, Roast Room): the highest peak and the average come when the pointer is
+  // on the channel, in places that are theirs all the time. Over 0 dB the red box stands by itself.
+  const float pk = fP->peakOf(t ? t->id : "@master");
+  const bool over = pk > 1;
+  if (fPeak.height() > 12 && (hovered() || over)) {
     box(fPeak);
     if (over) c->drawRRect(SkRRect::MakeRectXY(fPeak, corner(3, kCtlR), corner(3, kCtlR)), fillP(0xffd93636));
     drawTxt(c, x, levelText(pk), fPeak.centerX(), fPeak.centerY() + 4.5f, fW < 60 ? 11 : 13,
@@ -151,7 +152,7 @@ void MixerStrip::paintLevels(SkCanvas* c, const Ctx& x, Lit& lit) {
     }
   };
   const bool full = txtW(x, "Average", fAvg.height() > kRowH + 1 ? 9 : 9.5f) + (fAvg.height() > kRowH + 1 ? 0 : 36) <= fAvg.width();
-  number(fAvg, full ? "Average" : "Avg", levelText(fAvgShown), heard ? th.ink : th.lab);
+  if (hovered()) number(fAvg, full ? "Average" : "Avg", levelText(fAvgShown), heard ? th.ink : th.lab);
   number(fNum, "Volume", dbText(gain()), fDrag == Fader ? th.accent : th.lab);
   if (t && !fMute.isEmpty()) {
     flatBtn(lit, c, x, fMute, "M", t->mute, th.warn, SK_ColorBLACK);
@@ -174,6 +175,12 @@ void MixerStrip::paintLevels(SkCanvas* c, const Ctx& x, Lit& lit) {
   const float px = fReads.left() + 6, rx = fReads.right() - 6, bw = rx - px;
   drawTxt(c, x, loudNumber(fLufsS), px, fReads.top() + 26, 22, th.ink, bw, false, false, true);
   drawTxt(c, x, "LUFS-S", px, fReads.top() + 40, 9.5f, th.lab, bw);
+  {  // beside it: Punch, green while the hits still stand out, red once they are gone
+    const float v = fPunch.value();
+    const std::string s = "Punch " + fPunch.text();
+    const SkColor ink = v < -90 ? th.mut : v < Punch::kFlat ? 0xffff6b6b : v < Punch::kTight ? th.warn : th.ok;  // colour: the Punch warning red, as the True peak beside it
+    drawTxt(c, x, s, rx - txtW(x, s, 9.5f, false, false), fReads.top() + 40, 9.5f, ink, bw);
+  }
   auto line = [&](Read i, const std::string& name, const std::string& v, SkColor col) {
     const SkRect r = readRow(i);
     if (r.isEmpty()) return;

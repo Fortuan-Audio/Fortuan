@@ -11,6 +11,7 @@
 #include "../../dsp/al_noiseshape.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -509,39 +510,112 @@ bool encodeIamf(const Pcm& in, const WriteOpts& o, std::string& out, std::string
   return true;
 }
 
-void addMadeBy(std::string& b, Format format) {
-  const std::string name = kMadeBy;
+void be32(std::string& s, uint32_t v) { for (int i = 3; i >= 0; --i) s += (char)(v >> (8 * i)); }
+std::string pictureMime(const std::string& p) { return p.compare(0, 4, "\x89PNG") == 0 ? "image/png" : "image/jpeg"; }
+// width and height out of the picture's head (PNG's IHDR, a JPEG's frame marker), 0 = not found: players ask the picture
+std::pair<uint32_t, uint32_t> pictureSize(const std::string& p) {
+  auto at = [&](size_t i) { return (uint32_t)(uint8_t)p[i]; };
+  if (pictureMime(p) == "image/png") {
+    if (p.size() < 24) return {0, 0};
+    return {at(16) << 24 | at(17) << 16 | at(18) << 8 | at(19), at(20) << 24 | at(21) << 16 | at(22) << 8 | at(23)};
+  }
+  for (size_t i = 2; i + 9 < p.size() && at(i) == 0xff;) {
+    const uint32_t m = at(i + 1);
+    if (m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc) return {at(i + 7) << 8 | at(i + 8), at(i + 5) << 8 | at(i + 6)};
+    i += 2 + (at(i + 2) << 8 | at(i + 3));
+  }
+  return {0, 0};
+}
+std::string id3(const Tags& t, const std::string& app) {
+  std::string body;
+  auto syncsafe = [](std::string& s, uint32_t v) { for (int i = 3; i >= 0; --i) s += (char)((v >> (7 * i)) & 0x7f); };
+  auto frame = [&](const char* id, const std::string& data) {
+    body += id;
+    syncsafe(body, (uint32_t)data.size());
+    body += std::string(2, '\0');
+    body += data;
+  };
+  auto text = [&](const char* id, const std::string& v) { if (!v.empty()) frame(id, std::string(1, '\3') + v); };  // 3 = UTF-8
+  text("TIT2", t.title);
+  text("TPE1", t.artist);
+  if (t.bpm > 0) text("TBPM", std::to_string(t.bpm));
+  text("TKEY", shortKey(t.key));
+  text("TSSE", app);
+  if (!t.picture.empty())  // front cover, no description
+    frame("APIC", std::string(1, '\0') + pictureMime(t.picture) + std::string(1, '\0') + std::string(1, '\3') + std::string(1, '\0') + t.picture);
+  std::string out{'I', 'D', '3', 4, 0, 0};
+  syncsafe(out, (uint32_t)body.size());
+  return out + body;
+}
+void addTags(std::string& b, Format format, const Tags& t, bool madeBy) {
+  const std::string name = madeBy ? kMadeBy : "";
+  if (name.empty() && !t.any()) return;
   auto le32 = [](std::string& s, uint32_t v) { for (int i = 0; i < 4; ++i) s += (char)(v >> (8 * i)); };
-  if (format == Format::Flac) {  // a Vorbis comment block after STREAMINFO, which is then not the last one
+  if (format == Format::Flac) {  // a Vorbis comment block (and the picture) after STREAMINFO, which is then not the last one
     if (b.size() < 42) return;
-    const std::string entry = "ENCODER=" + name;
+    std::vector<std::string> entries;
+    auto entry = [&](const char* k, const std::string& v) { if (!v.empty()) entries.push_back(std::string(k) + "=" + v); };
+    entry("ENCODER", name);
+    entry("TITLE", t.title);
+    entry("ARTIST", t.artist);
+    if (t.bpm > 0) entry("BPM", std::to_string(t.bpm));
+    entry("INITIALKEY", shortKey(t.key));
+    entry("KEY", t.key);
     std::string body;
-    le32(body, (uint32_t)name.size());
-    body += name;
-    le32(body, 1);
-    le32(body, (uint32_t)entry.size());
-    body += entry;
-    const uint32_t len = (uint32_t)body.size();
-    const std::string head = {(char)0x84, (char)(len >> 16), (char)(len >> 8), (char)len};
+    le32(body, (uint32_t)std::string(kMadeBy).size());
+    body += kMadeBy;
+    le32(body, (uint32_t)entries.size());
+    for (auto& e : entries) { le32(body, (uint32_t)e.size()); body += e; }
+    std::string picture;
+    if (!t.picture.empty()) {
+      const std::string mime = pictureMime(t.picture);
+      const auto [w, h] = pictureSize(t.picture);
+      be32(picture, 3);  // front cover
+      be32(picture, (uint32_t)mime.size());
+      picture += mime;
+      be32(picture, 0);  // no description
+      be32(picture, w);
+      be32(picture, h);
+      be32(picture, 24);
+      be32(picture, 0);
+      be32(picture, (uint32_t)t.picture.size());
+      picture += t.picture;
+      if (picture.size() > 0xffffff) picture.clear();  // a block's length holds 24 bits
+    }
+    auto block = [](int type, const std::string& data, bool last) {
+      const uint32_t len = (uint32_t)data.size();
+      return std::string{(char)(type | (last ? 0x80 : 0)), (char)(len >> 16), (char)(len >> 8), (char)len} + data;
+    };
     b[4] = (char)(b[4] & 0x7f);
-    b.insert(42, head + body);
-  } else if (format == Format::Mp3) {  // ID3v2.4, one text frame (sizes under 128: plain bytes)
-    std::string frame = "TSSE";
-    frame += std::string{0, 0, 0, (char)(name.size() + 1), 0, 0, 3};
-    frame += name;
-    b.insert(0, std::string{'I', 'D', '3', 4, 0, 0, 0, 0, 0, (char)frame.size()} + frame);
-  } else {  // WAV: a LIST INFO chunk after the sound
-    std::string text = name;
-    text += '\0';
-    if (text.size() & 1) text += '\0';
-    std::string list = "INFOISFT";
-    le32(list, (uint32_t)name.size() + 1);
-    list += text;
-    if ((uint64_t)b.size() + list.size() + 9 > 0xffffffffull) return;
+    b.insert(42, block(4, body, picture.empty()) + (picture.empty() ? std::string() : block(6, picture, true)));
+  } else if (format == Format::Mp3) {
+    b.insert(0, id3(t, name));
+  } else {  // WAV: a LIST INFO chunk after the sound, and for what INFO has no place for an "id3 " chunk
+    std::string list = "INFO";
+    auto info = [&](const char* id, const std::string& v) {
+      if (v.empty()) return;
+      list += id;
+      le32(list, (uint32_t)v.size() + 1);
+      list += v;
+      list += '\0';
+      if (list.size() & 1) list += '\0';
+    };
+    info("ISFT", name);
+    info("INAM", t.title);
+    info("IART", t.artist);
+    std::string add = "LIST";
+    le32(add, (uint32_t)list.size());
+    add += list;
+    if (t.any()) {
+      const std::string tag = id3(t, name);
+      add += "id3 ";
+      le32(add, (uint32_t)tag.size());
+      add += tag;
+      if (tag.size() & 1) add += '\0';
+    }
+    if ((uint64_t)b.size() + add.size() + 1 > 0xffffffffull) return;
     if (b.size() & 1) b += '\0';
-    b += "LIST";
-    le32(b, (uint32_t)list.size());
-    b += list;
+    b += add;
     const uint32_t riff = (uint32_t)b.size() - 8;
     for (int i = 0; i < 4; ++i) b[4 + i] = (char)(riff >> (8 * i));
   }
@@ -549,13 +623,29 @@ void addMadeBy(std::string& b, Format format) {
 bool encodeSound(const Pcm& in, const WriteOpts& o, std::string& b, std::string& err);
 }  // namespace
 
+std::string shortKey(const std::string& key) {
+  size_t i = 0;
+  while (i < key.size() && key[i] == ' ') ++i;
+  if (i >= key.size()) return "";
+  const char n = (char)std::toupper((unsigned char)key[i++]);
+  if (n < 'A' || n > 'G') return "";
+  std::string out(1, n);
+  if (key.compare(i, 3, "\u266f") == 0) { out += '#'; i += 3; }
+  else if (key.compare(i, 3, "\u266d") == 0) { out += 'b'; i += 3; }
+  else if (i < key.size() && (key[i] == '#' || key[i] == 'b')) out += key[i++];
+  std::string rest;
+  for (; i < key.size(); ++i) if (key[i] != ' ') rest += (char)std::tolower((unsigned char)key[i]);
+  if (rest == "m" || rest.rfind("min", 0) == 0) return out + "m";
+  return rest.empty() || rest.rfind("maj", 0) == 0 ? out : "";
+}
+
 bool encodeAudio(const Pcm& in, const WriteOpts& o, std::string& b, std::string& err) {
   if (o.format == Format::Iamf) {
     b.clear();
     return encodeIamf(in, o, b, err);
   }
   if (!encodeSound(in, o, b, err)) return false;
-  if (o.madeBy) addMadeBy(b, o.format);
+  addTags(b, o.format, o.tags, o.madeBy);
   return true;
 }
 

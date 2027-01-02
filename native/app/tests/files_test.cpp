@@ -31,6 +31,7 @@
 #include "devices/song_link.h"
 #include "core/ui/live_sign.h"
 #include "files/files.h"
+#include "files/stream_codec.h"
 #include "files/take_safe.h"
 #include "files/voice_in.h"
 #include "json.h"
@@ -1999,6 +2000,56 @@ int main(int argc, char** argv) {
     if (ui::View* g = findAny("OK")) click(g);
     check(fs::file_size(out + "/live/Ben.als") == 13 && fs::exists(out + "/live/Ben 2.als"), "a set somebody saved in Live is never written over");
     settle(0.2);
+  }
+
+  {  // names and picture in an exported file (Roast Room): every format carries them, and the sound reads back as before
+    files::Pcm p;
+    p.sr = 44100;
+    for (int i = 0; i < 44100; ++i) p.L.push_back(0.5f * std::sin(i * 0.05f)), p.R.push_back(0.4f * std::sin(i * 0.031f));
+    files::WriteOpts o;
+    o.madeBy = true;
+    o.tags.title = "Night Drive";
+    o.tags.artist = "Ilja";
+    o.tags.key = "F# minor";
+    o.tags.bpm = 145;
+    o.tags.picture = std::string("\xff\xd8\xff\xc0\x00\x11\x08\x00\x20\x00\x40\x03", 12) + std::string(40, 'p');
+    check(files::shortKey("F# minor") == "F#m" && files::shortKey("Eb major") == "Eb" && files::shortKey("am") == "Am" && files::shortKey("dorian") == "", "a key is written as tags want it");
+    for (files::Format f : {files::Format::Wav, files::Format::Flac, files::Format::Mp3}) {
+      o.format = f;
+      std::string b, e;
+      files::Pcm back;
+      const bool made = files::encodeAudio(p, o, b, e), read = made && files::readAudioBytes(b, back, e);
+      auto has = [&](const std::string& what) { return b.find(what) != std::string::npos; };
+      check(read && back.frames() >= p.frames() - 2000 && has("Night Drive") && has("Ilja") && has("145") && has("F#m") && has(o.tags.picture),
+            "title, artist, BPM, key and picture go into the " + files::formatExt(f) + " file, which still reads " + e);
+    }
+  }
+  {  // "Hear as stream": what comes back is the same sound, in step with what went in
+    files::Pcm p;
+    p.sr = 48000;
+    std::mt19937 rng(7);
+    for (int i = 0; i < 48000 * 2; ++i) {
+      const float burst = (i % 12000) < 600 ? ((int)(rng() % 2001) - 1000) / 2500.f : 0.f;
+      p.L.push_back(0.3f * std::sin(i * 0.02f) + burst);
+      p.R.push_back(0.3f * std::sin(i * 0.017f) + burst);
+    }
+    for (const files::StreamKind& k : files::streamKinds()) {
+      files::Streamed got;
+      std::string e;
+      const bool ok = files::streamSound(p, k, got, e);
+      double sig = 0, lost = 0;
+      for (size_t i = 0; ok && i < got.lost.frames(); ++i) sig += got.yours.L[i] * got.yours.L[i], lost += got.lost.L[i] * got.lost.L[i];
+      const double db = ok && sig > 0 ? 10 * std::log10(sig / std::max(lost, 1e-12)) : 0;
+      check(ok && got.stream.frames() == got.yours.frames() && got.yours.sr == k.rate && db > 15 && std::fabs(got.after.integrated - got.before.integrated) < 0.5,
+            std::string("Hear as stream, ") + k.name + ": in step, the same loudness, " + fmt(db) + " dB over what is lost " + e);
+    }
+    files::Pcm hot = p;
+    for (auto* v : {&hot.L, &hot.R}) for (float& x : *v) x = std::clamp(x * 4, -0.99f, 0.99f);
+    files::Streamed got;
+    std::string e;
+    const bool ran = files::streamSound(hot, files::streamKinds()[1], got, e);
+    check(ran && got.newPeaks > 0 && got.turnedDown < 0,
+          "a master pushed to the top comes back with new peaks over 0 (" + std::to_string(got.newPeaks) + ") and is turned down " + fmt(got.turnedDown) + " dB");
   }
 
   app.reset();
