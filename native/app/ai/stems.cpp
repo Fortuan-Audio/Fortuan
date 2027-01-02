@@ -280,29 +280,16 @@ bool StemSplitter::fission(const StemModel& m, const ModelRun& run, const Audio&
   spec.shape = {1, 4, T, F};
   spec.data.resize(4 * n);
   const long count = (total + before + hop - 1) / hop;
-  auto cut = [&](long s0) {
+  for (long ci = 0; ci < count; ++ci) {
+    if (cancel) { err = "stopped"; return false; }
+    const long s0 = ci * hop - before;
     for (int c = 0; c < 2; ++c) {
       const float* X = c ? a.R() : a.L();
       for (long i = 0; i < L; ++i) seg[c][i] = X[mirrored(s0 + i)];
     }
-  };
-  std::vector<Tensor> heard;  // first the whole song is listened to, a few hundred numbers for every 40 ms ...
-  for (long ci = 0; ci < count; ++ci) {
-    if (cancel) { err = "stopped"; return false; }
-    cut(ci * hop - before);
     for (long i = 0; i < L; ++i) mid[i] = (seg[0][i] + seg[1][i]) / 2;
     mel.data = fissionMel(mid.data(), (size_t)L);
     mel.shape = {1, (int64_t)mel.data.size() / 128, 128};
-    std::vector<Tensor> r;
-    if (!run({{"mel", &mel}}, r, err)) return false;
-    if (r.empty()) { err = "the model gave an unexpected shape"; return false; }
-    heard.push_back(std::move(r[0]));
-    if (p) p(.15 * (ci + 1) / count);
-  }
-  for (long ci = 0; ci < count; ++ci) {  // ... then separated
-    if (cancel) { err = "stopped"; return false; }
-    const long s0 = ci * hop - before;
-    cut(s0);
     for (int c = 0; c < 2; ++c) {
       S.forward(seg[c].data(), re.data() + c * n, im.data() + c * n);
       for (int f = 0; f < F; ++f)
@@ -312,7 +299,7 @@ bool StemSplitter::fission(const StemModel& m, const ModelRun& run, const Audio&
         }
     }
     std::vector<Tensor> r;
-    if (!run({{"spec", &spec}, {"features", &heard[(size_t)ci]}}, r, err)) return false;
+    if (!run({{"spec", &spec}, {"mel", &mel}}, r, err)) return false;
     if (r.empty() || r[0].count() < (size_t)m.ns * 4 * n) { err = "the model gave an unexpected shape"; return false; }
     const float* mk = r[0].data.data();  // [real, imaginary][stem][channel][time][frequency]
     const long from = std::max(0L, -s0), to = std::min(L, total - s0);
@@ -333,7 +320,7 @@ bool StemSplitter::fission(const StemModel& m, const ModelRun& run, const Audio&
       }
     }
     for (long i = from; i < to; ++i) ws[s0 + i] += weight(i);
-    if (p) p(.15 + .85 * (ci + 1) / count);
+    if (p) p((double)(ci + 1) / count);
   }
   for (auto& o : out) for (auto& c : o.ch) for (long s = 0; s < total; ++s) c[s] /= std::max(ws[s], 1e-8f);
   return true;

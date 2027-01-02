@@ -990,10 +990,9 @@ void unmixTest(const std::string&, const fs::path& root) {
       }
       if (m.fission) {
         Tensor t;
-        if (x.size() == 1) t = *x[0].second;  // what it heard: the picture itself
-        else {  // a mask of a tenth for every stem and both channels; only if it got the features of its own chunk
+        {  // a mask of a tenth for every stem and both channels
           const size_t n = x[0].second->count() / 4;
-          const bool right = x[1].first == "features" && x[1].second->shape == std::vector<int64_t>{1, 800, 128};
+          const bool right = x[1].first == "mel" && x[1].second->shape == std::vector<int64_t>{1, 800, 128};
           t.shape = {1, 16, x[0].second->shape[2], x[0].second->shape[3]};
           t.data.assign(16 * n, 0.f);
           if (right) std::fill(t.data.begin(), t.data.begin() + (long)(8 * n), .1f);

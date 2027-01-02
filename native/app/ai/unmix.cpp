@@ -338,20 +338,18 @@ int splitWork(const std::string& folder) {
         if (!heads.back()) return {};
       }
     }
-    if (m.fission)  // listens to the whole song first, then separates: its two halves are never in memory together
-      return [&, path, threads](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string& e) {
+    if (m.fission) {
+      b = OnnxRuntime::loaded()->open(path + "/separator.onnx", threads, e, true);
+      if (!b) return {};
+      return [&](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string& e) {
         Tensor one;  // the graphs keep their sizes open with it, or the library holds on to gigabytes (make_fission_graphs.py)
         one.shape = {1};
         one.ints = {1};
-        auto in = x;
-        in.push_back({"one", &one});
-        if (x.size() == 1) return a->run(in, {"features"}, o, e);
-        if (!b) {
-          a.reset();
-          b = OnnxRuntime::loaded()->open(path + "/separator.onnx", threads, e, true);
-        }
-        return b && b->run(in, {"masks"}, o, e);
+        std::vector<Tensor> heard;  // 80 MB for 8 seconds
+        return a->run({{"mel", x[1].second}, {"one", &one}}, {"features"}, heard, e) &&
+               b->run({{"spec", x[0].second}, {"features", &heard[0]}, {"one", &one}}, {"masks"}, o, e);
       };
+    }
     if (m.wind)
       return [&](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string& e) {
         Tensor spec = *x[0].second;
