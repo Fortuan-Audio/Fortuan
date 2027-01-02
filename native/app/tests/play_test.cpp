@@ -28,6 +28,7 @@
 #include "devices/song_link.h"
 #include "devices/track_pick.h"
 #include "mixer/mixer.h"
+#include "../engine/thalamus/thalamus.h"
 #include "song/engine.h"
 #include "song/launcher.h"
 #include "pianoroll/sing.h"
@@ -870,6 +871,58 @@ int stopCheck(const std::string& path) {
   return ok ? 0 : 1;
 }
 
+// Play while the song is made again, as after an edit: how long until the engine plays, and that it goes on when the new one takes over
+int playLoadCheck(const std::string& path) {
+  using Clock = std::chrono::steady_clock;
+  std::string err, dir = (std::filesystem::temp_directory_path() / "fn-playload-test").string();
+  fn::song::Song s;
+  if (!s.open(path, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 1; }
+  s.writeAudio(dir + "/audio", err);
+  fn::song::useThalamus();
+  auto e = fn::song::makeEngine();
+  const std::string scene = s.sceneJson(48000, dir + "/audio");
+  auto until = [&](auto f, double sec) { const auto t = Clock::now(); while (!f() && std::chrono::duration<double>(Clock::now() - t).count() < sec) { e->poll(); std::this_thread::sleep_for(std::chrono::microseconds(100)); } return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); };
+  int loads = 0;
+  e->load(scene, dir, [&](bool, std::string) { ++loads; });
+  until([&] { return loads == 1; }, 60);
+  fm::Value edit;
+  fm::json::read(scene, edit, err);
+  fm::Value less;  // the song with one track: the others come back, as with Undo
+  fm::json::read(s.sceneJsonOnly(48000, dir + "/audio", {s.tracks.front().id}), less, err);
+  auto at = [&] { return e->beat(std::chrono::duration<double>(Clock::now().time_since_epoch()).count()); };
+  std::vector<double> took;
+  double load = 0;
+  bool played = true, stays = true, stops = true;
+  for (int i = 0; i < 20; ++i) {
+    const int first = loads;
+    e->loadScene(less, dir, false, [&](bool, std::string) { ++loads; });
+    until([&] { return loads > first; }, 60);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const int before = loads;
+    const auto t = Clock::now();
+    e->loadScene(edit, dir, false, [&](bool, std::string) { ++loads; });
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    e->play(4);
+    took.push_back(until([&] { const auto p = thal::position(); return p.playing && p.heardFrame >= 0; }, 10));
+    played &= took.back() < 10000;
+    until([&] { return loads > before; }, 60);
+    load = std::max(load, std::chrono::duration<double, std::milli>(Clock::now() - t).count());
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    e->poll();
+    const double now = at();
+    stays &= e->playing() && now > 4 && now < 8;
+    e->stop();
+    stops &= until([&] { return !e->playing(); }, 5) < 5000;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    e->poll();
+    stops &= !e->playing();
+  }
+  std::sort(took.begin(), took.end());
+  const bool ok = played && stays && stops;
+  std::printf("{\"ok\":%s,\"playMs\":%.1f,\"worstMs\":%.1f,\"loadMs\":%.0f,\"stays\":%d,\"stops\":%d}\n", ok ? "true" : "false", took[took.size() / 2], took.back(), load, stays, stops);
+  return ok ? 0 : 1;
+}
+
 // a loop played from the pads: the way from a hit to the sound card's callback, with the engine asleep before it. FN_PAD_SONG = a
 // loop's folder; without it one of sixteen notes at 120.
 int padsCheck(const std::string& path, bool startOnly = false) {
@@ -1050,6 +1103,7 @@ int main(int argc, char** argv) {
   if (argc > 2 && std::string(argv[1]) == "--pads") return padsCheck(argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--starts") return padsCheck(argv[2], true);
   if (argc > 2 && std::string(argv[1]) == "--stop") return stopCheck(argv[2]);
+  if (argc > 2 && std::string(argv[1]) == "--play-load") return playLoadCheck(argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--dials") return dialCheck(argv[2]);
   if (argc < 2) { std::fprintf(stderr, "usage: fortuan_native_play_test <song> [seconds]\n"); return 2; }
   const double secs = argc > 2 ? std::atof(argv[2]) : 2;
