@@ -121,7 +121,8 @@ class Shelf : public View {
     if (fCards.empty()) {
       p.setColor(x.th.well);
       c->drawRRect(SkRRect::MakeRectXY(SkRect::MakeWH(b.width(), kCard), ui::cardCorner(4), ui::cardCorner(4)), p);
-      drawText(c, x, empty(), b.width() / 2, kCard / 2 + 4, x.th.fs2, x.th.mut, true);
+      example(c, x, SkRect::MakeLTRB(kIn, 12, b.width() - kIn, kCard - 30));
+      drawText(c, x, empty(), b.width() / 2, kCard - 10, x.th.fs2, x.th.mut, true);
       return;
     }
     c->save();
@@ -304,6 +305,7 @@ class Shelf : public View {
   virtual std::vector<Card> collect() = 0;                            // the clips as they are now, oldest first, with their widths
   virtual void drawInside(SkCanvas* c, const Ctx& x, const Card& k, SkRect in, SkColor pen) = 0;
   virtual std::string empty() const = 0;
+  virtual void example(SkCanvas* c, const Ctx& x, SkRect in) const = 0;  // a pale picture of what will stand here
   virtual std::unique_ptr<CapGhost> ghost(double& beats) = 0;         // of fGrab, fGa..fGb
   virtual std::string drop(const Hub::DropSpot& d) = 0;
   virtual void listen(const Card& k) = 0;
@@ -526,6 +528,18 @@ class NoteShelf : public Shelf {
     }
   }
   std::string empty() const override { return "Play something. Every phrase you play becomes a clip here."; }
+  void example(SkCanvas* c, const Ctx& x, SkRect in) const override {
+    struct N { float a, b; int row; };
+    static const N kN[] = {{0, .06f, 2}, {.07f, .13f, 3}, {.14f, .2f, 5}, {.21f, .34f, 4}, {.35f, .41f, 2}, {.42f, .48f, 1}, {.49f, .62f, 0}, {.66f, .72f, 2}, {.73f, .79f, 3}, {.8f, 1, 5}};
+    const float h = std::min(6.f, in.height() / 7), step = (in.height() - h) / 5;
+    SkPaint p;
+    p.setAntiAlias(true);
+    p.setColor(withAlpha(x.th.ink, 0.16f));
+    for (const N& n : kN) {
+      const SkRect r = SkRect::MakeLTRB(in.left() + n.a * in.width(), in.bottom() - h - (float)n.row * step, in.left() + n.b * in.width() - 2, in.bottom() - (float)n.row * step);
+      c->drawRoundRect(r, ui::markCorner(1.5f), ui::markCorner(1.5f), p);
+    }
+  }
   std::unique_ptr<CapGhost> ghost(double& beats) override {
     CapturedClip C = dragClip(fH, notesOf(fGrab, fGa, fGb));
     if (C.notes.empty()) return nullptr;
@@ -744,7 +758,16 @@ class SoundShelf : public Shelf {
     }
     (void)x;
   }
-  std::string empty() const override { return "Waiting for sound."; }
+  std::string empty() const override { return "Press Play, or make a sound. What you hear becomes a clip here."; }
+  void example(SkCanvas* c, const Ctx& x, SkRect in) const override {
+    SkPaint p;
+    p.setColor(withAlpha(x.th.ink, 0.16f));
+    for (float px = in.left(); px < in.right(); px += 3) {  // four hits that ring out
+      const float t = (px - in.left()) / in.width() * 4, f = t - std::floor(t);
+      const float h = std::max(1.f, std::exp(-3.2f * f) * (0.72f + 0.28f * std::sin(px * 1.9f)) * in.height() / 2);
+      c->drawRect(SkRect::MakeXYWH(px, in.centerY() - h, 2, 2 * h), p);
+    }
+  }
   std::unique_ptr<CapGhost> ghost(double& beats) override {
     double a, b;
     if (!spanOf(fGrab, fGa, fGb, a, b)) return nullptr;
@@ -800,20 +823,75 @@ class SoundShelf : public Shelf {
   uint64_t fNext = 0;
 };
 
+// One and a half octaves to click, always at the same place beside what you played. They sound on the chosen track
+class TapKeys : public View {
+ public:
+  explicit TapKeys(Hub& h) : fH(h) { width(kW).height(96).shrink(0); tip = "Click: play a note on the chosen track"; }
+  ~TapKeys() override { play(-1); }
+  void paint(SkCanvas* c, const Ctx& x) override {
+    SkPaint p;
+    p.setAntiAlias(true);
+    for (int pass = 0; pass < 2; ++pass)
+      for (int k = 0; k < kN; ++k) {
+        if (black(k) != (pass == 1)) continue;
+        const SkRect r = keyRect(k);
+        p.setColor(k == fDown ? x.th.accent : pass ? 0xff17181c : 0xffc9ccd3);
+        c->drawRoundRect(r, ui::markCorner(2), ui::markCorner(2), p);
+      }
+  }
+  bool pointer(const PointerEvent& e, SkPoint p) override {
+    if (e.kind == PointerEvent::Down && e.button == 0) { play(at(p)); return true; }
+    if (e.kind == PointerEvent::Move && fDown >= 0) { if (const int k = at(p); k >= 0) play(k); return true; }
+    if (e.kind == PointerEvent::Up) { play(-1); return true; }
+    return false;
+  }
+  SkPoint middle(int k) const { const SkRect r = keyRect(k); return {winRect().left() + r.centerX(), winRect().top() + r.bottom() - 5}; }
+  std::string describe() const override { return "capture keys " + std::to_string(fDown); }
+
+ private:
+  static constexpr int kN = 17, kWhite = 10, kFirst = 60;  // C4 to E5
+  static constexpr float kW = 170;
+  static bool black(int k) { const int q = k % 12; return q == 1 || q == 3 || q == 6 || q == 8 || q == 10; }
+  SkRect keyRect(int k) const {
+    int w = 0;
+    for (int i = 0; i < k; ++i) w += !black(i);
+    const float s = kW / kWhite, h = 96;
+    return black(k) ? SkRect::MakeXYWH((float)w * s - 5, 0, 10, h * 0.6f) : SkRect::MakeXYWH((float)w * s, 0, s - 1, h);
+  }
+  int at(SkPoint p) const {
+    for (const bool b : {true, false}) for (int k = 0; k < kN; ++k) if (black(k) == b && keyRect(k).contains(p.x(), p.y())) return k;
+    return -1;
+  }
+  void play(int k) {
+    if (k == fDown) return;
+    const int was = fDown;
+    fDown = k;
+    if (fH.tapKey && was >= 0) fH.tapKey(kFirst + was, false);
+    if (fH.tapKey && k >= 0) fH.tapKey(kFirst + k, true);
+    invalidate();
+  }
+  Hub& fH;
+  int fDown = -1;
+};
+
 View* gCapture = nullptr;  // the open Capture window: asking for it again brings it to the front
 
 }  // namespace
 
 View* openCapture(Window& w, Hub& h) {
   if (gCapture && w.hasLayer(gCapture)) { w.raise(gCapture); return gCapture; }
-  auto box = std::make_unique<Panel>(720);
+  auto box = std::make_unique<Panel>(898);
   Panel* b = box.get();
   Hub* hp = &h;
   View* top = b->add<View>();
   top->row().alignItems(1).gap(8);
   top->add<Label>("What you played", 2, Label::Ink)->oneLine().grow();
   ui::addWinTab(b, top, "Capture", {}, [hp, b] { return captureItems(*b->window(), *hp); });
-  NoteShelf* notes = b->add<NoteShelf>(h);
+  View* playedRow = b->add<View>();
+  playedRow->row().gap(8);
+  NoteShelf* notes = playedRow->add<NoteShelf>(h);
+  notes->grow();
+  playedRow->add<TapKeys>(h);
 
   View* mid = b->add<View>();
   mid->row().alignItems(1).gap(6);
@@ -906,7 +984,7 @@ View* openCapture(Window& w, Hub& h) {
   // a drop leaves the window open: the clip is dimmed (placed), the next one can follow
   notes->onDropped = [hp, b](const std::string& msg) { hp->stopListen(); b->window()->notify(msg, 1); };
   snd->onDropped = [hp](const std::string&) { hp->sound.stopHear(); };
-  View* layer = w.openLayer(std::move(box), {std::max(20.f, w.size().width() / 2 - 360), 80}, false, false);
+  View* layer = w.openLayer(std::move(box), {std::max(20.f, w.size().width() / 2 - 449), 80}, false, false);
   gCapture = layer;
   notes->start();
   snd->changed();

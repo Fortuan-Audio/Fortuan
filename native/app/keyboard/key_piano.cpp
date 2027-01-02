@@ -439,9 +439,15 @@ MenuItem sep() { MenuItem m; m.label = "-"; return m; }
 void below(Button* b, std::vector<MenuItem> items) { openMenu(*b->window(), std::move(items), {b->winRect().left(), b->winRect().bottom() + 4}); }
 }  // namespace
 
+namespace { constexpr int kTapId = 9000; }  // the Capture window's keys, apart from the computer's
+
 KeyPiano::KeyPiano(ArrangeScreen* a) : fA(a) {
   for (int i = 1; i <= kp::kKeys; ++i) fNames[i] = kp::posName(i);
   setGlass("keys");
+  midiwin::hub().tapKey = [this](int pitch, bool on) {
+    if (!View::alive(this)) return;
+    if (on) press(kTapId + pitch, pitch, 0.8f, false); else release(kTapId + pitch);
+  };
   Head* h = add<Head>(this);
   fHead = h;
   h->row().alignItems(1).gap(5);
