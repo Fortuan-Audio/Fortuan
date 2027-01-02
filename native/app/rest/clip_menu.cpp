@@ -35,6 +35,7 @@
 #include "rest/warp_menu.h"
 #include "samples/install.h"
 #include "similar/install.h"
+#include "similar/mosaic.h"
 #include "timing/timing_util.h"
 #include "include/core/SkCanvas.h"
 
@@ -1067,7 +1068,15 @@ std::vector<MenuItem> build(AppCore* ap, const std::string& id, std::vector<Menu
   if (sim::SimilarFeature* sf = audioClip && !audioClip->midi ? ap->similar() : nullptr) {  // similar sounds: the clip's audio swapped for a sample that sounds like it
     Menu k;
     k.items = sf->clipItems(sel.empty() ? std::vector<std::string>{id} : sel);
-    if (!k.items.empty()) m.sub("Swap for a similar sample", k).tip = "Swaps in a similar sample from your folders. Previous and Back to the first sound undo it";
+    if (!k.items.empty()) {
+      Menu r;  // Mosaic: the loop cut at its hits and built anew from the user's own one-shots (similar/mosaic.h)
+      r.add("Close to the loop", [ap, id] { sim::rebuildFromSamples(*ap, id, 0); }, "Every piece gets the closest sound");
+      r.add("Looser", [ap, id] { sim::rebuildFromSamples(*ap, id, 1); }, "One of the 6 closest sounds each. Again gives another try");
+      r.add("Wild", [ap, id] { sim::rebuildFromSamples(*ap, id, 2); }, "One of the 24 closest sounds each. Again gives another try");
+      k.sep();
+      k.sub("Rebuild loop from my samples", std::move(r)).tip = "Cuts the clip at its hits and rebuilds it from your one-shots, on a new track";
+      m.sub("Swap for a similar sample", k).tip = "Swaps in a similar sample from your folders. Previous and Back to the first sound undo it";
+    }
   }
   if (audioClip && !audioClip->midi) castEntry(*ap, id, m);
   m.add("Paste as audio", [ap] { pasteAsAudio(*ap); }, "The copied clips as they sound, with their track's instrument and effects", "=edit.pasteAudio").disabled = A->clipboard().empty();

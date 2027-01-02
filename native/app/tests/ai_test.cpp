@@ -2169,6 +2169,25 @@ int main(int argc, char** argv) {
     check(ownState(d.song, i2).find("\"low_gain\": 3") != std::string::npos, "own model: the EQ's low shelf moved");
     ownParse(R"([{"tool":"duplicate_clip","track":3,"clip":"A","times":2}])", calls);
     check(ownState(ownRun(song, calls, ids).song, i2).find("\"C\": {\"end_bar\": 24") != std::string::npos, "own model: two more copies of the clip");
+    {  // bars are the song's own: three beats long in 3/4, and the ruler's numbers after a change
+      auto with = [&](const char* json) { Edit x(song); fm::Value v; std::string bad; fm::json::read(json, v, bad); for (const char* k : {"sigN", "sigD", "sigs"}) if (!v.get(k).isNull()) x.setTop(k, v.get(k)); return x.build(); };
+      auto looped = [&](const fm::Value& s) { Json l; ownParse(R"([{"tool":"set_loop","start_bar":5,"end_bar":8}])", l); return ownRun(s, l, ids).song; };
+      const fm::Value waltz = looped(with(R"({"sigN":3,"sigD":4})")), turns = looped(with(R"({"sigN":4,"sigD":4,"sigs":[{"b":8,"n":3,"d":4}]})"));
+      auto at = [](const fm::Value& s, const char* k) { return s.get("loopRange").get(k).num(); };
+      check(at(waltz, "a") == 12 && at(waltz, "b") == 24, "own model: bars 5 to 8 in 3/4 are beats 12 to 24");
+      check(at(turns, "a") == 14 && at(turns, "b") == 26, "own model: and follow a change to 3/4 at bar 3");
+      const std::string w = ownState(waltz, i2);
+      check(w.find("\"loop\": [5, 8]") != std::string::npos && w.find("\"end_bar\": 11") != std::string::npos, "own model: it reads the same bars");
+    }
+    {  // a copy never lands on a clip it was not told about: it reads only the first eight
+      Edit x(song);
+      for (int k = 1; k < 9; ++k) x.addClip(2, k * 32, 32, "Lead", {{0, 1, 60, .8}});
+      const fm::Value nine = x.build();
+      Json l;
+      ownParse(R"([{"tool":"duplicate_clip","track":3,"clip":"H","times":1}])", l);
+      const OwnDone o = ownRun(nine, l, ids);
+      check(o.did.empty() && o.missed.size() == 1, "own model: no copy over the ninth clip");
+    }
 #if !defined(_WIN32)
     Jobs jobs(1);
     FakeHttp http;
@@ -2185,6 +2204,22 @@ int main(int argc, char** argv) {
     check(brain.running(), "own model: the helper stays for the next question");
     brain.unload();
     check(!brain.running(), "own model: and ends when told");
+    // a helper that cannot run (no memory, a broken file, its port taken) is noticed at once, and the next question starts a new one
+    FakeHttp silent;
+    Brain dead(jobs, &silent, (root / "brain").string());
+    dead.program = {"/bin/sh", "-c", "exit 1", "x"};
+    err = "none";
+    dead.ask("Song state: {}\nRequest: faster", [&](std::string, std::string e, double) { err = e; });
+    for (int i = 0; i < 500 && err == "none"; ++i) { jobs.pump(); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    check(err == "Model stopped while loading" && !dead.running(), "own model: a helper that ends by itself is noticed within 5 s (" + err + ")");
+    dead.unload();
+    jobs.wait();
+    dead.program = {"/bin/sh", "-c", "sleep 30", "x"};
+    silent.answers = {"{}", R"({"choices":[{"message":{"content":"[]"}}]})"};
+    err = "none";
+    dead.ask("Song state: {}\nRequest: faster", [&](std::string, std::string e, double) { err = e; });
+    jobs.wait();
+    check(err.empty() && dead.running(), "own model: and the next question starts it again (" + err + ")");
 #endif
   }
 

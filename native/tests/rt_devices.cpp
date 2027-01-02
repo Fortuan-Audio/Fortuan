@@ -109,6 +109,18 @@ static std::vector<float> hit(al::inst::Instrument& I, int note) {
 }
 static double turns(const std::vector<float>& x) { int n = 0; for (size_t i = 3001; i < x.size(); i++) n += (x[i - 1] < 0) != (x[i] < 0); return n; }   // of the body: how high it is
 static double apart(const std::vector<float>& a, const std::vector<float>& b) { double d = 0; for (size_t i = 0; i < a.size(); i++) d = std::max(d, (double)std::fabs(a[i] - b[i])); return d; }
+// Cortex on a track, a steady tone into it; a dial that is not heard (Body is at 0) moves in the middle, or nothing does
+static std::vector<float> cortexTone(bool turned) {
+    RenderContext c; c.sampleRate = SR; c.quantum = 128; c.bpm = 120;
+    auto d = deviceRegistry().at("cortex")(c); JValue none; none.t = JValue::Object; d->init(none); d->ready();
+    std::vector<float> o; float x[128], l[128], r[128];
+    for (int i = 0; i < 400; i++) {
+        for (int k = 0; k < 128; k++) x[k] = (float)(.3 * std::sin(2 * M_PI * 220 * (i * 128 + k) / SR));
+        if (turned && i == 250) { JValue m; put(m, "bdec", number(3)); d->bring(m); d->set(m); }
+        d->winStart = (double)i * 128; d->winOff = 0; d->process(x, x, l, r, 128); o.insert(o.end(), l, l + 128);
+    }
+    return o;
+}
 static int check(const JValue& cat, const JValue& ip) {
     int bad = 0; const auto say = [&](const std::string& what, bool ok, double x) { std::printf("%s %s   (%g)\n", ok ? "ok  " : "FAIL", what.c_str(), x); bad += !ok; };
     sums = quiet = true; std::vector<std::pair<std::string, double>> was;
@@ -127,6 +139,10 @@ static int check(const JValue& cat, const JValue& ip) {
         const auto want = hit(*A, k), first = hit(*B, k); std::this_thread::sleep_for(std::chrono::milliseconds(400)); hit(*B, k); const auto then = hit(*B, k);
         say(std::string(t) + ": the first hit of a new key has its pitch", std::fabs(turns(first) / turns(want) - 1) < .06 && turns(want) > 10, turns(first) / turns(want));
         say(std::string(t) + ": and the next one is exactly it", apart(want, then) < 1e-3, apart(want, then));
+    }
+    if (deviceRegistry().count("cortex")) {
+        const auto still = cortexTone(false), moved = cortexTone(true); double top = 0; for (size_t i = 24000; i < still.size(); i++) top = std::max(top, (double)std::fabs(still[i]));
+        say("cortex: it sounds", top > .01, top); say("cortex: a dial leaves no hole in the sound", apart(still, moved) < 1e-6, apart(still, moved));
     }
     return bad ? 1 : 0;
 }

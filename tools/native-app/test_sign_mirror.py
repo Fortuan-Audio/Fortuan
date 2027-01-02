@@ -26,6 +26,7 @@ class Test(unittest.TestCase):
 
     def test_without_a_key(self):
         self.assertNotIn('sig', sm.sign(dict(LIST), '', ''))
+        self.assertNotIn('sig', sm.sign(dict(LIST), 'not a key', ''))  # no seal in the app yet: the release still goes out
         with self.assertRaises(SystemExit):
             sm.sign(dict(LIST), '', PUB)  # the app holds a seal: nothing unsigned goes out
         with self.assertRaises(SystemExit):

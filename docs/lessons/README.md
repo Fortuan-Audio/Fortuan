@@ -96,3 +96,9 @@ they cost, how much code they added. The system grows only if that count is good
 - Near moves first (the same kind of work in another part). Far moves are few and marked.
 - Few cards. A card nobody could use in a month goes.
 - Looks and taste have their own cards (project memory, taste-cards.md): only Ilja can judge those.
+
+## The next best step for 3D speed
+
+The 3D page keeps its numbers, its tries (failed ones too) and its open steps in the project files, `3d-view/speed/plan.json`.
+`plan.py` there ranks the steps: the chance that this kind of trick helps, from every try so far, times the milliseconds saved,
+divided by the effort. It has no clock: the page's speed gate prints it. A gain that may fit elsewhere becomes a card here.
