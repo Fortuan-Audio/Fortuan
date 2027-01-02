@@ -1,4 +1,4 @@
-v1.880 [new Help] Coming from another program? One page: their words, your keys, and opening your old projects.
+v1.880 [new Help] Coming from another program. One page with their words, keys and your old projects.
 v1.880 [new Help] Say it back. A friend's own sentence from a tutorial can become a card, in Tutorial report.
 v1.880 [better Mixer] Seven faders are back. Arrow Right, Slim, Flat Cap, Block, Zones, Number Cap and Dots, on a right-click on any fader.
 v1.880 [fixed Notes] Edits keep bend and slide. Paste, Glue, Moves and MIDI export no longer lose them or put notes in the wrong place.
