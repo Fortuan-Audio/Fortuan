@@ -384,8 +384,10 @@ ShapeshiftSong::ShapeshiftSong(Controllers& c) : fC(c) {
       if (auto* v = openShapeshift(*c)->song()) v->sync();
     });
   });
-  fOwn = add<ui::Button>("Use This Song", [this] { pads().own(); sync(); });
-  fOwn->tip = "Open song, track by track: loop or section at playhead";
+  fWhole = add<ui::Button>("Whole Song", [this] { pads().own(true); sync(); });
+  fWhole->tip = "Open song, track by track: every section in turn";
+  fOwn = add<ui::Button>("This Part", [this] { pads().own(); sync(); });
+  fOwn->tip = "Open song, track by track: loop, or section at playhead";
   fPic = add<ui::View>();  // the picture is painted here
   fPic->grow(1);
   fBpm = add<ui::Label>("", 2, ui::Label::Ink);
@@ -402,15 +404,27 @@ ShapeshiftSong::ShapeshiftSong(Controllers& c) : fC(c) {
   fTwice->tip = "Speed found twice too slow";
   fBars = add<ui::Button>("8 Bars", [recut] { recut(2); });
   fBars->tip = "Loop length, 4 or 8 bars";
+  fStay = add<ui::Button>("Repeat Part", [this] { pads().stay(!pads().stays()); sync(); });
+  fStay->tip = "This part goes round until switched off";
   gap(6);
   sync();
 }
+SkRect ShapeshiftSong::partRect(int k) const {
+  const auto& all = pads().parts();
+  double sum = 0, at = 0;
+  for (int i = 0; i < (int)all.size(); ++i) { if (i < k) at += all[(size_t)i].beats; sum += all[(size_t)i].beats; }
+  const float w = songRight() - songLeft();
+  return SkRect::MakeLTRB(songLeft() + w * (float)(at / sum) + .5f, 2, songLeft() + w * (float)((at + all[(size_t)k].beats) / sum) - .5f, bounds().height() - 2);
+}
 float ShapeshiftSong::songLeft() const { return fPic->frame().left() + 4; }
-float ShapeshiftSong::songRight() const { return fBpm->hidden() ? bounds().width() : fBpm->frame().left() - 8; }
+float ShapeshiftSong::songRight() const { return !fBpm->hidden() ? fBpm->frame().left() - 8 : !fStay->hidden() ? fStay->frame().left() - 8 : bounds().width(); }
 SongPads& ShapeshiftSong::pads() const { return fC.hub().songPads(); }
 void ShapeshiftSong::sync() {
   fChoose->setText(pads().making() ? "Stop" : "Choose Song…");
   fOwn->setHidden(pads().making());
+  fWhole->setHidden(pads().making());
+  fStay->setHidden(pads().making() || pads().parts().empty());
+  fStay->setOn(pads().stays());
   if (pads().making()) animate();
   const SongPads& p = pads();
   const auto& src = p.source();
@@ -427,10 +441,11 @@ void ShapeshiftSong::sync() {
 bool ShapeshiftSong::tick(double) {
   SongPads& s = pads();
   s.tick();
-  const int now = (s.making() ? 1000 * (int)s.step() + (int)(s.done() * 100) : 0) + (s.loading() ? 50000 : 0);
+  const int now = (s.making() ? 1000 * (int)s.step() + (int)(s.done() * 100) : 0) + (s.loading() ? 50000 : 0) + (s.parts().empty() ? 0 : 100000 + 2000 * s.part() + 40 * (s.next() + 2) + 2 * s.jumps() + s.stays());
+  if (!s.parts().empty() && s.deck().playing()) invalidate();  // where it is
   if (now != fWas) { fWas = now; sync(); }
   if (Push1* q = fC.hub().push(); q && !s.making() && !s.loading()) q->refresh(), fC.hub().rewake();  // another song: its pads and its screen
-  return s.making() || s.loading();
+  return s.making() || s.loading() || (!s.parts().empty() && s.deck().playing());
 }
 void ShapeshiftSong::paint(SkCanvas* c, const ui::Ctx& x) {
   SongPads& s = pads();
@@ -453,6 +468,26 @@ void ShapeshiftSong::paint(SkCanvas* c, const ui::Ctx& x) {
     return;
   }
   if (!s.error().empty()) { say(s.error()); return; }
+  if (!s.parts().empty()) {  // each part of the song; the one that plays is filled as far as it is
+    for (int i = 0; i < (int)s.parts().size(); ++i) {
+      const SkRect q = partRect(i);
+      const bool now = i == s.part(), next = i == s.next() && s.jumps();
+      p.setColor(now ? ui::withAlpha(x.th.accent, .3f) : ui::withAlpha(x.th.ink, i == fHotPart ? .16f : .08f));
+      c->drawRect(q, p);
+      if (now) {
+        const double len = s.deck().loop() ? s.deck().loop()->song.len : 0, at = s.deck().playing() && len > 0 ? std::fmod(s.deck().beat(), len) / len : 0;
+        p.setColor(ui::withAlpha(x.th.accent, .6f));
+        c->drawRect(SkRect::MakeXYWH(q.left(), q.top(), q.width() * (float)at, q.height()), p);
+      }
+      if (next) { p.setColor(x.th.accent); c->drawRect(SkRect::MakeXYWH(q.left(), q.bottom() - 3, q.width(), 3), p); }
+      p.setColor(x.th.ink);
+      c->save();
+      c->clipRect(q);
+      if (q.width() > 14) utf8::draw(c, s.parts()[(size_t)i].name, q.left() + 5, q.centerY() + 4, f, p);
+      c->restore();
+    }
+    return;
+  }
   if (const auto l = s.ready() && src.peaks.empty() ? s.deck().loop() : nullptr) {
     say(l->name + ", " + std::to_string((int)std::lround(l->song.len)) + " beats, " + std::to_string((int)std::lround(l->song.bpm)) + " BPM");
     return;
@@ -479,6 +514,13 @@ void ShapeshiftSong::paint(SkCanvas* c, const ui::Ctx& x) {
   }
 }
 bool ShapeshiftSong::pointer(const PointerEvent& e, SkPoint p) {
+  if (const int n = (int)pads().parts().size(); n && !pads().making()) {
+    int hot = -1;
+    if (e.kind != PointerEvent::Leave) for (int i = 0; i < n; ++i) if (partRect(i).contains(p.x(), p.y())) hot = i;
+    if (hot != fHotPart) fHotPart = hot, invalidate();
+    if (hot >= 0 && e.kind == PointerEvent::Down && e.button == 0) { pads().go(hot); sync(); animate(); }
+    return hot >= 0 && (e.kind == PointerEvent::Down || e.kind == PointerEvent::Up);
+  }
   const auto& src = pads().source();
   const bool on = !pads().making() && !src.peaks.empty() && pads().error().empty() && p.x() >= songLeft() && p.x() < songRight() && bounds().contains(p.x(), p.y()) && e.kind != PointerEvent::Leave;
   if (const float h = on ? p.x() : -1; h != fHot) fHot = h, invalidate();

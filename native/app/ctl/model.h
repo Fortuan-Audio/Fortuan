@@ -169,8 +169,8 @@ class Model {
   virtual std::string soundId(int track) { (void)track; return {}; }
   virtual song::LiveSink liveSink() { return {}; }
   virtual void padSong(std::shared_ptr<perform::Deck> d) { (void)d; }  // sounds beside the song (ctl/song_pads.h)
-  // the open song rendered track by track, for the pads (ctl/own_song.h); null = it can't be, and why. Its end stops it
-  virtual std::unique_ptr<OwnRender> ownSong(std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err);
+  // the open song rendered track by track, for the pads (ctl/own_song.h); null = it can't be, and why. Its end stops it. whole: the arrangement, else the loop or the section at the playhead
+  virtual std::unique_ptr<OwnRender> ownSong(bool whole, std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err);
   // a note that is known ahead of time (an arpeggiator's): the engine sounds it `in` seconds from now
   virtual bool canAhead() const { return false; }
   virtual void noteIn(double in, int track, bool on, int pitch, float vel) { (void)in; note(track, on, pitch, vel); }

@@ -16,25 +16,32 @@ namespace fn::song { class Song; class Engine; }
 
 namespace fn::ctl {
 
+struct OwnBars { std::string name; double from = 0; int beats = 0; double bpm = 120, at = 0; };  // song beats; at: seconds from the first of them
 struct OwnPlan {
-  std::string name;                // of the part: the section's, or its bars
-  double from = 0, bpm = 120;      // song beats
-  int beats = 0;
+  std::string name;                // the song's
+  bool whole = false;              // the arrangement: its parts play one after the other
+  std::vector<OwnBars> bars;       // one after the other, without a gap
   unsigned scale = 0xfff;          // the caller's
-  struct Part { std::string name, kind; std::vector<PadNote> notes; std::string scene, autoList; };
+  struct Part { std::string name, kind; std::vector<PadNote> notes;  // from bars[0]
+              bool recorded = false; std::string scene, autoList; };
   std::vector<Part> parts;
   std::string scene, autoList;     // the mix
 };
 inline constexpr int kOwnBeats = 32;  // a loop is 8 bars of 4 at most
 
-// The stretch that is meant: the loop while it is on, else the section at `at`, else 8 bars from there
-void ownStretch(const song::Song& s, double at, double& from, double& to, std::string& name);
-bool planOwn(const song::Song& s, double from, double to, OwnPlan& out, std::string& err);
+// What is meant: the loop while it is on, else the section at `at`, else 8 bars from there
+OwnBars ownStretch(const song::Song& s, double at);
+// The whole song: its sections, a long one in pieces of 8 bars; between them, or without any, 8 bars each
+std::vector<OwnBars> ownArrangement(const song::Song& s);
+bool planOwn(const song::Song& s, std::vector<OwnBars> bars, OwnPlan& out, std::string& err);
 
-struct OwnSound { OwnPlan plan; std::string mix; std::vector<std::string> files; double before = 0; long long seed = -1; };  // WAV files; before: seconds in them ahead of the loop
-// false: a file is missing. Reads and deletes them. Any thread
-bool readOwn(const OwnSound& s, ai::Audio& mix, std::vector<PadPart>& parts, PadGround& g, std::string& err);
-void dropOwn(const OwnSound& s);
+struct OwnSound {  // the files go with it
+  OwnPlan plan; std::string mix; std::vector<std::string> files; double before = 0; long long seed = -1;  // WAV files; before: seconds in them ahead of bars[0]
+  ~OwnSound();
+};
+// bars[k] with a bar ahead and behind. `pos`: the sample (from bars[0]) where they begin; to the next one by what was cut, not by the
+// clock, so each begins where the one before ends. false: a file is missing. Any thread
+bool readOwn(const OwnSound& s, size_t k, long long& pos, ai::Audio& mix, std::vector<PadPart>& parts, PadGround& g, std::string& err);
 
 class OwnRender {
  public:

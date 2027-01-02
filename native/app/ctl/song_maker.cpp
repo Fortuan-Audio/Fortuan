@@ -184,7 +184,8 @@ struct Other { int id = 0, of = 0; const char* kind = ""; double amount = 0; Two
 bool save(const fs::path& to, const Two& x) {
   clipfx::Buf b;
   b.sr = SR;
-  for (auto& r : x) { b.ch.emplace_back(); for (double v : r) b.ch.back().push_back((float)(v / 32768)); }
+  const bool one = x[0] == x[1];  // both sides alike: one is enough
+  for (auto& r : x) { if (one && !b.ch.empty()) break; b.ch.emplace_back(); for (double v : r) b.ch.back().push_back((float)(v / 32768)); }
   const auto u = to.u8string();
   return clipfx::writeWav(std::string(u.begin(), u.end()), b);
 }
@@ -192,7 +193,7 @@ std::string num(double v) { char b[40]; std::snprintf(b, sizeof b, "%.9g", v); f
 std::string text(const Hold& h) { return h.b > h.a ? "[" + std::to_string(h.a) + "," + std::to_string(h.b) + "," + num(h.alike) + "]" : "null"; }
 struct Line { std::string name; Two x; };                                            // one stem, in 16 bit steps
 struct Place { int stem = 0; double from = 0, to = 0; const char* kind = ""; int note = -1; std::vector<int> notes = {}; };  // beats; notes: known ones, else they are heard
-struct Ground { std::string name; double bpm = 120; int beats = 32; double pos = 0; };  // pos: the sample of beat 0
+struct Ground { std::string name; double bpm = 120; int beats = 32; double pos = 0; int most = 9; };  // pos: the sample of beat 0; most: variations of a part
 struct InKey { unsigned scale = 0xfff; };                                                // bit 0 = C
 
 // half steps a sound may be moved by without leaving the key: an octave always, another step when every note of it stays in
@@ -239,7 +240,8 @@ bool cutUp(const std::vector<Line>& Q, const std::vector<Place>& places, const G
     if (p.level > -30 && bass && p.note < 0) if (const auto [T, sure] = period(o); sure > .6) p.note = (int)std::lround(69 + 12 * std::log2(SR / T / 440));
     ++done;
     if (p.level < -38) return;
-    auto var = [&](Two v) {  // as loud as the part, no higher than it by much, its ends the song's
+    auto var = [&](Two v) {
+      if ((int)V[i].size() >= g.most) return;  // as loud as the part, no higher than it by much, its ends the song's
       const double g = loud(o) / (loud(v) + 1e-9);
       double top = 1, was = 1;
       for (size_t c = 0; c < 2; ++c) for (size_t k = 0; k < (size_t)L; ++k) top = std::max(top, std::fabs(v[c][k] * g)), was = std::max(was, std::fabs(o[c][k]));
@@ -527,6 +529,7 @@ static std::vector<Place> placesOf(const PadPart& p, int stem, int beats, std::v
   const std::string k = kind;
   const bool drum = k == "kick" || k == "snare" || k == "hat" || k == "perc";
   std::vector<Place> out;
+  if (p.notes.empty() && !p.recorded) return out;  // nothing begins here: what still rings goes on by itself
   if (p.notes.empty()) {
     const double step = k == "kick" || k == "vocal" ? 1 : k == "bass" ? .25 : k == "fx" ? 4 : .5;
     for (int i = 0; i * step < beats - 1e-9; ++i) out.push_back({stem, i * step, std::min<double>(beats, (i + 1) * step), kind});
@@ -565,7 +568,7 @@ static std::vector<Place> placesOf(const PadPart& p, int stem, int beats, std::v
 }
 
 bool makePadParts(const ai::Audio& mix, std::vector<PadPart> parts, const PadGround& g, const std::string& folder,
-                  const std::function<void(double)>& say, const std::atomic<bool>& cancel, std::string& err) {
+                  const std::function<void(double)>& say, const std::atomic<bool>& cancel, std::string& err, std::vector<std::vector<int>>* known) {
   auto fail = [&](const char* t) { err = t; return false; };
   const double beat = SR * 60 / std::max(1., g.bpm);
   const auto n = (long long)mix.frames();
@@ -584,10 +587,10 @@ bool makePadParts(const ai::Audio& mix, std::vector<PadPart> parts, const PadGro
   };
   Two rest = whole(mix);
   const double all = rms(rest);
-  if (all < 1) return fail("Nothing sounds here");
+  if (all < 1 && !known) return fail("Nothing sounds here");  // in a whole song a silent part is a part
   std::vector<Line> lines;
   std::vector<Place> places;
-  std::vector<std::vector<int>> chords;
+  std::vector<std::vector<int>> mine, &chords = known ? *known : mine;
   for (auto& p : parts) {
     Two x = whole(p.sound);
     p.sound = {};
@@ -597,10 +600,10 @@ bool makePadParts(const ai::Audio& mix, std::vector<PadPart> parts, const PadGro
     for (auto& q : placesOf(p, (int)lines.size(), g.beats, chords)) places.push_back(std::move(q));
     lines.push_back({p.name, std::move(x)});
   }
-  if (lines.empty()) return fail("No track plays here");
+  if (lines.empty() && !known) return fail("No track plays here");
   if (say) say(.65);
   // what the tracks alone do not add up to: the Master's own work, sounds no track owns. No pad plays it, it runs along
-  if (rms(rest) >= .02) lines.push_back({"rest", std::move(rest)});
-  return cutUp(lines, places, {g.name, g.bpm, g.beats, g.first}, {g.scale}, folder, say, cancel, err);
+  if (rms(rest) >= .02 || lines.empty()) lines.push_back({"rest", std::move(rest)});
+  return cutUp(lines, places, {g.name, g.bpm, g.beats, g.first, g.most}, {g.scale}, folder, say, cancel, err);
 }
 }  // namespace fn::ctl

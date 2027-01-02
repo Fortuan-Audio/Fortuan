@@ -59,8 +59,17 @@ class SongPads {
   void scaleSpeed(double k) { if (canScale(k) && !making()) recut(fSource.bpm * k, fSource.want); }
   void length(int bars) { if (!fSource.file.empty() && !making()) recut(fSource.set, bars); }
   // the song that is open in the app, its tracks rendered one by one: the loop that is on, else the section at the playhead
-  std::function<std::unique_ptr<OwnRender>(OwnRender::Done, std::string&)> record;
-  void own();
+  std::function<std::unique_ptr<OwnRender>(bool whole, OwnRender::Done, std::string&)> record;
+  void own(bool whole = false);       // whole: every section, one after the other
+  // the parts of a whole song (a folder with arrangement.json and a loop for each). They play in turn and end with the last; the map goes along
+  struct Part { std::string folder, name; double beats = 0; };
+  const std::vector<Part>& parts() const { return fParts; }
+  int part() const { return fPart; }
+  int next() const { return fNext; }   // the part that comes, -1: none
+  bool jumps() const { return fGo >= 0; }
+  void go(int k);                      // plays: at the next bar; stopped: at once
+  bool stays() const { return fStay; }
+  void stay(bool on);                  // this part goes round
   bool making() const { return fMake.valid() || fRender; }
   void stopMaking();
   Step step() const { return fRender ? Step::Recording : (Step)fStep.load(); }
@@ -111,7 +120,14 @@ class SongPads {
  private:
   void learned();
   void save();
-  perform::Learned kept(const perform::Loop& l) const;
+  void keepMap(const std::string& folder, const perform::Loop& l, const perform::Learned& m);
+  std::string made(const OwnSound& s, std::string& err);
+  void openPart(int k);
+  void prepare();
+  bool arrived();
+  void requeue();
+  perform::Learned mapFor(const std::string& folder, const perform::Loop& l) const;
+  perform::Learned kept(const std::string& folder, const perform::Loop& l) const;
   std::string fFolder, fKept, fOpening;
   int fHome = -1;
   void flip(int i, bool on);
@@ -134,6 +150,14 @@ class SongPads {
   std::shared_ptr<const ai::Audio> fSound;  // of fSource: other bars need no reading
   bool fOn = false, fTold = false;
   int fAt = 0;
+  std::vector<Part> fParts;
+  int fPart = 0, fNext = -1, fGo = -1;
+  bool fStay = false, fMapped = false;  // fMapped: the map of this part was changed here
+  std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fAhead;
+  std::string fAheadOf;
+  std::shared_ptr<const perform::Loop> fAheadLoop, fQueued, fWasLoop;
+  perform::Learned fWasMap;              // of fWasLoop, the part before
+  std::vector<std::pair<std::string, std::string>> fGone;  // maps that Clear took from the other parts
   float fFollow = 1, fReach = .5f;
   bool fAtBar = false;
   float fBefore = 1;  // the Follow value before Fortuan led

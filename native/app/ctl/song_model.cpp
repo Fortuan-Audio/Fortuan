@@ -238,16 +238,14 @@ std::vector<CDevice> SongModel::devices(int track) {
 }
 
 void SongModel::padSong(std::shared_ptr<perform::Deck> d) { fArr.engine().padSong(std::move(d)); }
-std::unique_ptr<OwnRender> SongModel::ownSong(std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err) {
+std::unique_ptr<OwnRender> SongModel::ownSong(bool whole, std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err) {
   auto* s = fArr.song();
   if (!s) { err = "No song is open"; return nullptr; }
   if (recording()) { err = "Stop recording first"; return nullptr; }
-  double from = 0, to = 0;
-  std::string part;
-  ownStretch(*s, beat(), from, to, part);
   OwnPlan p;
-  if (!planOwn(*s, from, to, p, err)) return nullptr;
-  p.name = (s->name.empty() ? "Song" : s->name) + " " + part;
+  p.whole = whole;
+  if (!planOwn(*s, whole ? ownArrangement(*s) : std::vector<OwnBars>{ownStretch(*s, beat())}, p, err)) return nullptr;
+  p.name = s->name.empty() ? "Song" : s->name;
   p.scale = 0;
   for (int d : scale()) p.scale |= 1u << (((keyRoot() + d) % 12 + 12) % 12);
   if (!p.scale) p.scale = 0xfff;

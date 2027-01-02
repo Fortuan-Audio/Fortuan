@@ -228,6 +228,17 @@ void Deck::restore(Learned l) {
   give(false);
 }
 
+void Deck::know(Learned l) {
+  if (!fLoop) return;
+  std::erase_if(l.links, [](const Link& k) { return k.pad < 0 || k.pad > 63; });
+  l.shapes = shapesOf(fLoop->song, l.links, 8, 8);
+  keepIds(fLearned.shapes, l.shapes, fNextShape);
+  fBase = fLearned = std::move(l);
+  fLearnedAt = 0;  // what was hit since stays
+  fAdapt.mapped();
+  give(false);
+}
+
 void Deck::undo() {
   if (!canUndo()) return;
   Learned now = fLearned, to = std::exchange(fUndo, {});
@@ -298,7 +309,12 @@ void Deck::hit(int pad, float vel, int64_t ns) {
 void Deck::turnOver() {
   constexpr double EARLY = .12;  // beats
   if (fLeaving && fLeft.gone() && !fThenBack.load(std::memory_order_acquire)) fThenBack.store(std::exchange(fLeaving, nullptr), std::memory_order_release);
-  if (!fAfter || !fAfter->loop || fLeaving || !fTurn) return;
+  if (fEnding) { if (fStage.gone()) fEnding = false, fWant.store(false, std::memory_order_relaxed), fEnded.store(true, std::memory_order_release); return; }
+  if (!fTurn || fLeaving) return;
+  if (!fAfter || !fAfter->loop) {
+    if (const double len = fTurn->set->song.len, beat = fStage.beat(), at = (std::floor(beat / len) + 1) * len; fEnd.load(std::memory_order_relaxed) && fTurn->set && at - beat < EARLY && (at - beat) * fTurn->set->fpb >= fTurn->set->stems->lead + 64) fStage.leave(at), fEnding = true;
+    return;
+  }
   const double beat = fStage.beat(), q = fAfter->every > 0 ? fAfter->every : fTurn->set->song.len, at = (std::floor(beat / q) + 1) * q;
   if (at - beat > EARLY || (at - beat) * fTurn->set->fpb < fTurn->set->stems->lead + 64) return;
   fLeft = fStage;
@@ -342,7 +358,7 @@ void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
     if (Turn* t = fNext.exchange(nullptr, std::memory_order_acq_rel)) {
       const bool same = fTurn && fTurn->loop == t->loop;
       if (!t->fresh && fTurn && t->part != fTurn->part) { fBack.store(t, std::memory_order_release); t = nullptr; }  // for the part before, which is over
-      else if (t->fresh || !same) { if (fLeaving) fLeft.cut(); fStage.start(t->set.get()); fMacros.silence(); fGain = 1; fOpens = -1; fOpen.store(1, std::memory_order_relaxed); fStart = fSaid.load(std::memory_order_relaxed); }
+      else if (t->fresh || !same) { if (fLeaving) fLeft.cut(); fEnding = false; fStage.start(t->set.get()); fMacros.silence(); fGain = 1; fOpens = -1; fOpen.store(1, std::memory_order_relaxed); fStart = fSaid.load(std::memory_order_relaxed); }
       else { fStage.swap(t->set.get()); std::swap(t->rate, fTurn->rate); }  // its frames go on
       if (t) fBack.store(fTurn, std::memory_order_release), fTurn = t, fPlaying.store(t->part, std::memory_order_relaxed);
     }

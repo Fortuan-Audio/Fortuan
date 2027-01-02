@@ -33,15 +33,16 @@ bool makePadSong(const ai::Audio& song, const SongCut& cut, const std::string& f
 // Your own song, as it stands in the app (ctl/own_song.h): each track's sound alone, and its notes. Nothing is guessed: the parts are
 // the notes, and a variation stays in the song's key. The mix less the tracks is a part of its own ("rest"), so together they are the mix.
 struct PadNote { double at = 0, len = 0; int pitch = 60; };  // beats from the loop's start
-struct PadPart { std::string name, kind; ai::Audio sound; std::vector<PadNote> notes; };  // kind: kick snare hat perc bass chord lead vocal fx. No notes: a recording
+struct PadPart { std::string name, kind; ai::Audio sound; std::vector<PadNote> notes; bool recorded = true; };  // kind: kick snare hat perc bass chord lead vocal fx. Recorded, and no notes: cut on the beat
 struct PadGround {
   std::string name;
   double bpm = 120, first = 0;  // first: the sample of the loop's first beat in the sounds; a bar at least lies before it and behind the end
   int beats = 32;
   unsigned scale = 0xfff;       // the notes of its key, bit 0 = C
+  int most = 9;                 // variations of a part
 };
 inline constexpr int kChordNote = 128;  // Slice::note of the first chord: chords have numbers, not notes
 bool makePadParts(const ai::Audio& mix, std::vector<PadPart> parts, const PadGround& g, const std::string& folder,
-                  const std::function<void(double)>& say, const std::atomic<bool>& cancel, std::string& err);
+                  const std::function<void(double)>& say, const std::atomic<bool>& cancel, std::string& err, std::vector<std::vector<int>>* chords = nullptr);  // chords: shared by the parts of one song, so the same chord has the same number
 
 }  // namespace fn::ctl

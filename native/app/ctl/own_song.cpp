@@ -66,31 +66,77 @@ struct Kind { const char *kind, *name; };
 constexpr Kind kKinds[] = {{"kick", "kick"}, {"snare", "snare"}, {"hat", "hats"}, {"perc", "perc"}, {"bass", "bass"}, {"chord", "chords"}, {"lead", "lead"}, {"vocal", "vocals"}, {"fx", "fx"}};
 }  // namespace
 
-void ownStretch(const song::Song& s, double at, double& from, double& to, std::string& name) {
-  const double bar = s.barBeats(at);
-  name.clear();
-  if (s.loopOn && s.loopB - s.loopA >= 4) from = s.loopA, to = s.loopB, name = "Loop";
-  else if (const int i = s.sectionAt(at); i >= 0 && !s.sections[(size_t)i].side && s.sections[(size_t)i].len >= 4) {
-    const auto& x = s.sections[(size_t)i];
-    from = x.start; to = x.start + x.len; name = x.name;
-  } else from = s.sigs.barAt(at), to = from + 8 * bar;
-  if (name.empty() || name == "Loop") name = "Bar " + std::to_string(s.sigs.number(from));
-  // whole beats, 32 at most, and whole bars of them
-  int n = (int)std::floor(to - from + 1e-6);
+// bars that fit a loop: whole beats, and whole bars of them
+static int ownBeats(double len, double bar) {
+  int n = (int)std::floor(len + 1e-6);
   if (n > kOwnBeats) n = std::max(4, (int)(std::floor(kOwnBeats / bar + 1e-9) * bar));
-  to = from + std::max(4, n);
+  return std::max(4, n);
 }
 
-bool planOwn(const song::Song& s, double from, double to, OwnPlan& out, std::string& err) {
-  out.from = from;
-  out.beats = (int)std::lround(to - from);
-  if (out.beats < 4) { err = "Too short"; return false; }
-  const double secs = s.tempo.span(from, to);
-  out.bpm = out.beats * 60. / std::max(1e-6, secs);
-  for (int b = 0; b <= out.beats; ++b)  // a loop has one speed
-    if (std::fabs(s.tempo.secOf(from + b) - s.tempo.secOf(from) - b * 60 / out.bpm) > .002) { err = "Tempo changes in this part"; return false; }
+OwnBars ownStretch(const song::Song& s, double at) {
+  const double bar = s.barBeats(at);
+  OwnBars b;
+  double to = 0;
+  if (s.loopOn && s.loopB - s.loopA >= 4) b.from = s.loopA, to = s.loopB;
+  else if (const int i = s.sectionAt(at); i >= 0 && !s.sections[(size_t)i].side && s.sections[(size_t)i].len >= 4) {
+    const auto& x = s.sections[(size_t)i];
+    b.from = x.start; to = x.start + x.len; b.name = x.name;
+  } else b.from = s.sigs.barAt(at), to = b.from + 8 * bar;
+  if (b.name.empty()) b.name = "Bar " + std::to_string(s.sigs.number(b.from));
+  b.beats = ownBeats(to - b.from, bar);
+  return b;
+}
 
-  struct Group { std::vector<std::string> ids; std::vector<PadNote> notes; std::string kit; };
+std::vector<OwnBars> ownArrangement(const song::Song& s) {
+  double end = 0;
+  const auto heard = s.heard();
+  for (size_t i = 0; i < s.tracks.size(); ++i)
+    if (s.tracks[i].sound() && heard[i]) for (const song::Clip& c : s.tracks[i].clips) if (!c.mute) end = std::max(end, c.start + c.len);
+  struct Part { std::string name; double a, b; };
+  std::vector<Part> part;
+  auto sections = s.sections;
+  std::erase_if(sections, [&](auto& x) { return x.side || x.start >= end - 1e-6 || x.len < 1; });
+  std::sort(sections.begin(), sections.end(), [](auto& p, auto& q) { return p.start < q.start; });
+  double at = 0;
+  for (size_t i = 0; i < sections.size(); ++i) {
+    const double a = std::max(at, std::ceil(sections[i].start - 1e-6)), b = std::ceil(sections[i].start + sections[i].len - 1e-6);
+    if (a > at) part.push_back({"", at, a});
+    if (b > a) part.push_back({sections[i].name, a, b}), at = b;
+  }
+  if (end > at) part.push_back({"", at, std::ceil(end - 1e-6)});
+  std::vector<OwnBars> out;
+  for (auto& p : part) {
+    std::vector<OwnBars> in;
+    for (double a = p.a; a < p.b - 1e-6;) {
+      const int n = ownBeats(p.b - a, s.barBeats(a));
+      in.push_back({p.name, a, std::min(n, std::max(1, (int)std::lround(p.b - a)))});
+      a += in.back().beats;
+    }
+    if (in.size() > 1 && in.back().beats < 4) { const int n = in.back().beats; in.pop_back(); in.back().beats += n; }
+    else if (in.size() == 1 && in[0].beats < 4 && !out.empty()) { out.back().beats += in[0].beats; continue; }  // a pick-up of a beat or two
+    for (size_t k = 0; k < in.size(); ++k)
+      in[k].name = in[k].name.empty() ? "Bar " + std::to_string(s.sigs.number(in[k].from)) : in.size() > 1 ? in[k].name + " " + std::to_string(k + 1) : in[k].name;
+    out.insert(out.end(), in.begin(), in.end());
+  }
+  if (!out.empty()) {  // how it dies away, a bar more
+    const OwnBars& l = out.back();
+    out.push_back({"End", l.from + l.beats, std::max(4, (int)std::lround(s.barBeats(l.from)))});
+  }
+  return out;
+}
+
+bool planOwn(const song::Song& s, std::vector<OwnBars> bars, OwnPlan& out, std::string& err) {
+  if (bars.empty() || bars[0].beats < 4) { err = "No track plays here"; return false; }
+  const double from = bars[0].from, to = bars.back().from + bars.back().beats;
+  for (auto& x : bars) {
+    x.at = s.tempo.span(from, x.from);
+    x.bpm = x.beats * 60. / std::max(1e-6, s.tempo.span(x.from, x.from + x.beats));
+    for (int b = 0; b <= x.beats; ++b)  // a loop has one speed
+      if (std::fabs(s.tempo.secOf(x.from + b) - s.tempo.secOf(x.from) - b * 60 / x.bpm) > .002) { err = "Tempo changes in " + x.name; return false; }
+  }
+  out.bars = std::move(bars);
+
+  struct Group { std::vector<std::string> ids; std::vector<PadNote> notes; std::string kit; bool recorded = false; };
   std::map<std::string, Group> by;  // kind, or kind and a kit's track
   const auto heard = s.heard();
   const double end = to;
@@ -132,6 +178,7 @@ bool planOwn(const song::Song& s, double from, double to, OwnPlan& out, std::str
     }
     Group& g = by[kind];
     g.ids.push_back(t.id);
+    g.recorded |= recording;
     g.notes.insert(g.notes.end(), notes.begin(), notes.end());
   }
   if (by.empty()) { err = "No track plays here"; return false; }
@@ -148,6 +195,7 @@ bool planOwn(const song::Song& s, double from, double to, OwnPlan& out, std::str
       p.name = k.name + (n++ ? " " + std::to_string(n) : std::string());
       p.kind = k.kind;
       p.notes = g.notes;
+      p.recorded = g.recorded;
       song::Song::AutoArgs a;
       a.only = g.ids;
       p.autoList = s.autoListJson(a);
@@ -171,14 +219,20 @@ struct OwnRender::State {
   bool running = false, over = false;
 };
 
+OwnSound::~OwnSound() {
+  std::error_code ec;
+  fs::remove(fs::u8path(mix), ec);
+  for (auto& f : files) fs::remove(fs::u8path(f), ec);
+}
+
 OwnRender::OwnRender(song::Engine& e, const song::Song& s, OwnPlan p, std::string dir, Done done, std::function<void()> ended) : fS(std::make_shared<State>()) {
   fS->e = &e; fS->dir = std::move(dir); fS->done = std::move(done); fS->ended = std::move(ended);
   fS->out = std::make_shared<OwnSound>();
   OwnSound& o = *fS->out;
   o.plan = std::move(p);
   o.seed = s.exportSeed();
-  fS->from = std::max(0., o.plan.from - 16);  // what still rings from before the loop is there when it begins
-  o.before = s.tempo.span(fS->from, o.plan.from);
+  fS->from = std::max(0., o.plan.bars[0].from - 16);  // what still rings from before the loop is there when it begins
+  o.before = s.tempo.span(fS->from, o.plan.bars[0].from);
   const std::string own = fS->dir + "/pads-" + fm::edits::newId();
   o.mix = own + "-mix.wav";
   for (size_t i = 0; i < o.plan.parts.size(); ++i) o.files.push_back(own + "-" + std::to_string(i) + ".wav");
@@ -192,7 +246,6 @@ OwnRender::~OwnRender() {
   if (fS->over) return;
   fS->over = true;
   if (fS->running) fS->e->cancelBounce();
-  dropOwn(*fS->out);
 }
 double OwnRender::progress() const {
   const double all = (double)fS->out->plan.parts.size() + 1;
@@ -211,46 +264,44 @@ void OwnRender::next(std::shared_ptr<State> s) {
   s->n = std::min(s->side, all - s->at);
   for (size_t k = 1; k < s->n; ++k) j.more.push_back({scene(s->at + k), file(s->at + k), lanes(s->at + k)});
   j.from = s->from;
-  j.to = o.plan.from + o.plan.beats + 4;  // a bar behind it: how the song goes on
+  j.to = o.plan.bars.back().from + o.plan.bars.back().beats + 4;  // a bar behind it: how the song goes on
   j.tail = .1;
   j.rate = 44100;
   j.seed = o.seed;
   s->running = true;
   s->e->bounce(j, s->dir, [s, end](bool ok, std::string res) {
     s->running = false;
-    if (s->over) { dropOwn(*s->out); if (s->ended) s->ended(); return; }
-    if (!ok) { dropOwn(*s->out); end(nullptr, res.find("cancelled") != std::string::npos ? "" : "Song could not be rendered"); return; }
+    if (s->over) { if (s->ended) s->ended(); return; }
+    if (!ok) { end(nullptr, res.find("cancelled") != std::string::npos ? "" : "Song could not be rendered"); return; }
     s->at += s->n;
     next(s);
   });
 }
 
-void dropOwn(const OwnSound& s) {
-  std::error_code ec;
-  fs::remove(fs::u8path(s.mix), ec);
-  for (auto& f : s.files) fs::remove(fs::u8path(f), ec);
-}
-
-bool readOwn(const OwnSound& s, ai::Audio& mix, std::vector<PadPart>& parts, PadGround& g, std::string& err) {
-  const double beat = 44100 * 60 / s.plan.bpm;
-  // the file begins `before` seconds ahead of the loop; at the song's start there is less, and silence makes up for it
-  const long long lack = std::max(0ll, std::llround(5 * beat) - std::llround(s.before * 44100));
+bool readOwn(const OwnSound& s, size_t k, long long& pos, ai::Audio& mix, std::vector<PadPart>& parts, PadGround& g, std::string& err) {
+  const OwnBars& b = s.plan.bars[k];
+  const double beat = 44100 * 60 / b.bpm;
+  if (!k) pos = 0;
+  // five beats ahead and behind are needed; what the files do not have is silence
+  const long long ahead = std::llround(5 * beat), from = std::llround(s.before * 44100) + pos - ahead, all = std::llround((b.beats + 10) * beat);
   auto read = [&](const std::string& f, ai::Audio& a) {
-    if (!ai::readWav(f, a, err)) return false;
+    if (!ai::readWav(f, a, err, std::max(0LL, from), all + std::min(0LL, from))) return false;
     a = ai::stereo(a);
-    if (lack) for (auto& c : a.ch) c.insert(c.begin(), (size_t)lack, 0.f);
+    for (auto& c : a.ch) { if (from < 0) c.insert(c.begin(), (size_t)-from, 0.f); c.resize((size_t)all, 0.f); }
     return true;
   };
-  bool ok = read(s.mix, mix);
-  for (size_t i = 0; ok && i < s.files.size(); ++i) {
-    PadPart p{s.plan.parts[i].name, s.plan.parts[i].kind, {}, s.plan.parts[i].notes};
-    ok = read(s.files[i], p.sound);
+  if (!read(s.mix, mix)) return false;
+  const double off = b.from - s.plan.bars[0].from;
+  for (size_t i = 0; i < s.files.size(); ++i) {
+    PadPart p{s.plan.parts[i].name, s.plan.parts[i].kind, {}, {}, s.plan.parts[i].recorded};
+    for (auto n : s.plan.parts[i].notes) if (n.at -= off; n.at < b.beats && n.at + n.len > 0) p.notes.push_back(n);
+    if (!read(s.files[i], p.sound)) return false;
     parts.push_back(std::move(p));
   }
-  dropOwn(s);
-  g.name = s.plan.name; g.bpm = s.plan.bpm; g.beats = s.plan.beats; g.scale = s.plan.scale;
-  g.first = (double)lack + s.before * 44100;
-  return ok;
+  g.name = b.name; g.bpm = b.bpm; g.beats = b.beats; g.scale = s.plan.scale;
+  g.first = (double)ahead;
+  pos += std::llround(b.beats * beat);  // as long as its loop is
+  return true;
 }
 
 }  // namespace fn::ctl

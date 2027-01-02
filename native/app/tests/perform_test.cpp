@@ -1077,6 +1077,16 @@ static void parts() {
     run(d, turn * 2, m.a->rate, {}, l, r);
     ok(d.loop() == A && off(l, std::vector<float>((size_t)turn), 2000, turn) == 0, "stopped: silence, and no part comes");
   }
+  {
+    Deck d;
+    d.load(A); d.after(C); d.end(true);
+    d.play(true);
+    run(d, turn * 3, m.a->rate, {}, l, r);
+    ok(!d.playing() && d.ended() && !d.ended() && d.loop() == C && off(l, otherL, turn, turn - 132) < 1e-6 && off(l, std::vector<float>((size_t)turn), turn * 2, turn) == 0, "the last part ends: it stops, and says so once");
+    d.play(true);
+    run(d, 4000, m.a->rate, {}, l, r);
+    ok(d.playing() && off(l, otherL, 0, 4000) == 0, "and starts again");
+  }
   {  // one pad for each kind, the map goes along; the hands are 15 ms early, also for the first beat of the next part
     std::map<std::pair<int, int>, int> pad;
     std::vector<std::pair<double, int>> at;

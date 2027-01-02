@@ -99,7 +99,7 @@ std::vector<std::string> SongPads::songs() const {
   std::error_code ec;
   if (!fDir.empty())
     for (auto& e : fs::directory_iterator(fs::u8path(fDir), ec))
-      if (text(e.path().filename())[0] != '.' && fs::exists(e.path() / "song.json", ec)) r.push_back(text(e.path()));
+      if (text(e.path().filename())[0] != '.' && (fs::exists(e.path() / "song.json", ec) || fs::exists(e.path() / "arrangement.json", ec))) r.push_back(text(e.path()));
   std::sort(r.begin(), r.end());
   return r;
 }
@@ -126,8 +126,18 @@ void SongPads::choose(int i) {
 }
 void SongPads::open(const std::string& folder) {
   if (loading()) return;
+  std::vector<Part> parts;
+  const Json a = readJson(fs::u8path(folder) / "arrangement.json");
+  if (const Json* all = a.find("parts"))
+    for (auto& x : all->a) if (const std::string f = x.get("folder"); !f.empty() && f.find_first_of("/\\") == std::string::npos && f[0] != '.') parts.push_back({text(fs::u8path(folder) / fs::u8path(f)), x.get("name", f), x.getNum("beats", 16)});
   fDeck->play(false);
   save();
+  fParts.clear();
+  requeue();
+  fWasLoop = nullptr; fWasMap = {}; fGone.clear();
+  fParts = std::move(parts);
+  fStay = false;
+  if (!fParts.empty()) { openPart(0); return; }
   fErr.clear();
   fOpening = folder;
   fRead = std::async(std::launch::async, [folder] {
@@ -135,6 +145,108 @@ void SongPads::open(const std::string& folder) {
     auto l = readPadSong(folder, err);
     return std::make_pair(std::move(l), err);
   });
+}
+
+// ---------------------------------------------------------------- the parts of a whole song
+void SongPads::openPart(int k) {
+  if (loading() || k < 0 || k >= (int)fParts.size()) return;
+  fDeck->play(false);
+  save();
+  if (ready() && !fDeck->learned().links.empty()) fWasLoop = fDeck->loop(), fWasMap = fDeck->learned();
+  requeue();
+  fPart = k;
+  fErr.clear();
+  const std::string folder = fOpening = fParts[(size_t)k].folder;
+  fRead = std::async(std::launch::async, [folder] {
+    std::string err;
+    auto l = readPadSong(folder, err);
+    return std::make_pair(std::move(l), err);
+  });
+}
+
+// what was going to come is forgotten; prepare() asks again
+void SongPads::requeue() {
+  if (fQueued) fDeck->after(nullptr);
+  fQueued = nullptr; fAheadLoop = nullptr;
+  fNext = fGo = -1;
+  fDeck->end(false);
+}
+void SongPads::go(int k) {
+  if (k < 0 || k >= (int)fParts.size()) return;
+  if (!fDeck->playing()) { openPart(k); return; }
+  fGo = k == fGo ? -1 : k;  // once more: it does not jump
+  prepare();
+  if (changed) changed();
+}
+void SongPads::stay(bool on) {
+  if (fParts.empty()) return;
+  fStay = on; fGo = -1;
+  prepare();
+  if (changed) changed();
+}
+
+// The map a part is played with: its own, and for pads that are free there what they played in the part before
+perform::Learned SongPads::mapFor(const std::string& folder, const Loop& l) const {
+  perform::Learned own = kept(folder, l);
+  const bool here = ready() && fDeck->loop().get() != &l && !fDeck->learned().links.empty();
+  const auto& from = here ? fDeck->loop() : fWasLoop;
+  if (fParts.empty() || !from) return own;
+  perform::Learned more = perform::carried(*from, here ? fDeck->learned() : fWasMap, l);
+  if (own.links.empty()) return more;
+  for (auto& k : more.links) {
+    if (own.of(k.pad)) continue;
+    const auto has = [&](int id) { return std::any_of(own.links.begin(), own.links.end(), [&](auto& o) { return std::find(o.slices.begin(), o.slices.end(), id) != o.slices.end(); }); };
+    std::erase_if(k.slices, has); std::erase_if(k.heads, has);
+    if (!k.slices.empty()) own.links.push_back(std::move(k));
+  }
+  return own;
+}
+
+// keeps the next part ready: read while this one plays, then handed to the deck
+void SongPads::prepare() {
+  if (fParts.empty() || loading() || !ready()) return;
+  if (fAhead.valid() && fAhead.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    auto [l, err] = fAhead.get();
+    if (fNext >= 0 && fAheadOf == fParts[(size_t)fNext].folder) { if (l) fAheadLoop = std::move(l); else fErr = err, fParts.resize((size_t)fNext); }  // it ends before a part that is broken
+  }
+  const int want = fGo >= 0 ? fGo : fStay ? -1 : fPart + 1 < (int)fParts.size() ? fPart + 1 : -1;
+  fDeck->end(want < 0 && !fStay);
+  if (want != fNext) {
+    if (fQueued) fDeck->after(nullptr);
+    fQueued = nullptr; fAheadLoop = nullptr;
+    fNext = want;
+  }
+  if (fNext < 0) return;
+  const std::string& folder = fParts[(size_t)fNext].folder;
+  if (!fAheadLoop) {
+    if (fAhead.valid()) return;
+    fAheadOf = folder;
+    fAhead = std::async(std::launch::async, [folder] { std::string err; auto l = readPadSong(folder, err); return std::make_pair(std::move(l), err); });
+  } else if (!fQueued) {
+    fQueued = fAheadLoop;
+    fDeck->after(fQueued, mapFor(folder, *fQueued), fGo >= 0 ? 4 : 0);
+  }
+}
+
+// the deck went on: the part that was next is the one that plays
+bool SongPads::arrived() {
+  if (!fQueued || fDeck->loop() != fQueued) return false;
+  const int t = fDeck->target();
+  if (t >= 0) {  // the effects stay with their part
+    const auto& was = fWasLoop ? fWasLoop->stemNames : std::vector<std::string>{};
+    const auto& now = fQueued->stemNames;
+    const auto at = t < (int)was.size() ? std::find(now.begin(), now.end(), was[(size_t)t]) : now.end();
+    fDeck->target(at == now.end() ? -1 : (int)(at - now.begin()));
+  }
+  fPart = fNext; fFolder = fParts[(size_t)fPart].folder; fKept.clear();
+  fNext = fGo = -1; fQueued = nullptr; fAheadLoop = nullptr;
+  fMapped = false;
+  fSaid = {};
+  if (fDeck->learning()) fDeck->know(mapFor(fFolder, *fDeck->loop()));  // what was learned since it was made ready
+  learned();
+  prepare();
+  if (changed) changed();
+  return true;
 }
 
 SongPads::~SongPads() { fAlive.reset(); stopMaking(); save(); }
@@ -209,6 +321,11 @@ std::string SongPads::place(const std::string& tmp, std::string from, double bpm
   const Json* at = old.find("sections");
   if (at && !at->a.empty() && std::fabs(old.getNum("bpm") - bpm) < .5 && std::fabs(at->a[0].getNum("to") - at->a[0].getNum("from") - beats) < .5)
     fs::copy_file(to / "map.json", fs::u8path(tmp) / "map.json", ec);
+  const Json whole = readJson(to / "arrangement.json"), now = readJson(fs::u8path(tmp) / "arrangement.json");
+  if (const Json *p = whole.find("parts"), *q = now.find("parts"); p && q)
+    for (auto& x : q->a)
+      for (auto& y : p->a)
+        if (x.get("name") == y.get("name") && x.getNum("beats") == y.getNum("beats")) { fs::copy_file(to / fs::u8path(y.get("folder")) / "map.json", fs::u8path(tmp) / fs::u8path(x.get("folder")) / "map.json", ec); break; }
   fs::remove_all(to, ec);
   fs::rename(fs::u8path(tmp), to, ec);
   if (ec) { err = "Loop could not be saved"; return {}; }
@@ -220,38 +337,72 @@ void SongPads::stopMaking() {
   fRender.reset();
 }
 
-void SongPads::own() {
+void SongPads::own(bool whole) {
   if (making()) return;
   if (!record || fDir.empty()) { fErr = "Can't use this song here"; return; }
   fErr.clear();
   fStopMake = false;
   fDeck->play(false);
-  fRender = record([this, alive = std::weak_ptr<bool>(fAlive)](std::shared_ptr<OwnSound> sound, std::string err) {
-    if (alive.expired()) { if (sound) dropOwn(*sound); return; }
+  fRender = record(whole, [this, alive = std::weak_ptr<bool>(fAlive)](std::shared_ptr<OwnSound> sound, std::string err) {
+    if (alive.expired()) return;
     fRender.reset();
     if (!sound) { fErr = err; if (changed) changed(); return; }
     fStep = (int)Step::Cutting; fDone = 0;
     fMake = std::async(std::launch::async, [this, sound]() -> Made {
       Made m;
       m.own = sound->plan.name;
-      ai::Audio mix;
-      std::vector<PadPart> parts;
-      PadGround g;
-      if (!readOwn(*sound, mix, parts, g, m.err)) { m.err = "Song could not be read back"; return m; }
-      const std::string tmp = text(fs::u8path(fDir) / fs::u8path(".making"));
-      if (makePadParts(mix, std::move(parts), g, tmp, [this](double d) { if (d >= .65) fDone = (float)((d - .65) / .35); }, fStopMake, m.err)) m.folder = place(tmp, g.name, g.bpm, g.beats, m.err);
-      else { std::error_code ec; fs::remove_all(fs::u8path(tmp), ec); if (m.err.empty()) m.err = "Song can't be used"; }
+      m.folder = made(*sound, m.err);
+      if (m.folder.empty() && m.err.empty()) m.err = "Song can't be used";
       return m;
     });
   }, fErr);
   if (changed) changed();
 }
 
+// the rendered tracks cut into a loop, or a loop for every part. On a thread of its own
+std::string SongPads::made(const OwnSound& s, std::string& err) {
+  const std::string tmp = text(fs::u8path(fDir) / fs::u8path(".making"));
+  std::error_code ec;
+  const size_t n = s.plan.bars.size();
+  std::vector<std::vector<int>> chords;
+  Json parts = Json::array();
+  long long pos = 0;
+  double beats = 0;
+  fs::remove_all(fs::u8path(tmp), ec);
+  for (size_t k = 0; k < n; ++k) {
+    ai::Audio mix;
+    std::vector<PadPart> tracks;
+    PadGround g;
+    const auto& b = s.plan.bars[k];
+    char no[8] = "";
+    std::snprintf(no, sizeof no, "%03d", (int)k + 1);
+    bool ok = readOwn(s, k, pos, mix, tracks, g, err);
+    if (!ok) err = "Song could not be read back";
+    if (s.plan.whole) g.most = 2;  // a whole song has many parts: two variations of each keep it a gigabyte at most
+    if (ok && s.plan.whole && !k) fs::create_directories(fs::u8path(tmp), ec);
+    ok = ok && makePadParts(mix, std::move(tracks), g, s.plan.whole ? tmp + "/" + no : tmp, [&](double d) { if (d >= .65) fDone = (float)(((double)k + (d - .65) / .35) / (double)n); }, fStopMake, err, s.plan.whole ? &chords : nullptr);
+    if (!ok) { fs::remove_all(fs::u8path(tmp), ec); return {}; }
+    Json x = Json::object();
+    x.set("folder", std::string(no)).set("name", b.name).set("beats", b.beats);
+    parts.push(x);
+    beats += b.beats;
+  }
+  if (!s.plan.whole) return place(tmp, s.plan.name + " " + s.plan.bars[0].name, s.plan.bars[0].bpm, s.plan.bars[0].beats, err);
+  Json a = Json::object();
+  a.set("version", 1).set("name", s.plan.name).set("bpm", s.plan.bars[0].bpm).set("beats", beats).set("parts", parts);
+  std::ofstream f(fs::u8path(tmp) / "arrangement.json", std::ios::binary);
+  f << a.dump();
+  f.close();
+  if (!f.good()) { fs::remove_all(fs::u8path(tmp), ec); err = "Disk is full or can't be written"; return {}; }
+  return place(tmp, s.plan.name, s.plan.bars[0].bpm, (int)beats, err);
+}
+
 // ---------------------------------------------------------------- the map
 void SongPads::learn(bool on) {
   fDeck->learn(on);
   learned();
-  if (!on) save();
+  if (on) fMapped = true; else save();
+  if (!fParts.empty()) requeue(), prepare();
   if (changed) changed();
 }
 void SongPads::forget() {
@@ -259,34 +410,51 @@ void SongPads::forget() {
   fDeck->forget();
   learned();
   save();
+  if (!fParts.empty()) {  // of the whole song
+    fGone.clear(); fWasLoop = nullptr; fWasMap = {};
+    std::error_code ec;
+    for (int k = 0; k < (int)fParts.size(); ++k) {
+      const fs::path f = fs::u8path(fParts[(size_t)k].folder) / "map.json";
+      if (k == fPart || !fs::exists(f, ec)) continue;
+      fGone.push_back({text(f), readJson(f).dump()});
+      fs::remove(f, ec);
+    }
+    fMapped = true;
+    requeue(); prepare();
+  }
   if (changed) changed();
 }
 void SongPads::undo() {
   if (!canUndo()) return;
   fDeck->undo();
+  for (auto& [f, t] : std::exchange(fGone, {})) { std::ofstream o(fs::u8path(f), std::ios::binary); o << t; }
   learned();
+  fMapped = true;
   save();
+  if (!fParts.empty()) requeue(), prepare();
   if (changed) changed();
 }
 bool SongPads::hold(int pad) { return ready() && fDeck->hold(pad); }
 
 void SongPads::save() {
-  if (!ready() || fFolder.empty()) return;
-  const auto& l = fDeck->learned();
+  if (!ready() || fFolder.empty() || (!fParts.empty() && !fMapped)) return;  // a map that only came along from another part is not this part's own
+  keepMap(fFolder, *fDeck->loop(), fDeck->learned());
+}
+void SongPads::keepMap(const std::string& folder, const Loop& loop, const perform::Learned& l) {
   Json links = Json::array();
   for (auto& k : l.links) {
     if (k.stem < 0) continue;
     Json x = Json::object(), all = Json::array(), heads = Json::array();
     for (int i : k.slices) all.push(i);
     for (int i : k.heads) heads.push(i);
-    x.set("pad", k.pad).set("stem", fDeck->loop()->stemNames[(size_t)k.stem]).set("kind", k.kind).set("note", k.note).set("sure", (double)k.sure).set("parts", all).set("hit", heads);
+    x.set("pad", k.pad).set("stem", loop.stemNames[(size_t)k.stem]).set("kind", k.kind).set("note", k.note).set("sure", (double)k.sure).set("parts", all).set("hit", heads);
     links.push(x);
   }
   Json out = Json::object();
-  out.set("version", 1).set("of", (int)fDeck->loop()->song.slices.size()).set("late", l.late).set("pads", links);
+  out.set("version", 1).set("of", (int)loop.song.slices.size()).set("late", l.late).set("pads", links);
   std::string t = links.a.empty() ? "" : out.dump();
   if (t == fKept) return;
-  const fs::path to = fs::u8path(fFolder) / "map.json", tmp = fs::u8path(fFolder) / "map.tmp";
+  const fs::path to = fs::u8path(folder) / "map.json", tmp = fs::u8path(folder) / "map.tmp";
   std::error_code ec;
   if (t.empty()) fs::remove(to, ec);
   else {
@@ -298,9 +466,9 @@ void SongPads::save() {
   }
   fKept = std::move(t);
 }
-perform::Learned SongPads::kept(const Loop& loop) const {
+perform::Learned SongPads::kept(const std::string& folder, const Loop& loop) const {
   perform::Learned l;
-  const Json m = readJson(fs::u8path(fFolder) / "map.json");
+  const Json m = readJson(fs::u8path(folder) / "map.json");
   const Json* pads = m.find("pads");
   if (!pads || (size_t)m.getNum("of") != loop.song.slices.size()) return l;
   l.late = std::clamp(m.getNum("late"), -.2, .2);
@@ -367,15 +535,25 @@ bool SongPads::tick() {
   if (fRead.valid() && fRead.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
     auto [l, err] = fRead.get();
     fErr = err;
-    if (l) { fFolder = fOpening; fKept.clear(); fDeck->load(std::move(l)); fDeck->follow(fFollow); fDeck->reach(fReach); fDeck->band(fBand); fDeck->rescue(fRescue); fDeck->atBar(fAtBar); fDeck->adapt(fAdapt); fSaid = {};
-      if (auto m = kept(*fDeck->loop()); !m.links.empty()) fDeck->restore(std::move(m)), save();
+    if (l) { fFolder = fOpening; fKept.clear(); fDeck->load(std::move(l)); fDeck->follow(fFollow); fDeck->reach(fReach); fDeck->band(fBand); fDeck->rescue(fRescue); fDeck->atBar(fAtBar); fDeck->adapt(fAdapt); fSaid = {}; fMapped = false;
+      if (!fDeck->left) fDeck->left = [this](const std::shared_ptr<const Loop>& l, const perform::Learned& m) {
+        if (fDeck->learning() || fMapped) keepMap(fFolder, *l, m);
+        if (!m.links.empty()) fWasLoop = l, fWasMap = m;
+      };
+      if (auto m = mapFor(fFolder, *fDeck->loop()); !m.links.empty()) fDeck->restore(std::move(m)), save();
       if (changed) changed();
     }
     learned();
     if (routed) routed();
     news = true;
   }
-  if (fDeck->tick()) { learned(); news = true; }
+  if (fDeck->tick()) { if (!arrived()) learned(), fMapped |= fDeck->learning(); news = true; }
+  if (!fParts.empty()) {
+    if (fDeck->ended()) openPart(0);  // from the top, when it is started again
+    const int was = fNext;
+    prepare();
+    news |= was != fNext;
+  }
   if (const auto o = offerText(); o != fOffered) { fOffered = o; news = true; if (changed) changed(); }
   for (auto& h : fDeck->heard()) if (h.pad >= 0 && h.pad < 64) { fSaid[(size_t)h.pad] = h; news = true; }
   return news;
@@ -478,7 +656,10 @@ void SongPads::atBar(bool on) {
   if (changed) changed();
 }
 void SongPads::answer(bool map) {
-  if (map) fDeck->map(), learned(), save(); else fDeck->refuse();
+  if (map) {
+    fDeck->map(); learned(); fMapped = true; save();
+    if (!fParts.empty()) requeue(), prepare();
+  } else fDeck->refuse();
   fOffered = offerText();
   if (changed) changed();
 }

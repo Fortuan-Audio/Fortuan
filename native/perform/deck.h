@@ -68,6 +68,9 @@ class Deck {
   // tick() says true once it plays, and loop() is it. Null: this loop goes round
   void after(std::shared_ptr<const Loop> l, Learned known = {}, double every = 0);
   std::function<void(const std::shared_ptr<const Loop>&, const Learned&)> left;  // in tick(): the part that is over, and its map
+  void end(bool on) { fEnd.store(on, std::memory_order_relaxed); }  // nothing comes: it stops where this loop ends
+  bool ended() { return fEnded.exchange(false); }  // it did, since the last call
+  void know(Learned l);  // the map of loop(), while it plays: Learn or Perform stays as it is
   const std::shared_ptr<const Loop>& coming() const { return fComing; }
   bool tick();                               // now and then: takes what was hit, learns; true: links or shapes are new
   const Learned& learned() const { return fLearned; }
@@ -159,7 +162,7 @@ class Deck {
   Ring<Told, 512> fOut;
   std::atomic<Turn*> fNext{nullptr}, fBack{nullptr}, fThen{nullptr}, fThenBack{nullptr};
   std::atomic<int> fPlaying{0};  // part
-  std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fAtBar{false}, fFixed{false}, fHoming{false};
+  std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fAtBar{false}, fFixed{false}, fHoming{false}, fEnd{false}, fEnded{false};
   std::atomic<float> fFollow{1}, fReach{.5f};
   std::atomic<double> fBeat{0}, fBpm{0};
   std::atomic<uint32_t> fSaid{0}, fPlayed{0};
@@ -170,6 +173,7 @@ class Deck {
   Turn* fTurn = nullptr;
   Stage fStage, fLeft;       // fLeft: the part before, while it goes out
   Turn *fAfter = nullptr, *fLeaving = nullptr;
+  bool fEnding = false;
   Macros fMacros;
   int fApart = -1;      // the part the effects work on now
   float fGain = 0;

@@ -109,8 +109,12 @@ void Push1::songButton(int cc, bool down) {
   }
   switch (cc) {
     case User: showSong(false); break;
-    case AddTrack: if (s.making()) s.stopMaking(); else s.own(); break;  // the open song, track by track
-    case Left: case Right: if (s.songs().size() > 1) s.choose(s.at() + (cc == Right ? 1 : -1)); break;
+    case AddTrack: if (s.making()) s.stopMaking(); else s.own(!fShift); break;  // the open song, track by track: all of it, Shift: this part
+    case Left: case Right:
+      if (!s.parts().empty()) { s.go((s.jumps() ? s.next() : s.part()) + (cc == Right ? 1 : -1)); break; }  // a whole song: its parts
+      [[fallthrough]];
+    case Up: case Down: if (s.songs().size() > 1) s.choose(s.at() + (cc == Right || cc == Down ? 1 : -1)); break;
+    case Repeat: s.stay(!s.stays()); break;  // this part goes round
     case Play:
       if (!s.ready()) break;
       if (!s.deck().playing() && fM.playing()) fM.stop();
@@ -212,7 +216,13 @@ void Push1::wantSongPads(Want& w) {
   if (ready) w.btn[Accent] = fSongFixed ? kFull : kDim;
   if (ready && !s.deck().learning()) w.btn[Select] = fSongSelect ? kFull : kLit;
   if (offer.any()) w.btn[New] = w.btn[Delete] = kFull;
-  if (s.songs().size() > 1) w.btn[Left] = w.btn[Right] = kFull;
+  if (s.songs().size() > 1) w.btn[Up] = w.btn[Down] = kFull;
+  if (s.songs().size() > 1 && s.parts().empty()) w.btn[Left] = w.btn[Right] = kFull;
+  if (const int n = (int)s.parts().size()) {
+    const int at = s.jumps() ? s.next() : s.part();
+    w.btn[Left] = at > 0 ? kFull : kDim; w.btn[Right] = at + 1 < n ? kFull : kDim;
+    w.btn[Repeat] = s.stays() ? kFull : kDim;
+  }
   if (ready)
     for (int k = 0; k < perform::kMacros; k++) {
       const int d = k / 2, row = k & 1;
@@ -241,7 +251,12 @@ void Push1::wantSongPads(Want& w) {
   } else {
     auto& d = s.deck();
     const int bars = std::max(1, (int)std::lround(loop->song.len / 4)), at = (int)std::floor(d.beat() / 4) % bars + 1;
-    L[0] = cells4({loop->name, d.learning() ? "Learn" : "Perform", d.playing() ? std::to_string((int)std::lround(d.bpm())) + " bpm" : std::to_string((int)std::lround(loop->song.bpm)) + " bpm",
+    std::string name = loop->name;
+    if (const int n = (int)s.parts().size()) {
+      const std::string at = " " + std::to_string(s.part() + 1) + "/" + std::to_string(n);
+      name = s.jumps() ? "> " + s.parts()[(size_t)s.next()].name : name.substr(0, 17 - at.size()) + at;
+    }
+    L[0] = cells4({name, d.learning() ? "Learn" : "Perform", d.playing() ? std::to_string((int)std::lround(d.bpm())) + " bpm" : std::to_string((int)std::lround(loop->song.bpm)) + " bpm",
                    d.playing() ? "Bar " + std::to_string(at) + " of " + std::to_string(bars) : "Stopped"});
     const bool dials = fShift || fHub.now() - fSongDialT < 2;
     std::array<std::vector<std::string>, 4> cell;
