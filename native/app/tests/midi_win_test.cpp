@@ -40,6 +40,20 @@ MMRESULT inClose(HMIDIIN h) { say("close in " + std::to_string((UINT_PTR)h - 1))
 MMRESULT outOpen(HMIDIOUT* h, UINT i, DWORD_PTR, DWORD_PTR, DWORD) { *h = (HMIDIOUT)(UINT_PTR)(i + 1); say("open out " + std::to_string(i)); return MMSYSERR_NOERROR; }
 MMRESULT outClose(HMIDIOUT h) { say("close out " + std::to_string((UINT_PTR)h - 1)); return MMSYSERR_NOERROR; }
 MMRESULT outShort(HMIDIOUT h, DWORD d) { char b[40]; snprintf(b, sizeof b, "short %u %06lx", (unsigned)(UINT_PTR)h - 1, (unsigned long)d); say(b); return MMSYSERR_NOERROR; }
+std::vector<MIDIHDR*> pendingOut;
+MMRESULT outPrepare(HMIDIOUT, MIDIHDR*, UINT) { return MMSYSERR_NOERROR; }
+MMRESULT outLong(HMIDIOUT, MIDIHDR* hdr, UINT) {
+  pendingOut.push_back(hdr);
+  return MMSYSERR_NOERROR;
+}
+MMRESULT outUnprepare(HMIDIOUT, MIDIHDR* hdr, UINT) {
+  for (const auto* pending : pendingOut) if (pending == hdr) return MIDIERR_STILLPLAYING;
+  return MMSYSERR_NOERROR;
+}
+MMRESULT outReset(HMIDIOUT) {
+  pendingOut.clear();
+  return MMSYSERR_NOERROR;
+}
 HRESULT factory(HSTRING name, REFIID id, void** r);
 }  // namespace pretend
 #define GetProcAddress pretend::proc
@@ -59,6 +73,10 @@ HRESULT factory(HSTRING name, REFIID id, void** r);
 #define midiOutOpen pretend::outOpen
 #define midiOutClose pretend::outClose
 #define midiOutShortMsg pretend::outShort
+#define midiOutPrepareHeader pretend::outPrepare
+#define midiOutLongMsg pretend::outLong
+#define midiOutUnprepareHeader pretend::outUnprepare
+#define midiOutReset pretend::outReset
 #define RoGetActivationFactory pretend::factory
 #include "platform/win/midi_win.cpp"
 #undef GetProcAddress
@@ -188,6 +206,17 @@ int main() {
     const uint8_t on[3] = {0x90, 60, 100};
     check(M->send("out:Keys", on, 3) && P::did("short 1 643c90"), "without the service WinMM sends");
     check(!M->sendAt("out:Keys", on, 3, midiNowNs()), "and says that it cannot keep a time");
+    const uint8_t light[] = {0xF0, 0x7D, 1, 0xF7};
+    bool painted = true;
+    for (int i = 0; i < 64; ++i) painted &= M->send("out:Keys", light, sizeof light);
+    check(painted && P::pendingOut.size() == 64, "WinMM can still own the packets from one full pad paint");
+    M->sendPadLight("out:Keys", light, sizeof light);
+    M->flushPadLights();
+    check(P::pendingOut.size() == 64, "the hit light yields to the outstanding paint");
+    check(M->send("out:Keys", light, sizeof light) && P::pendingOut.size() == 65,
+          "the next regular light reaches WinMM while it is still accepting packets");
+    M->close("out:Keys");
+    check(P::pendingOut.empty(), "closing WinMM releases the outstanding packets");
     P::present = true;
   }
   P::said.clear();

@@ -22,6 +22,7 @@
 
 #include "ctl/direct.h"
 #include "ctl/midi.h"
+#include "ctl/pad_light_sender.h"
 #include "platform/win/midi_services.h"
 
 #pragma comment(lib, "winmm.lib")
@@ -67,11 +68,14 @@ class WinMidi : public MidiSystem {
     fNew = std::make_unique<wms::Services>(
         [this](const std::string& id, std::vector<MidiIn>& in, int64_t at) { for (MidiIn& m : in) queue(id, std::move(m), at); },
         [w = fWnd] { PostMessageW(w, kServices, 0, 0); });
+    fLights = std::make_unique<PadLightSender>([this](const std::string& id, const uint8_t* b, size_t n) { write(id, b, n, true); });
   }
   ~WinMidi() override {
+    direct->lamp(nullptr);
+    fLights.reset();
     fNew.reset();
     for (auto& [id, c] : fIn) stopIn(*c);
-    for (auto& [id, h] : fOut) midiOutClose(h);
+    for (auto& [id, out] : fOut) stopOut(out);
     if (fNotify) UnregisterDeviceNotification(fNotify);
     SetWindowLongPtrW(fWnd, GWLP_USERDATA, 0);
     DestroyWindow(fWnd);
@@ -90,32 +94,63 @@ class WinMidi : public MidiSystem {
     return !l.port.id.empty() && (openNew(l) || openOld(l));
   }
   void close(const std::string& id) override {
+    if (id.rfind("out:", 0) == 0) flushPadLights();
     fNew->close(id);
     fLeft.erase(id);
     closeOld(id);
   }
   bool sendAt(const std::string& outId, const uint8_t* b, size_t n, int64_t atNs) override { return fNew->has(outId) && fNew->send(outId, b, n, atNs); }
-  bool send(const std::string& outId, const uint8_t* b, size_t n) override {
+  void sendPadLight(const std::string& outId, const uint8_t* b, size_t n) override { fLights->push(outId, b, n); }
+  void flushPadLights() override { fLights->flush(); }
+  bool send(const std::string& outId, const uint8_t* b, size_t n) override { return write(outId, b, n, false); }
+
+ private:
+  bool write(const std::string& outId, const uint8_t* b, size_t n, bool hitLight) {
     if (fNew->has(outId)) return fNew->send(outId, b, n, 0);
     std::lock_guard<std::mutex> g(fOutM);
     auto it = fOut.find(outId);
     if (it == fOut.end() || !n) return false;
+    Out& out = it->second;
     if (b[0] != 0xF0) {
       DWORD m = b[0] | (n > 1 ? b[1] << 8 : 0) | (n > 2 ? b[2] << 16 : 0);
-      return midiOutShortMsg(it->second, m) == MMSYSERR_NOERROR;
+      return midiOutShortMsg(out.handle, m) == MMSYSERR_NOERROR;
     }
-    std::vector<char> data(b, b + n);
-    MIDIHDR h{};
-    h.lpData = data.data();
+    reap(out);
+    // Drop optional hit lights under load. A normal paint caches its output and only sends changes.
+    if (hitLight && out.pending.size() >= 64) return false;
+    auto packet = std::make_unique<SysEx>();
+    packet->bytes.assign(b, b + n);
+    MIDIHDR& h = packet->header;
+    h.lpData = packet->bytes.data();
     h.dwBufferLength = (DWORD)n;
-    if (midiOutPrepareHeader(it->second, &h, sizeof h) != MMSYSERR_NOERROR) return false;
-    const bool ok = midiOutLongMsg(it->second, &h, sizeof h) == MMSYSERR_NOERROR;
+    out.pending.push_back(std::move(packet));
+    if (midiOutPrepareHeader(out.handle, &h, sizeof h) != MMSYSERR_NOERROR) {
+      out.pending.pop_back();
+      return false;
+    }
+    const bool ok = midiOutLongMsg(out.handle, &h, sizeof h) == MMSYSERR_NOERROR;
     for (int i = 0; ok && !(h.dwFlags & MHDR_DONE) && i < 200; i++) Sleep(0);  // a display line takes well under 1 ms on USB
-    midiOutUnprepareHeader(it->second, &h, sizeof h);
+    reap(out);  // a busy driver can still own the header after the wait
     return ok;
   }
 
- private:
+  struct SysEx { std::vector<char> bytes; MIDIHDR header{}; };
+  struct Out { HMIDIOUT handle = nullptr; std::vector<std::unique_ptr<SysEx>> pending; };
+  static void reap(Out& out) {
+    std::erase_if(out.pending, [&](const auto& packet) {
+      return midiOutUnprepareHeader(out.handle, &packet->header, sizeof(MIDIHDR)) == MMSYSERR_NOERROR;
+    });
+  }
+  static void stopOut(Out& out) {
+    reap(out);
+    if (!out.pending.empty()) {
+      midiOutReset(out.handle);
+      reap(out);
+    }
+    if (midiOutClose(out.handle) != MMSYSERR_NOERROR)
+      for (auto& packet : out.pending) (void)packet.release();  // the driver can still own these packets
+  }
+
   struct Listed { MidiPort port; UINT number = 0; std::wstring name; };  // the number and name WinMM gives it
 
   std::vector<Listed> list() {
@@ -163,7 +198,7 @@ class WinMidi : public MidiSystem {
       HMIDIOUT h = nullptr;
       if (midiOutOpen(&h, l.number, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) return false;
       std::lock_guard<std::mutex> g(fOutM);  // the clock sender thread sends too
-      fOut[id] = h;
+      fOut[id].handle = h;
       return true;
     }
     auto c = std::make_unique<InCtx>();
@@ -181,7 +216,7 @@ class WinMidi : public MidiSystem {
   void closeOld(const std::string& id) {
     if (auto i = fIn.find(id); i != fIn.end()) { stopIn(*i->second); fIn.erase(i); }
     std::lock_guard<std::mutex> g(fOutM);
-    if (auto o = fOut.find(id); o != fOut.end()) { midiOutClose(o->second); fOut.erase(o); }
+    if (auto o = fOut.find(id); o != fOut.end()) { stopOut(o->second); fOut.erase(o); }
   }
   void forget() {  // what was open and is not there any more: plugged in again it is opened anew
     std::set<std::string> gone = fNew->ids();
@@ -201,6 +236,7 @@ class WinMidi : public MidiSystem {
       if (fNew->has(id) || !isOpen(id) || fLeft.count(id)) continue;
       const wms::Place at = fNew->find(l.port.input, l.number, l.name);
       if (at.endpoint.empty()) continue;
+      if (!l.port.input) flushPadLights();
       closeOld(id);
       if (fNew->open(id, l.port.input, at)) continue;
       fLeft.insert(id);
@@ -268,12 +304,13 @@ class WinMidi : public MidiSystem {
   HWND fWnd = nullptr;
   HDEVNOTIFY fNotify = nullptr;
   std::map<std::string, std::unique_ptr<InCtx>> fIn;
-  std::map<std::string, HMIDIOUT> fOut;
+  std::map<std::string, Out> fOut;
   std::mutex fOutM;
   std::mutex fQm;
   struct Msg { std::string id; MidiIn m; int64_t at; };
   std::vector<Msg> fQ;
   std::unique_ptr<wms::Services> fNew;  // Windows MIDI Services
+  std::unique_ptr<PadLightSender> fLights;
   std::set<std::string> fLeft;          // ports it had and could not open: they stay with WinMM
 };
 

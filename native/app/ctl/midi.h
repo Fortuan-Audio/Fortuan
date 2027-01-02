@@ -55,6 +55,7 @@ struct MidiNoteMove {
 // What the MIDI system's own thread already sounded of a message (ctl/direct.h): the app's thread records it and shows it, and does
 // not sound it a second time.
 struct MidiSounded : std::vector<std::pair<std::string, song::LiveEvent>> {
+  bool padLit = false;  // the app's next paint must account for the direct hit light
   const song::LiveEvent* sounded(const std::string& track, const song::LiveEvent& e) const {
     for (auto& [t, x] : *this)
       if (x.kind == e.kind && x.a == e.a && x.ch == e.ch && t == track) return &x;
@@ -91,6 +92,9 @@ class MidiSystem {
   virtual bool open(const std::string& portId) = 0;  // input: messages start arriving; output: send() works
   virtual void close(const std::string& portId) = 0;
   virtual bool send(const std::string& outId, const uint8_t* bytes, size_t n) = 0;  // one complete message (or SysEx)
+  // From a MIDI input callback. Backends that need to decouple output from input hand this to a sender.
+  virtual void sendPadLight(const std::string& outId, const uint8_t* bytes, size_t n) { send(outId, bytes, n); }
+  virtual void flushPadLights() {}  // before the app overwrites a hit light with the surface's current state
   // The same, leaving at that moment (steady clock, ns) by the system's own clock: hand it over a little before. False: this output
   // cannot, so wait and send() it
   virtual bool sendAt(const std::string& outId, const uint8_t* bytes, size_t n, int64_t atNs) { (void)outId; (void)bytes; (void)n; (void)atNs; return false; }

@@ -8,6 +8,7 @@ The order that everything follows: what is played goes to the engine first, the 
 
 ## Done
 - MIDI notes, bends, wheels, pressure, MPE, Push 1 and Launchpad pads: on the MIDI thread (`ctl/direct.*`).
+- Push 1 and Launchpad hit lights follow the note without waiting for the window. Windows uses a MIDI output thread.
 - Computer keys: on a thread that only reads the keyboard (`keyboard/quick_keys.*`).
 - Push arpeggiator and strums: handed over 40 ms ahead, placed by the engine.
 - Dials, faders, pans and sends: a slot per value (`engine/thalamus/parts/slots.inc`), from the hand into the sound that plays without
@@ -37,6 +38,5 @@ The order that everything follows: what is played goes to the engine first, the 
 5. A million live notes checked for lost strikes and releases in CI (`almillionnotescheck`).
 6. Key to sound, measured with a cable from the output to the input.
 7. MIDI 2.0 moves of single named notes still go by the app's thread.
-8. Pad lights: done on Mac and Linux (31 Dec 2026, `DirectRoute::hit`, `DirectNotes::lamp`). Open: Windows (WinMM may not send from the thread that brings a message, so the light needs a sender of its own) and the Launchpad.
-9. The played tracks render 128 samples at once (`scene.inc`, `quantum`), so a buffer of 32 or 64 does not make a key faster yet. A
+8. The played tracks render 128 samples at once (`scene.inc`, `quantum`), so a buffer of 32 or 64 does not make a key faster yet. A
    shorter quantum for them alone; check first that automation and modulators sound the same.

@@ -103,13 +103,14 @@ void Push1::direct(DirectRoute& r) {
     else if (const int p = padPitch(i % 8, i / 8); p >= 0) notes = fO.chord > 0 ? bestChord(p, fO.chord) : std::vector<int>{p};
   }
   r.pads = std::move(pads);
-#ifndef _WIN32  // (WinMM: nothing may be sent from the thread that brings a message)
   auto light = std::make_shared<DirectRoute::Lights>();
   const uint32_t rgb = hitRgb();
-  for (int i = 0; i < 64; i++)
-    if (!r.pads->at((size_t)(36 + i)).empty()) light->at((size_t)i) = padMessage(i, padDrive({rgb, (int8_t)fLv.flash}, fEye));
+  for (int i = 0; i < 64; i++) {
+    if (r.pads->at((size_t)(36 + i)).empty()) continue;
+    const auto bytes = padMessage(i, padDrive({rgb, (int8_t)fLv.flash}, fEye));
+    light->at((size_t)(36 + i)) = {bytes, bytes.size()};
+  }
   r.hit = std::move(light);
-#endif
   auto vel = std::make_shared<std::array<float, 128>>();
   for (int v = 0; v < 128; v++) (*vel)[(size_t)v] = hitVel(v);
   r.vel = std::move(vel);

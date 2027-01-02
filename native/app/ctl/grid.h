@@ -7,6 +7,7 @@
 // device), track buttons; the APC40 also has arm / solo / mute, knobs with rings, transport and tempo. Event driven.
 #pragma once
 #include <algorithm>
+#include <bitset>
 #include <functional>
 #include <map>
 #include <set>
@@ -31,6 +32,7 @@ class Grid : public Surface {
   double nextDue() const override { return fPaintAt; }
   void refresh() override { soon(); }
   void direct(DirectRoute& r) override;
+  void directPadLit(uint8_t note);
   enum class Mode : uint8_t { Session, Keys, Drums };
   Mode mode() const { return fMode; }
 
@@ -53,6 +55,7 @@ class Grid : public Surface {
   void paintSession();
   void paintNotes();
   void paintSide();
+  static int hitColour(int trackColour);
   void pad(int n, int colour, bool pulse, bool cc = false);
   void button(int n, int v, int ch = 0);
   void light(int key, std::vector<uint8_t> b);
@@ -78,6 +81,7 @@ class Grid : public Surface {
   int fScene = 0;
   char fFaders = 'v';  // v volume, p pan, d the selected device
   std::map<int, std::vector<uint8_t>> fOut;
+  std::bitset<128> fDirectLights;  // the hardware may have changed since fOut was painted
   std::map<int, std::pair<int, int>> fHeld;  // pad note -> (track, pitch)
   std::map<int, std::pair<std::string, Caught>> fCaught;
   double fPaintAt = -1, fPainted = -1;

@@ -253,15 +253,15 @@ void Hub::padsUp(const std::string& name) {
 }
 
 void Hub::setMidi(std::unique_ptr<MidiSystem> m) {
+  if (fMidi) fMidi->direct->lamp(nullptr);
   padsUp("");
   if (onPorts) onPorts(false);
   for (auto& d : fDevs)
     if (d->s) d->s->detach();
   fDevs.clear();
-  if (fMidi) fMidi->direct->lamp(nullptr);
   fMidi = std::move(m);
   if (fMidi) {
-    fMidi->direct->lamp([to = fMidi.get()](const std::string& out, const uint8_t* b, size_t n) { to->send(out, b, n); });
+    fMidi->direct->lamp([to = fMidi.get()](const std::string& out, const uint8_t* b, size_t n) { to->sendPadLight(out, b, n); });
     fMidi->onMessage = [this](const std::string& id, const uint8_t* b, size_t n) { message(id, b, n); };
     fMidi->onNoteMove = [this](const std::string& id, const MidiNoteMove& m) { move(id, m); };
     fMidi->onPortsChanged = [this] { scan(); };
@@ -454,6 +454,7 @@ void Hub::setOn(const std::string& name, bool on) {
 }
 
 void Hub::stopSurface(Device& d) {
+  fMidi->close(d.inId);  // stop new hits before sending the surface's final lights
   if (d.s) {
     padsUp(d.name);
     d.s->detach();
@@ -461,7 +462,6 @@ void Hub::stopSurface(Device& d) {
   }
   d.on = false;
   d.again.clear();
-  fMidi->close(d.inId);
   routeKeys();
 }
 
@@ -556,6 +556,7 @@ static uint32_t shortKey(const uint8_t* b, size_t n) {
 
 void Hub::send(const std::string& outId, const uint8_t* b, size_t n) {
   if (outId.empty() || !fMidi) return;
+  fMidi->flushPadLights();
   const double t = now();  // before it goes out: an echo can be back before send() returns
   fMidi->send(outId, b, n);
   if (onMidi)
@@ -640,6 +641,12 @@ Grid* Hub::grid() {
 void Hub::message(const std::string& inId, const uint8_t* b, size_t n) {
   for (auto& d : fDevs) {
     if (d->inId != inId || !d->s) continue;
+    // The light already went out, even if the guard or MIDI learn takes the message.
+    const std::string profile = d->s->profile();
+    if (midiSounded() && midiSounded()->padLit && profile == "grid") {
+      static_cast<Grid&>(*d->s).directPadLit(b[1]);
+      rewake();
+    }
     if (guard(*d, b, n)) return;
     if (n >= 2 && b[0] < 0xF0) {
       const int c = b[0] & 0xF0, d2 = n > 2 ? b[2] : 0;
@@ -650,7 +657,6 @@ void Hub::message(const std::string& inId, const uint8_t* b, size_t n) {
       if (onMidi) onMidi(false);
       // the touch notes of a Push knob say nothing to MIDI learn: the turn does
       // (nor a motor fader's, nor how a HUI numbers its buttons)
-      const std::string profile = d->s->profile();
       const bool touch = (type == 'n' && ((b[1] < 36 && profile == "push1") || (b[1] >= 104 && profile == "mcu") || profile == "hui")) ||
                          (type == 'c' && profile == "hui" && (b[1] == 0x0F || b[1] == 0x2F));
       const bool done = fMaps.learnOn() && type == 'c' && profile == "push1" && b[1] == p1::User;  // the button that ends MIDI learn

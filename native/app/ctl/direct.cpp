@@ -122,13 +122,15 @@ std::shared_ptr<const MidiSounded> DirectNotes::play(const std::string& port, co
   }();
   fSaid = nullptr;
   if (said->empty()) return nullptr;
-  const bool lit = c == 0x90 && d2 && d1 >= 36 && d1 < 100 && r.hit && !r.lightOut.empty();
-  const auto hit = lit ? r.hit : nullptr;
-  const std::string out = lit ? r.lightOut : "";
+  const auto hit = c == 0x90 && d2 && d1 < 128 && !r.lightOut.empty() ? r.hit : nullptr;
+  const std::string out = hit ? r.lightOut : "";
   g.unlock();
   if (hit) {  // the sound is on its way: now the light
     std::lock_guard<std::mutex> l(fLampM);
-    if (const auto& m = (*hit)[(size_t)(d1 - 36)]; fLamp && m[0]) fLamp(out, m.data(), m.size());
+    if (const auto& m = (*hit)[(size_t)d1]; fLamp && m.size) {
+      fLamp(out, m.bytes.data(), m.size);
+      said->padLit = true;
+    }
   }
   return said;
 }

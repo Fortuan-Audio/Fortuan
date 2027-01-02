@@ -79,6 +79,7 @@ void Grid::detach() {
     fSend(off, 3);
   }
   fOut.clear();
+  fDirectLights.reset();
   if (fG->launchpad) {
     const uint8_t b[] = {0xF0, 0, 0x20, 0x29, 2, (uint8_t)fG->sysex, 0x0E, 0, 0xF7};
     fSend(b, sizeof b);
@@ -109,11 +110,16 @@ bool Grid::cellOf(int n, int* x, int* r) const {
 }
 
 void Grid::light(int key, std::vector<uint8_t> b) {
-  auto it = fOut.find(key);
-  if (it != fOut.end() && it->second == b) return;
+  const bool direct = key >= 0 && key < 128 && fDirectLights[(size_t)key];
+  if (direct) fDirectLights.reset((size_t)key);
+  const auto it = fOut.find(key);
+  const bool changed = it == fOut.end() || it->second != b;
+  if (!direct && !changed) return;
   fSend(b.data(), b.size());
-  fOut[key] = std::move(b);
-  fChanged = true;
+  if (changed) {
+    fOut[key] = std::move(b);
+    fChanged = true;
+  }
 }
 void Grid::pad(int n, int c, bool pulse, bool cc) {
   pulse = pulse && c;
@@ -197,6 +203,8 @@ int Grid::pitch(int x, int y) const {  // in key, rows a fourth apart: the Push'
   return m < 128 ? m : -1;
 }
 
+int Grid::hitColour(int trackColour) { return trackColour == kGreen ? kWhite : kGreen; }
+
 void Grid::paintNotes() {
   const auto ts = fM.tracks();
   const int sel = fM.selectedTrack();
@@ -208,7 +216,7 @@ void Grid::paintNotes() {
       const int m = pitch(x, 7 - r);
       const bool on = std::find(held.begin(), held.end(), m) != held.end();
       const int rest = fMode == Mode::Drums ? tc : (m - fM.keyRoot()) % 12 == 0 ? tc : 1;
-      pad(noteOf(x, r), m < 0 ? 0 : on ? (tc == kGreen ? kWhite : kGreen) : rest, false);
+      pad(noteOf(x, r), m < 0 ? 0 : on ? hitColour(tc) : rest, false);
     }
     pad(89 - r * 10, 0, false, true);
   }
@@ -304,10 +312,22 @@ void Grid::direct(DirectRoute& r) {
   if (!fG->launchpad || fMode == Mode::Session || t < 0 || t >= (int)ts.size() || !ts[(size_t)t].inst) return;
   if (std::string id = fM.soundId(t); !id.empty()) r.tracks = {std::move(id)};
   auto pads = std::make_shared<DirectRoute::Pads>();
+  auto lights = std::make_shared<DirectRoute::Lights>();
+  const auto colour = (uint8_t)hitColour(p1::colorOf(ts[(size_t)t].rgb));
   for (int x = 0; x < 8; ++x)
     for (int y = 0; y < 8; ++y)
-      if (const int m = pitch(x, 7 - y); m >= 0) (*pads)[(size_t)(noteOf(x, y) & 127)] = {m};
+      if (const int m = pitch(x, 7 - y); m >= 0) {
+        const auto n = (uint8_t)noteOf(x, y);
+        (*pads)[n] = {m};
+        (*lights)[n] = {{0x90, n, colour}, 3};
+      }
   r.pads = std::move(pads);
+  r.hit = std::move(lights);
+}
+
+void Grid::directPadLit(uint8_t note) {
+  fDirectLights.set(note);
+  soon();
 }
 
 std::string Grid::faderId(int i) {

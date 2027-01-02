@@ -20,7 +20,7 @@
      "icon": "keys",
      "name": "MIDI controllers",
      "sub": "keyboards, Push, MPE, ready layouts",
-     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
+     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Push 1 and Launchpad hit lights follow the note before the window updates. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
      "goal": "Under 0.1 ms, also with a busy screen.",
      "next": "Time it with your own keyboard. Windows MIDI Services is built in and starts by itself once Windows has it (2027).",
      "step": 1
@@ -104,7 +104,7 @@
       "Undo and Time Machine",
       "Autosave",
       "Save, open and export",
-      "High-quality render with Extreme filter",
+      "High-quality render",
       "Upsample File",
       "Own tunings, scale files",
       "Group tracks edited together"
@@ -215,11 +215,10 @@
       "Linux: ALSA",
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
-      "Upsampling to DAC with Extreme filter, off at start"
+      "Upsampling to DAC, off at start"
      ],
      "code": [
-      "native/common",
-      "native/dsp/al_long_fir.h"
+      "native/common"
      ],
      "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only.",
      "goal": "Key to sound under 3 ms on Fortuan OS with a fast sound card.",

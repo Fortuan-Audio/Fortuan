@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 
 #include "core/text.h"
@@ -20,8 +21,10 @@
 #include "ctl/ump.h"
 #include "ctl/hub.h"
 #include "ctl/direct.h"
+#include "ctl/grid.h"
 #include "ctl/midi_held.h"
 #include "engine/core/key_magnet.h"
+#include "ctl/pad_light_sender.h"
 #include "frame/store.h"
 #include "ctl/push1.h"
 #include "ctl/push_help.h"
@@ -773,7 +776,8 @@ void directMoveChecks() {
   double now = 10;
   auto vm = std::make_unique<VirtualMidi>();
   VirtualMidi& m = *vm;
-  Hub hub(std::move(vm), model, nullptr, [&] { return now; });
+  frame::Prefs prefs("");
+  Hub hub(std::move(vm), model, &prefs, [&] { return now; });
   m.plug({"in:kb", "Keystation 49 MIDI In", "M-Audio", true, false}, {});
   auto send = [&](const char* port, std::vector<uint8_t> b) { model.direct.clear(); model.notes.clear(); model.saidAlready = 0; m.inject(port, b); return model.direct; };
   auto is = [&](const V& got, const V& want, const std::string& what) { check(got == want, what + (got == want ? "" : " (" + text(got) + ")")); };
@@ -801,7 +805,6 @@ void directMoveChecks() {
   const V down = send("in:p1", {0x90, 36, 100});
   check(down.size() == 1 && down[0].rfind("t0 on ", 0) == 0 && model.notes.size() == 1 && model.saidAlready == 1 && down[0] == "t0 on " + std::to_string(model.notes[0].p),
         "a pad of the Push: the engine hears it first, the same note as the app's (" + text(down) + ")");
-#ifndef _WIN32
   hub.appChanged();
   std::vector<std::vector<uint8_t>> lamp;  // what pad 1 was told
   const auto head = padMessage(0, 0);
@@ -813,7 +816,6 @@ void directMoveChecks() {
   lamp.clear();
   for (auto& x : m.sent) if (x.b.size() == head.size() && std::equal(head.begin(), head.begin() + 8, x.b.begin())) lamp.push_back(x.b);
   check(lamp.size() == 3 && lamp[2] != lamp[1], "the flash ends as ever");
-#endif
   const V up = send("in:p1", {0x80, 36, 0});
   check(up.size() == 1 && up[0].rfind("t0 off ", 0) == 0, "and its release");
   model.sel = 5;
@@ -821,6 +823,92 @@ void directMoveChecks() {
   const V other = send("in:p1", {0x90, 36, 100});
   check(other.size() == 1 && other[0].rfind("t5 on ", 0) == 0, "another track: its pads at once");
   send("in:p1", {0x80, 36, 0});
+
+  hub.setOn("Ableton Push Live Port", false);
+  m.plug({"in:lp", "Launchpad Mini MK3 MIDI", "Novation", true, false}, {"out:lp", "Launchpad Mini MK3 MIDI", "Novation", false, false});
+  auto* grid = hub.grid();
+  if (!grid) { check(false, "the Launchpad is there"); return; }
+  const auto appMessage = m.onMessage;
+  const auto trackColour = p1::colorOf(model.ts[0].rgb);
+  const auto hit = (uint8_t)(trackColour == p1::kPadGreen ? p1::kWhite : p1::kPadGreen);
+  model.sel = 0;
+  hub.appChanged();
+  bool beforeApp = false;
+  uint8_t pad = 11;
+  m.onMessage = [&](const std::string& id, const uint8_t* b, size_t n) {
+    if (id == "in:lp" && n == 3 && b[0] == 0x90 && b[1] == pad && b[2])
+      beforeApp = !model.direct.empty() && m.sent.size() == 1 && m.sent.front().port == "out:lp" &&
+                  m.sent.front().b == std::vector<uint8_t>{0x90, pad, hit};
+    appMessage(id, b, n);
+  };
+  m.sent.clear();
+  check(send("in:lp", {0x90, pad, 100}).empty() && m.sent.empty() && !beforeApp,
+        "Launchpad Session pads stay on the clip-launch path");
+  send("in:lp", {0xB0, 97, 127});  // Keys
+  now += .1;
+  hub.tick();
+  for (uint8_t key : {11, 88}) {
+    pad = key;
+    beforeApp = false;
+    const uint8_t rest = grid->lightAt(pad == 11 ? 0 : 7, pad == 11 ? 7 : 0);
+    m.sent.clear();
+    send("in:lp", {0x90, pad, 100});
+    check(beforeApp, "Launchpad Keys sends the three-byte light after sound and before app delivery, pad " + std::to_string(pad));
+    send("in:lp", {0x90, pad, 0});  // down and up between paints
+    now += .1;
+    hub.tick();
+    check(m.sent.size() > 1 && std::any_of(m.sent.begin() + 1, m.sent.end(), [&](const auto& msg) {
+      return msg.port == "out:lp" && msg.b == std::vector<uint8_t>{0x90, pad, rest};
+    }), "a quick Launchpad tap restores the resting light");
+  }
+  send("in:lp", {0xB0, 96, 127});  // Drums
+  now += .1;
+  hub.tick();
+  // Pad 12 was just painted in the track colour. The same incoming value is caught by the echo guard.
+  const std::vector<uint8_t> drumRest{0x90, 12, grid->lightAt(1, 7)};
+  m.sent.clear();
+  is(send("in:lp", drumRest), {"t0 on 37"}, "a hit matching the paint bytes still reaches the engine");
+  check(model.notes.empty() && m.sent.size() == 1 && m.sent.front().b == std::vector<uint8_t>{0x90, 12, hit},
+        "the MIDI echo guard can drop the app message after the hit light went out");
+  m.sent.clear();
+  now += .1;
+  hub.tick();
+  check(std::any_of(m.sent.begin(), m.sent.end(), [&](const auto& msg) { return msg.port == "out:lp" && msg.b == drumRest; }),
+        "a filtered hit still restores the resting light before release");
+  send("in:lp", {0x80, 12, 0});
+  m.sent.clear();
+  beforeApp = false;
+  check(send("in:lp", {0x90, 88, 100}).empty() && !beforeApp && m.sent.empty(), "Launchpad Drums leaves unused pads dark");
+  pad = 11;
+  is(send("in:lp", {0x90, pad, 100}), {"t0 on 36"}, "Launchpad Drums plays the mapped note");
+  check(beforeApp, "Launchpad Drums sends its hit light before app delivery");
+  is(send("in:lp", {0x80, pad, 0}), {"t0 off 36"}, "Launchpad Drums still releases the mapped note");
+  m.onMessage = appMessage;
+}
+
+void padLightSenderChecks() {
+  using Bytes = std::vector<uint8_t>;
+  const auto inputThread = std::this_thread::get_id();
+  std::vector<VirtualMidi::Sent> sent;
+  bool onSender = true;
+  {
+    PadLightSender sender([&](const std::string& port, const uint8_t* b, size_t n) {
+      onSender &= std::this_thread::get_id() != inputThread;
+      sent.push_back({port, Bytes(b, b + n)});
+    });
+    auto push = padMessage(0, 0);
+    const Bytes expected(push.begin(), push.end());
+    const uint8_t launchpad[] = {0x90, 11, 21};
+    sender.push("out:push", push.data(), push.size());
+    push.fill(0);
+    sender.push("out:lp", launchpad, sizeof launchpad);
+    sender.flush();  // the app's normal light paint may now go out
+    check(onSender && sent.size() == 2 && sent[0].port == "out:push" && sent[0].b == expected &&
+          sent[1].port == "out:lp" && sent[1].b == Bytes({0x90, 11, 21}),
+          "pad light sender copies and writes both message sizes in order off the input thread");
+    sender.push("out:lp", launchpad, sizeof launchpad);
+  }
+  check(sent.size() == 3, "pad light sender joins after its last write");
 }
 
 // the computer's keys: the thread that reads them and the window say the same key, in either order
@@ -2218,6 +2306,7 @@ int main(int argc, char** argv) {
   directKeyChecks();
   twoKeyboardChecks();
   directMoveChecks();
+  padLightSenderChecks();
   quickKeyChecks();
   mpeChecks(out);
   gFails += pushAppChecks(out + "/app");
