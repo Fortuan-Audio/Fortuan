@@ -14,6 +14,10 @@ script found something new.**
 
 All of it is `.github/workflows/bug-watch.yml` on GitHub's free machines, with `tools/bugs/watch.mjs` and `pictures.py`.
 
+**Since 2 January 2027** GitHub starts no jobs, so the random clicks and pictures run as the GitLab job `bugs` (3 seeds). It only
+writes findings; the daily repair run starts it, takes the newest artifacts and makes the branches. Crash reports are not read
+until the GitLab job is given `WATCH_KEY`.
+
 **From finding to repair**
 1. The script makes a branch `bug/<id>` with the finding: at most 2 waiting and 3 a day, the worst first. The rest waits.
 2. One Claude run a day (the project's scheduled task "Bug watch: repair what was found") takes the oldest branch nobody was on yet,
