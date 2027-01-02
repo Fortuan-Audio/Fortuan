@@ -12,7 +12,7 @@ from datetime import datetime
 
 GITLAB = 'https://gitlab.com/api/v4/projects/90964595'   # the number: the name with %2F answers 404
 LOGS = 'https://gitlab.com/fortuan/fortuan-app/-/jobs/{}/raw'
-LIMIT = {'windows': 95, 'windows-part': 95, 'windows-fast': 95}   # minutes its script may take; the others have 3 hours
+LIMIT = {'windows': 40, 'windows-build': 90}   # minutes its script may take; the others have 3 hours
 NEAR, SETUP, SLOWER = .8, .4, 1.5
 LINE = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* \S+ ?(.*)$')
 COLOUR = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')

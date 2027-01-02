@@ -504,9 +504,12 @@ class Window {
   std::function<void(const std::string& text, int kind)> onNotice;  // every notice that is shown, for the screen reader
   void notify(const std::string& text, int kind = 0);  // 0 info, 1 ok, 2 warning, 3 error
   bool bigNotes = false;  // on stage: a warning or an error shows large, in the middle, until it is pressed (Live, WA2)
-  // Notices stack up from the bottom right, and never lie on this band of the window (top and bottom, window points; both 0 =
-  // none): the transport bar, whose right end is there. A notice that would touch it stands above it.
+  // Where notices stand (Ilja, 2 Jan 2027). Ordinary ones at the top right under the bell, the newest first, going down.
+  // Only one that is important (kMustSee) or waits for an answer (buttons, no seconds) stands in the bottom right corner,
+  // stacking up. Neither lies on this band of the window (top and bottom, window points; both 0 = none): the transport bar.
   float noteAvoidTop = 0, noteAvoidBottom = 0;
+  std::function<SkRect()> noteUnder;  // the bell, in window points; none or empty = the height of the top bar
+  // A plain notice about the same thing as one still showing takes its place, without a new fade: "… on" and "… off"
   // a notice with buttons. With `seconds` it is one small line that goes by itself (not while the pointer is on it): the
   // rule for everything that can also be done later. Without, it stays until one is clicked (or the notice itself, which
   // only closes it): only for a question that has stopped something. The same key again takes the place of the notice before
@@ -663,6 +666,8 @@ class Window {
   std::vector<Layer> fLayers;
   std::vector<std::unique_ptr<View>> fGrave;
   std::vector<View*> fToasts;
+  struct Said { View* v; std::string text, topic; bool onOff, corner; int kind; };  // what is needed of each to place and replace it
+  std::vector<Said> fSaid;
   View* fHoldOn = nullptr;   // the view a press rests on
   SkPoint fHoldPt{};
   double fHoldAt = -1;       // when it has rested long enough; below 0 = the next frame says
