@@ -163,10 +163,7 @@ class TipsWindow : public ui::Box {
     stage->alignSelf(1);
     for (Row* r : fRows) r->setOn(r->tipOf == t);
     fTitle->setText(t->title);
-    std::string s = t->text;
-    for (auto [word, mod] : {std::pair{"{Alt}", (uint32_t)kAlt}, std::pair{"{Mod}", (uint32_t)kPrimary}})
-      for (size_t i; (i = s.find(word)) != std::string::npos;) s.replace(i, 5, modName(mod));
-    fText->setText(s);
+    fText->setText(displayText(*t));
     const bool byKey = std::any_of(t->caps.begin(), t->caps.end(), [](const Cap& c) { return c.key != Key::Unknown; });
     fKeys->show(t, byKey && t->command && window()->keyOf ? window()->keyOf(t->command) : "");
     relayout();
@@ -195,6 +192,13 @@ class TipsWindow : public ui::Box {
   Label *fTitle, *fText;
 };
 }  // namespace
+
+std::string displayText(const Tip& tip) {
+  std::string s = tip.text;
+  for (auto [word, mod] : {std::pair{"{Alt}", (uint32_t)kAlt}, std::pair{"{Mod}", (uint32_t)kPrimary}})
+    for (size_t i; (i = s.find(word)) != std::string::npos;) s.replace(i, 5, modName(mod));
+  return s;
+}
 
 ui::View* open(ui::Window& w, const std::string& id) {
   auto v = std::make_unique<TipsWindow>();

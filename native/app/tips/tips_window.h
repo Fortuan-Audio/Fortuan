@@ -18,6 +18,8 @@ class Window;
 
 namespace fn::tips {
 class Stage;
+struct Tip;
+std::string displayText(const Tip& tip);
 void install(AppCore& app);
 ui::View* open(ui::Window& w, const std::string& id = "");  // "" = the one shown last
 Stage* stageOf(ui::View* window);                          // tests

@@ -28,7 +28,7 @@ class Guide : public ui::View {
   char side() const { return fSide; }  // where the box stands to the thing: b(elow) a(bove) r(ight) l(eft), 0 = free
   bool slides() const { return fSlides; }
   SkPoint tip() const { return fAt.tip; }  // where the arrow points now
-  enum Do { None, Back, Next, Show, DoIt, Close, Stop, Keep, Take, More, List };
+  enum Do { None, Back, Next, Show, DoIt, Close, Stop, Keep, Take, More, List, ExplainBack, ExplainNext, Lost, Why, ShowOnce, Listen, Data, Prefer, Confused };
   void act(Do a) { fDo = a; wakeAt(window()->now()); }  // on the next frame, never inside a button's own click
   void jumpTo(int action) { fJump = action; wakeAt(window()->now()); }
   void goTo(int part) { fPart = part; wakeAt(window()->now()); }
@@ -71,6 +71,15 @@ class Guide : public ui::View {
   ui::Box* fBox;
   ui::View *fMap, *fSteps, *fArrows, *fCards, *fRow;
   ui::Label *fName, *fTick, *fTitle, *fHow, *fLive, *fThen;
+  ui::View *fPicker, *fHelp, *fChat, *fVotes;
+  ui::View* fLocalSoon;
+  ui::TextField* fQuestion;
+  ui::Button* fAsk;
+  ui::ScrollView* fAnswerBox;
+  ui::Label* fAnswer;
+  int fQuestionAt = -1;
+  ui::Label *fExplanation, *fWhyText, *fRound;
+  ui::Button *fShowOnce, *fListen, *fWhy, *fPrefer, *fConfused;
   ui::Button *fShow, *fDoIt, *fStop, *fKeep, *fTake, *fMore, *fList;
   class Arrow *fBack, *fNext;
   class Bar* fBar;

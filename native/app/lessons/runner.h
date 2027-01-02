@@ -24,7 +24,8 @@
 #include "devices/song_link.h"
 #include "files/files.h"
 #include "frame/frame.h"
-#include "lessons/lessons.h"
+#include "lessons/adaptive.h"
+#include "lessons/provider.h"
 #include "song/knobs.h"
 #include "song/song.h"
 
@@ -101,8 +102,30 @@ void addFilmLessons(std::vector<LessonDef>& L);
 
 class Runner {
  public:
-  explicit Runner(AppCore& a) : app(a) {}
+  explicit Runner(AppCore& a) : app(a), learning(a.frame().prefs.dir()) {}
   AppCore& app;
+  LearningData learning;
+  std::unique_ptr<ExplanationProvider> localTutor;  // absent until an on-device engine is installed
+  bool localReady() const { return localTutor && localTutor->ready(); }
+  unsigned long long requestId = 0;
+  bool awaitingAnswer = false;
+  void cancelSuggestion() { if (!awaitingAnswer) ++requestId; }
+  std::string composed, chatAnswer;
+  void requestExplanation();
+  bool ask(const std::string& question);
+  void clearTutor();
+  std::vector<Explanation> variants;
+  size_t explanationIndex = 0;
+  bool whyOpen = false, lostHelp = false, tryAfterShow = false;
+  int explainingPart = -1;
+  std::set<int> automated;
+  std::set<std::pair<int, std::string>> preferred, confused, lost;
+  const Explanation& explanation() const { return variants[explanationIndex]; }
+  void pickExplanation(int delta);
+  void resetLearningVisit();
+  bool recordLearning(LearningData::Signal signal);
+  bool rounds() const { return app.frame().prefs.flag(kRounds); }
+
   const LessonDef* les = nullptr;
   int i = 0;
   bool ok = false;

@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: Tutorials and the ? menu (lessons/). Parts, so that they can run side by side (--only a,b; none = all):
 //   words    the texts, the commands, the ? menu, the Tutorials window, pointing
+//   adaptive  local provider contract, consent, training export, ratings and recaps
 //   course   the first four by hand and with "Do it for me", the arrows, the list of steps, progress, keep or take away at the end
 //   flow     inside a step it goes on by itself, at the end of one it waits for the arrow; the pictures move and rest
 //   pics     every picture at five moments, on a sheet
@@ -41,6 +42,7 @@
 #include "platform/fontmgr.h"
 #include "song/engine.h"
 #include "song/song.h"
+#include "tips/stage.h"
 
 namespace fs = std::filesystem;
 using namespace fn;
@@ -67,6 +69,16 @@ struct TestHost : Host {
   sk_sp<SkFontMgr> fontMgr() override { return fm; }
   std::string backendName() override { return "CPU raster"; }
   double displayHz() override { return 60; }
+};
+
+// Hold requests until the test releases them, including after a manual choice or jump.
+struct TutorProbe : lessons::ExplanationProvider {
+  bool available = true;
+  Request request;
+  Done choice, chat;
+  bool ready() const override { return available; }
+  void explain(Request r, Done done) override { request = std::move(r); choice = std::move(done); }
+  void answer(Request r, Done done) override { request = std::move(r); chat = std::move(done); }
 };
 
 std::unique_ptr<song::Song> songOf(const std::string& j) {
@@ -376,6 +388,225 @@ int main(int argc, char** argv) {
     app->key({true, false, Key::Escape});
     settle(.2);
     check(!A->tutorial(), "Escape ends it");
+  }
+
+  if (part("adaptive")) {
+    using lessons::LearningData;
+    using Consent = LearningData::TrainingConsent;
+    using Export = LearningData::ExportResult;
+    const auto& l = *lessons::find("lm.lookAround");
+    const auto variants = lessons::explanations(l.steps.front());
+    std::set<std::string> ids;
+    for (const auto& v : variants) ids.insert(v.id);
+    check(ids.size() == 6, "Look around has six distinct explanation choices");
+    for (const auto& action : l.steps)
+      check(action.variants.size() == 6 && action.why, std::string(action.title) + " has six explanations and a reason");
+
+    const std::string dataDir = out + "/learning";
+    const std::string path = dataDir + "/tutorial-learning.json";
+    const std::string training = dataDir + "/tutorial-training.json";
+    LearningData data(dataDir);
+    constexpr int day = 20261231, tomorrow = 20270101;
+    check(!data.enabled() && !data.record(l, 0, "points", LearningData::Lost, day) && !fs::exists(path),
+          "no tutorial-learning file or feedback before opt-in");
+    check(data.exportTraining(Consent::ExportOnce) == Export::Denied && !fs::exists(training),
+          "training consent alone cannot bypass recording consent");
+    check(data.setEnabled(true) && data.record(l, 0, "points", LearningData::Preferred, day) &&
+          data.choose(l, 0, variants) == 0, "a preference is stored but doesn't drive adaptation");
+    check(data.record(l, 0, "points", LearningData::DidNotGetIt, day) && data.needsRewrite(l, 0) &&
+          !data.needsRewrite(l, 1), "unclear feedback flags that step for rewriting");
+    check(data.exportTraining(Consent::ExportOnce) == Export::NoChecks && !fs::exists(training),
+          "ratings alone cannot create a training lesson");
+    check(data.record(l, 0, "points", LearningData::Checked, day) &&
+          data.choose(l, 0, variants) == 0, "one passed check keeps the authored default");
+    check(data.record(l, 0, "points", LearningData::Checked, day), "a second passed check is saved");
+    check(data.exportTraining(Consent::Declined) == Export::Denied && !fs::exists(training),
+          "recording permission does not authorise export");
+    // Test a legacy or manually edited record. Nothing except known IDs and integer counts can cross.
+    std::string raw;
+    frame::readFile(path, &raw);
+    auto stored = frame::Json::parse(raw);
+    stored.set("name", "Private Name");
+    stored.set("answer", "Private answer");
+    check(frame::writeFileAtomic(path, stored.dump()), "seed extra fields in the learning file");
+    LearningData reopened(dataDir);
+    check(reopened.record(l, 0, "Private variant", LearningData::Checked, 0) &&
+          reopened.record(l, 0, "qwen", LearningData::Checked, 0) &&
+          reopened.exportTraining(Consent::ExportOnce) == Export::Saved, "explicit one-time export succeeds");
+    std::string exported;
+    check(frame::readFile(training, &exported), "training snapshot is in the local settings folder");
+    const auto file = frame::Json::parse(exported);
+    const auto* rows = file.find("lessons");
+    check(file.get("schema") == "tutorial.variant.v1" && file.get("model") == "Qwen3.5-4B" &&
+          file.get("split") == "train" && file.find("examEligible") && !file.find("examEligible")->boolean(true) &&
+          file.o.size() == 5 && rows && rows->a.size() == 1 && rows->a.front().o.size() == 7 &&
+          rows->a.front().get("lesson") == l.id && rows->a.front().get("step") == "la.play" &&
+          rows->a.front().get("variant") == "points" && rows->a.front().getNum("checked") == 2 &&
+          rows->a.front().getNum("preferred") == 1 && rows->a.front().getNum("didNotGetIt") == 1 &&
+          rows->a.front().getNum("lost") == 0 && exported.find("Private") == std::string::npos,
+          "training only, known written IDs and counts, no extra fields, generated copy, dates or answers");
+    std::string unchanged;
+    check(reopened.record(l, 0, "text", LearningData::Checked, 0) &&
+          reopened.exportTraining(Consent::Declined) == Export::Denied &&
+          frame::readFile(training, &unchanged) && unchanged == exported,
+          "new feedback never updates a previous export without fresh permission");
+    check(reopened.enabled() && variants[reopened.choose(l, 0, variants)].id == std::string("points") &&
+          reopened.choose(l, 1, variants) == 0, "check outcomes survive reopen and adapt one step");
+    check(!reopened.recap(day) && reopened.recap(tomorrow) == &l && reopened.recapIncludes(l, 0) &&
+          !reopened.recapIncludes(l, 1), "only practised steps come up on the next local date");
+    check(reopened.dismissRecap() && !LearningData(dataDir).recap(tomorrow), "completed recap stays dismissed");
+    check(reopened.setEnabled(false) && !LearningData(dataDir).enabled() && fs::exists(path) &&
+          !reopened.record(l, 0, "text", LearningData::Checked, tomorrow) && reopened.choose(l, 0, variants) == 0,
+          "turning recording off persists, keeps existing data and pauses adaptation");
+    check(reopened.exportTraining(Consent::ExportOnce) == Export::Denied, "opt-out blocks a later export");
+    check(reopened.erase() && !fs::exists(path) && !fs::exists(path + ".tmp") &&
+          !fs::exists(training) && !fs::exists(training + ".tmp"), "deletion removes both local files");
+
+    clean(lessonSong());
+    lessons::quick = true;
+    lessons::start(l.id);
+    settle(.4);
+    check(button("Next explanation") && lessons::stepIndex() == 0 &&
+          R->explanation().id == std::string("points"), "explanation arrow keeps the current action");
+    check(button("Why?") && R->whyOpen, "Why opens the authored reason");
+    check(button("I'm lost") && R->explanation().kind == lessons::Explanation::Pointer, "lost opens the pointer");
+    check(!fs::exists(host.dir + "/tutorial-learning.json") && !find(layer("tutorial"), "Prefer this"),
+          "private practice stays private and rounds start off");
+    auto disabled = [&](const char* name) {
+      auto* v = find(layer("tutorial"), name);
+      return v && !v->enabled();
+    };
+    check(disabled("Ask Qwen3.5-4B locally (soon)") && disabled("Microphone (soon)") &&
+          disabled("Hard questions · Claude or ChatGPT · Off (soon)") &&
+          !find(layer("tutorial"), "Ask about this step") && !R->ask("Play?") && R->chatAnswer.empty(),
+          "no engine, no chat input or synthetic answer, outside services off");
+    check(button("Previous explanation") && button("Previous explanation") && button("Previous explanation") &&
+          R->explanation().kind == lessons::Explanation::Listen && lessons::stepIndex() == 0,
+          "backward explanation navigation wraps to Hear it");
+    check(button("Play or stop") && A->playing() && lessons::stepOk(), "Hear it uses the real transport");
+    A->stop();
+    auto probe = std::make_unique<TutorProbe>();
+    auto* tutor = probe.get();
+    R->localTutor = std::move(probe);
+    lessons::start(l.id);
+    settle(.3);
+    const auto request = tutor->request;
+    const auto* play = app->frame().cmds.find("transport.play");
+    const auto* copy = tips::find("clip.copy");
+    check(request && request->lesson == l.id && request->action == "la.play" && request->question.empty() &&
+          request->written.size() == 6 && request->selected == "text" && play && copy &&
+          request->sources.count("command/transport.play") &&
+          request->sources.at("command/transport.play").find(play->title) == 0 &&
+          request->sources.count("tip/clip.copy") && request->sources.at("tip/clip.copy") == copy->text &&
+          request->sources.count("variant/text") && request->sources.at("variant/text") == l.steps.front().body &&
+          !request->sources.count("recall"), "local request uses real commands, tips and written tutorial copy");
+    if (tutor->choice) tutor->choice({"points", {}});
+    check(R->explanation().id == std::string("points"), "local provider can choose an authored ID");
+    lessons::start(l.id);
+    if (tutor->choice) tutor->choice({"made-up", {}});
+    check(R->explanationIndex == 0 && R->variants.size() == 6, "unknown choice preserves the immediate fallback");
+    lessons::start(l.id);
+    if (tutor->choice) tutor->choice({{}, {"variant/text", "why"}});
+    check(R->variants.size() == 7 && R->explanation().id == std::string("qwen") &&
+          R->composed == std::string(l.steps.front().body) + "\n" + l.steps.front().why,
+          "a grounded composition becomes a temporary seventh explanation");
+    settle(.4);
+    check(button("Ask about this step"), "ready provider exposes a real question field");
+    type("How do I play?");
+    app->key({true, false, Key::Enter});
+    settle(.2);
+    check(tutor->chat && tutor->request->question == "How do I play?" && R->chatAnswer.empty(),
+          "chat submits to the local interface and stays empty until a reply");
+    if (tutor->chat) tutor->chat({{}, {"variant/text"}});
+    check(R->chatAnswer == l.steps.front().body && !A->playing() && !lessons::stepOk(),
+          "an answer cannot run a command or pass an action check");
+    check(R->ask("Invent a shortcut"), "a second question starts a fresh request");
+    if (tutor->chat) tutor->chat({{}, {"variant/text", "command/nonexistent"}});
+    check(R->chatAnswer.empty(), "any unknown source rejects the entire answer");
+    lessons::start(l.id);
+    R->pickExplanation(1);
+    if (tutor->choice) tutor->choice({"map", {}});
+    check(R->explanation().id == std::string("points"), "late suggestions cannot undo manual selection");
+    check(R->ask("Private question"), "pending question before moving on");
+    lessons::jump(1);
+    if (tutor->chat) tutor->chat({{}, {"why"}});
+    check(R->chatAnswer.empty() && R->variants.size() == 6 && !fs::exists(host.dir + "/tutorial-learning.json"),
+          "late answers are dropped and questions leave no learning record");
+    tutor->available = false;
+    lessons::start(l.id);
+    check(!R->ask("Play?") && R->explanationIndex == 0 && R->variants.size() == 6,
+          "unavailable adapter falls back to written explanations");
+    R->localTutor.reset();
+    lessons::start(l.id);
+    settle(.4);
+    check(button("Learning data"), "recording disclosure is available inside the tutorial");
+    auto pressLayerButton = [&](const char* id, const char* name) {
+      auto* v = find(layer(id), name);
+      if (!v) return false;
+      press(centre(v->winRect()));
+      settle(.2);
+      return true;
+    };
+    check(pressLayerButton("tutorial.learning", "Close") && !R->learning.enabled(), "closing disclosure does not opt in");
+    check(button("Learning data") && pressLayerButton("tutorial.learning", "Allow recording") &&
+          R->learning.enabled(), "explicit opt-in starts recording");
+    app->frame().prefs.set(lessons::kRounds, frame::Json(true));
+    settle(.3);
+    check(button("Prefer this") && button("I didn't get it") && R->learning.needsRewrite(l, 0),
+          "developer rounds let the learner rate the visible explanation");
+    check(button("Show me once, then I do it") && R->tryAfterShow && !A->playing() && !lessons::stepOk(),
+          "one demonstration restores playback state and leaves the check to the learner");
+    std::string before, after;
+    const std::string liveFile = host.dir + "/tutorial-learning.json";
+    frame::readFile(liveFile, &before);
+    check(button("Do it for me") && lessons::stepOk(), "automatic action still completes the existing check");
+    frame::readFile(liveFile, &after);
+    check(before == after, "automatic completion adds no learner credit");
+    A->stop();
+    lessons::start(l.id);
+    settle(.3);
+    A->togglePlay();
+    lessons::tick();
+    check(lessons::stepOk(), "normal transport completes the original check");
+    frame::readFile(liveFile, &after);
+    check(after.find("\"checked\"") != std::string::npos, "real check completion records the explanation outcome");
+    const auto liveTraining = host.dir + "/tutorial-training.json";
+    check(button("Learning data") && pressLayerButton("tutorial.learning", "Export training…") &&
+          pressLayerButton("tutorial.learning", "Cancel") && !fs::exists(liveTraining),
+          "cancelling the separate training permission writes nothing");
+    check(button("Learning data") && pressLayerButton("tutorial.learning", "Export training…") &&
+          pressLayerButton("tutorial.learning", "Allow export") && fs::exists(liveTraining),
+          "a second affirmative action exports checked lessons");
+    const int wide = W, high = H;
+    W = 800;
+    H = 520;
+    settle(.5);
+    bool reachable = true;
+    const SkRect screen = SkRect::MakeWH((float)W, (float)H);
+    for (const char* name : {"Close tutorial", "Next step", "Next explanation", "Learning data", "Prefer this"}) {
+      const auto* v = find(layer("tutorial"), name);
+      reachable = reachable && v && screen.contains(v->winRect());
+    }
+    check(reachable, "adaptive controls and tutorial navigation fit in the tiny window");
+    W = wide;
+    H = high;
+    settle(.4);
+    check(R->learning.record(l, 0, "points", LearningData::Checked, lessons::tutorialDay() - 1),
+          "prepare a recap from an earlier date");
+    lessons::end();
+    app->frame().cmds.run("help.lessons");
+    settle(.3);
+    check(pressLayerButton("help.lessons", "Quick recap") &&
+          pressLayerButton("tutorial.learning", "Show answers") && pressLayerButton("tutorial.learning", "Done") &&
+          !R->learning.recap(lessons::tutorialDay()), "Tutorials opens the recap and lets the learner reveal its answers");
+    app->frame().cmds.run("help.learningData");
+    settle(.3);
+    check(pressLayerButton("tutorial.learning", "Delete data") &&
+          pressLayerButton("tutorial.learning", "Delete data") && !fs::exists(liveFile) && !fs::exists(liveTraining) &&
+          !R->learning.enabled(),
+          "data controls delete the record and revoke opt-in");
+    app->frame().prefs.set(lessons::kRounds, frame::Json(false));
+    lessons::quick = false;
   }
 
   if (part("course")) {

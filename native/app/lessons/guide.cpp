@@ -10,6 +10,7 @@
 #include "core/ui/anim.h"
 #include "core/ui/face_button.h"
 #include "core/ui/menu_icons.h"
+#include "core/ui/soon.h"
 #include "include/core/SkPathBuilder.h"
 #include "lessons/pics.h"
 #include "tips/stage.h"
@@ -356,6 +357,23 @@ class Shut : public Button {
   }
   std::string describe() const override { return "Close tutorial"; }
 };
+// Inert placeholders. No text field or connector handles a press on these.
+class ChatSoon : public View {
+ public:
+  explicit ChatSoon(std::string label = {}) : fLabel(std::move(label)) { height(26); setEnabled(false); }
+  std::string describe() const override { return (fLabel.empty() ? "Microphone" : fLabel) + " (soon)"; }
+  void paint(SkCanvas* c, const Ctx& x) override {
+    drawSoonLine(c, x.th, bounds().makeInset(1, 1), ctlCorner(5));
+    drawSoonWord(c, x, bounds().right() - 7, bounds().centerY());
+    if (fLabel.empty()) drawGlyph(c, glyphNamed("mic.studio"), {13, bounds().centerY()}, x.th.dis, 14);
+    else {
+      const SkFont font = x.text.inter(500, x.th.fs1);
+      utf8::draw(c, fLabel, 8, bounds().centerY() + 4, font, fillOf(x.th.dis));
+    }
+  }
+ private:
+  std::string fLabel;
+};
 }  // namespace
 
 Guide::Guide(Runner& r) : R(r) {
@@ -398,18 +416,29 @@ Guide::Guide(Runner& r) : R(r) {
   fTitle->grow();
   fTitle->oneLine();
   t->add<Shut>([this] { act(Close); });
+  fPicker = m->add<View>();
+  fPicker->row().alignItems(1).gap(6);
+  auto* previous = fPicker->add<Arrow>(false, [this] { act(ExplainBack); });
+  previous->set("Previous explanation", false);
+  fExplanation = fPicker->add<Label>("", 2, Label::Ink, 600);
+  fExplanation->grow().shrink(1);
+  fExplanation->oneLine();
+  auto* forward = fPicker->add<Arrow>(true, [this] { act(ExplainNext); });
+  forward->set("Next explanation", false);
   fCards = m->add<View>();
   fCards->row().wrap().gap(9);
   YGNodeStyleSetMargin(fCards->node(), YGEdgeBottom, 2);
   fHow = m->add<Label>("", 2, Label::Lab);
   fHow->lines(3);
+  fWhyText = m->add<Label>("", 2, Label::Lab);
+  fWhyText->lines(3);
   fBar = m->add<Bar>();
   fLive = m->add<Label>("", 2, Label::Custom);
   fLive->colorFn = [this](const Theme& th) { return R.ok ? th.ok : th.accent; };
   fLive->lines(2);
   m->add<View>()->grow();
   fRow = m->add<View>();
-  fRow->row().gap(6).alignItems(1);
+  fRow->row().wrap().gap(6).alignItems(1);
   YGNodeStyleSetMinHeight(fRow->node(), 28);
   YGNodeStyleSetMargin(fRow->node(), YGEdgeTop, 4);
   auto as = [&](Button* q, bool lit = false) {
@@ -418,6 +447,46 @@ Guide::Guide(Runner& r) : R(r) {
     q->setOn(lit);
     return q;
   };
+  auto button = [&](View* row, const char* text, Do a) { return as(row->add<Button>(text, [this, a] { act(a); })); };
+  fHelp = m->add<View>();
+  fHelp->row().wrap().gap(4);
+  button(fHelp, "I'm lost", Lost);
+  fWhy = button(fHelp, "Why?", Why);
+  button(fHelp, "Learning data", Data)->tip = "Choose what tutorial feedback is saved";
+  fShowOnce = button(fHelp, "Show me once, then I do it", ShowOnce);
+  fListen = button(fHelp, "Play or stop", Listen);
+  fRound = m->add<Label>("", 1, Label::Mut);
+  fRound->oneLine();
+  fVotes = m->add<View>();
+  fVotes->row().gap(4);
+  fPrefer = button(fVotes, "Prefer this", Prefer);
+  fConfused = button(fVotes, "I didn't get it", Confused);
+  fChat = m->add<View>();
+  fChat->gap(3);
+  auto* chatRow = fChat->add<View>();
+  chatRow->row().gap(4);
+  fLocalSoon = chatRow->add<ChatSoon>("Ask Qwen3.5-4B locally");
+  fLocalSoon->grow();
+  fQuestion = chatRow->add<TextField>("", "Ask about this step", 120);
+  fQuestion->grow();
+  auto submit = [this] {
+    const auto& q = fQuestion->value();
+    if (!R.localReady()) { R.show(); return; }
+    if (!R.ask(q)) {
+      window()->notify(q.size() > 1024 ? "Shorten your question" : "Enter a question", 2);
+      window()->focus(fQuestion);
+      return;
+    }
+    fQuestion->setValue("");
+  };
+  fQuestion->onEnter = [submit](const std::string&) { submit(); };
+  fAsk = as(chatRow->add<Button>("Ask", submit));
+  chatRow->add<ChatSoon>()->width(72);
+  fAnswerBox = fChat->add<ScrollView>();
+  fAnswerBox->height(54);
+  fAnswer = fAnswerBox->content()->add<Label>("", 2, Label::Lab);
+  fChat->add<ChatSoon>("Hard questions · Claude or ChatGPT · Off");
+  YGNodeStyleSetFlexShrink(fRow->node(), 0);
   auto b = [&](const char* text, Do a, bool lit = false) { return as(fRow->add<Button>(text, [this, a] { act(a); }), lit); };
   fShow = as(fRow->add<HandButton>(FaceButton::Key, "select", "Show me", [this] { act(Show); }));
   fDoIt = as(fRow->add<FaceButton>(FaceButton::Key, "wand", "Do it for me", [this] { act(DoIt); }));
@@ -432,6 +501,7 @@ Guide::Guide(Runner& r) : R(r) {
 }
 Guide::~Guide() {
   if (R.guide != this) return;
+  R.clearTutor();
   R.guide = nullptr;  // closed with all windows: the tutorial is over
   R.les = nullptr;
   R.ended = false;
@@ -469,6 +539,7 @@ ui::View* Guide::below() const {
   return nullptr;
 }
 bool Guide::key(const KeyEvent& e) {
+  if (fQuestion->focused()) return false;  // leave typing to the field, never to a window below
   if (e.key == Key::Escape && R.hand.on) { act(Stop); return true; }
   View* b = below();
   if (!b) return false;
@@ -476,21 +547,15 @@ bool Guide::key(const KeyEvent& e) {
   if (e.key == Key::Escape && !b->stays) { window()->closeLayer(b); return true; }
   return false;
 }
-bool Guide::text(const TextEvent& e) { View* b = below(); return b && b->text(e); }
+bool Guide::text(const TextEvent& e) {
+  if (fQuestion->focused()) return false;
+  View* b = below();
+  return b && b->text(e);
+}
 bool Guide::ownsSpace() const { View* b = below(); return b && b->ownsSpace(); }
 
 // ---- the words
 namespace {
-std::string withKeys(AppCore& app, std::string s) {  // {file.export} = its key now
-  for (size_t a; (a = s.find('{')) != std::string::npos;) {
-    const size_t b = s.find('}', a);
-    if (b == std::string::npos) break;
-    const std::string id = s.substr(a + 1, b - a - 1), key = app.frame().cmds.keyText(id);
-    const frame::CommandDef* d = app.frame().cmds.find(id);
-    s.replace(a, b - a + 1, !key.empty() ? key : d ? "\"" + d->title + "\"" : id);
-  }
-  return s;
-}
 std::string wayOf(Runner& R, const Place& p) {
   if (!p.way.empty()) return p.way;
   if (!p.type.empty()) return "Type " + p.type;
@@ -542,7 +607,45 @@ void Guide::words() {
   fBack->setEnabled(at > 0);
   fBack->set("Step before", false);
   fNext->set(at == last ? "Finish" : "Next step", through && !busy);
-  fCards->setHidden(end);
+  const Explanation& explanation = R.explanation();
+  const bool trying = !busy && (R.tryAfterShow || explanation.kind == Explanation::Try);
+  fPicker->setHidden(end);
+  fPicker->setEnabled(!busy);
+  fExplanation->setText(std::string(explanation.label) + "  " + std::to_string(R.explanationIndex + 1) + "/" + std::to_string(R.variants.size()));
+  fHelp->setHidden(end || busy);
+  fChat->setHidden(end);
+  const bool local = R.localReady();
+  fLocalSoon->setHidden(local);
+  fQuestion->setHidden(!local);
+  fAsk->setHidden(!local);
+  if (fQuestionAt != R.i || !local || end) {
+    if (!fQuestion->value().empty()) fQuestion->setValue("");
+    fQuestionAt = R.i;
+  }
+  fAnswerBox->setHidden(!local || (!R.awaitingAnswer && R.chatAnswer.empty()));
+  static const std::string waiting = "Waiting for Qwen3.5-4B…";
+  const auto& answer = R.awaitingAnswer ? waiting : R.chatAnswer;
+  if (fAnswer->text() != answer) {
+    fAnswerBox->scrollTo(0);
+    fAnswer->setText(answer);
+  }
+  fShowOnce->setHidden(R.ok || busy || !R.step().fix);
+  fWhy->setOn(R.whyOpen);
+  fWhyText->setHidden(end || (!R.whyOpen && !R.lostHelp));
+  fListen->setHidden(explanation.kind != Explanation::Listen || busy);
+  const bool rounds = !end && R.rounds(), consent = R.learning.enabled();
+  const auto vote = std::make_pair(at, std::string(explanation.id));
+  fVotes->setHidden(!rounds || !consent || busy);
+  fRound->setHidden(!rounds);
+  if (rounds) {
+    fRound->setText("Learning round " + std::to_string(at + 1) + (consent ? " · Rate this explanation" : " · Allow recording to rate"));
+    fPrefer->setEnabled(!R.preferred.count(vote));
+    fPrefer->setText(R.preferred.count(vote) ? "Preferred" : "Prefer this");
+    fConfused->setEnabled(!R.confused.count(vote));
+    fConfused->setText(R.confused.count(vote) ? "Marked unclear" : "I didn't get it");
+  }
+  const bool pictures = !end && !trying && R.explanationIndex == 0 && !R.whyOpen && fAnswerBox->hidden() && fFit.height() >= 620;
+  fCards->setHidden(!pictures);
   if (!end) {
     if (fCardsOf != at) {
       fCardsOf = at;
@@ -553,7 +656,7 @@ void Guide::words() {
     }
     for (int i = part.from; i < part.end; ++i) fPics[(size_t)(i - part.from)]->set(R.did.count(i) > 0, i == R.i);
     Card* c = fPics[(size_t)(R.i - part.from)];
-    if (busy) c->rest();  // the hand does the real thing: one thing moves at a time
+    if (busy || !pictures) c->rest();  // the hand does the real thing: one thing moves at a time
     else if (fRan != R.i && !fSlides && fSeen) { fRan = R.i; if (!R.ok) c->run(); }
   }
   const StepDef& st = R.step();
@@ -568,15 +671,28 @@ void Guide::words() {
     fBar->setHidden(true);
   } else {
     fTitle->setText(part.title);
-    const bool first = !fPlace.first.empty() && !R.ok;
-    fHow->setText(first ? fPlace.first : withKeys(R.app, st.body));
+    const bool first = !trying && !fPlace.first.empty() && !R.ok;
+    const char* text = explanation.body ? explanation.body : st.body;
+    if (R.tryAfterShow && trying) {
+      text = st.title;
+      for (const Explanation& v : R.variants)
+        if (v.kind == Explanation::Try && v.body) { text = v.body; break; }
+    }
+    const std::string how = withKeys(R.app, text);
+    if (first) fHow->setText(explanation.kind == Explanation::Pointer || R.explanationIndex == 0 ? fPlace.first : fPlace.first + "\n" + how);
+    else fHow->setText(R.tryAfterShow && trying ? "Your turn · " + how : how);
+    if (R.lostHelp)
+      fWhyText->setText(st.fix && !R.ok ? "Press Show me for a demonstration." : "Use the step list to revisit an action.");
+    else if (R.whyOpen)
+      fWhyText->setText(st.why ? st.why : std::string("This action helps you finish “") + part.title + "”.");
+
     role(first ? Label::Ink : Label::Lab);
     const std::string l = R.live(st.check);
     const Meter m = R.meter(fPlace, l);
     fBar->set(m, R.ok);
-    fBar->setHidden(!m);
+    fBar->setHidden(trying || !m);
     fLive->setText(R.shows() ? "Watch the hand. It is put back after this" : (R.turn && !R.ok ? "Your turn · " : "") + l);
-    fLive->setHidden(fLive->text().empty());
+    fLive->setHidden(trying || fLive->text().empty());
     if (R.ok != fLiveOk) { fLiveOk = R.ok; fLive->refresh(); }
   }
   const LessonDef* more = end && !ask && R.finished ? nextOf(R.les->id) : nullptr;
@@ -637,10 +753,13 @@ void Guide::stand() {
   } else if (!fStands.isEmpty()) {
     put(fStands.left(), std::min(fStands.top(), W.height() - h - 8), 0);
   }
-  put(W.width() - w - 14, W.height() - h - 60, 0);
-  put(14, W.height() - h - 60, 0);
-  put(W.width() - w - 14, 50, 0);
-  put(14, 50, 0);
+  const float right = std::max(7.f, W.width() - w - 14);
+  const float bottom = std::max(7.f, W.height() - h - 60);
+  const float top = std::clamp(W.height() - h - 7, 7.f, 50.f);
+  put(right, bottom, 0);
+  put(14, bottom, 0);
+  put(right, top, 0);
+  put(14, top, 0);
   const Spot* best = nullptr;
   for (auto& s : L)
     if (screen.contains(s.r) && !(s.r.makeOutset(4, 4)).intersects(keep.isEmpty() ? SkRect::MakeXYWH(-9, -9, 1, 1) : keep)) { best = &s; break; }
@@ -758,7 +877,9 @@ SkRect Guide::shape() const {
 
 void Guide::refresh() {
   if (!R.les || !window()) return;
-  Place p = R.ended ? Place{} : R.place();
+  if ((R.awaitingAnswer || !R.composed.empty() || !R.chatAnswer.empty()) && !R.localReady()) R.clearTutor();
+  const bool trying = !R.hand.on && (R.tryAfterShow || R.explanation().kind == Explanation::Try);
+  Place p = R.ended || trying ? Place{} : R.place();
   // nothing to point at behind a dialog, and nothing to open first for a step that is right already
   if (!p.r.isEmpty() && window()->dialogOpen() && !window()->viewUnder({p.r.centerX(), p.r.centerY()}, this)) p = Place{};
   if (R.ok && !p.first.empty()) p = Place{};
@@ -803,12 +924,45 @@ void Guide::wake(double now) {
   Runner& r = R;
   if (!r.les || r.guide != this) return;
   AppCore& app = r.app;
+  if (a != None) r.cancelSuggestion();
   switch (a) {  // some of them close this: only r and app from there on
     case Close: lessons::close(); break;
     case Back: lessons::backPart(); break;
     case Next: lessons::nextPart(); break;
     case Show: lessons::showMe(); break;
     case DoIt: lessons::doIt(); break;
+    case ExplainBack: case ExplainNext:
+      if (!r.hand.on) r.pickExplanation(a == ExplainBack ? -1 : 1);
+      break;
+    case Lost: {
+      if (r.hand.on) break;
+      const auto vote = std::make_pair(r.les->partAt(r.i), std::string(r.explanation().id));
+      if (!r.lost.count(vote) && r.recordLearning(LearningData::Lost)) r.lost.insert(vote);
+      for (size_t i = 0; i < r.variants.size(); ++i)
+        if (r.variants[i].kind == Explanation::Pointer) { r.explanationIndex = i; break; }
+      r.whyOpen = r.tryAfterShow = false;
+      r.lostHelp = true;
+      break;
+    }
+    case Why: r.lostHelp = false; r.whyOpen = !r.whyOpen; break;
+    case ShowOnce:
+      r.lostHelp = r.whyOpen = false;
+      r.tryAfterShow = true;
+      if (!lessons::showMe() && !r.hand.on && !r.turn) r.tryAfterShow = false;
+      break;
+    case Listen:
+      if (!r.hand.on && r.explanation().kind == Explanation::Listen && r.S())
+        app.frame().cmds.run("transport.play");
+      break;
+    case Data: openLearningData(app); break;
+    case Prefer: case Confused: {
+      if (!r.rounds() || !r.learning.enabled()) break;
+      auto& votes = a == Prefer ? r.preferred : r.confused;
+      const auto vote = std::make_pair(r.les->partAt(r.i), std::string(r.explanation().id));
+      if (!votes.count(vote) && r.recordLearning(a == Prefer ? LearningData::Preferred : LearningData::DidNotGetIt))
+        votes.insert(vote);
+      break;
+    }
     case Stop: r.stopHand(); break;
     case Keep: case Take: lessons::keep(a == Keep); break;
     case List: lessons::end(); openList(app); return;
@@ -820,6 +974,9 @@ void Guide::wake(double now) {
   if (!r.les || r.guide != this) return;
   if (j >= 0) lessons::lookAt(j);
   if (to >= 0) lessons::toPart(to);
+  for (View* l : window()->layers()) {
+    if (l->winId == "tutorial.learning") { wakeAt(now + .15); return; }
+  }
   r.pass();
   if (!r.les || r.guide != this) return;
   // a window that was opened over it: in front of that one again. A menu closes by itself

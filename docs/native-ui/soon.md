@@ -22,6 +22,8 @@ cannot be clicked, dragged or chosen with the keys, and it does not count in a g
 
 | What | Where | Why it may stand there |
 |---|---|---|
+| Local Qwen3.5-4B explanations and chat, microphone | In a tutorial, below the explanation | Needs on-device inference and speech input |
+| Hard tutorial questions via Claude or ChatGPT | Below local tutorial chat | Interface only, off, nothing sent |
 | Live helper (Inpu, the jackal) | Assistant window, the team row | Ilja's picks, 30 Dec 2026: docs/assistant/team.md |
 | Sticks of game controllers (on Windows and Linux also: keypad buttons of its own, game controllers, fingers on trackpad) | Controllers list | Ilja, 30 Dec 2026 |
 | Cortex as an effect | Browser, Effects | docs/cortex-device.md: instrument and effect |

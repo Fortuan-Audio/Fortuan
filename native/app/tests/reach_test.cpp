@@ -19,6 +19,7 @@
 #include "frame/settings.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkSurface.h"
+#include "lessons/adaptive.h"
 #include "platform/fontmgr.h"
 #include "setup/example.h"
 #include "setup/setup.h"
@@ -186,6 +187,13 @@ int main(int argc, char** argv) {
     Rig r(out + "/state", w, h);
     std::printf("---- %dx%d\n", w, h);
     moved(r);
+    lessons::LearningData training(out + "/state/export");
+    check(training.setEnabled(true), "enable recording for export layout");
+    lessons::openTrainingExport(*r.app, training);
+    r.settle(.3);
+    check(!r.inWindows("Allow export").empty(), "training confirmation opened");
+    r.look("tutorial training consent");
+    r.closeAll();
     walkSetup(r, false);
     walkSetup(r, true);
     grows(r);

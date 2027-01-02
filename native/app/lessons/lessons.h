@@ -17,6 +17,13 @@ class AppCore;
 
 namespace fn::lessons {
 
+struct Explanation {
+  const char* id;
+  const char* label;
+  enum Kind { Text, Pointer, Try, Listen } kind = Text;
+  const char* body = nullptr;  // null uses the action's original words
+};
+
 struct StepDef {
   const char* check;   // the check / live line / fix key
   const char* title;
@@ -24,6 +31,9 @@ struct StepDef {
   bool fix = true;     // has "Show me" and "Do it for me"
   bool mustAct = false;  // already true at the start does not count: the step wants a change
   double rest = .9;      // seconds its tick is seen (and the result heard) before the box goes on to the next action
+  std::vector<Explanation> variants;  // empty uses the shared explanation choices
+  const char* why = nullptr;
+  const char* recall = nullptr;
 };
 
 // Few steps, each with its actions (Ilja, 27 Dec 2026: start and stop are one step). A step is what you learn and one stop in the
@@ -57,6 +67,7 @@ const std::vector<LessonDef>& all();
 const std::vector<const char*>& goals();         // the headings of the list, in their order
 std::vector<const LessonDef*> ordered();         // all, as the list shows them
 const LessonDef* find(const std::string& id);
+std::string withKeys(AppCore& app, std::string text);
 const LessonDef* nextOf(const std::string& id);  // what to go on with; null = all are done
 
 // the runner (one per app); tests drive it through these

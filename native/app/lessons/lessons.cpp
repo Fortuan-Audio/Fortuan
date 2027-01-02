@@ -70,6 +70,17 @@ std::vector<const LessonDef*> ordered() {
   return v;
 }
 
+std::string withKeys(AppCore& app, std::string s) {  // {file.export} = its key now
+  for (size_t a; (a = s.find('{')) != std::string::npos;) {
+    const size_t b = s.find('}', a);
+    if (b == std::string::npos) break;
+    const std::string id = s.substr(a + 1, b - a - 1), key = app.frame().cmds.keyText(id);
+    const frame::CommandDef* d = app.frame().cmds.find(id);
+    s.replace(a, b - a + 1, !key.empty() ? key : d ? "\"" + d->title + "\"" : id);
+  }
+  return s;
+}
+
 bool quick = false;
 bool goesOn = true;
 
@@ -106,9 +117,42 @@ void Runner::leaveStep() {
   entered.clear();
   for (auto w = L.rbegin(); w != L.rend(); ++w) if ((*w)->leave && S()) (*w)->leave(*this);
 }
+void Runner::pickExplanation(int delta) {
+  cancelSuggestion();  // a late model choice must never undo a manual choice
+  const int n = (int)variants.size();
+  explanationIndex = (size_t)(((int)explanationIndex + delta + n) % n);
+  whyOpen = lostHelp = tryAfterShow = false;
+}
+
+void Runner::resetLearningVisit() {
+  clearTutor();
+  preferred.clear();
+  confused.clear();
+  lost.clear();
+  if (les && !variants.empty()) explanationIndex = learning.choose(*les, les->partAt(i), variants);
+}
+
+bool Runner::recordLearning(LearningData::Signal signal) {
+  if (!learning.enabled()) return false;
+  const int part = les->partAt(i);
+  const int recapDay = signal == LearningData::Checked && partDone(part) ? tutorialDay() : 0;
+  if (learning.record(*les, part, explanation().id, signal, recapDay)) return true;
+  app.ui().notify("Can't save tutorial-learning.json in Settings folder", 0);
+  return false;
+}
+
 void Runner::stepIn() {
   leaveAct();
+  clearTutor();
   ok = was = false;
+  whyOpen = lostHelp = tryAfterShow = false;
+  const int part = les->partAt(i);
+  const std::string previous = variants.empty() || explainingPart != part ? "" : explanation().id;
+  variants = explanations(step());
+  explanationIndex = learning.choose(*les, part, variants);
+  for (size_t k = 0; k < variants.size(); ++k)
+    if (previous == variants[k].id) { explanationIndex = k; break; }
+  explainingPart = part;
   if (!S()) return;
   const Work* w = work();
   note.erase("aim");
@@ -120,6 +164,7 @@ void Runner::stepIn() {
   okAt = now();
   saveProgress(les->id, i);
   show();
+  if (!ok && previous.empty()) requestExplanation();
 }
 int Runner::nextHere() const {  // the next action of this step that was not right yet; -1 = none
   for (int k = i + 1, end = les->parts[(size_t)les->partAt(i)].end; k < end; ++k) if (!did.count(k)) return k;
@@ -144,7 +189,14 @@ void Runner::pass() {
     if (auto* n = clipOf(b)) s0.clip = n->id;
   goOn(t);
   while (!pk.empty() && pk.front().first < t - 3) pk.pop_front();
-  if (!ok && !hand.on && check(step().check)) { ok = true; turn = stay = false; did.insert(i); okAt = t; }
+  if (!ok && !hand.on && check(step().check)) {
+    const bool newCheck = did.insert(i).second;
+    if (newCheck && learning.enabled() && !automated.count(i))
+      recordLearning(LearningData::Checked);
+    ok = true;
+    turn = stay = tryAfterShow = false;
+    okAt = t;
+  }
   // on to the next action, once its tick was seen. Not in the middle of a drag, nor over an open menu
   if (ok && goesOn && !stay && !hand.on && t - okAt >= (was ? .4 : step().rest) && !app.ui().captured() && !app.ui().menuOpen(guide))
     if (const int k = nextHere(); k >= 0) { jump(k); return; }
@@ -190,6 +242,11 @@ bool start(const std::string& id, int at) {
   R->note.clear();
   R->num.clear();
   R->did.clear();
+  R->automated.clear();
+  R->variants = explanations(R->step());
+  R->resetLearningVisit();
+  R->explainingPart = -1;
+  R->whyOpen = R->lostHelp = R->tryAfterShow = false;
   R->entered.clear();
   R->stay = false;
   for (int k = 0; k < R->i; ++k) R->did.insert(k);  // gone on with later
@@ -206,6 +263,7 @@ void end() {
   Runner* R = gRun;
   if (!R || !R->les) return;
   if (!R->ended) R->leaveStep();
+  R->clearTutor();
   R->opened.clear();
   for (ui::View* l : R->windows()) if (!R->stood.count(l)) R->opened.insert(l);
   R->les = nullptr;
@@ -226,6 +284,8 @@ bool stepOk() { return running() && gRun->ok; }
 std::string liveLine() { return running() ? gRun->live(gRun->step().check) : ""; }
 bool doIt() {
   if (!running() || gRun->ended || !gRun->step().fix) return false;
+  if (gRun->hand.on || !gRun->S()) return false;
+  gRun->automated.insert(gRun->i);
   return gRun->startHand(false);
 }
 bool showMe() {
@@ -331,6 +391,12 @@ Runner* install(AppCore& app) {
     R.add(std::move(d));
   };
   AppCore* ap = &app;
+  frame::CommandDef data;
+  data.id = "help.learningData";
+  data.title = "Tutorial learning data…";
+  data.group = "Developer";
+  data.run = [ap] { openLearningData(*ap); };
+  R.add(std::move(data));
   C("help.lessons", "Tutorials…", "learn lesson tutorial course", [ap] { openList(*ap); });
   C("help.tour", "Look around", "tour tutorial start help welcome guided", [] { start("lm.lookAround"); });
   C("help.menu", "Help menu", "question mark search help", [ap] { openHelpMenu(*ap); });

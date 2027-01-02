@@ -18,18 +18,48 @@
 
 namespace fn::lessons {
 
+namespace {
+using E = Explanation;
+std::vector<Explanation> lookVariants(const char* points, const char* map, const char* goal, const char* listen) {
+  return {{"text", "Plain text"},
+          {"points", "Short points", E::Text, points},
+          {"pointer", "Pointer", E::Pointer, "Follow highlight or press Show me."},
+          {"map", "Map", E::Text, map},
+          {"try", "Try it", E::Try, goal},
+          {"listen", "Hear it", E::Listen, listen}};
+}
+}  // namespace
+
 void addMoreLessons(std::vector<LessonDef>& L) {
   L.insert(L.begin(), {
     {"lm.lookAround", "Look around", 2, "First steps", {
       {"Play and stop", "play", {
-        {"la.play", "Play", "Space does it, too. The song starts where the playhead stands.", true, false, 2.5},
-        {"la.stop", "Stop", "Space again. Stop twice goes back to the start."}}},
+        {"la.play", "Play", "Press Play or Space. Sound starts at the playhead.", true, false, 2.5,
+          lookVariants("• Find Play.\n• Press it once.", "Transport → Play → playhead moves",
+                       "Start playback from current playhead.", "Start playback. Listen to where the song comes in."),
+          "Playback starts anywhere. You can rehear one part quickly.", "How do you start playback from here?"},
+        {"la.stop", "Stop", "Press Space again, or click Stop.", true, false, .9,
+          lookVariants("• Find Stop.\n• Press once to pause here.", "Transport → Stop → playhead rests",
+                       "Stop playback without moving back to the start.", "Stop playback. Listen for the song to fall quiet."),
+          "Stopping lets you make a change before hearing it again."}}},
       {"Look inside a track", "keys", {
-        {"la.devices", "Open Devices", "The button on a track shows its instrument and effects."},
-        {"la.notes", "Open notes", "Double-click a clip of an instrument track. Its notes open."}}},
+        {"la.devices", "Open Devices", "Use Devices on a track to open its instrument and effects.", true, false, .9,
+          lookVariants("• Find a track header.\n• Click Devices.", "Track header → Devices → instrument and effects",
+                       "Find what makes a track sound the way it does.", "Play your song. Pick out a sound, then open its Devices."),
+          "Devices shape sound. A track's clips tell it what to play.", "Where can you see a track's instrument and effects?"},
+        {"la.notes", "Open notes", "Double-click an instrument clip to see its notes.", true, false, .9,
+          lookVariants("• Find an instrument clip.\n• Double-click it.", "Track → instrument clip → note editor",
+                       "Find notes inside an instrument clip.", "Listen to a clip. Open it and match its notes to what you hear."),
+          "The note editor shows pitch and timing so you can change both."}}},
       {"Find sounds and mix", "sliders", {
-        {"la.browser", "Open Browser", "Instruments, effects, sounds and your files. Drag one onto a track.", true, false, 1.5},
-        {"la.mixer", "Open Mixer", "One channel per track: level, pan, sends and effects."}}}}},
+        {"la.browser", "Open Browser", "Open Browser to find instruments, effects and sounds.", true, false, 1.5,
+          lookVariants("• Find Browser.\n• Open it to see sound categories.", "Browser → categories → instruments, effects and sounds",
+                       "Find where instruments and sounds are kept.", "Hear the current song. Open Browser to find sounds you could add."),
+          "Browser puts sounds and tools in one place.", "Where would you look for another instrument?"},
+        {"la.mixer", "Open Mixer", "Open Mixer. Each channel has level, pan, sends and effects.", true, false, .9,
+          lookVariants("• Open Mixer.\n• Find a channel's volume fader.", "Track → mixer channel → volume and pan",
+                       "Find where to balance tracks.", "Play your song. In Mixer, match each moving meter to a sound."),
+          "Mixer lets you balance tracks that play together."}}}}},
     {"lm.firstBeat", "Your first beat", 4, "First steps", {
       {"Set up drums", "plus", {
         {"fb.track", "Add drum kit", "Click + Instrument under the tracks and choose Drum kit."},

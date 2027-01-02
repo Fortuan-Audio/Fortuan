@@ -377,6 +377,11 @@ class ListWin : public Box {
     View* L = fList->content();
     YGNodeStyleSetPadding(L->node(), YGEdgeRight, 10);  // the scroll bar's own room
     auto head = [&](const std::string& t) { L->add<Label>(t, 1, Label::Mut, 600)->padding(8, 8); };
+    if (const Runner* r = runner(); r && r->learning.recap(tutorialDay())) {
+      L->add<Button>("Quick recap", [this] {
+        later([ap = &app] { openRecap(*ap); });
+      })->height(36);
+    }
     for (const LessonDef* l : ordered()) {  // one big button for the next tutorial not yet done
       const int p = progress(l->id), n = (int)l->steps.size();
       if (p >= n) continue;

@@ -96,7 +96,9 @@
       "Mixer and 3D room, with each singer",
       "Automation",
       "Browser",
-      "Help and tutorials",
+      "Help and adaptive tutorials",
+      "Tutorial feedback and recaps stay on device",
+      "Local training export with separate permission",
       "Terminal (commands and pasted fixes)",
       "Fortuan links (Mac and Windows): open a view",
       "Sound Lab",
@@ -119,6 +121,17 @@
      "now": "Drawn with Skia at the screen's own rate, up to 240. Playhead and levels wait for the ear: you see what you hear, on Bluetooth too (1.872). Dropped pictures are not counted yet.",
      "goal": "240 a second, none dropped, every edge sharp at any size.",
      "next": "Build your UI scaling pick, draw per colour on QD-OLED, then count dropped pictures."
+    },
+    {
+     "id": "tutorial-model",
+     "kind": "screen",
+     "icon": "chat",
+     "name": "Local tutorial help",
+     "sub": "Qwen3.5-4B explanations and chat",
+     "status": "planned",
+     "about": false,
+     "code": ["native/app/lessons/provider.h", "native/app/lessons/provider.cpp"],
+     "note": "The tutorial uses written explanations until a local engine is available."
     },
     {
      "id": "song",
@@ -443,6 +456,16 @@
   {
    "title": "Online, only when used",
    "items": [
+    {
+     "id": "tutorial-outside",
+     "kind": "net",
+     "icon": "chat",
+     "name": "Outside tutor",
+     "sub": "Hard questions via Claude or ChatGPT, off",
+     "status": "planned",
+     "code": ["native/app/lessons/provider.h"],
+     "note": "Interface only. No connection or automatic hand-off."
+    },
     {
      "id": "claude",
      "kind": "net",
