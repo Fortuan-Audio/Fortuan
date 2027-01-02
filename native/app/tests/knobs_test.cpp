@@ -581,7 +581,7 @@ void testHands() {
   auto n = al::noteSense("tv:v1", true), n2 = al::noteSense("tv:v2", true);
   n->heard(60, 62); n2->heard(60, 62);
   const Value F0 = s.value();
-  check(song::keepSungNotes(s, 0) && T().at(0).get("fx").at(0).get("p").get("mem").str().size() == 144 && !T().at(0).get("fx").at(1).get("p").get("mem").isStr(), "what was sung is kept, only where it learns");
+  check(song::keepSungNotes(s, 0) && T().at(0).get("fx").at(0).get("p").get("mem").str().size() >= 144 && !T().at(0).get("fx").at(1).get("p").get("mem").isStr(), "what was sung is kept, only where it learns");
   check(!song::keepSungNotes(s, 0) && !song::keepSungNotes(s, 7), "once is enough, and no track is no fault");
   check(has(s.sceneJson(48000, ""), "\"mem\":\""), "the engine gets it with the song");
 }

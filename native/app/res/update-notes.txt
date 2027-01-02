@@ -1265,5 +1265,5 @@ v1.873 [new Controllers] Keypads, game controllers, finger pads. On a Mac, a Raz
 v1.873 [better Look] One beat counter in the bar. The dots by the bar number count; the Play button stays plain.
 v1.873 [new! Sound] Audio time code. Send it or follow it, for video, lights and other DAWs. Transport menu, Audio Time Code.
 v1.873 [new Help] Loop tutorial. Under ? > Tutorials, Loops and their keys teaches L, the next best loop and your own loop.
-v1.878 [better Effects] Learns you, steadier. Voice Effects jumps less between notes while you hold one, more so after a take or two.
+v1.878 [better Effects] Learns you checks itself. It is used only once it helps your voice, and jumps less inside held notes.
 v1.878 [better Playing] Your playing fits soft players. Places you taught close together each keep their own knob position.
