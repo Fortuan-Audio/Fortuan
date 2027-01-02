@@ -986,6 +986,19 @@ void directNamedChecks() {
   deliver(end);
   model.direct.clear();
   deliver(receive({0x40903E00, 0xFFFF0000}));
+  {  // how long the way to the engine is, while the app's thread does nothing at all
+    std::vector<int64_t> took;
+    for (uint32_t i = 0; i < 2000; ++i) {
+      const int64_t from = midiNowNs();
+      receive({0x40603E00, 0x80000000 + i * 100000});
+      took.push_back(midiNowNs() - from);
+    }
+    std::sort(took.begin(), took.end());
+    const size_t bends = (size_t)std::count(model.direct.begin(), model.direct.end(), "t1 f-bend 62");
+    std::printf("     a bend of one note reaches the engine in %.1f us (the middle), %.1f us (99 of 100)\n", took[1000] / 1000., took[1980] / 1000.);
+    check(bends > 500 && took[1000] < 1000000, "MIDI 2.0 bends do not wait for a frame");
+    model.direct = {"t1 f-on 62"};
+  }
   midi.unplug("Fine Keys");
   check(model.direct == V{"t1 f-on 62", "t1 f-off 62"}, "MIDI 2.0 unplug releases a held note from the direct route");
 }
