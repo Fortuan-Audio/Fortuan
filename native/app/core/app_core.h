@@ -228,6 +228,7 @@ class AppCore {
   void wireAccount();
   void dropAccount();
   void accountPump();
+  std::function<void()> fCommunityPump;  // community/window.h: what the server answered there
   // the Browser's Splice tab (core/app_splice.cpp)
   struct SpliceTab;
   std::shared_ptr<SpliceTab> fSplice;
