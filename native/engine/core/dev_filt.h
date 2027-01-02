@@ -253,7 +253,7 @@ struct Filter2 : Processor {
                 bool moved = rg < 0; if (rg < 0) { rg = rTo; mt = mTo; }
                 if (rg != rTo) { rg = std::fabs(rTo - rg) < 1e-4 ? rTo : rg + (rTo - rg) * c; moved = true; }
                 if (mt != mTo) { mt = std::fabs(mTo - mt) < 1e-4 ? mTo : mt + (mTo - mt) * c; moved = true; }
-                if (notes < 0 || RenderContext::rolling()) notes = key.at(beat + i * bps);   // standing still it keeps the last chord
+                if (notes < 0 || RenderContext::performedRolling()) notes = key.at(beat + i * bps);   // standing still it keeps the last chord
                 for (auto& r : ring) r.tune(std::exp(core.lf.v), rg, mt, (uint16_t)notes, freeKey, sr, moved);
                 tell();
             }

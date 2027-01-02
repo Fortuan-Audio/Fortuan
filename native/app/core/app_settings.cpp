@@ -37,6 +37,7 @@
 #include "rest/filter_test.h"
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
+#include "core/speaker_set.h"
 #include "core/sound_page.h"
 #include "core/ui/resources.h"
 #include "core/ui/anim.h"
@@ -760,13 +761,14 @@ void AppCore::wireSettings() {
     m->dropListen = [this] { fSound->keepListenLevel(false); };
     m->setOutput = [this](float v) { fSound->setVolume(v); };
     m->askOutput = [this] { fSound->findDevices(false); };
-    fSound->onVolume = [this, m] { m->outputChanged(); if (fRoom) fRoom->send(); if (fHead) fHead->send(); if (fCards) fCards->apply(); };  // a room's correction is for one output
+    fSound->onVolume = [this, m] { m->outputChanged(); if (fRoom) fRoom->send(); if (fHead) fHead->send(); if (fCards) fCards->apply(); if (fSpeakers) fSpeakers->apply(); };  // a room's correction is for one output
   }
   fRoom = std::make_unique<RoomFix>(*this);
   fHead = std::make_unique<HeadFix>(*this);
   rest::installFilterTest(*this);
   fCards = std::make_unique<SoundCards>(*this);
-  fSound->onCards = [this](const frame::Json& j) { fCards->event(j); };
+  fSpeakers = std::make_unique<SpeakerSet>(*this);
+  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") == "speakerline") fSpeakers->event(j); else fCards->event(j); };
   fSound->onRoom = [this](const frame::Json& j) {
     if (headIf() && headIf()->measuring()) headIf()->event(j);
     else fRoom->event(j);

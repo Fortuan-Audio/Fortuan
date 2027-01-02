@@ -84,6 +84,19 @@ void sayBack(Runner& R, const std::string& words) {
   P.set("lessons.report", frame::Json(all.dump()));
 }
 
+std::string cardOf(AppCore& app, const std::string& lesson) {
+  const frame::Json all = frame::Json::parse(app.frame().prefs.text("lessons.cards"));
+  const frame::Json* v = all.find(lesson);
+  return v ? std::string(v->str()) : std::string();
+}
+void keepCard(AppCore& app, const std::string& lesson, const std::string& words) {
+  frame::Prefs& P = app.frame().prefs;
+  frame::Json all = frame::Json::parse(P.text("lessons.cards"));
+  if (all.type != frame::Json::Obj) all = frame::Json::object();
+  all.set(lesson, frame::Json(words));
+  P.set("lessons.cards", frame::Json(all.dump()));
+}
+
 std::string reportText(AppCore& app) {
   const frame::Json all = read(app.frame().prefs), lost = frame::Json::parse(app.frame().prefs.text("lessons.lost"));
   struct Row { double bad; std::string text; };
@@ -117,7 +130,7 @@ std::string reportText(AppCore& app) {
   }
   if (rows.empty() && said.empty()) return "Nothing noted yet.";
   std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.bad > b.bad; });
-  std::string out = "Hardest steps first\n";
+  std::string out = rows.empty() ? "" : "Hardest steps first\n";
   for (auto& r : rows) out += r.text + "\n";
   if (!said.empty()) out += "\nIn their own words\n" + said;
   return out;
@@ -157,13 +170,36 @@ class ReportWin : public Box {
     View* L = fList->content();
     L->clearChildren();
     std::string s = reportText(app);
+    const size_t own = s.find("In their own words\n");  // those stand below, each with its button
+    if (own != std::string::npos) s.resize(own);
     for (size_t a = 0; a < s.size();) {
       size_t b = s.find('\n', a);
       if (b == std::string::npos) b = s.size();
       L->add<Label>(s.substr(a, b - a), 2, Label::Lab)->lines(3);
       a = b + 1;
     }
+    const frame::Json all = read(app.frame().prefs);
+    bool head = false;
+    for (const LessonDef* l : ordered()) {
+      const std::string id = l->id, card = cardOf(app, id);
+      const frame::Json* v = all.find(id + "/said");
+      const std::string said = v ? std::string(v->str()) : std::string();
+      if (said.empty() && card.empty()) continue;
+      if (!head) L->add<Label>("In their own words", 1, Label::Mut, 600)->padding(0, 8);
+      head = true;
+      // a newer sentence than the card's may take its place
+      const bool kept = !card.empty() && (said.empty() || said == card);
+      L->add<Label>(std::string(l->title) + ": " + (kept ? card : said), 2, Label::Lab)->lines(6);
+      Button* b = L->add<Button>(kept ? "Remove card" : "Make card");
+      b->menuMark = b->glows = false;
+      b->tip = "Tutorial shows this sentence at its start, marked as a beginner's";
+      b->onClick = [this, id, said, kept] {
+        keepCard(app, id, kept ? std::string() : said);
+        wakeAt(window()->now());  // not inside the press of a button that is taken away
+      };
+    }
   }
+  void wake(double) override { fill(); relayout(); invalidate(); }
   AppCore& app;
   ScrollView* fList;
 };

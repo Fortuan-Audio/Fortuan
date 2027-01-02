@@ -13,12 +13,13 @@
 // Speakers (docs/native-ui/speaker-setups.md, stage 1): every output of every card can be a speaker of its own, with its share of the
 // song's left and right, its level and its delay. With an empty list nothing here runs and each card plays left and right on its pair.
 //   {"cmd":"speakers","list":"[{\"id\":..,\"uid\":card (\"\" = the leader),\"ch\":0..31,\"l\":-1..1,\"r\":-1..1,\"db\":-60..0,\"ms\":0..500},...]"}
-//     up to 16. A card other than the leader has to stand in "cards". An output without a speaker is silent.
+//     up to 16. "top":-60..0 (left out: 0): nothing this speaker's output plays gets above it, test sounds too. A card other than the leader has to stand in "cards". An output without a speaker is silent.
 //   {"cmd":"speakerstat"}: each speaker: plays, or why not
 //   {"cmd":"speakerfind","id":..[,"seconds":0..10][,"db":-60..-6]}: soft bursts of noise from this one, the others silent (0 seconds ends it)
 //   {"cmd":"speakerline"[,"uid":input][,"ch":0..][,"db":-60..-6]}: a chirp from every speaker in turn;
 //     {"ev":"speakerline","ok":b,"speakers":[{"id","at","level","ms","db"},...],"silent":id}: at = ms it arrives after the earliest and
-//     level = dB below the loudest (both as the speakers are, their ms and db taken out), ms and db = what makes all arrive together and
+//     level = dB below the loudest (both as the speakers are, their ms and db taken out), sign = -1 where the first push is a pull (a cable
+//     the wrong way round, or a speaker built so), ms and db = what makes all arrive together and
 //     equally loud. "cardlinestop" ends it.
 //
 // So that a card with a long way of its own is not late, the leader itself plays as much later as the slowest needs (leadFrames()):
@@ -41,8 +42,8 @@ struct Cards {
     static constexpr int SPEAKERS = 16, OUTS = 32, CAP = 16384, RING = 1 << 17;   // outputs of one card; frames of one callback; a card's own last second or so
     struct Want { std::string uid; double ms = 0, db = 0; };
     static constexpr int BUS = follow::Feed::MORE;                 // channels beside left and right: four pairs, one for each bus (stage 2, np_buses.h)
-    struct Speaker { std::string id, uid; int ch = 0; double l = 1, r = 1, db = 0, ms = 0, bus[BUS] = {}; int card = -1; std::string error; };   // bus: its share of each bus's left and right   // card: 0 the leader, 1.. cards[card - 1], -1 it does not play (error says why)
-    struct Slot { std::atomic<int> card{-1}, ch{0}, turn{-1}; std::atomic<float> l{0}, r{0}, gain{0}, bus[BUS] = {}; std::atomic<double> ms{0}; };   // what the cards' threads read; turn: its place while lining up
+    struct Speaker { std::string id, uid; int ch = 0; double l = 1, r = 1, db = 0, ms = 0, top = 0, bus[BUS] = {}; int card = -1; std::string error; };   // bus: its share of each bus's left and right   // card: 0 the leader, 1.. cards[card - 1], -1 it does not play (error says why)
+    struct Slot { std::atomic<int> card{-1}, ch{0}, turn{-1}; std::atomic<float> l{0}, r{0}, gain{0}, top{1}, bus[BUS] = {}; std::atomic<double> ms{0}; };   // what the cards' threads read; turn: its place while lining up
     // one card's outputs, on its own thread: each speaker of this card reads the card's sound `ms` earlier and takes its share
     struct Stage {
         std::atomic<bool> ready{false};
@@ -102,12 +103,26 @@ struct Cards {
                     o[i] += v;
                 }
             }
+            // no output above its limit, whatever was added up on it. Below it not one sample is touched: down at once, back up in a third of a second
+            float top[OUTS]; for (float& t : top) t = 1;
+            for (int k = 0; k < N; k++) if (A.spk[k].card.load(std::memory_order_relaxed) == me) if (const int ch = A.spk[k].ch.load(std::memory_order_relaxed); ch >= 0 && ch < OUTS) top[ch] = std::min(top[ch], A.spk[k].top.load(std::memory_order_relaxed));
+            const float back = (float)(1 - std::exp(-1 / (.33 * rate)));
+            for (int c = 0; c < std::min(chans, (int)OUTS); c++) {
+                float* o = row(c); float& g = held[c]; const float t = top[c];
+                for (int i = 0; i < n; i++) {
+                    const float a = std::fabs(o[i]);
+                    if (!(a < 1e6f)) { o[i] = 0; continue; }       // not a number: silence
+                    if (a * g > t) g = t / a; else if (g < 1) { g += (1 - g) * back; if (g > .9999f) g = 1; if (a * g > t) g = t / a; }
+                    if (g < 1) o[i] *= g;
+                }
+            }
             fresh = true;
         }
         std::vector<int64_t> wh; int64_t at = RING; bool fresh = false;   // wh: which sample of the content each sample of this block is
     private:
         float* row(int c) { return buf.data() + (size_t)c * CAP; }
         struct Tap { double from = 0, to = 0, mix = 0; float g = 0, lp = 0; int ch = -1; uint32_t rnd = 22222; int64_t beat = 0; } tap[SPEAKERS];
+        struct Held { float g = 1; operator float&() { return g; } } held[OUTS];   // each output's limiter: how far it is turned down
         std::vector<float> buf, hl, hr, hx[BUS], xb; std::vector<int64_t> hw; int frames = 0, chans = OUTS;
     };
     struct Card {
@@ -204,7 +219,7 @@ private:
         }
         for (size_t k = 0; k < (size_t)SPEAKERS; k++) {
             Slot& o = spk[k]; const bool is = k < speakers.size(); const Speaker s = is ? speakers[k] : Speaker();
-            o.card.store(is ? s.card : -1); o.ch.store(s.ch); o.l.store((float)s.l); o.r.store((float)s.r); o.gain.store((float)std::pow(10.0, s.db / 20)); o.ms.store(s.ms);
+            o.card.store(is ? s.card : -1); o.ch.store(s.ch); o.l.store((float)s.l); o.r.store((float)s.r); o.gain.store((float)std::pow(10.0, s.db / 20)); o.ms.store(s.ms); o.top.store((float)std::pow(10.0, s.top / 20));
             for (int c = 0; c < BUS; c++) o.bus[c].store((float)s.bus[c]);
         }
         // a bus none of whose speakers plays goes back into left and right: what was sent there is still heard
@@ -274,7 +289,7 @@ public:
         }
         busy = false;
     }
-    std::vector<double> measure(int* which, std::vector<double>* db = nullptr) const { return follow::lineUp(heardIn, iRate, slots - 1, which, db); }   // after disarm()
+    std::vector<double> measure(int* which, std::vector<double>* db = nullptr, std::vector<int>* sign = nullptr) const { return follow::lineUp(heardIn, iRate, slots - 1, which, db, sign); }   // after disarm()
     std::atomic<bool> cancel{false}, working{false};
 
 private:

@@ -52,6 +52,7 @@ class ArrSectionRow : public View {
   enum class G { None, Block, Label, EdgeL, EdgeR, Marker, Draw } fG = G::None;
   int sectionHit(SkPoint p, G* zone) const;
   int markerHit(SkPoint p) const;
+  std::string seamAt(SkPoint p) const;  // what the border under the pointer says (song/structure.h), "" = none
   double dropAt(float x, bool copy) const;  // where the dragged block would go (< 0 = it stays)
   double edgeSnap(double b, bool free) const;
   void preview(double drop, bool copy);

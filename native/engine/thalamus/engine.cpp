@@ -807,7 +807,7 @@ void (*gLinkEnd)() = nullptr;                  // set by it once Link was used: 
 #include "parts/difference.inc"
 #include "parts/levels.inc"
 #include "parts/rest.inc"
-static void renderProject(float* L, float* R, int frames);
+static void renderProject(float* L, float* R, int frames, const al::PerformedClock& pads);
 #include "parts/link.inc"
 #include "parts/daw_follow.inc"   // Fortuan Bridge: the song keeps the place of the DAW it is in
 #include "parts/howl.inc"

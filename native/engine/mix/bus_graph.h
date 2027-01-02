@@ -716,11 +716,25 @@ struct BusNode : Ears {
         return n;
     }
     bool liveSounds(int p) const { return liveHeld[p] || fingerOwners[p]; }
+    // the notes the instrument holds now, as it got them: after Chord and the note effects, from keys and clips alike
+    Processor::HeldKeys rung;
+    void instOn(int off, int pitch, double vel, long len) { if (pitch >= 0 && pitch < 128) rung.add(pitch); inst->noteOn(off, pitch, vel, len); }
+    void instOff(int off, int pitch) { if (pitch >= 0 && pitch < 128) rung.drop(pitch); inst->noteOff(off, pitch); }
+    Processor::HeldKeys heldNow() const {
+        if (instByp) return {};
+        Processor::HeldKeys h = rung;
+        for (const auto& x : npLv) if (x.held && x.pitch >= 0 && x.pitch < 128) h.add(x.pitch);   // notes with their own bend have their own voices
+        for (const auto& x : nx) for (int p = 0; p < 128; ++p) if (x.owners[(size_t)p]) h.add(p);
+        return h;
+    }
     bool mappedLiveKey(int p) const { return liveMapped[p] != 0; }
     void restoreLive(int off, int Q, double sr, bool chased = false) {
         for (int p = 0; p < 128; ++p) if (liveSounds(p) && !(chased && clipOwners[p])) nOn(off, p, .8, -1, Q, sr);
     }
-    void clearClips() { ++clipEpoch; clipOwners = {}; clipPhrase = {}; }
+    void clearClips() {
+        ++clipEpoch; clipOwners = {}; clipPhrase = {};
+        if (rung.any()) for (int p = 0; p < 128; ++p) if (!liveSounds(p)) rung.drop(p);   // the keys under the fingers stay
+    }
     float livePress = 0;                     // how hard the pads or keys are pressed now, 0..1 (a Pressure modulator)
     float liveVel = 0;                       // how hard that one was pressed
     bool heeds = false; double inPow = 0, inCross = 0;   // a "Your playing" modulator listens: the power and the zero crossings (a second) of what goes into its devices
@@ -870,7 +884,7 @@ struct BusNode : Ears {
     }
     void chordEmit(long at, int kind, int pitch, double vel, long len, int Q) {   // at: frames from the next process()'s start
         if (at < Q || chs.nq >= ChordState::kQ) { const int off = (int)std::max(0L, std::min(at, (long)Q - 1));
-            if (kind) inst->noteOn(off, pitch, vel, len); else inst->noteOff(off, pitch); return; }
+            if (kind) instOn(off, pitch, vel, len); else instOff(off, pitch); return; }
         chs.q[chs.nq++] = ChordState::Pend{chs.clock + at, kind, pitch, vel, len};
     }
     // ---- the note effects (Arpeggiator, MIDI Toolkit, Bouncy Notes; core/dev_midifx.h). With one of them on, every note the
@@ -1042,7 +1056,7 @@ struct BusNode : Ears {
         NOTE_TAP.put(tapId, pitch, vel, len > 0 ? len / sr : 0);
         lastNote = pitch; for (BusNode* f : fol) if (f->inst && !f->instByp) f->inst->noteOn(off, pitch, vel, len);   // task KIN
         const midi::Chord* c = noteBus ? nullptr : chordDev(); ChordState::Out& o = chs.held[pitch & 127];
-        if (!c || (c->n == 1 && c->iv[0] == 0)) { o.n = 0; inst->noteOn(off, pitch, vel, len); return; }
+        if (!c || (c->n == 1 && c->iv[0] == 0)) { o.n = 0; instOn(off, pitch, vel, len); return; }
         if (o.n) for (int i = 0; i < o.n; i++) chordEmit(off + o.d[i], 0, o.p[i], 0, -1, Q);   // the same key again: its chord ends first
         o.n = 0;
         for (int i = 0; i < c->n; i++) {
@@ -1057,7 +1071,7 @@ struct BusNode : Ears {
         NOTE_TAP.put(tapId, pitch, 0, 0);
         for (BusNode* f : fol) if (f->inst && !f->instByp) f->inst->noteOff(off, pitch);   // task KIN
         ChordState::Out& o = chs.held[pitch & 127];
-        if (!o.n) { inst->noteOff(off, pitch); return; }
+        if (!o.n) { instOff(off, pitch); return; }
         for (int i = 0; i < o.n; i++) chordEmit(off + o.d[i], 0, o.p[i], 0, -1, Q);
         o.n = 0;
     }
@@ -1066,7 +1080,7 @@ struct BusNode : Ears {
         int k = 0;
         for (int i = 0; i < chs.nq; i++) {
             const ChordState::Pend e = chs.q[i];
-            if (e.at < chs.clock + Q) { if (!instByp) { const int off = (int)std::max(0L, e.at - chs.clock); if (e.kind) inst->noteOn(off, e.pitch, e.vel, e.len); else inst->noteOff(off, e.pitch); } }
+            if (e.at < chs.clock + Q) { if (!instByp) { const int off = (int)std::max(0L, e.at - chs.clock); if (e.kind) instOn(off, e.pitch, e.vel, e.len); else instOff(off, e.pitch); } }
             else chs.q[k++] = e;
         }
         chs.nq = k; chs.clock += Q;
@@ -1084,6 +1098,11 @@ struct BusGraph {
     std::vector<double> tmW, tmB, tmT;
     // the rendering thread's tempo for the block at pos: the song's bpm there and the beat0 that puts pos on the song's beat
     void songAt(long pos) { ctx.currentFrame = (double)std::max(0L, pos); tempoHere((size_t)std::max(0L, pos)); }   // Live with parts: a quantum may start a little before the song does
+    RenderContext::ClockScope renderAt(long pos, const PerformedClock* pads = nullptr, int64_t renderNs = 0) {
+        RenderContext::rolling() = !liveOnly;
+        songAt(pos);
+        return RenderContext::ClockScope(ctx, liveOnly && pads && pads->rolling ? pads : nullptr, renderNs);
+    }
     void tempoHere(size_t pos) {
         RenderContext::bars() = &bars;
         if (tmW.empty()) { ctx.tempoOff(); return; }
@@ -1451,7 +1470,7 @@ public:
         for (auto& c : masterIn) if (!auxRes(c, "the master")) return false;
         for (auto& n : nodes) for (auto& o : n.aux) { o.L.assign(quantum, 0.f); o.R.assign(quantum, 0.f); }
         auxForce.assign(nodes.size(), 0);
-        folAny = false; for (auto& n : nodes) folAny = folAny || !n.fol.empty();
+        folAny = false; for (auto& n : nodes) folAny = folAny || !n.fol.empty() || !n.kinSlots.empty();
         // task NB 1.24: pre-fader sends: their sources keep a pre-fader copy; like a second output, source and taker on one path
         for (auto& n : nodes) { n.preUsed = false; n.preL.clear(); n.preR.clear(); }
         for (auto& n : nodes) for (auto& c : n.in) if (c.pre) { if (!c.send) c.pre = false; else { nodes[c.from].preUsed = true; auxAny = true; } }
@@ -1554,14 +1573,14 @@ public:
         poolW.assign((size_t)(NodePool::MAXT - 1) * 8 * (size_t)quantum, 0.f);
     }
     std::vector<float> poolW;                // the pool threads' own scratch, eight blocks each
-    struct PoolJob { BusGraph* g; size_t pos; bool meter; const float* in; };
+    struct PoolJob { BusGraph* g; size_t pos; bool meter; const float* in; int64_t ns; };
     static void poolRun(void* c, int ni, int worker) {
         const PoolJob& j = *(const PoolJob*)c; BusGraph& g = *j.g; const size_t Q = (size_t)g.quantum;
         AL_RT_SCOPE_IF(!j.meter);   // an export (meter) is in no hurry
         float* w[8];
         if (worker == 0) { float* own[8] = {g.pL.data(), g.pR.data(), g.ptL.data(), g.ptR.data(), g.pvL.data(), g.pvR.data(), g.psL.data(), g.psR.data()}; std::copy(own, own + 8, w); }
         else for (size_t k = 0; k < 8; k++) w[k] = g.poolW.data() + ((size_t)(worker - 1) * 8 + k) * Q;
-        RenderContext::rolling() = !g.liveOnly; g.songAt((long)j.pos);   // this thread's clock
+        const auto clock = g.renderAt((long)j.pos, nullptr, j.ns);
         g.timedNode(ni, j.pos, w, j.in, j.meter);
     }
     void liveNode(int ni, size_t pos, float* const* w, const float* const* srcL, const float* const* srcR, const float* monIn) {
@@ -2742,16 +2761,17 @@ public:
     // one quantum (quantum frames) at the absolute frame pos, into outL/outR (task NB: the live engine calls this
     // at any position; render() below calls it from 0, giving exactly the same bits as before)
     // pool (an export): the nodes on up to `threads` threads, the same bits
-    void renderQuantum(size_t pos, float* outL, float* outR, NodePool* pool = nullptr, int threads = 1) {
+    void renderQuantum(size_t pos, float* outL, float* outR, NodePool* pool = nullptr, int threads = 1,
+                       const PerformedClock* pads = nullptr) {
         const int Q = quantum;
         magnet::EffectHarmony effects(this, pos, effectHarmonyAt);
         if (poolFits(pool, threads)) {
-            PoolJob j{this, pos, true, monIn}; pool->run(jobs, unheard.empty() ? nullptr : unheard.data(), poolRun, &j, threads);
-            RenderContext::rolling() = !liveOnly; songAt((long)pos);
+            PoolJob j{this, pos, true, monIn, PerformedClock::nowNs()}; pool->run(jobs, unheard.empty() ? nullptr : unheard.data(), poolRun, &j, threads);
+            const auto clock = renderAt((long)pos, nullptr, j.ns);
             mixMaster(Q, ownL.data(), ownR.data(), outL, outR); return;
         }
         float* w[8] = {wL.data(), wR.data(), wtL.data(), wtR.data(), wvL.data(), wvR.data(), wsL.data(), wsR.data()};
-        RenderContext::rolling() = !liveOnly; songAt((long)pos);   // task NB tempo
+        const auto clock = renderAt((long)pos, pads);
         if (!unheard.empty()) { for (int ni : topo) if (!unheard[(size_t)ni]) timedNode(ni, pos, w, monIn, true); }
         else if (pool) for (int ni : topo) timedNode(ni, pos, w, monIn, true); else   // still measured: it may get dearer
         for (int ni : topo) liveNode(ni, pos, w, ownL.data(), ownR.data(), monIn);
@@ -2799,7 +2819,10 @@ public:
             }
             pr->keyL = l; pr->keyR = r;
         }
-        for (auto& k : e.kinSlots) if (Processor* pr = k.first.dev(chain)) pr->keyNote = nodes[(size_t)k.second].lastNote;
+        for (auto& k : e.kinSlots) if (Processor* pr = k.first.dev(chain)) {
+            const BusNode& from = nodes[(size_t)k.second]; pr->keyNote = from.lastNote;
+            if (pr->wantsKeys()) pr->keysHeld = from.heldNow();
+        }
     }
     // The devices that ask where the song is where they stand. Racks pass their
     // input position on to their branches, adding each branch's own latency.
@@ -2872,24 +2895,27 @@ public:
             for (int ni : topo) if (live[ni]) for (auto& c : nodes[ni].in) if ((c.aux >= 0 || c.pre) && !live[c.from]) { auxForce[c.from] = 1; more = true; }   // task NB 1.24: a pre-fader send too
             // task KIN: the source calls its followers' instruments, so both are on the same path
             if (folAny) for (int ni : topo) for (const BusNode* f : nodes[ni].fol) { const int fi = (int)(f - nodes.data()); if (live[ni] != live[fi]) { auxForce[live[ni] ? fi : ni] = 1; more = true; } }
+            // a device that follows a track's notes reads them as they are played: both on the same path, or it is 40 ms off
+            if (folAny) for (int ni : topo) for (auto& k : nodes[ni].kinSlots) if (live[ni] != live[k.second]) { auxForce[live[ni] ? k.second : ni] = 1; more = true; }
             if (!more) return;
         }
     }
     // the playback path's quantum: its nodes only (live[i] == 0), each into its own oL/oR (no meters: the live path sums
     // them when it plays them, so the meters stay in time with the sound)
     void renderPlayback(size_t pos, const uint8_t* live, NodePool* pool = nullptr, int threads = 1) {
-        if (poolFits(pool, threads)) { PoolJob j{this, pos, false, nullptr}; pool->run(jobs, live, poolRun, &j, threads); return; }
+        if (poolFits(pool, threads)) { PoolJob j{this, pos, false, nullptr, PerformedClock::nowNs()}; pool->run(jobs, live, poolRun, &j, threads); return; }
         magnet::EffectHarmony effects(this, pos, effectHarmonyAt);
         float* w[8] = {pL.data(), pR.data(), ptL.data(), ptR.data(), pvL.data(), pvR.data(), psL.data(), psR.data()};
-        RenderContext::rolling() = !liveOnly; songAt((long)pos);   // task NB tempo
+        const auto clock = renderAt((long)pos);
         for (int ni : topo) if (!live[ni]) timedNode(ni, pos, w, nullptr, false);
     }
     // the live path's quantum: srcL/srcR already point at the queue for playback nodes and at oL/oR for live ones
-    void renderLive(size_t pos, const uint8_t* live, const float* const* srcL, const float* const* srcR, float* outL, float* outR) {
+    void renderLive(size_t pos, const uint8_t* live, const float* const* srcL, const float* const* srcR,
+                    float* outL, float* outR, const PerformedClock* pads = nullptr) {
         const int Q = quantum;
         magnet::EffectHarmony effects(this, pos, effectHarmonyAt);
         float* w[8] = {wL.data(), wR.data(), wtL.data(), wtR.data(), wvL.data(), wvR.data(), wsL.data(), wsR.data()};
-        RenderContext::rolling() = !liveOnly; songAt((long)pos);   // task NB tempo
+        const auto clock = renderAt((long)pos, pads);
         for (int ni : topo) {
             if (live[ni]) liveNode(ni, pos, w, srcL, srcR, monIn);
             else meterAdd(nodes[ni], srcL[ni], srcR[ni], Q);

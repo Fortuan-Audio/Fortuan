@@ -986,6 +986,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Use recommended sound card settings |  | `audio.recommended` |
 | Sound card's own volume at 100 % |  | `audio.volumeFull` |
 | Several sound cards |  | `audio.cards` |
+| Speakers |  | `audio.speakers` |
 
 ## Notes
 
