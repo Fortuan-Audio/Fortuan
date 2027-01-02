@@ -425,7 +425,8 @@ windows:
     - apt-get update -q > /dev/null
     - apt-get install -y -q gh curl ca-certificates python3 > /dev/null
     - export GH_TOKEN="$RELEASE_GITHUB_TOKEN"
-    - version=$(sed -n 's/^version=//p' build-info.txt); build=$(sed -n 's/^build=//p' build-info.txt)
+    # the Windows job writes this file with Windows line ends: the \r must not become part of the version
+    - version=$(sed -n 's/^version=//p' build-info.txt | tr -d '\r'); build=$(sed -n 's/^build=//p' build-info.txt | tr -d '\r')
     - |
       out() { python3 tools/native-app/is_out.py "$1" "$version"; }   # a rebuild of a version that is out is not offered again
       publish() {

@@ -21,7 +21,7 @@ SYSTEMS = {'mac': 'Mac', 'win': 'Windows'}
 def args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for k in ('version', 'sha', 'notes'):
-        p.add_argument('--' + k, required=True)
+        p.add_argument('--' + k, required=True, type=str.strip)   # Windows line ends in build-info.txt
     p.add_argument('--build', type=int, required=True)
     p.add_argument('--repo', default='Fortuan421/Fortuan')
     p.add_argument('--link-repo', default='Audio-lab-DAW/Fortuan421')
