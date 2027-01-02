@@ -23,7 +23,7 @@ struct Audio {
 
 bool readWav(const std::string& path, Audio& out, std::string& err);  // PCM 16/24/32, float 32/64, any channels (keeps 2)
 bool writeWav(const std::string& path, const Audio& a, std::string& err);  // float 32
-Audio resample(const Audio& a, double sr);          // dsp/al_resample.h; same rate = copy
+Audio resample(const Audio& a, double sr, bool heard = true);  // dsp/al_resample.h; same rate = copy. heard: somebody listens to it, so the fine grade; else the quick one (for analysis)
 Audio stereo(const Audio& a);                       // mono -> two equal channels
 std::vector<float> mono(const Audio& a);
 double peakOf(const Audio& a);

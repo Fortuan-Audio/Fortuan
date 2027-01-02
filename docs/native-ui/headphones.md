@@ -31,6 +31,15 @@ of the matching by ear. It listens to the input chosen in Settings. Not for in-e
 
 Not yet tried with a real lavalier.
 
+## Crossfeed
+Ilja, 2 Jan 2027. On speakers each ear hears both, the far one without its high notes. The switch Crossfeed (`head.cross`, also in
+Settings > Live) gives each ear that much of the other side below about 700 Hz (`RoomCross` in `native/engine/mix/np_room.h`). At the
+usual Amount (80 %) bass of one side is about 6.5 dB quieter in the other ear, at 100 % 3.5 dB. What is the same left and right is not
+changed by a single sample, and nothing comes later. It works without the curve too, only on the headphones' own output, never in an export.
+
+**Hear without** plays the sound as it came, turned down to be as loud as with the curve (`loudnessDb`, pink noise as BS.1770 hears it),
+because the louder one always seems better. It ends with the window.
+
 ## Ideas, not built
-A phone on a flat board for left against right and worn pads. Left and right corrected apart. Blind rounds that compare corrected
-with not corrected.
+A phone on a flat board for left against right and worn pads. Left and right corrected apart. Blind rounds of corrected against
+not corrected, as `filter-test.md` does for filters.

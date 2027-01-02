@@ -13,7 +13,14 @@ namespace al::magnet {
 
 enum class Mode { Off, Guide, Root, Chord, Colour, Scale, Melody };
 enum class Strength { Auto, Gentle, Firm, Strict };
-enum class Held { Hold, Glide, Restrike };
+enum class Held { Hold, Glide, Restrike, Stop };
+inline constexpr Held defaultHeld = Held::Hold;
+inline constexpr const char* heldName(Held held) {
+    return held == Held::Restrike ? "move" : held == Held::Stop ? "stop" : "ring";
+}
+inline constexpr Held trackHeld(std::string_view value) {
+    return value == "move" ? Held::Restrike : value == "stop" ? Held::Stop : defaultHeld;
+}
 enum class Kind { Pitched, Drum, Keyswitch, Cast, Slice };
 enum class Follow { Auto, Song, Track, Chord };
 inline constexpr char pushSource[] = "@push-chords";
@@ -65,7 +72,7 @@ struct Settings {
     Mode mode = Mode::Melody;
     Strength strength = Strength::Auto;
     Strength automatic = Strength::Gentle; // supplied between phrases, no learning here
-    Held held = Held::Hold;
+    Held held = defaultHeld;
     bool bypass = false, preferUp = false, filter = false;
     int low = 0, high = 127;
     Strength pull() const { return strength == Strength::Auto ? automatic : strength; }
@@ -257,6 +264,33 @@ inline int nearest(int p, uint16_t mask, uint16_t chord, const Settings& s, int 
     return s.preferUp ? up : down;
 }
 
+inline bool adaptsHeld(const Settings& s) {
+    return !s.bypass && s.mode != Mode::Off && s.mode != Mode::Guide;
+}
+
+// Called at a chord edge. -1 ends the input's sounding owner.
+inline int heldPitch(int pitch, const Source& src, const Settings& s, const Counts* counts = nullptr) {
+    if (pitch < 0 || !adaptsHeld(s) || s.held == Held::Hold || src.leader == -2) return pitch;
+    if (s.held == Held::Stop) return -1;
+    const uint16_t mask = allowed(src, s.mode);
+    if (!mask || SongNotes::in(mask, pitch)) return pitch;
+    return nearest(pitch, mask, src.active().notes, s, 0, false, counts);
+}
+
+struct HeldHarmony {
+    Chord chord;
+    Key key;
+    int leader = -2;
+
+    bool changed(const Source& source) {
+        const auto next = source.active();
+        const bool sameSource = leader != -2 && leader == source.leader;
+        const bool edge = !(chord == next) || (!chord.notes && !next.notes && !(key == source.key));
+        *this = {next, source.key, source.leader};
+        return sameSource && edge;
+    }
+};
+
 inline constexpr double phraseMemoryMs = 1000;
 
 // A null history is appropriate for a chord or unidentified voice. Simultaneous
@@ -380,14 +414,11 @@ public:
         if (!v || !v->movable || v->leader != src.leader || s.held == Held::Hold ||
             s.bypass || s.mode == Mode::Off || s.mode == Mode::Guide ||
             (s.held == Held::Glide && !canGlide)) return {};
-        const Chord chord = src.active();
-        const uint16_t mask = allowed(src, s.mode);
         const int p = v->pitch;
-        if (!mask || SongNotes::in(mask, p)) return {};
-        const int q = nearest(p, mask, chord.notes, s, 0, false, &counts);
+        const int q = heldPitch(p, src, s, &counts);
         if (q == p) return {};
         const Release old = drop(p);
-        ++counts[q];
+        if (q >= 0) ++counts[q];
         v->pitch = q;
         return {s.held, old, q};
     }

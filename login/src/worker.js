@@ -1,5 +1,5 @@
 // One way in for everything: the app asks, the person signs in in the browser, the app collects its key.
-import { MIN, HOUR, DAY, address, allow, b64, bytes, esc, json, page, random, sha, sql, str, unb64 } from './util.js';
+import { MIN, HOUR, DAY, address, addresses, allow, b64, bytes, esc, json, page, random, sha, sql, str, unb64 } from './util.js';
 import * as mail from './mail.js';
 import { hooked, hook } from './hooks.js';
 import { letter } from './letter.js';
@@ -211,7 +211,7 @@ async function chase(env, req, r) {
 // The owner hears of it, at most once a day each.
 async function alarm(env, key, text) {
   if (!env.OWNER_EMAIL || !await allow(env, key, 1, DAY)) return;
-  await mail.send(env, { to: env.OWNER_EMAIL, subject: 'Fortuan sign-in mail', text, html: `<p>${esc(text)}</p>` });
+  await mail.send(env, { to: addresses(env.OWNER_EMAIL)[0], subject: 'Fortuan sign-in mail', text, html: `<p>${esc(text)}</p>` });
 }
 
 // Tells the owner once a day when 80 % of the day's mail is used.

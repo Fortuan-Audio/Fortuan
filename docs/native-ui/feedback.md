@@ -3,7 +3,7 @@
 Ilja, 27 December 2026: people should be able to press something and give feedback, with "the least amount of work and the
 least amount of clicks". So it happens in the app and not on the web page: one press, write, Cmd/Ctrl + Enter.
 
-**Where:** the speech bubble beside ? in the top bar (`top.feedback`, off the bar as it comes since 1.874: right-click the Fortuan button, Show again), the ? menu, Help > Send
+**Where:** the speech bubble beside ? in the top bar (`top.feedback`, off the bar as it comes since 1.877: right-click the Fortuan button, Show again), the ? menu, Help > Send
 Feedback…, the command palette (`help.feedback`, `help.report`), and "Report an answer…" in the assistant's menu
 (`assistant.report`).
 

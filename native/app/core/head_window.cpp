@@ -81,7 +81,7 @@ class HeadSheet : public rest::Sheet {
     fPick = top->add<ui::FaceButton>(ui::FaceButton::Drop, "", "-", [this] { pairs(); });
     fPick->tip = "Headphones kept here";
     fOn = top->add<ui::Toggle>(false, [this](bool on) { fH.setOn(on); sync(); });
-    top->add<ui::Label>("On", 2, ui::Label::Lab);
+    top->add<ui::Label>("Correction", 2, ui::Label::Lab);
     fSay = top->add<ui::Label>("", 2, ui::Label::Lab);
     fSay->oneLine().grow().shrink(1);
     fHere = top->add<ui::FaceButton>(ui::FaceButton::Key, "", "Use on this output", [this] { fH.useHere(); });
@@ -118,6 +118,20 @@ class HeadSheet : public rest::Sheet {
     fAmount->onDone = [this] { fH.setAmount(fAmount->value()); };
     fBy = a1->add<ui::Label>("", 2, ui::Label::Mut);
     fBy->oneLine().grow().shrink(1);
+
+    ui::View* a2 = fFeedRow = row(fPage);
+    fCross = a2->add<ui::Toggle>(false, [this](bool on) { fH.setCross(on); sync(); });
+    fCross->tip = "A little of each side in the other ear, as with speakers";
+    a2->add<ui::Label>("Crossfeed", 2, ui::Label::Lab);
+    fFeed = a2->add<ui::Slider>(160.f);
+    fFeed->setLook(ui::Slider::Named, "Amount");
+    fFeed->defaultValue = 0.8f;
+    fFeed->onChange = [this](float v) { fH.setFeed(v, false); };
+    fFeed->onDone = [this] { fH.setFeed(fFeed->value()); };
+    fFeedSay = a2->add<ui::Label>("", 2, ui::Label::Mut);
+    fFeedSay->oneLine().grow().shrink(1);
+    fWith = a2->add<ui::FaceButton>(ui::FaceButton::Key, "", "Hear without", [this] { fH.setWithout(!fH.without()); sync(); });
+    fWith->tip = "Same loudness without correction and crossfeed, to compare";
 
     fIdle = fPage->add<ui::View>();
     fIdle->gap(8);
@@ -169,7 +183,7 @@ class HeadSheet : public rest::Sheet {
     sync();
   }
   ~HeadSheet() override {
-    if (HeadFix* h = fA.headIf()) { h->onChanged = nullptr; h->cancel(); h->stopMeasure(); }
+    if (HeadFix* h = fA.headIf()) { h->onChanged = nullptr; h->cancel(); h->stopMeasure(); h->setWithout(false); }
   }
   bool key(const KeyEvent& e) override {
     if (fH.matching() && e.down) {
@@ -192,6 +206,11 @@ class HeadSheet : public rest::Sheet {
     fPage->setHidden(find);
     fCurve->setHidden(run);  // nothing to watch: matching is done by ear alone
     fLine->setHidden(run);
+    fFeedRow->setHidden(run);
+    fCross->setOn(fH.cross(), false);
+    fWith->setText(fH.without() ? "Hear with" : "Hear without");
+    fWith->setEnabled(fH.canCompare());
+    fFeedSay->setText(fH.without() ? "Now without, as loud as with" : "");
     fIdle->setHidden(run);
     fRun->setHidden(!run);
     fMic->setHidden(!fMics);
@@ -209,6 +228,8 @@ class HeadSheet : public rest::Sheet {
       fMicStop->setHidden(!fH.measuring());
     }
     if (s) {
+      if (!fFeed->dragging()) fFeed->setValue((float)s->feed);
+      fFeed->setEnabled(fH.cross());
       if (!fAmount->dragging()) fAmount->setValue((float)s->amount);
       fBy->setText(s->model.by.empty() ? "No published curve. Ears only" : "Curve: " + s->model.by + ". OPRA, CC BY-SA 4.0");
       fSpeak->setEnabled(s->ears.rounds > 0);
@@ -273,9 +294,12 @@ class HeadSheet : public rest::Sheet {
   ui::FaceButton *fPick = nullptr, *fHere = nullptr, *fRemove = nullptr, *fMatch = nullptr, *fSpeak = nullptr, *fClear = nullptr, *fNoCurve = nullptr;
   ui::Toggle* fOn = nullptr;
   ui::Label *fSay = nullptr, *fBy = nullptr, *fRounds = nullptr, *fWhich = nullptr, *fHow = nullptr;
-  ui::View *fFind = nullptr, *fPage = nullptr, *fIdle = nullptr, *fRun = nullptr, *fLine = nullptr;
+  ui::View *fFind = nullptr, *fPage = nullptr, *fIdle = nullptr, *fRun = nullptr, *fLine = nullptr, *fFeedRow = nullptr;
   ui::TextField* fText = nullptr;
-  ui::Slider* fAmount = nullptr;
+  ui::Slider *fAmount = nullptr, *fFeed = nullptr;
+  ui::Toggle* fCross = nullptr;
+  ui::Label* fFeedSay = nullptr;
+  ui::FaceButton* fWith = nullptr;
   HeadCurve* fCurve = nullptr;
 };
 }  // namespace

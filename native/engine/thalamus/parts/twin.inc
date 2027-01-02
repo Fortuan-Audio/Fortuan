@@ -101,7 +101,7 @@ static bool wireSong(Sock s, const Out& m, std::map<std::string, std::string>& s
         if (ext == ".vst3" || ext == ".clap" || ext == ".component" || ext == ".dll" || ext == ".so") return {};   // a plug-in is the other computer's own
         const uint64_t size = (uint64_t)fs::file_size(p, ec);
         if (ec || size > (1u << 30)) return {};
-        const std::string key = path + "|" + std::to_string(size) + "|" + std::to_string(fs::last_write_time(p, ec).time_since_epoch().count());
+        const std::string key = path + "|" + std::to_string(size) + "|" + std::to_string((long long)fs::last_write_time(p, ec).time_since_epoch().count());
         if (const auto it = sent.find(key); it != sent.end()) return it->second;
         const std::string name = "t" + std::to_string(sent.size()) + "_" + p.filename().u8string();
         std::ifstream f(p, std::ios::binary);

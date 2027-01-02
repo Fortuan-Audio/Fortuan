@@ -1052,6 +1052,13 @@ device goes to another track.
 - The picture is the wall alone (`fx_pics_limiter.cpp`): one colour for what is taken, "takes N dB", a dot for Loudness and
   one for Ceiling. No map, no sections, no stage bar and no listening keys.
 
+## Light on Saturate (2 Jan 2027)
+- A box `light` (off as the device opens): the curves are shaped at the sample rate (`core/dev_sat.h`), whatever High quality
+  everywhere says. Dice never ticks it.
+- Why Saturate alone: a Light mode is kept only where it halves the cost. Measured with the presets on one cloud core: Saturate
+  1.5 % to 0.7 % (median, every preset at least 1.8 times cheaper). FM6 at the song's rate gave 2.1 % to 1.3 %, Distort's light form a third, Reverb's a quarter, and
+  Clipper has Oversample 1x already.
+
 ## Not done yet
 - The Tuner has no pitch from the engine yet (needle = balance).
 

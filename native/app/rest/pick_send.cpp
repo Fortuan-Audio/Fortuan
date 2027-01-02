@@ -216,13 +216,16 @@ namespace {
 
 double wallS() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
+double steady() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 class Beat;
 std::map<const AppCore*, Beat*> gBeats;  // one per app (built without RTTI: the view is not looked up in the tree)
 
-// Unseen view: one wake every few seconds, only on a computer that sends picks.
+// Unseen view that keeps the sender. Its waits come from Host::callLater, so they draw no frame: a pending wakeAt() keeps the
+// whole frame clock running.
 class Beat : public ui::View {
  public:
-  Beat(const AppCore* app, std::unique_ptr<PickSend> s) : send(std::move(s)), fApp(app) {
+  Beat(AppCore* app, std::unique_ptr<PickSend> s) : send(std::move(s)), fApp(app) {
     width(0).height(0);
     gBeats[fApp] = this;
   }
@@ -230,15 +233,22 @@ class Beat : public ui::View {
     labs::LabFolder::onPut = nullptr;
     gBeats.erase(fApp);
   }
-  void wake(double t) override {
+  void waitFor(double s) {
+    fDue = steady() + s;
+    fApp->host().callLater(s);
+  }
+  void timeUp() {
+    if (fDue < 0 || steady() < fDue - 0.02) return;  // called for somebody else's wait
+    fDue = -1;
     send->tick(wallS());
-    wakeAt(t + (send->on() ? 5 : 60));
+    waitFor(send->on() ? 5 : 60);
   }
   bool hitSelf(SkPoint) const override { return false; }
   std::unique_ptr<PickSend> send;
 
  private:
-  const AppCore* fApp;
+  AppCore* fApp;
+  double fDue = -1;
 };
 
 }  // namespace
@@ -261,7 +271,11 @@ void installPickSend(AppCore& app) {
   };
   labs::LabFolder::onPut = [s](const std::string& text) { s->putByLab(text); };
   Beat* b = app.ui().root()->add<Beat>(&app, std::move(send));
-  b->wakeAt(b->now() + 5);
+  b->waitFor(5);
+}
+
+void picksTimeUp(AppCore& app) {
+  if (auto it = gBeats.find(&app); it != gBeats.end()) it->second->timeUp();
 }
 
 }  // namespace fn::rest

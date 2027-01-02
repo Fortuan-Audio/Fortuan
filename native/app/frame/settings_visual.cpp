@@ -326,6 +326,7 @@ bool shownRow(const SettingTab& t, const SettingRow& r) {
                                                 "project.openBackup", "project.songInfo", "project.checkFile", "project.collectSamples", "project.missingSamples"};
     if (above.count(r.id)) return false;
   }
+  if (r.id == "audio.use" && settingsTop().count("audio/0")) return false;  // three buttons above the rows (core/sound_use.cpp)
   return !(t.id == "layout" && (r.id == "layout.order" || r.id == "layout.headersRight"));  // the picture and the presets are these two
 }
 std::vector<Sec> sectionsOf(const SettingTab& t, int sub) {

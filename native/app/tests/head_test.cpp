@@ -219,8 +219,45 @@ int main(int argc, char** argv) {
     a.click(mid(a.find("Measure with lavalier mic")->winRect()));
     a.settle(0.3);
     a.png("head-5-mic.png");
+    // crossfeed, and the fair comparison
+    h.setWithout(true);
+    a.settle(0.3);
+    check(h.without() && a.find("Hear with") && h.heard(), "without: flat, but turned down to the same loudness");
+    a.click(mid(a.find("Hear with")->winRect()));
+    check(!h.without() && a.find("Hear without"), "and back with one click");
     h.setOn(false);
     check(!h.heard(), "off: nothing is changed");
+    h.setCross(true);
+    a.settle(0.4);
+    check(h.heard() && h.canCompare(), "crossfeed is heard without the correction too");
+    a.png("head-6-cross.png");
+    bool shown = false;
+    std::function<void(ui::View*)> ticks = [&](ui::View* v) { if (v->tip.rfind("A little of each side", 0) == 0) shown = static_cast<ui::Toggle*>(v)->on(); for (auto& k : v->children()) ticks(k.get()); };
+    for (ui::View* l : a.app->ui().layers()) ticks(l);
+    check(shown, "its tick in the window follows the setting");
+    a.app->frame().prefs.set("audio.bitPerfect", frame::Json(true));
+    check(!h.heard() && !h.why().empty(), "not while Bit-perfect is on");
+    a.app->frame().prefs.set("audio.bitPerfect", frame::Json(false));
+    h.setFeed(0.5);
+    check(h.heard(), "and again after it");
+    if (engine) {
+      for (const char* bad : {"0.6", "-1"}) {
+        std::string said;
+        a.app->arrangement()->engine().send(std::string("{\"cmd\":\"headeq\",\"cross\":") + bad + "}", [&](const std::string& s) { said = s; });
+        a.until([&] { return !said.empty(); }, 3);
+        check(said.find("\"ok\":false") != std::string::npos, std::string("the engine refuses crossfeed ") + bad);
+      }
+      std::string said;
+      a.app->arrangement()->engine().send("{\"cmd\":\"headeq\",\"cross\":0.2}", [&](const std::string& s) { said = s; });
+      a.until([&] { return !said.empty(); }, 3);
+      check(said.find("\"ok\":true") != std::string::npos, "and takes 0.2");
+    }
+    h.setWithout(true);
+    a.run("head.correct");
+    check(!h.without() && h.set()->feed == 0.5, "the comparison ends with the window");
+    a.run("head.correct");
+    h.setCross(false);
+    check(!h.heard(), "all off: nothing is changed");
     h.setOn(true);
     a.run("head.correct");
     check(!a.find("headphone curve"), "the command shuts the window");
@@ -229,7 +266,7 @@ int main(int argc, char** argv) {
     App a(out, theme, true);
     HeadFix& h = a.app->head();
     a.until([&] { return h.heard(); }, 3);
-    check(h.set() && h.set()->amount == 0.5 && h.set()->ears.rounds == 1 && h.set()->speakers.rounds == 1 && h.set()->lav.ready(), "the next start knows the headphones and the matches");
+    check(h.set() && h.set()->amount == 0.5 && h.set()->feed == 0.5 && h.set()->ears.rounds == 1 && h.set()->speakers.rounds == 1 && h.set()->lav.ready(), "the next start knows the headphones and the matches");
     check(h.heard(), "and they are heard again");
     h.remove();
     check(!h.set() && !h.heard(), "removed: nothing is left of it");

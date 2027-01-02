@@ -22,6 +22,7 @@ struct HeadSet {
   HeadModel model;                      // maker "" = headphones with no published curve
   std::string output;                   // the output's name they are plugged into
   double amount = 1;                    // 0..1
+  double feed = 0.8;                    // crossfeed, 0..1: how much of the other side each ear gets
   al::head::Matches ears, speakers;     // rounds matched on them, and on speakers
   al::head::Lav lav;                    // what a microphone at the ear heard; once an ear has both, it counts in place of the matches
 };
@@ -45,6 +46,15 @@ class HeadFix {
   void setAmount(double a, bool keep = true);
   void useHere();                       // they are plugged into the output in use now
   void clearMatches();
+
+  // ---- crossfeed: a little of each side in the other ear, as with speakers; also without a curve
+  bool cross() const;                   // the setting head.cross
+  void setCross(bool on);
+  void setFeed(double a, bool keep = true);
+  // to compare: the sound as it came, as loud as it is with the correction. Ends with the window
+  bool without() const { return fWithout; }
+  void setWithout(bool on);
+  bool canCompare() const;              // something is added now
 
   // ---- the sound
   bool on() const;                      // the setting head.on
@@ -80,7 +90,7 @@ class HeadFix {
  private:
   static constexpr const char* kNone = "none";
   std::string out() const;
-  std::string line(const std::vector<al::room::Bell>& v) const;
+  std::string line(const std::vector<al::room::Bell>& v, double cross = 0) const;
   void tone();
   void changed();
   void load();
@@ -88,6 +98,7 @@ class HeadFix {
   AppCore& fA;
   std::vector<HeadModel> fCatalog;
   std::vector<HeadSet> fSets;
+  bool fWithout = false;
   int fNow = -1, fStep = -1, fEar = -1;
   bool fEarSpeakers = false;
   std::string fMeasureTrouble;
