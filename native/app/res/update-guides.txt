@@ -132,6 +132,7 @@ play: Press Play
 click: Live menu, Follow what I play
 play: Play two bars of another part
 listen: The band goes there at next bar
+<<<<<<< HEAD
 
 == Stand Still
 click: Put playhead on a chord
@@ -142,3 +143,5 @@ click: Mute a track or change a note
 == Compare With Old Take
 click: Arm the track, sing a line
 menu: Right-click record > Compare With
+=======
+>>>>>>> origin/main

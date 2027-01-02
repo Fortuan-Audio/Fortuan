@@ -870,6 +870,8 @@ SkRect MixerPanel::buttonRows() const {
   const SkRect at = b->winRect(), all = winRect();
   SkRect r = SkRect::MakeLTRB(at.left(), at.top(), all.right(), at.bottom());
   if (fCmpBar && inTree(fCmpBar)) r.fBottom = std::max(r.fBottom, fCmpBar->winRect().bottom());
+  for (const MixerStrip* q : fStrips)  // a return's Throw is held again and again: no notice comes over it
+    if (!q->throwRect().isEmpty() && inTree(q) && q->winRect().intersects(all)) r.fBottom = std::max(r.fBottom, q->winRect().top() + q->throwRect().bottom() * q->winScale());
   return r;
 }
 

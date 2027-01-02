@@ -301,19 +301,24 @@ void sound(AppCore& app, bool again = false) {
   const auto refs = refList(*songOf(app));
   if (r.act < 0 || r.act >= (int)refs.size()) return hush(app);
   const FileP f = fileOf(pathOf(refs[(size_t)r.act]));
-  const double at = startOf(app, refs[(size_t)r.act]);
+  const double at = again && r.sounds ? r.off + app.ui().now() - r.t0 : startOf(app, refs[(size_t)r.act]);
   if (!f || at >= f->pcm->frames() / f->pcm->sr) return hush(app);
   using V = const std::vector<float>;
   // made while it sounds: it goes over to the clean one in its place, once; one with a place of its own waits for the next start
-  if (!again) fit(app, f, [ap = &app, f] {
+  // the song stands: you only listen, and the DAC takes the record's own rate when it can. Nothing is converted then
+  const bool own = app.sound() && !app.arrangement()->playing() && app.sound()->recordRate(f->pcm->sr, [ap = &app] {
+    const Run& n = run();
+    return n.sounds && n.act >= 0 && n.off + ap->ui().now() - n.t0 < n.len;
+  });
+  if (!again && !own) fit(app, f, [ap = &app, f] {
     Run& n = run();
     const song::Song* S = songOf(*ap);
-    if (!S || !n.sounds || n.act < 0) return;
+    if (!S || !n.sounds || n.act < 0 || ap->sound()->atRecord() > 0) return;
     const auto now = refList(*S);
     if (n.act < (int)now.size() && fileOf(pathOf(now[(size_t)n.act])) == f && !atCue(now[(size_t)n.act])) sound(*ap, true);
   });
   const double rate = app.sound() ? app.sound()->engineRate() : 0;
-  const auto& p = f->fit && std::fabs(f->fit->sr - rate) < 0.5 ? f->fit : f->pcm;
+  const auto& p = !own && f->fit && std::fabs(f->fit->sr - rate) < 0.5 ? f->fit : f->pcm;
   app.arrangement()->engine().referencePlay(std::shared_ptr<V>(p, &p->L), p->R.empty() ? nullptr : std::shared_ptr<V>(p, &p->R), p->sr, at);
   r.sounds = true;
   r.off = at;

@@ -30,6 +30,7 @@ struct Sound {
     double rate = 48000;       // the sound's own rate
     float gain = 1.f;
     uint64_t id = 0;
+    uint64_t stops = 0;        // how many stops there were before it: a later one ends it, also while it still waits
 };
 
 struct Preview {
@@ -39,10 +40,10 @@ struct Preview {
     std::atomic<uint64_t> inW{0}, inR{0}, doneW{0}, doneR{0};
     std::atomic<uint64_t> stopGen{0}, nextId{1}, started{0}, finished{0}, dropped{0};
     std::atomic<int> active{0};
+    std::atomic<bool> hold{false};   // new sounds wait: the output is being opened at another rate (they count as playing)
     // the device thread only
     struct V { Sound* s = nullptr; double pos = 0; int fade = -1; };
     V v[VN];
-    uint64_t seenStop = 0;
     const dsp::SincBank& bank = dsp::sincBank();   // built here, not on the device thread
 
     Preview() { for (int i = 0; i < RN; i++) { in[i].store(nullptr); done[i].store(nullptr); } }
@@ -66,6 +67,7 @@ struct Preview {
         if (w - inR.load(std::memory_order_acquire) >= (uint64_t)RN) { delete s; dropped++; return 0; }
         s->id = nextId++;
         const uint64_t id = s->id;
+        s->stops = stopGen.load();
         in[w % RN].store(s, std::memory_order_relaxed);
         inW.store(w + 1, std::memory_order_release);
         return id;
@@ -86,8 +88,8 @@ struct Preview {
         if (!(deviceRate > 0)) return;
         for (V& x : v) if (x.s && x.fade == 0) retire(x);   // a retire the full ring refused
         const uint64_t sg = stopGen.load(std::memory_order_relaxed);
-        if (sg != seenStop) { seenStop = sg; for (V& x : v) if (x.s && x.fade < 0) x.fade = FADE; }
-        for (uint64_t r = inR.load(std::memory_order_relaxed); r != inW.load(std::memory_order_acquire); ++r) {
+        for (V& x : v) if (x.s && x.fade < 0 && x.s->stops < sg) x.fade = FADE;
+        if (!hold.load(std::memory_order_acquire)) for (uint64_t r = inR.load(std::memory_order_relaxed); r != inW.load(std::memory_order_acquire); ++r) {
             Sound* s = in[r % RN].exchange(nullptr);
             inR.store(r + 1, std::memory_order_release);
             if (!s) continue;
@@ -98,7 +100,7 @@ struct Preview {
                 retire(*slot);
                 if (slot->s) { dropped++; continue; }   // could not give it back this callback: the new one waits no further
             }
-            slot->s = s; slot->pos = std::max(0.0, s->at * s->rate); slot->fade = -1; started++;
+            slot->s = s; slot->pos = std::max(0.0, s->at * s->rate); slot->fade = s->stops < stopGen.load(std::memory_order_relaxed) ? 0 : -1; started++;
         }
         int n = 0;
         for (V& x : v) {

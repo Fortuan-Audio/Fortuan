@@ -99,6 +99,8 @@ list(APPEND _embed "sound/start.wav" "${CMAKE_CURRENT_SOURCE_DIR}/res/sound/star
 # the wireframe axolotl of the Settings card, the About window and the assistant (frame/axolotl.cpp; tools/native-app/axolotl/pack_axolotl.py)
 list(APPEND _embed "ai/bsr53-trunk.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/bsr53-trunk.onnx.gz")  # Unmix, Sax & Brass: graphs without weights (ai/unmix.h)
 list(APPEND _embed "ai/bsr53-head.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/bsr53-head.onnx.gz")
+list(APPEND _embed "ai/fission-encoder.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/fission-encoder.onnx.gz")  # Unmix, vocals, drums and bass
+list(APPEND _embed "ai/fission-separator.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/fission-separator.onnx.gz")
 list(APPEND _embed "art/axolotl.mesh" "${CMAKE_CURRENT_SOURCE_DIR}/res/axolotl.mesh")
 foreach(_n earth.jpg night.jpg clouds.jpg sun.jpg moon.jpg moonh.jpg mercury.jpg venus.jpg mars.jpg jupiter.jpg saturn.jpg rings.png uranus.jpg neptune.jpg pluto.jpg bennu.rock oumua.rock)  # what Gaia shows (devices/gaia_bodies.h)
   list(APPEND _embed "bodies/${_n}" "${CMAKE_CURRENT_SOURCE_DIR}/res/bodies/${_n}")
@@ -119,6 +121,24 @@ if(NOT MSVC AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
 endif()
 
 # ---- the platform-free core --------------------------------------------------------------------------------
+# ---- Monocypher (CC0 / BSD-2): checks our Ed25519 signature on the update lists, pinned by commit ------------------
+set(FN_MONOCYPHER_DIR "" CACHE PATH "A Monocypher checkout to use instead of fetching (offline builds)")
+if(FN_MONOCYPHER_DIR)
+  set(_mono "${FN_MONOCYPHER_DIR}")
+else()
+  FetchContent_Declare(monocypher GIT_REPOSITORY https://github.com/LoupVaillant/Monocypher.git
+    GIT_TAG ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f   # 4.0.3
+    GIT_SHALLOW FALSE SOURCE_SUBDIR _none_)
+  FetchContent_MakeAvailable(monocypher)
+  set(_mono "${monocypher_SOURCE_DIR}")
+endif()
+enable_language(C)
+add_library(fn_monocypher STATIC "${_mono}/src/monocypher.c" "${_mono}/src/optional/monocypher-ed25519.c")
+target_include_directories(fn_monocypher PUBLIC "${_mono}/src" "${_mono}/src/optional")
+
+# the public half of the signing key (empty = not sealed yet); tools/native-app/sign_manifest.py holds releases to it
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt" _update_key REGEX "^[A-Za-z0-9+/]+=*$")
+
 add_library(fn_core STATIC
   core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
   core/sound_page.cpp core/sound_rank.cpp core/sound_own.cpp core/sound_use.cpp
@@ -220,6 +240,8 @@ endif()
 target_include_directories(fn_core PRIVATE ../third_party ../third_party/llvm-libc ../third_party/llvm-libc/include)
 target_compile_definitions(fn_core PRIVATE LIBC_NAMESPACE=__llvm_libc_al)
 target_link_libraries(fn_core PUBLIC ${CMAKE_DL_LIBS})
+target_link_libraries(fn_core PUBLIC fn_monocypher)
+target_compile_definitions(fn_core PRIVATE FN_UPDATE_KEY="${_update_key}")
 # task NGP spectral: repair devices + spectral editor of audio clips (native/app/spectral/)
 target_sources(fn_core PRIVATE spectral/dsp.cpp spectral/repair.cpp spectral/edits.cpp spectral/layers.cpp spectral/view.cpp spectral/song_model.cpp)
 # task NGP (midiwin): Capture and Chord Match

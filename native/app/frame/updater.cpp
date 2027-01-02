@@ -13,6 +13,10 @@
 
 #include "frame/store.h"
 
+extern "C" {
+#include "monocypher-ed25519.h"
+}
+
 namespace fn::frame {
 
 int compareVersions(const std::string& a, const std::string& b) {
@@ -42,6 +46,9 @@ std::vector<std::string> updateFeeds(const std::string& platform) {
   if (platform.rfind("linux-", 0) == 0) r.push_back(repo + "download/update-lists/fortuan-native-manifest-linux.json");
   r.push_back(repo + "latest/download/fortuan-native-manifest.json");
   r.push_back("https://github.com/Audio-lab-DAW/Fortuan421/releases/latest/download/fortuan-native-manifest.json");  // the name before the rename
+  // GitLab, which builds the releases: still there when GitHub is not (tools/native-app/gitlab_mirror.py)
+  const std::string os = platform.substr(0, platform.find('-'));
+  r.push_back("https://gitlab.com/api/v4/projects/90964595/packages/generic/updates/latest/fortuan-native-manifest-" + os + ".json");
   return r;
 }
 
@@ -139,10 +146,39 @@ Manifest Manifest::parse(const Json& j, const std::string& platform) {
   m.url = src->get("url", j.get("url"));
   m.sha256 = src->get("sha256", j.get("sha256"));
   m.size = src->getNum("size", j.getNum("size"));
+  m.sig = src->get("sig");
   bool hex = m.sha256.size() == 64;
   for (char c : m.sha256) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) hex = false;
   m.valid = !m.version.empty() && !m.url.empty() && hex && m.size > 0;  // an incomplete manifest = "still being published"
   return m;
+}
+
+// ---- our seal
+
+static std::vector<uint8_t> unbase64(const std::string& s) {
+  std::vector<uint8_t> out;
+  int bits = 0, have = 0;
+  for (char c : s) {
+    const int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+    if (v < 0) continue;
+    bits = (bits << 6 | v) & 0xffffff;
+    have += 6;
+    if (have >= 8) out.push_back(uint8_t(bits >> (have -= 8)));
+  }
+  return out;
+}
+
+std::string signedText(const Manifest& m, const std::string& platform) {
+  char size[32];
+  std::snprintf(size, sizeof size, "%.0f", m.size);
+  return "fortuan-update-1\n" + platform + "\n" + m.version + "\n" + std::to_string(m.build) + "\n" + m.url + "\n" + m.sha256 + "\n" + size + "\n";
+}
+
+bool signedBy(const std::string& keyBase64, const Manifest& m, const std::string& platform) {
+  const auto key = unbase64(keyBase64), sig = unbase64(m.sig);
+  if (key.size() != 32 || sig.size() != 64) return false;
+  const std::string text = signedText(m, platform);
+  return crypto_ed25519_check(sig.data(), key.data(), (const uint8_t*)text.data(), text.size()) == 0;
 }
 
 // ---- updater
@@ -167,36 +203,34 @@ void Updater::check(bool quiet) {
   fBack = false;
   fQuiet = quiet;
   if (!fIO.fetch || fFeeds.empty()) { if (!quiet) fail("No update feed is set"); return; }
+  fSeen.clear();
   set(Checking);
   tryFeed(0);
 }
 
-void Updater::tryFeed(size_t i, Manifest candidate) {
+// Every place is asked and the newest good answer wins: one that is behind never hides a newer one, a dead one costs only
+// its time limit.
+void Updater::tryFeed(size_t i, Manifest best) {
   if (i >= fFeeds.size()) {
-    if (candidate.valid) acceptFeed(candidate);
+    if (best.valid) acceptFeed(best);
     else if (!fError.empty()) set(UpToDate);
     else if (fQuiet) set(Idle);
     else fail("Could not reach the update page. Are you online?");
     return;
   }
-  fIO.fetch(fFeeds[i], [this, i, candidate](bool ok, std::string body) {
+  fIO.fetch(fFeeds[i], [this, i, best](bool ok, std::string body) {
     bool parsed = false;
     Json j = ok ? Json::parse(body, &parsed) : Json();
-    if (!parsed) { tryFeed(i + 1, candidate); return; }
+    if (!parsed) { tryFeed(i + 1, best); return; }
     Manifest m = Manifest::parse(j, fPlat);
-    if (!m.valid || !fromOrigin(m.url)) {
+    if (!m.valid || !fromOrigin(m.url) || (!fKey.empty() && !signedBy(fKey, m, fPlat))) {
       fError = "New version is still being published";
-      tryFeed(i + 1, candidate);
+      tryFeed(i + 1, best);
       return;
     }
-    // A server that has not advanced past this copy may be behind. Keep its
-    // answer in case GitHub is offline or even further behind.
-    if (!fServer.empty() && fFeeds[i].rfind(fServer, 0) == 0 && !newer(m)) {
-      tryFeed(i + 1, m);
-      return;
-    }
-    const int d = compareVersions(candidate.version, m.version);
-    acceptFeed(candidate.valid && (d > 0 || (d == 0 && candidate.build > m.build)) ? candidate : m);
+    fSeen.push_back(m);
+    const int d = best.valid ? compareVersions(m.version, best.version) : 1;
+    tryFeed(i + 1, d > 0 || (d == 0 && m.build > best.build) ? m : best);
   });
 }
 
@@ -331,15 +365,25 @@ void Updater::start() {
   std::string ext = dot == std::string::npos ? "" : fMan.url.substr(dot);
   if (ext.size() > 6) ext.clear();
   fFile = fDir + "/updates/Fortuan-Native-" + fMan.version + ext;
-  fRetryUrl.clear();
+  // our server first, then where the list says, then the other places that named this very file
+  std::vector<std::string> from;
+  auto add = [&](const std::string& u) {
+    if (std::find(from.begin(), from.end(), u) == from.end()) from.push_back(u);
+  };
   const auto path = fServer.empty() ? std::string() : releasePath(fMan.url);
-  if (!path.empty()) fRetryUrl = fMan.url;
-  downloadFrom(path.empty() ? fMan.url : fServer + path);
+  if (!path.empty()) add(fServer + path);
+  add(fMan.url);
+  for (const auto& m : fSeen)
+    if (m.sha256 == fMan.sha256) add(m.url);
+  fMore.assign(from.begin() + 1, from.end());
+  downloadFrom(from.front());
 }
 
 bool Updater::retryDownload() {
-  if (fRetryUrl.empty()) return false;
-  downloadFrom(std::exchange(fRetryUrl, std::string()));
+  if (fMore.empty()) return false;
+  const std::string next = fMore.front();
+  fMore.erase(fMore.begin());
+  downloadFrom(next);
   return true;
 }
 
