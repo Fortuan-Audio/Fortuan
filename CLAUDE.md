@@ -28,6 +28,10 @@
 ## Before every merge (2 Jan 2027)
 - Run `python3 tools/checks/before_merge.py` and merge only when it says all passed. It takes seconds, needs Python alone and is the only check before a merge while GitHub's builders do not start. A new quick check joins its list.
 
+## Better, and proven (Ilja, 2 Jan 2027)
+- A change to the app carries one line in a commit message: `Better: <what>, <before> -> <after>` (measured or seen the same way both times), or `Same: <why nobody notices>`. Better somewhere and worse nowhere; a trade-off is a setting, off by default. tools/checks/check_better.py checks the line.
+- A watcher (a job or run that looks for trouble) is added to tools/release-watch/pulse.py, so that going quiet is noticed.
+
 ## Clear controls (Ilja, 1 Jan 2027)
 - No control that can be misread and no vague error: rules in docs/design/clear-controls.md; check with tools/native-app/check_clear.py. Read them before adding a form, a tick box, a switch or an error message.
 

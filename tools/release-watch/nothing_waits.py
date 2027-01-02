@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Is anything ready still waiting? (Ilja, 2 Jan 2027: what is ready is released at once.)
 
-Three things are looked for, each one a line:
+Four things are looked for, each one a line:
+- a watcher that has gone quiet (pulse.py);
 - a system (Mac, Windows, Linux) that GitLab built half an hour ago or more, with a higher build than people can get;
 - a build that failed, ran out of time or lost its minutes to setting up, also in a run GitLab calls passed (build_times.py);
 - work in an open pull request nobody has touched for hours (a draft counts: "waits for a builder" is still waiting).
@@ -11,6 +12,7 @@ Exit 1 when something waits."""
 import json, subprocess, sys, urllib.request
 
 import build_times
+import pulse
 from datetime import datetime, timedelta, timezone
 
 REPO = 'Fortuan421/Fortuan'
@@ -105,7 +107,7 @@ def builds(now):
 
 
 def gitlab_jobs():
-    for p in get(f'{GITLAB}/pipelines?per_page=10'):
+    for p in get(f'{GITLAB}/pipelines?per_page=30'):
         jobs = get(f'{GITLAB}/pipelines/{p["id"]}/jobs?per_page=100')
         publishes = [(j['name'], j.get('status')) for j in jobs if j['name'].startswith('publish-')]
         for j in jobs:
@@ -123,6 +125,7 @@ def look():
     # each half on its own: one source that does not answer must not hide the other
     for name, half in (('builds', lambda: builds(now)),
                        ('build times', build_times.look),
+                       ('watchers', pulse.look),
                        ('pull requests', lambda: idle(gh('pulls?state=open&per_page=100'), now))):
         try:
             out += half()
