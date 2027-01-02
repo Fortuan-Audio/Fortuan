@@ -881,7 +881,7 @@ void AppCore::wireSettings() {
       else if (id == "audio.hearInput")
         fUi.notify(p.flag(id) ? "Armed audio tracks play their input now. With speakers near the microphone it can howl: use headphones" : "Armed audio tracks no longer play their input", 0);
     } else if (id == "audio.armSetup") arming();
-    else if (id.rfind("arrange.", 0) == 0 || (id.rfind("live.", 0) == 0 && id != "live.pads" && id != "live.black" && id != "live.light" && id != "live.ground")) wheel();
+    else if (id.rfind("arrange.", 0) == 0 || (id.rfind("live.", 0) == 0 && id != "live.pads" && id != "live.black" && id != "live.ground")) wheel();  // live.light too: the Live menu ticks it
     else if (id == "general.tooltips") fUi.tipsOn = p.flag(id);
     else if (id == "developer.useLog") feedback::useSwitched(*this);
     else if (id.rfind("comfort.", 0) == 0) fComfort->apply(id);

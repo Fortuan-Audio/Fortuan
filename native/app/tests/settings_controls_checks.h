@@ -281,6 +281,18 @@ void testLive(const std::string& out) {
     r->app->newSong("beat", 128);
     r->fr().showStartup();
     r->settle(6);  // notices are gone
+    // Without a sound card no level lines come, so the Mixer button draws its first columns only after a change: one and back
+    // here, else every row that lays the bar out anew looks different from a start (11 did, 2 Jan 2027)
+    if (id != "look.barWords") {
+      r->fr().prefs.set("look.barWords", Json(true));
+      r->settle(0.4);
+      r->fr().prefs.reset("look.barWords");
+    } else {
+      r->fr().prefs.set("look.barIslands", Json(true));
+      r->settle(0.4);
+      r->fr().prefs.reset("look.barIslands");
+    }
+    r->settle(1);
     return r;
   };
   auto picture = [](Rig& r) {
@@ -335,6 +347,135 @@ void testLive(const std::string& out) {
     }
   check(seen > 10, "Live: " + std::to_string(seen) + " switches and choices show on the main screen");
   check(late == 0, "Live: each looks the same changed while running as at a start (" + std::to_string(late) + " do not)");
+}
+
+// Ilja, 28 Dec 2026: every setting works. Two more things that has to mean, checked for every row with a value (also the
+// sliders, numbers and texts): what was chosen is still there after a start (no code at start-up writes over it), and it goes
+// back when reset, on the screen too (a part that listens for the change but not for the way back keeps the old look).
+void testKeptAndReset(const std::string& out) {
+  const std::string root = (fs::path(out) / "state" / "kept").string();
+  // set other settings by themselves, so what they set is not what was chosen
+  auto sets = [](const std::string& id) { return id == "performance.speed" || id == "mixer.like" || id == "audio.use" || id == "export.preset"; };
+  auto start = [&](const std::string& dir, bool others) {
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    {
+      Prefs p(dir);
+      defineSettings(p);
+      p.set("setup.done", Json("done"));
+      p.set("general.splash", Json(false));
+      p.set("look.reduceMotion", Json(true));
+      p.set("look.sketches", Json(false));
+      if (others)
+        for (auto& t : settingsSchema())
+          for (auto& row : t.rows)
+            if (hasValue(row) && !sets(row.id) && otherValue(row).str() != "x") p.set(row.id, otherValue(row));
+      p.save();
+    }
+    auto r = std::make_unique<Rig>(dir, out);
+    r->fr().prefs.load();
+    r->app->newSong("beat", 128);
+    r->fr().showStartup();
+    r->settle(6);
+    return r;
+  };
+  auto picture = [](Rig& r) {
+    r.app->draw(r.surf->getCanvas(), r.W, r.H, 1, r.now, true);
+    SkPixmap pm;
+    r.surf->peekPixels(&pm);
+    std::vector<uint32_t> v((size_t)r.W * r.H);
+    for (int y = 0; y < r.H; ++y) std::memcpy(&v[(size_t)y * r.W], pm.addr32(0, y), (size_t)r.W * 4);
+    return v;
+  };
+  auto differ = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
+    size_t n = 0;
+    for (size_t i = 0; i < a.size(); ++i)
+      for (int s = 0; s < 32; s += 8)
+        if (std::abs((int)((a[i] >> s) & 255) - (int)((b[i] >> s) & 255)) > 24) { ++n; break; }
+    return n;
+  };
+  {  // kept: every row at another value, then a start
+    auto r = start(root + "/all", true);
+    auto& P = r->fr().prefs;
+    int n = 0, lost = 0;
+    for (auto& t : settingsSchema())
+      for (auto& row : t.rows) {
+        if (!hasValue(row) || sets(row.id) || otherValue(row).str() == "x") continue;
+        ++n;
+        if (P.get(row.id).dump() == otherValue(row).dump()) continue;
+        ++lost;
+        std::printf("     %s › %s (%s): chosen %s, after a start %s\n", t.title.c_str(), row.label.c_str(), row.id.c_str(), otherValue(row).dump().c_str(), P.get(row.id).dump().c_str());
+      }
+    check(lost == 0, "Kept: " + std::to_string(n) + " settings are still as chosen after a start (" + std::to_string(lost) + " are not)");
+    // and Reset every setting puts all of them back, with nothing writing its own value in again
+    SettingsBackups(P, "test").resetAll(false);
+    r->settle(2);
+    int left = 0;
+    for (auto& t : settingsSchema())
+      for (auto& row : t.rows)
+        if (hasValue(row) && !ownData(P, row.id) && !P.isDefault(row.id)) { ++left; std::printf("     after Reset every setting: %s is %s\n", row.id.c_str(), P.get(row.id).dump().c_str()); }
+    check(left == 0, "Reset every setting: every row is back at its default (" + std::to_string(left) + " are not)");
+  }
+  // back on the screen: one app, each row changed and reset in turn
+  int stuck = 0, seen = 0;
+  for (const bool mixer : {false, true}) {
+    auto open = [&] {
+      auto r = start(root + (mixer ? "/mixer" : "/main"), false);
+      if (mixer) { r->fr().cmds.run("view.mixer"); r->settle(3); }
+      // one change and back first: some parts draw their first levels only then (the Mixer button, without a sound card)
+      r->fr().prefs.set("look.barWords", Json(true));
+      r->settle(0.4);
+      r->fr().prefs.reset("look.barWords");
+      r->settle(0.8);
+      r->closeAll();
+      return r;
+    };
+    auto r = open();
+    const auto fresh = picture(*r);
+    r->settle(1);
+    const size_t noise = differ(fresh, picture(*r));
+    auto was = picture(*r);
+    for (auto& t : settingsSchema())
+      for (auto& row : t.rows) {
+        if (!hasValue(row) || row.restart || otherValue(row).str() == "x") continue;
+        if (row.id.rfind("general.", 0) == 0 || row.id == "look.reduceMotion" || row.id == "look.sketches" || row.id == "performance.hud") continue;
+        if (mixer && row.id.rfind("mixer.", 0) != 0 && row.id.rfind("look.", 0) != 0 && row.id.rfind("glass.", 0) != 0) continue;
+        auto& P = r->fr().prefs;
+        P.set(row.id, otherValue(row));
+        r->settle(0.4);
+        const bool shows = differ(was, picture(*r)) > noise + 40;
+        P.reset(row.id);
+        if (sets(row.id)) {  // what it set goes back too; this test's own rows stay as they were
+          SettingsBackups(P, "test").resetAll(false);
+          P.set("setup.done", Json("done"));
+          P.set("general.splash", Json(false));
+          P.set("look.reduceMotion", Json(true));
+          P.set("look.sketches", Json(false));
+        }
+        r->settle(0.8);
+        r->closeAll();  // a window the row opened (headphones, room) and notices are not what is compared
+        seen += shows;
+        const auto now = picture(*r);
+        if (differ(was, now) <= noise + 40) continue;
+        // only what shows with the row counts: notices and the like come and go on their own
+        if (shows) {
+          ++stuck;
+          std::printf("     %s › %s (%s)%s: %zu points still off after reset\n", t.title.c_str(), row.label.c_str(), row.id.c_str(), mixer ? " in the Mixer" : "", differ(was, now));
+          if (std::getenv("PICS")) {
+            auto png = [&](const std::vector<uint32_t>& px, const std::string& name) {
+              SkFILEWStream f((out + "/" + row.id + "-" + name + ".png").c_str());
+              SkPngEncoder::Encode(&f, SkPixmap(SkImageInfo::MakeN32Premul(1280, 800), px.data(), 1280 * 4), {});
+            };
+            png(was, "before");
+            png(now, "after-reset");
+          }
+        }
+        r = open();  // from a clean app again
+        was = picture(*r);
+      }
+  }
+  check(seen > 10, "Reset: " + std::to_string(seen) + " changes showed on the screen");
+  check(stuck == 0, "Reset: the screen is back as it was (" + std::to_string(stuck) + " rows are not)");
 }
 
 }  // namespace
