@@ -2,6 +2,13 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== Speakers
+add: Press Add and pick a pair
+drag: Drag speakers and seat into place
+click: Pick its kind and its output
+click: Switch on Use these speakers
+show: audio.speakers
+
 == Find chords in your song
 click: Open Chord track window
 click: Press Find chords in song

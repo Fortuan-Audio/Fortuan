@@ -47,7 +47,7 @@ E, out, wav = engine("speakers", AL_NULL_OUT_CH=str(CH), AL_NULL_RECORD_ALL="1",
 t0 = time.time(); marks = {}
 def mark(name): marks[name] = time.time() - t0
 bad = [speakers(E, [{}]), speakers(E, [sp("a", 40)]), speakers(E, [sp("a", 0), sp("a", 1)]), speakers(E, [sp("a", 0, ms=900)]), speakers(E, [sp("a", 0, l=3)]),
-       speakers(E, [sp(str(k), 0) for k in range(17)]), E.cmd(cmd="speakerline"), E.cmd(cmd="speakerfind", id="nobody")]
+       speakers(E, [sp(str(k), 0) for k in range(17)]), E.cmd(cmd="speakerline"), E.cmd(cmd="speakerfind", id="nobody"), speakers(E, [dict(sp("a", 0), top=3)])]
 check(all(b.get("ok") is False for b in bad), "what makes no sense is refused", [b.get("error") for b in bad])
 E.cmd(cmd="source", type="tone"); time.sleep(1.2); mark("plain")
 # four speakers on the first card: left, right, both 6 dB down and 10 ms later, left turned over
@@ -55,6 +55,9 @@ FOUR = [sp("a", 0, 1, 0), sp("b", 1, 0, 1), sp("c", 2, .5, .5, -6, 10), sp("d", 
 s = speakers(E, FOUR)
 check(s.get("ok") and [x["state"] for x in s["speakers"]] == ["plays"] * 4, "four speakers on one card play", s)
 time.sleep(1.5); mark("four")
+# the limit: 26 dB down holds output 1, two speakers on output 2 add up and stay under it, output 3 is below its own
+speakers(E, [dict(sp("a", 0, 1, 0), top=-26), dict(sp("b", 1, 0, 1), top=-16), dict(sp("b2", 1, 0, 1), top=-16), dict(sp("c", 2, .5, .5, -6), top=-20)])
+time.sleep(1.5); mark("held"); speakers(E, FOUR); time.sleep(.3)
 s = speakers(E, FOUR + [sp("e", 7), sp("f", 0, uid="al-null-2"), sp("g", 1, uid="nobody")])
 check([x["state"] for x in s["speakers"]] == ["plays"] * 4 + ["off"] * 3 and all(x["error"] for x in s["speakers"][4:]), "an output or a card that is not there is named, the others play on", s["speakers"][4:])
 speakers(E, FOUR); time.sleep(.3)
@@ -104,6 +107,9 @@ p = part("four"); a = [sine(x) for x in p]
 check(abs(a[0][0] - .1) < .001 and abs(a[1][0] - .1) < .001, "left on output 1, right on output 2", a)
 check(abs(a[2][0] - .1 * 10 ** (-6 / 20)) < .001 and turns(a[2][1], a[0][1] - 440 * .010) < .003, "output 3: both halves, 6 dB down, 10 ms later", a[2])
 check(abs(a[3][0] - .1) < .001 and turns(a[3][1], a[0][1] + .5) < .003, "output 4: the left, turned over", a[3])
+p = part("held"); top = [max(map(abs, x)) for x in p]
+check(top[0] <= 10 ** (-26 / 20) + 1e-6 and top[0] > .045 and top[1] <= 10 ** (-16 / 20) + 1e-6 and top[1] > .14, "no output above its limit, two speakers on one output included", top)
+check(abs(sine(p[2])[0] - .1 * 10 ** (-6 / 20)) < .001, "below its limit a speaker is as it was", sine(p[2]))
 p = part("find", -.15, .9); check(rms(p[2]) > .003 and rms(p[0]) < 1e-5 and rms(p[1]) < 1e-5 and rms(p[3]) < 1e-5, "found: noise from that one alone", [rms(x) for x in p])
 check(max(max(map(abs, c)) for c in ch) <= .35 and all(math.isfinite(v) for v in one[::7]), "nothing loud, nothing broken", max(max(map(abs, c)) for c in ch))
 p = part("none"); check(abs(rms(p[0]) - .0707) < .002 and rms(p[2]) == 0, "and afterwards left and right on outputs 1 and 2 again", [rms(x) for x in p])

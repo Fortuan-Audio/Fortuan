@@ -25,6 +25,7 @@
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
 #include "core/sound_page.h"
+#include "core/speaker_set.h"
 #include "core/ui/widgets.h"
 #include "frame/frame.h"
 #include "frame/json.h"
@@ -464,8 +465,75 @@ int main(int argc, char** argv) {
       check(c.along() == 0 && c.later() == 0, "back to one card");
     }
     a.run("audio.cards");
+    // ---- your speakers (docs/native-ui/speaker-setups.md, "The window")
+    SpeakerSet& s = a.app->speakers();
+    a.run("audio.speakers");
+    check(a.find("speakers in the room") != nullptr && s.setup().speakers.empty() && !s.on(), "Speakers opens, empty and off");
+    s.edit([](SpeakerSetup& q) { q.level = -3; });
+    s.addPair();
+    a.settle(0.3);
+    check(s.setup().speakers.size() == 2 && s.setup().level == SpeakerSetup::kSafe && s.setup().speakers[0].out == 0 && s.setup().speakers[1].out == 1, "a pair on outputs 1 and 2; the level goes back to -12 dB for speakers nobody has heard");
+    check(s.setup().room.speakers[0].at.x + s.setup().room.speakers[1].at.x > s.setup().room.w - 0.02, "and they stand mirrored");
+    s.edit([](SpeakerSetup& q) { q.speakers[0].name = "Genelec 8030"; for (auto& o : q.speakers) o.watts = 50, o.amp = 100, o.sens = 86; });
+    check(std::fabs(s.limit() + 12) < 0.01 && s.loudest(0) > 85 && s.loudest(0) < 100, "how loud it can get at the seat is worked out");
+    s.edit([](SpeakerSetup& q) { q.speakers[1].watts = 2; });
+    check(s.limit() < -19.9 && s.limit() > -20.1 && !s.notes().empty(), "a strong amplifier on a weak speaker holds all of them down, and it says so");
+    s.edit([](SpeakerSetup& q) { q.speakers[1].watts = 50; });
+    const SkRect map = a.find("speakers in the room")->winRect();
+    const auto spot = [&](const place::Spot& p) {
+      const auto& r = s.setup().room;
+      const float k = std::min((map.width() - 70) / (float)r.w, (map.height() - 50) / (float)r.d);
+      return SkPoint{map.centerX() + (float)(p.x - r.w / 2) * k, map.centerY() + (float)(p.y - r.d / 2) * k};
+    };
+    a.png("speakers-1.png");
+    const place::Spot was = s.setup().room.speakers[1].at;
+    const SkPoint from = spot(was), to{from.x() + 40, from.y() + 50};
+    a.ev(PointerEvent::Move, from); a.ev(PointerEvent::Down, from); a.ev(PointerEvent::Move, {from.x() + 15, from.y() + 20}); a.ev(PointerEvent::Move, to);
+    a.png("speakers-2-drag.png");
+    a.ev(PointerEvent::Up, to);
+    check(s.setup().room.speakers[1].at.x > was.x + 0.2 && s.setup().room.speakers[1].at.y > was.y + 0.3, "a speaker is dragged to where it stands");
+    check((bool)s.advice() && !s.advised().empty(), "and it says what to move: " + s.advised());
+    a.png("speakers-3-advice.png");
+    for (int k = 0; k < 12 && s.advice(); ++k) { a.click(mid(a.find("I moved it")->winRect())); a.settle(0.1); }
+    check(!s.advice(), "followed step by step, it comes to an end");
+    while (s.canUndo()) s.undo();
+    check(std::fabs(s.setup().room.speakers[1].at.x - was.x) < 0.001, "and every step can be taken back");
+    a.click(mid(a.find("Use these speakers")->winRect()));
+    a.settle(0.8);
+    s.ask();
+    a.settle(0.3);
+    check(s.on() && s.why().empty() && s.error(s.setup().speakers[0].id).empty() && s.error(s.setup().speakers[1].id).empty(), "switched on: both play");
+    a.click(mid(a.find("Which one?")->winRect()));
+    check(s.note().empty(), "which one is it: no complaint  " + s.note());
+    s.lineUp();
+    check(s.lining(), "a line-up begins");
+    a.settle(0.3);
+    a.png("speakers-4-lining.png");
+    check(a.until([&] { return !s.lining(); }, 14) && s.note() == "Microphone does not hear Right", "the cable hears only the first, and the other is named: " + s.note());
+    s.addOne(place::Bass);
+    s.addOne(place::BackLeft);
+    s.addOne(place::BackRight);
+    a.settle(0.6);
+    s.ask();
+    a.settle(0.3);
+    check(!s.error(s.setup().speakers[4].id).empty() || s.outputs().size() > 2, "an output that is not there: " + s.error(s.setup().speakers[4].id));
+    a.png("speakers-5-five.png");
+    a.app->frame().prefs.set("audio.bitPerfect", frame::Json(true));
+    a.settle(0.3);
+    check(!s.why().empty(), "Bit-perfect is on: they rest, and it says why");
+    a.app->frame().prefs.set("audio.bitPerfect", frame::Json(false));
+    a.settle(0.3);
+    a.run("audio.speakers");
+    check(!a.find("speakers in the room"), "the command shuts the window");
 #endif
   }
+#ifndef _WIN32
+  if (engine) {
+    App a(out, theme, true);
+    const SpeakerSet& s = a.app->speakers();
+    check(s.setup().speakers.size() == 5 && s.on() && s.setup().speakers[0].name == "Genelec 8030" && s.setup().room.speakers[2].kind == "sub", "the next start knows your speakers");
+  }
+#endif
   {  // a place that 1.867 measured: one curve for both speakers
     std::string db, clean;
     for (int i = 0; i < al::room::kPoints; ++i) db += (i ? "," : "") + std::to_string(al::room::bellDb({80, 9, 3}, al::room::pointHz(i)) - 30), clean += i ? ",50" : "50";
