@@ -66,9 +66,10 @@ class KeyCap : public View {
 class Line : public View {
  public:
   Line() {
-    row().alignItems(1).padding(2, 6).height(20).grow().shrink(1);
+    row().alignItems(1).padding(3, 6).shrink(0);
+    YGNodeStyleSetMinHeight(node(), 34);  // two lines from the start: a long hint moves nothing
     fText = add<Label>("", 1, Label::Lab);
-    fText->oneLine().grow().shrink(1);
+    fText->lines(2).grow().shrink(1);
   }
   void say(const std::string& t) { fText->setText(t); }
   void paint(SkCanvas* c, const Ctx& x) override { c->drawRRect(SkRRect::MakeRectXY(bounds(), 3, 3), fillOf(x.th.well)); }
@@ -76,6 +77,19 @@ class Line : public View {
 
  private:
   Label* fText;
+};
+
+// the pointer, as it rests on something
+class PointerPic : public View {
+ public:
+  PointerPic() { width(22).height(26); }
+  void paint(SkCanvas* c, const Ctx& x) override {
+    const float l = bounds().centerX() - 6, t = bounds().centerY() - 10;
+    SkPathBuilder b;
+    b.moveTo(l, t).lineTo(l, t + 17).lineTo(l + 4.4f, t + 13.2f).lineTo(l + 7.4f, t + 20).lineTo(l + 10, t + 18.8f).lineTo(l + 7.1f, t + 12.2f).lineTo(l + 12.6f, t + 12.2f).close();
+    c->drawPath(b.detach(), lineOf(withAlpha(x.th.ink, .85f), 1.4f));
+  }
+  bool hitSelf(SkPoint) const override { return false; }
 };
 
 // something planned: the dashed line and the word, as everywhere (soon.h)
@@ -97,7 +111,8 @@ int Signs::rows() { return 6; }
 
 Signs::Signs(Window& w) : fWin(w) {
   gap(5);
-  auto sign = [this](int tried, const std::string& name, const std::string& what) {
+  View* words = nullptr;  // the row's text column
+  auto sign = [this, &words](int tried, const std::string& name, const std::string& what) {
     Row* r = add<Row>(tried >= 0 ? &fTried[tried] : nullptr);
     fRows.push_back(r);
     View* pic = r->add<View>();
@@ -105,7 +120,8 @@ Signs::Signs(Window& w) : fWin(w) {
     View* t = r->add<View>();
     t->grow().shrink(1).gap(1);
     t->add<Label>(name, 2, Label::Ink, 600)->oneLine();
-    t->add<Label>(what, 1, Label::Lab)->lines(2);
+    if (!what.empty()) t->add<Label>(what, 1, Label::Lab)->lines(2);
+    words = t;
     r->add<View>()->width(kTickW).shrink(0);
     return pic;
   };
@@ -115,6 +131,7 @@ Signs::Signs(Window& w) : fWin(w) {
   fCorner = p->add<Button>("Snap");
   fCorner->toggles();
   fCorner->glows = false;
+  fCorner->quiet = true;
   fCorner->tip = "Example button. " + secondClick() + ": its menu";
   fCorner->onRightClick = [this] {
     done(Corner);
@@ -127,6 +144,7 @@ Signs::Signs(Window& w) : fWin(w) {
   fArrow = p->add<Button>("Grid " + fGrid);
   fArrow->drop();
   fArrow->glows = fArrow->menuMark = false;
+  fArrow->quiet = true;
   fArrow->tip = "Example list. Click: pick one";
   fArrow->onClick = [this] {
     done(Arrow);
@@ -145,16 +163,19 @@ Signs::Signs(Window& w) : fWin(w) {
   fDial->onChange = [this](float) { done(Turn); };
 
   // 4. the hint line: it reads what the pointer is on, here as in the top bar
-  p = sign(Hint, "Hint line", "Point at anything. Top bar says what it does");
-  Line* line = p->add<Line>();
+  static const char* const kRest = "Point at a sign. It says what that does";
+  p = sign(Hint, "Hint line, in top bar", "");
+  p->add<PointerPic>();
+  words->gap(3);
+  Line* line = words->add<Line>();
   fLine = line;
-  fHint = "Point at a sign";
+  fHint = kRest;
   line->say(fHint);
   fWas = gHooked ? gHooked->fWas : fWin.onHint;  // never a hook of a page that is going away
   gHooked = this;
   fWin.onHint = [this, line](const std::string& h, uint32_t mods) {
     if (fWas) fWas(h, mods);
-    const std::string said = h.empty() ? std::string("Point at a sign") : h;
+    const std::string said = h.empty() ? std::string(kRest) : h;
     if (said == fHint) return;
     fHint = said;
     line->say(said);
@@ -188,7 +209,7 @@ std::vector<ui::MenuItem> Signs::cornerMenu() {
   ui::MenuItem head;
   head.label = "A button's own menu";
   head.head = true;
-  head.sub = "Its settings live here";
+  head.sub = "Clips, tracks and dials have one too";
   m.push_back(head);
   ui::MenuItem ex;
   ex.label = "Example setting";
@@ -196,15 +217,12 @@ std::vector<ui::MenuItem> Signs::cornerMenu() {
   ex.checked = fExample;
   ex.run = [this] { fExample = !fExample; };
   m.push_back(ex);
-  ui::MenuItem sep;
-  sep.label = "-";
-  m.push_back(sep);
-  for (const char* also : {"Clips have one too", "Tracks and dials as well"}) {
-    ui::MenuItem i;
-    i.label = also;
-    i.disabled = true;
-    m.push_back(i);
-  }
+  ui::MenuItem two;
+  two.label = "Another setting";
+  two.check = two.keep = true;
+  two.checked = fOther;
+  two.run = [this] { fOther = !fOther; };
+  m.push_back(two);
   return m;
 }
 

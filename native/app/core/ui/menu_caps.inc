@@ -79,6 +79,7 @@
     {"Always a new song, with the armed tracks in it", "Always a New Song, with the Armed Tracks in It"},
     {"Always layers into part that plays", "Always Layers Into Part That Plays"},
     {"Analyser of this track", "Analyser of This Track"},
+    {"Another setting", "Another Setting"},
     {"App commands", "App Commands"},
     {"Archive automation", "Archive Automation"},
     {"Archive group (with its tracks)", "Archive Group (With Its Tracks)"},

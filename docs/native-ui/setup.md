@@ -36,7 +36,7 @@ the start; nothing has to be tried).
 | Corner mark | Right-click the button (a trackpad alone: "Two-finger click"): a real menu opens and says what it is |
 | Small arrow | Click: a real list opens, the pick stands on the button |
 | Dials and numbers | Drag up or down, Shift for fine, double-click puts it back, a click on the number types it |
-| Hint line | Point at any sign: the small line reads it, as the grey line of the top bar does |
+| Hint line, in top bar | Point at any sign: the small line reads it, as the grey line of the top bar does |
 | Dashed and grey | What is planned (soon.md) |
 | Undo | Its key as it is set now |
 

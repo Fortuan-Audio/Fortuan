@@ -37,7 +37,7 @@ class Signs : public ui::View {
   ui::Window& fWin;
   std::function<void(const std::string&, uint32_t)> fWas;  // the window's own hint line: it still gets every hint
   bool fTried[kTried] = {};
-  bool fExample = false;
+  bool fExample = false, fOther = true;
   std::string fGrid = "1/16", fHint;
   ui::Button* fCorner = nullptr;
   ui::Button* fArrow = nullptr;
