@@ -47,7 +47,8 @@ Edit parseEdit(const frame::Json& j) {
   e.id = j.get("id");
   if (const frame::Json* on = j.find("on"); on && on->type == frame::Json::Bool) e.on = on->b;
   e.op = j.get("op", "att");
-  if (e.op != "att" && e.op != "erase" && e.op != "heal") e.op = "att";
+  if (e.op != "att" && e.op != "erase" && e.op != "heal" && e.op != "move") e.op = "att";
+  e.ly = j.get("ly"); e.to = j.get("to");
   e.db = std::fabs(num(j, "db", 24));
   e.k = j.get("k", "box");
   e.t0 = num(j, "t0", 0); e.t1 = num(j, "t1", 0);
@@ -87,6 +88,8 @@ frame::Json editJson(const Edit& e) {
   frame::Json o = frame::Json::object();
   o.set("id", e.id).set("on", e.on).set("op", e.op);
   if (e.op == "att") o.set("db", e.db);
+  if (!e.ly.empty()) o.set("ly", e.ly);
+  if (e.op == "move") o.set("to", e.to);
   shapeJson(e, o);
   return o;
 }
@@ -294,7 +297,7 @@ Chans extract(const Chans& ch, double sr, double spb, const Edit& sel, int n, bo
   stftGains(out, n, hop, [&](int, int64_t pos, const float*, float* G) {
     const double sc = (double)pos + n / 2.0;
     bool has = sc >= s0 - n && sc <= s1 + n && frameMask(sel, spb, sc, n, hop, sr, row, r1, r2);
-    for (size_t k = 0; k < row.size(); ++k) G[k] = has ? row[k] : 0.f;
+    for (int k = 0; k <= n / 2; ++k) G[k] = has ? row[k] : 0.f;  // row is empty until the first frame of the area
     return true;
   }, a, b);
   for (auto& c : out) {
@@ -320,8 +323,16 @@ Chans renderSelection(const Chans& ch, double sr, double spb, const Edit& sel, i
   return o;
 }
 
-void spectralStage(Chans& ch, double sr, const frame::Json& sp, double spb) {
-  applyEdits(ch, sr, spb, parseEdits(sp, true), fftSizeOf(sp));
+std::vector<Edit> clipEdits(const frame::Json& sp) {
+  std::vector<Edit> E = parseEdits(sp, true);
+  std::erase_if(E, [](const Edit& e) { return e.onLayers(); });
+  return E;
+}
+
+void spectralStage(Chans& ch, double sr, const frame::Json& sp, double spb, double b0) {
+  std::vector<Edit> E = clipEdits(sp);
+  if (b0 != 0) for (Edit& e : E) moveShape(e, -b0, 1);
+  applyEdits(ch, sr, spb, E, fftSizeOf(sp));
 }
 
 }  // namespace fn::spectral

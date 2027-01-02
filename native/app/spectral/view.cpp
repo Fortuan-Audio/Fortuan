@@ -59,8 +59,19 @@ std::vector<SkColor> heatTable(SkColor track) {
   return r;
 }
 
-const char* opName(const std::string& op) { return op == "heal" ? "Heal" : op == "erase" ? "Erase" : "Attenuate"; }
-SkColor opColor(const std::string& op) { return op == "heal" ? 0xff6fe0a0 : op == "erase" ? 0xffff8f6b : 0xffffd35a; }
+// the same for a layer: from silence through its own colour
+std::vector<SkColor> layerTable(SkColor col) {
+  std::vector<SkColor> r(256);
+  for (int i = 0; i < 256; ++i) {
+    const float u = i / 255.f, k = std::clamp(u < .28f ? u / .28f * .16f : .16f + (u - .28f) / .6f * .84f, 0.f, 1.f), w = u > .88f ? (u - .88f) / .12f * .7f : 0;
+    auto ch = [&](U8CPU c, U8CPU low) { const float v = (float)low + ((float)c - (float)low) * k; return (U8CPU)std::lround(v + (255 - v) * w); };
+    r[(size_t)i] = SkColorSetRGB(ch(SkColorGetR(col), 6), ch(SkColorGetG(col), 7), ch(SkColorGetB(col), 12));
+  }
+  return r;
+}
+
+const char* opName(const std::string& op) { return op == "heal" ? "Heal" : op == "erase" ? "Erase" : op == "move" ? "Move" : "Attenuate"; }
+SkColor opColor(const std::string& op) { return op == "heal" ? 0xff6fe0a0 : op == "erase" ? 0xffff8f6b : op == "move" ? 0xff8fb8ff : 0xffffd35a; }  // colour: the kinds of edit on the picture, which is dark in every theme
 std::string opText(const Edit& e) { return e.op == "att" ? fmt("Attenuate \u2212%.0f dB", e.db) : opName(e.op); }
 std::string noteOf(double f) {
   const int m = (int)std::lround(noteOfHz(std::max(1.0, f)));
@@ -78,23 +89,84 @@ ai::Jobs& jobs() { static ai::Jobs j(1); return j; }
 struct Picture {
   int w = 0, h = 0;
   std::vector<uint8_t> level;
+  std::vector<uint8_t> who;  // layers: which one is the loudest there (255 = none sounds)
   std::vector<std::pair<float, float>> wave;
   RepairInfo info;
   double ms = 0;
 };
 
+// the clip as its layers make it, kept until they change. Worker only
+struct Mixed {
+  std::string key;
+  std::shared_ptr<const Chans> a;
+};
+
 struct PictureAsk {
-  std::shared_ptr<const Chans> audio;
+  std::shared_ptr<const Chans> audio;  // the clip's audio with its layers as they are (ClipSource::laid)
   Json sp;
   double sr = 48000, spb = 24000, b0 = 0, b1 = 4, floorDb = -100;
   bool linear = false;
+  ClipSource src;
+  LoadFn load;
+  std::shared_ptr<Mixed> mixed;
 };
+
+std::shared_ptr<const Chans> withLayers(const PictureAsk& q, ai::Jobs::Cancel cancel) {
+  if (!q.src.raw || !layersSound(q.sp, q.src.recording)) return q.audio;
+  const std::string key = layersKey(q.sp, q.src.recording);
+  if (q.mixed->a && q.mixed->key == key) return q.mixed->a;
+  q.mixed->a = nullptr;
+  auto x = std::make_shared<Chans>(*q.src.raw);
+  mixLayers(*x, q.sr, q.sp, q.src.recording, q.load, q.src.map, [&] { return (bool)cancel; });
+  if (cancel) return q.audio;
+  if (q.src.laid) *x = q.src.laid(std::move(*x));
+  q.mixed->key = key;
+  q.mixed->a = x;
+  return x;
+}
+
+// which layer is the loudest in each cell of the picture
+void whoSounds(const PictureAsk& q, Picture& out, ai::Jobs::Cancel cancel) {
+  const Layers L = parseLayers(q.sp, q.src.recording);
+  if (L.empty() || !q.src.raw || out.w < 1) return;
+  const int n = fftSizeOf(q.sp), rows = out.h;
+  const double ny = q.sr / 2, s0 = q.src.map.sec(q.b0), s1 = std::max(s0 + .01, q.src.map.sec(q.b1));
+  const int64_t len = (int64_t)(*q.src.raw)[0].size(), lo = std::clamp<int64_t>(std::llround(s0 * q.sr), 0, len), hi = std::clamp<int64_t>(std::llround(s1 * q.sr), lo, len);
+  const int hop = (int)std::max<int64_t>(n / 8, (hi - lo) / 1600 + 1);
+  std::vector<float> best((size_t)out.w * (size_t)rows, 1e-12f);
+  out.who.assign(best.size(), 255);
+  for (size_t i = 0; i < L.v.size(); ++i) {
+    const double g = L.gain(i);
+    if (g <= 0) continue;
+    const auto snd = layerSounds(q.sp, q.src.recording, {L.v[i].key}, q.sr, q.load, q.src.map, [&] { return (bool)cancel; });
+    if (cancel) return;
+    if (snd.empty() || !snd[0]) continue;
+    const Spectrogram S = spectrogram(*snd[0], q.sr, n, hop, std::min<int64_t>(lo, (int64_t)(*snd[0])[0].size()), std::min<int64_t>(hi, (int64_t)(*snd[0])[0].size()));
+    if (S.frames < 1) continue;
+    std::vector<int> col((size_t)out.w);
+    for (int x = 0; x < out.w; ++x) {
+      const double sec = q.src.map.sec(q.b0 + (q.b1 - q.b0) * (x + .5) / out.w);
+      col[(size_t)x] = std::clamp((int)((sec * q.sr - (double)lo) / std::max<double>(1, (double)(hi - lo)) * S.frames), 0, S.frames - 1);
+    }
+    for (int r = 0; r < rows; ++r) {
+      auto f = [&](int y) { const double u = 1.0 - (double)y / rows; return q.linear ? ny * u : kF0 * std::pow(ny / kF0, u); };
+      const int k0 = std::clamp((int)std::floor(f(r + 1) * n / q.sr), 0, S.bins - 1), k1 = std::clamp((int)std::ceil(f(r) * n / q.sr), k0, S.bins - 1);
+      for (int x = 0; x < out.w; ++x) {
+        float m = 0;
+        for (int k = k0; k <= k1; ++k) m = std::max(m, S.at(col[(size_t)x], k));
+        m *= (float)(g * g);
+        const size_t c = (size_t)r * (size_t)out.w + (size_t)x;
+        if (m > best[c]) { best[c] = m; out.who[c] = (uint8_t)i; }
+      }
+    }
+  }
+}
 
 std::shared_ptr<Picture> drawPicture(const PictureAsk& q, ai::Jobs::Cancel cancel) {
   const auto t0 = std::chrono::steady_clock::now();
   auto out = std::make_shared<Picture>();
-  Chans a = *q.audio;
-  out->info = repairStage(a, q.sr, q.sp);  // the clip as it sounds: repair (stage 50), then the spectral edits (stage 55)
+  Chans a = *withLayers(q, cancel);
+  out->info = repairStage(a, q.sr, q.sp);  // the clip as it sounds: layers, repair (stage 50), then the spectral edits (stage 55)
   if (cancel) return nullptr;
   spectralStage(a, q.sr, q.sp, q.spb);
   if (cancel) return nullptr;
@@ -116,6 +188,8 @@ std::shared_ptr<Picture> drawPicture(const PictureAsk& q, ai::Jobs::Cancel cance
       }
     }
   }
+  whoSounds(q, *out, cancel);
+  if (cancel) return nullptr;
   const int cols = (int)std::min<int64_t>(2400, hi - lo);
   for (int i = 0; i < cols; ++i) {
     std::pair<float, float> p{0, 0};
@@ -233,6 +307,7 @@ class EditorBox : public Box {
   void lists();      // the edits list and the repair panel
   void pill();       // the small bar under the selection
   void songChanged();
+  ~EditorBox() override { if (installedModel() == &fM) fM.closed(); }  // (the app's model may be gone before its windows)
   bool tick(double t) override {
     jobs().pump();
     if (fPlayAt >= 0) {
@@ -241,7 +316,7 @@ class EditorBox : public Box {
       if (head() >= fCanvas->fHi) stop();
       fCanvas->headMoved(was, head());
     }
-    return fBusy || fWantPlay || fPlayAt >= 0;
+    return fBusy || fAsked > 0 || fWantPlay || fPlayAt >= 0;
   }
   // Play: the clip as it sounds, from the window's own play head
   double head() const { return fPlayAt < 0 ? fPos : std::min(fCanvas->fHi, fPos + std::max(0.0, fNow - fPlayAt) * fSr / fSpb); }
@@ -251,8 +326,8 @@ class EditorBox : public Box {
     if (fPos < fCanvas->fLo || fPos >= fCanvas->fHi - .02) setHead(fCanvas->fLo);
     fWantPlay = true;
     const int job = ++fPlayJob;
-    jobs().run([this, job, audio = fAudio, sp = fSp, sr = fSr, spb = fSpb, a = fPos, b = fCanvas->fHi](ai::Jobs::Cancel cancel) -> std::function<void()> {
-      Chans x = *audio;
+    jobs().run([this, job, q = ask(), sp = fSp, sr = fSr, spb = fSpb, a = fPos, b = fCanvas->fHi](ai::Jobs::Cancel cancel) -> std::function<void()> {
+      Chans x = *withLayers(q, cancel);
       repairStage(x, sr, sp);
       if (!cancel) spectralStage(x, sr, sp, spb);
       const int64_t L = (int64_t)x[0].size(), s0 = std::clamp<int64_t>(std::llround(a * spb), 0, L), s1 = std::clamp<int64_t>(std::llround(b * spb), s0, L);
@@ -381,7 +456,46 @@ class EditorBox : public Box {
     writeSp("Before / after");
     refreshButtons();
   }
-  bool apply(const std::string& op);
+  // ---- layers (layers.h)
+  Layers layers() const { return parseLayers(fSp, fSrc.recording); }
+  PictureAsk ask() const { return {fAudio, fSp, fSr, fSpb, fCanvas->fLo, fCanvas->fHi, look().floorDb, look().linear, fSrc, fM.layerSound(fId), fMixed}; }
+  std::string nameOf(const std::string& key) const { const Layers L = layers(); const int i = L.find(key); return i < 0 ? key : L.v[(size_t)i].name; }
+  void changeLayers(const std::string& label, const std::function<void(Layers&)>& f, bool withLists = true) {
+    Layers L = layers();
+    if (L.empty()) return;
+    f(L);
+    child(fSp, "ly") = layersJson(L);
+    writeSp(label, withLists);
+  }
+  void setLayer(const std::string& key) {
+    fLayer = layers().find(key) < 0 ? std::string() : key;
+    fWantLists = true;
+    soon();
+  }
+  // with the clip's sound, or that of the layer the tools work on: at once without layers, else when the worker has it
+  void withSound(std::function<void(const Chans&)> f) {
+    if (layers().empty()) { f(*fAudio); return; }
+    jobs().run([this, q = ask(), key = fLayer, f = std::move(f)](ai::Jobs::Cancel cancel) -> std::function<void()> {
+      std::shared_ptr<const Chans> x;
+      if (key.empty()) x = withLayers(q, cancel);
+      else {
+        const auto v = layerSounds(q.sp, q.src.recording, {key}, q.sr, q.load, q.src.map, [&] { return (bool)cancel; });
+        x = v.empty() ? nullptr : v[0];
+        if (x && q.src.laid) x = std::make_shared<Chans>(q.src.laid(*x));
+      }
+      return [this, x, f] {
+        if (!gEditor || !View::alive(this)) return;
+        --fAsked;
+        if (x) f(*x); else window()->notify("Sound of this layer is missing", 2);
+      };
+    });
+    ++fAsked;
+    animate();
+  }
+  void layersMenu();
+  void moveMenu(View* from);
+  void column();
+  bool apply(const std::string& op, const std::string& to = "");
   bool doExtract();
   bool hear(bool without = false);
   void learnNoise();
@@ -407,6 +521,12 @@ class EditorBox : public Box {
 
   SpectralModel& fM;
   std::string fId;
+  ClipSource fSrc;
+  std::shared_ptr<Mixed> fMixed = std::make_shared<Mixed>();
+  std::string fLayer;      // the layer the tools work on, "" = the whole clip
+  int fAsked = 0;          // the worker makes a sound to hear or to copy
+  View *fPicRow = nullptr, *fCol = nullptr;  // the picture and its layers beside it
+  Button* fLayersBtn = nullptr;
   std::shared_ptr<const Chans> fAudio;
   double fSr = 48000, fSpb = 24000;
   Json fSp = Json::object();
@@ -433,6 +553,57 @@ class EditorBox : public Box {
   int fSeq = 0;
   RepairInfo fInfo;
   bool fWantRender = false, fWantLists = false, fWantPill = false, fBusy = false, fAgain = false, fWriting = false;
+};
+
+constexpr float kColW = 264;
+// one layer beside the picture: a click makes the tools work on it
+class LayerRow : public View {
+ public:
+  LayerRow(EditorBox* e, std::string key, std::string name) : fEd(e), fKey(std::move(key)), fName(std::move(name)) {
+    row().alignItems(1).gap(6).padding(0, 6).height(25).shrink(0);
+    cursor = Cursor::Point;
+  }
+  void paint(SkCanvas* c, const Ctx& x) override {
+    const bool on = fEd->fLayer == fKey;
+    if (!on && !hovered()) return;
+    SkPaint p;
+    p.setAntiAlias(true);
+    p.setColor(withAlpha(x.th.ink, on ? .14f : .06f));
+    c->drawRoundRect(bounds(), ctlCorner(6), ctlCorner(6), p);
+  }
+  bool pointer(const PointerEvent& e, SkPoint) override {
+    if (e.kind != PointerEvent::Down || e.button != 0) return false;
+    fEd->setLayer(fKey);
+    return true;
+  }
+  bool canFocus() const override { return true; }
+  bool enterPresses() const override { return true; }
+  bool key(const KeyEvent& e) override {
+    if (e.key != Key::Enter) return false;
+    fEd->setLayer(fKey);
+    return true;
+  }
+  bool dragsLayer(SkPoint) const override { return false; }
+  std::string describe() const override { return "layer " + fName; }
+  void speak(Spoken& s) const override { s.role = Role::Button; s.chosen = fEd->fLayer == fKey; }
+
+ private:
+  EditorBox* fEd;
+  std::string fKey, fName;
+};
+class Dot : public View {
+ public:
+  explicit Dot(SkColor c) : fC(c) { width(9).height(9).shrink(0); }
+  void paint(SkCanvas* c, const Ctx&) override {
+    SkPaint p;
+    p.setAntiAlias(true);
+    p.setColor(fC);
+    c->drawCircle(4.5f, 4.5f, 4.5f, p);
+  }
+  bool hitSelf(SkPoint) const override { return false; }
+
+ private:
+  SkColor fC;
 };
 
 // one line of the edits list: a click selects the edit
@@ -618,7 +789,7 @@ void SpecCanvas::paint(SkCanvas* c, const Ctx& x) {
     shape(e, k, e.op == "att" && !sel, e.k == "brush", sel ? 1.5f : 1.f);
     double b0, b1, h0, h1;
     e.bounds(b0, b1, h0, h1, fNy * 2);
-    const std::string s = e.op == "heal" ? "healed" : e.op == "erase" ? "erased" : fmt("\u2212%.0f dB", e.db);
+    const std::string s = e.op == "heal" ? "healed" : e.op == "erase" ? "erased" : e.op == "move" ? "to " + E.nameOf(e.to) : fmt("\u2212%.0f dB", e.db);
     const float X = std::max(P.left(), bx(b0)), Y = std::max(P.top() + 12, hy(h1) - 4), w = utf8::width(f, s);
     SkPaint q;
     q.setColor(x.th.flat ? withAlpha(x.th.display, .75f) : 0xc00a0c13);
@@ -828,6 +999,7 @@ void EditorBox::build() {
   notes->setEnabled((bool)notesHook());
   fSpecBtn = btn("Spectrum", "The clip’s frequencies: select and paint sounds out", [this] { setWave(false); });
   btn("Axis ▾", "Frequency axis and quietest level drawn", [this] { viewMenu(); });
+  fLayersBtn = btn("Unmix\u2026", "", [this] { if (layers().empty()) { if (unmixHook()) unmixHook()(fId); } else layersMenu(); });
   more->add<View>()->width(8);
   more->add<Label>("Do", 1, Label::Lab, 600);
   sel(more, "Attenuate", "Turn selection down by Depth", [this] { apply("att"); });
@@ -840,8 +1012,13 @@ void EditorBox::build() {
   fBefore = btn("Before", "See and hear the clip without the edits", [this] { setBefore(true); });
   fAfter = btn("After", "See and hear the clip with the edits", [this] { setBefore(false); });
 
-  fCanvas = add<SpecCanvas>(this);
+  fPicRow = add<View>();
+  fPicRow->row().gap(8);
+  fCanvas = fPicRow->add<SpecCanvas>(this);
   fCanvas->width(956).height(fPicH = 360);
+  fCol = fPicRow->add<View>();
+  fCol->width(kColW - 8).gap(1);
+  fCol->setHidden(true);
   fPill = fCanvas->add<Box>(Box::Panel, 16, true);
   fPill->row().alignItems(1).justify(1).gap(2).height(32);
   fPill->setHidden(true);
@@ -867,9 +1044,15 @@ void EditorBox::build() {
 }
 
 void EditorBox::load() {
-  Chans a;
-  if (!fM.clipAudio(fId, a, fSr, fSpb) || a.empty() || a[0].empty()) a = Chans(1, std::vector<float>(4096, 0.f));
-  fAudio = std::make_shared<const Chans>(std::move(a));
+  fSrc = {};
+  if (!fM.clipSource(fId, fSrc) || !fSrc.raw || fSrc.raw->empty() || (*fSrc.raw)[0].empty()) {
+    fSrc = {};
+    fAudio = std::make_shared<const Chans>(1, std::vector<float>(4096, 0.f));
+  } else {
+    fAudio = fSrc.laid ? std::make_shared<const Chans>(fSrc.laid(*fSrc.raw)) : fSrc.raw;
+    fSr = fSrc.sr;
+    fSpb = fSrc.spb;
+  }
   fSp = fM.sp(fId);
   if (fSp.type != Json::Obj) fSp = Json::object();
   fTab->setName("Spectrum · " + fM.clipName(fId));
@@ -889,7 +1072,7 @@ void EditorBox::render() {
   if (fBusy) { fAgain = true; return; }
   fBusy = true;
   fStatus->setText("drawing…");
-  PictureAsk q{fAudio, fSp, fSr, fSpb, fCanvas->fLo, fCanvas->fHi, look().floorDb, look().linear};
+  const PictureAsk q = ask();
   jobs().run([this, q](ai::Jobs::Cancel cancel) -> std::function<void()> {
     auto p = drawPicture(q, cancel);
     return [this, p] { if (gEditor && View::alive(this)) take(p); };
@@ -914,10 +1097,16 @@ void EditorBox::colour() {
   const auto& p = fCanvas->pic;
   if (!p || p->w < 1) return;
   const auto lut = heatTable(fM.color(fId));
+  std::vector<std::vector<SkColor>> own;  // with layers each sound has the colour of its own
+  if (!p->who.empty()) for (const Layer& l : layers().v) own.push_back(layerTable(l.color));
   SkBitmap bm;
   bm.allocN32Pixels(p->w, p->h, true);
   for (int y = 0; y < p->h; ++y)
-    for (int x = 0; x < p->w; ++x) *bm.getAddr32(x, y) = SkPreMultiplyColor(lut[p->level[(size_t)y * p->w + x]]);
+    for (int x = 0; x < p->w; ++x) {
+      const size_t i = (size_t)y * p->w + x;
+      const size_t w = p->who.empty() ? 255 : p->who[i];
+      *bm.getAddr32(x, y) = SkPreMultiplyColor((w < own.size() ? own[w] : lut)[p->level[i]]);
+    }
   bm.setImmutable();
   fCanvas->img = bm.asImage();
   fCanvas->invalidate();
@@ -931,6 +1120,7 @@ void EditorBox::songChanged() {
   if (now.type != Json::Obj) now = Json::object();
   if (now.dump() == fSp.dump()) return;
   fSp = now;
+  if (layers().find(fLayer) < 0) fLayer.clear();
   if (const Json* E = fSp.find("edits"); fSelE >= (E ? (int)E->a.size() : 0)) fSelE = -1;
   fWantRender = fWantLists = true;
   refreshButtons();
@@ -974,6 +1164,14 @@ void EditorBox::pill() {
   b("Heal", "Fill the selection from the sound around it", old && e.op == "heal", [this] { apply("heal"); });
   b(fmt("Attenuate \u2212%.0f dB", old && e.op == "att" ? e.db : fDepth), "Turn selection down", old && e.op == "att", [this] { apply("att"); });
   b("Erase", "Take selection out", old && e.op == "erase", [this] { apply("erase"); });
+  const bool many = !layers().empty();
+  if (many) {
+    Button* k = fPill->add<Button>((old && e.op == "move" ? "To " + nameOf(e.to) : std::string("Move to")) + " \u25be");
+    k->tip = fLayer.empty() ? "Move this sound from every other layer into one" : "Move this sound from " + nameOf(fLayer) + " to another layer";
+    k->glows = false;
+    k->setOn(old && e.op == "move");
+    k->onClick = [this, k] { moveMenu(k); };
+  }
   b("Listen ▶", "Hear only this part", false, [this] { hear(); });
   if (old) {
     b(e.on ? "Switch off" : "Switch on", "", false, [this, on = e.on] { switchEdit(fSelE, !on); });
@@ -982,7 +1180,7 @@ void EditorBox::pill() {
   double b0, b1, h0, h1;
   e.bounds(b0, b1, h0, h1, fSr);
   const SkRect P = fCanvas->plot();
-  const float w = old ? 448.f : 296.f;
+  const float w = (old ? 448.f : 296.f) + (many ? old && e.op == "move" ? 100.f : 78.f : 0.f);
   float y = std::min(fCanvas->hy(h0), P.bottom()) + 8;
   if (y + 34 > P.bottom()) y = std::max(P.top() + 2, fCanvas->hy(h1) - 40);
   const float x = std::clamp((fCanvas->bx(b0) + fCanvas->bx(b1)) / 2 - w / 2, P.left(), P.right() - w);
@@ -1006,7 +1204,9 @@ void EditorBox::lists() {
     r->add<Toggle>(E[i].on, [this, k](bool on) { switchEdit(k, on); });
     View* text = r->add<View>();
     text->grow().gap(1);
-    Label* nm = text->add<Label>(opText(E[i]), 1, Label::Ink, 600);
+    const Edit& e = E[i];
+    const std::string on = e.op == "move" ? (e.ly.empty() ? std::string() : " from " + nameOf(e.ly)) + " to " + nameOf(e.to) : e.ly.empty() ? std::string() : " in " + nameOf(e.ly);
+    Label* nm = text->add<Label>(opText(e) + on, 1, Label::Ink, 600);
     nm->setColor(opColor(E[i].op));
     const std::string bar = barOf(b0);
     text->add<Label>((bar.empty() ? fmt("%.2f s", (b0 - fCanvas->fLo) * fSpb / fSr) : "bar " + bar) + " · " + hz(std::max(0.0, h0)) + "–" + hz(h1) + " · " + kindOf(E[i]), 1, Label::Lab)->oneLine();
@@ -1056,21 +1256,114 @@ void EditorBox::lists() {
     if (key == "click" && on) r->add<Label>(std::to_string(info.clicks) + " found", 1, Label::Unit);
     if (key == "hum" && on) r->add<Label>(fmt("%.0f Hz", info.humHz), 1, Label::Unit);
   }
+  column();
   refreshButtons();
   relayout();
 }
 
-bool EditorBox::apply(const std::string& op) {
+// the layers beside the picture: on or off, which one the tools work on, Solo, level
+void EditorBox::column() {
+  const Layers L = layers();
+  const bool show = !L.empty() && !fOnClose;
+  fCol->clearChildren();
+  fCol->setHidden(!show);
+  fLayersBtn->setHidden(L.empty() && !unmixHook());
+  fLayersBtn->setText(L.empty() ? "Unmix\u2026" : "Layers \u25be");
+  fLayersBtn->tip = L.empty() ? "Take the clip apart into vocals, drums, bass and more, each a layer of its own here" : "Every layer on, a layer as its own track, or remove layers";
+  if (fOnClose) return;
+  fCanvas->width(show ? 956 - kColW : 956);
+  soon();  // the bar under the selection
+  if (!show) return;
+  LayerRow* all = fCol->add<LayerRow>(this, "", "Whole clip");
+  all->tip = "Tools work on everything you hear";
+  all->add<Label>("Whole clip", 1, fLayer.empty() ? Label::Ink : Label::Lab, 600)->oneLine();
+  for (const Layer& l : L.v) {
+    const std::string key = l.key;
+    LayerRow* r = fCol->add<LayerRow>(this, key, l.name);
+    r->tip = "Tools work on " + l.name + " only";
+    auto* t = r->add<Toggle>(l.on, [this, key](bool on) { changeLayers(on ? "Layer on" : "Layer off", [&](Layers& x) { x.v[(size_t)x.find(key)].on = on; x.solo.clear(); }); });
+    t->tip = "Show and hear " + l.name;
+    t->grey = L.find(L.solo) >= 0;
+    r->add<Dot>(l.color);
+    r->add<Label>(l.name, 1, L.gain((size_t)L.find(key)) > 0 ? Label::Ink : Label::Dis, 600)->oneLine().grow().shrink(1);
+    Button* s = r->add<Button>("Solo", [this, key] { changeLayers("Solo layer", [&](Layers& x) { x.solo = x.solo == key ? "" : key; }); });
+    s->tip = "See and hear " + l.name + " alone";
+    s->quiet = true;
+    s->glows = false;
+    s->setOn(L.solo == key);
+    NumberField* db = r->add<NumberField>(l.db, -60, 12, "dB", 1);
+    db->step = .5;
+    db->width(62);
+    db->quiet = true;
+    db->tip = "Level of " + l.name;
+    db->onChange = [this, key](double v) { changeLayers("Layer level", [&](Layers& x) { x.v[(size_t)x.find(key)].db = v; }, false); };
+  }
+}
+
+void EditorBox::moveMenu(View* from) {
+  std::vector<ui::MenuItem> m;
+  const Edit e = cur();
+  for (const Layer& l : layers().v) {
+    if (l.key == (fHasSel ? fLayer : e.ly)) continue;
+    ui::MenuItem i;
+    i.label = l.name;
+    i.typed = true;
+    i.check = true;
+    i.checked = !fHasSel && e.op == "move" && e.to == l.key;
+    i.run = [this, k = l.key] { apply("move", k); };
+    m.push_back(std::move(i));
+  }
+  const SkRect r = from->winRect();
+  openMenu(*window(), std::move(m), {r.left(), r.bottom() + 2});
+}
+
+void EditorBox::layersMenu() {
+  std::vector<ui::MenuItem> m;
+  auto item = [&](const std::string& n, const char* tip, bool off, std::function<void()> run) { ui::MenuItem i; i.label = n; i.tip = tip; i.disabled = off; i.run = std::move(run); m.push_back(std::move(i)); };
+  const Layers L = layers();
+  bool plain = L.solo.empty();
+  for (const Layer& l : L.v) plain = plain && l.on && l.db == 0;
+  item("All Layers On", "Every layer on at its own level, no solo", plain, [this] { changeLayers("All layers on", [](Layers& x) { x.solo.clear(); for (Layer& l : x.v) l.on = true, l.db = 0; }); });
+  item(fLayer.empty() ? "Copy Layer to New Track" : "Copy " + nameOf(fLayer) + " to New Track", "Click a layer first", fLayer.empty(), [this] {
+    withSound([this](const Chans& x) {
+      const int64_t n = (int64_t)x[0].size(), a = std::clamp<int64_t>(std::llround(fCanvas->fLo * fSpb), 0, n), b = std::clamp<int64_t>(std::llround(fCanvas->fHi * fSpb), a, n);
+      Chans part;
+      for (auto& c : x) part.emplace_back(c.begin() + a, c.begin() + b);
+      fM.extracted(fId, part, fSr, a);
+      window()->notify("Copied to a new audio track", 1);
+    });
+  });
+  if (unmixHook()) item("Unmix Again\u2026", "Other parts or quality. Replaces these layers", false, [this] { unmixHook()(fId); });
+  m.push_back({"-"});
+  item("Remove Layers", "The clip sounds as before Unmix. Undo brings layers back", false, [this] {
+    erase(fSp, "ly");
+    if (const Json* E = fSp.find("edits"); E && E->type == Json::Arr) {
+      Json keep = Json::array();
+      for (const Json& j : E->a) if (!parseEdit(j).onLayers()) keep.push(j);
+      child(fSp, "edits") = std::move(keep);
+    }
+    fLayer.clear();
+    select(-1);
+    writeSp("Remove layers");
+  });
+  const SkRect r = fLayersBtn->winRect();
+  openMenu(*window(), std::move(m), {r.left(), r.bottom() + 2});
+}
+
+bool EditorBox::apply(const std::string& op, const std::string& to) {
   if (!has()) return false;
   Json& ed = child(fSp, "edits");
   if (ed.type != Json::Arr) ed = Json::array();
   Edit e = cur();
+  if (fHasSel) e.ly = layers().empty() ? std::string() : fLayer;
+  if (op == "move" && (layers().find(to) < 0 || to == e.ly)) return false;
   if (fHasSel) {
     e.id = "e" + std::to_string(++fSeq) + "n" + std::to_string(ed.a.size());
     fSelE = (int)ed.a.size();
     ed.push(Json::object());
   }
   e.op = op;
+  e.to = op == "move" ? to : std::string();
   e.db = fDepth;
   setEdit(fSelE, e);
   erase(fSp, "eab");
@@ -1083,24 +1376,27 @@ bool EditorBox::apply(const std::string& op) {
 
 bool EditorBox::doExtract() {
   if (!has()) return false;
-  int64_t st = 0;
-  Chans x = extract(*fAudio, fSr, fSpb, cur(), fftSizeOf(fSp), true, &st);
-  fM.extracted(fId, x, fSr, st);
-  window()->notify("Extracted to a new audio track", 1);
+  withSound([this, e = cur()](const Chans& a) {
+    int64_t st = 0;
+    Chans x = extract(a, fSr, fSpb, e, fftSizeOf(fSp), true, &st);
+    fM.extracted(fId, x, fSr, st);
+    window()->notify("Extracted to a new audio track", 1);
+  });
   return true;
 }
 
 bool EditorBox::hear(bool without) {
   if (!has()) return false;
-  if (!without) { fM.preview(renderSelection(*fAudio, fSr, fSpb, cur(), fftSizeOf(fSp)), fSr); return true; }
-  Chans a = *fAudio;
-  Edit e = cur();
-  e.op = "erase";
-  e.on = true;
-  applyEdits(a, fSr, fSpb, {e}, fftSizeOf(fSp));
-  const int64_t L = (int64_t)a[0].size(), s0 = std::clamp<int64_t>(std::llround(fCanvas->fLo * fSpb), 0, L), s1 = std::clamp<int64_t>(std::llround(fCanvas->fHi * fSpb), s0, L);
-  for (auto& c : a) c = std::vector<float>(c.begin() + s0, c.begin() + s1);
-  fM.preview(a, fSr);
+  withSound([this, without, e = cur()](const Chans& x) mutable {
+    if (!without) { fM.preview(renderSelection(x, fSr, fSpb, e, fftSizeOf(fSp)), fSr); return; }
+    Chans a = x;
+    e.op = "erase";
+    e.on = true;
+    applyEdits(a, fSr, fSpb, {e}, fftSizeOf(fSp));
+    const int64_t L = (int64_t)a[0].size(), s0 = std::clamp<int64_t>(std::llround(fCanvas->fLo * fSpb), 0, L), s1 = std::clamp<int64_t>(std::llround(fCanvas->fHi * fSpb), s0, L);
+    for (auto& c : a) c = std::vector<float>(c.begin() + s0, c.begin() + s1);
+    fM.preview(a, fSr);
+  });
   return true;
 }
 
@@ -1150,7 +1446,7 @@ SpectralEditor* embedSpectral(View* parent, SpectralModel& m, const std::string&
   if (gEditor) gEditor->closeMe();
   SpectralEditor* e = parent->add<SpectralEditor>(m, clipId);
   e->build();
-  for (auto& k : e->children()) if (k.get() != e->fCanvas) k->setHidden(true);
+  for (auto& k : e->children()) if (k.get() != e->fPicRow) k->setHidden(true);
   e->fCanvas->bare = true;
   e->fCanvas->over = std::move(over);
   e->padding(0).gap(0);
@@ -1187,6 +1483,8 @@ void editorSelect(SpectralEditor* e, const Edit& sel) { if (e) { e->fSel = sel; 
 bool editorApply(SpectralEditor* e, const std::string& op) { return e && e->apply(op); }
 bool editorExtract(SpectralEditor* e) { return e && e->doExtract(); }
 bool editorHear(SpectralEditor* e) { return e && e->hear(); }
+void editorSetLayer(SpectralEditor* e, const std::string& key) { if (e) e->setLayer(key); }
+bool editorMove(SpectralEditor* e, const std::string& to) { return e && e->apply("move", to); }
 void editorSetTool(SpectralEditor* e, const std::string& t) { if (e) e->setTool(t); }
 void editorZoom(SpectralEditor* e, double b0, double b1) { if (e) e->fCanvas->setView(b0, b1); }
 double editorHead(SpectralEditor* e) { return e ? e->head() : 0; }
@@ -1201,6 +1499,15 @@ SkPoint editorAt(SpectralEditor* e, double beat, double hz) {
 }
 void editorSongChanged(SpectralModel* m) { if (gEditor && &gEditor->fM == m) gEditor->songChanged(); }
 std::function<void(const std::string&)>& notesHook() { static std::function<void(const std::string&)> f; return f; }
+std::function<void(const std::string&)>& unmixHook() { static std::function<void(const std::string&)> f; return f; }
+bool SpectralModel::clipSource(const std::string& id, ClipSource& out) {
+  auto x = std::make_shared<Chans>();
+  if (!clipAudio(id, *x, out.sr, out.spb)) return false;
+  out.raw = std::move(x);
+  out.map.spb = out.spb / out.sr;
+  out.map.sec = [k = out.map.spb](double b) { return b * k; };
+  return true;
+}
 frame::Json editorSp(SpectralEditor* e) { return e ? e->fSp : Json::object(); }
 
 void registerCommands(frame::Registry& r, Window& w, std::function<SpectralModel*()> model) {

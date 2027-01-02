@@ -38,7 +38,8 @@ class MapWave : public View {
   enum Whole { Strip, Full, Ahead, kWholes };  // the whole song: a strip at the foot, the full picture, or only ahead
   enum Played { Same, Dim, Heat, kPlayed };    // what the whole song's picture does behind the playhead
   Whole whole = Strip;
-  Played played = Same;
+  Played played = Heat;  // Ilja's pick, 2 Jan 2027: what has played takes the Heat line's colours
+  bool strip = true;     // the Strip tick beside the wave's other switches: whole == Strip
   static const char* wholeName(int w);
   static const char* playedName(int p);
   bool mono = false, beatLines = false, barLines = true, clipMarks = true, follow = true;

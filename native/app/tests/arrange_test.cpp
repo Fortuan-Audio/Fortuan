@@ -2812,7 +2812,7 @@ int main(int argc, char** argv) {
       to(PointerEvent::Move, away);
       settle(0.5);
       check(seen(0, 0, 0), "Map switches: the lower part of the Map does not bring them up");
-      const SkRect heat = rows[1]->children()[2]->winRect();  // Bars
+      const SkRect heat = rows[1]->children()[3]->winRect();  // Bars
       to(PointerEvent::Move, {heat.centerX() + 20, heat.bottom() + 15});
       settle(0.5);
       check(seen(0, 0, 1), "Map switches: near the wave's row, that row comes up");
