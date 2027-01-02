@@ -1,69 +1,103 @@
 {
- "site": {},
+ "site": {
+  "pick": {
+   "BT": 1,
+   "CR": 2,
+   "DL": 2,
+   "FR": 1,
+   "FT": 1,
+   "HD": 1,
+   "HE": 1,
+   "MO": 1,
+   "NW": 1,
+   "SG": 1,
+   "TH": 1,
+   "TX": 1
+  },
+  "order": [
+   "hero",
+   "get",
+   "room",
+   "inst",
+   "fx",
+   "curve",
+   "mixer",
+   "push",
+   "keys",
+   "mouse",
+   "deck",
+   "more",
+   "news",
+   "ask"
+  ],
+  "off": {},
+  "col": {},
+  "text": {}
+ },
  "downloads": {
-  "at": "2027-01-02T09:17:07.431Z",
+  "at": "2027-01-02T15:02:12.937Z",
   "win": {
-   "exe": "1.871",
+   "exe": "1.877",
    "store": "1.871"
   },
   "mac": {
-   "pkg": "1.873"
+   "pkg": "1.877"
   },
   "linux": {
-   "deb": "1.873",
-   "rpm": "1.873",
-   "appimage": "1.873",
-   "snap": "1.873"
+   "deb": "1.877",
+   "rpm": "1.877",
+   "appimage": "1.877",
+   "snap": "1.875"
   },
-  "newsver": "1.873",
+  "newsver": "1.877",
   "news": [
    [
-    "Gaia, the Earth",
-    "Instrument and effect on a turning globe, and a dial that retunes the song from 440 to a tone of the Earth."
+    "Best sound or Playing live",
+    "One choice on top of Settings, Audio sets the rest for your sound card, and brings your own back."
    ],
    [
-    "Ceremony in Gaia",
-    "A cathedral, temple, cave or desert around your sound, with drones, bells, counted rounds, a drum and voices."
+    "Compare two filters blind",
+    "Your own song, equally loud. It tells you if you really hear a difference."
    ],
    [
-    "Real planets in Gaia",
-    "The globe can be the Moon, the Sun, any planet, Pluto or ʻOumuamua, each with its tone."
+    "Listening level",
+    "Save it once under Output volume: a mark on the slider, and one click brings you back."
    ],
    [
-    "Build your own effect",
-    "Add Grid FX, patch it, drag dials to its front."
+    "Crossfeed for headphones",
+    "A little of each side in the other ear, as with speakers. Hear without compares fairly."
    ],
    [
-    "Your own front for Grid",
-    "Name, colour and up to 8 dials, checked and saved as a file."
+    "Engineers",
+    "Assistant's new name. Picks while you type, a tab per track, cards with an Amount slider and A/B."
    ],
    [
-    "Fortuan inside other DAWs",
-    "Add the Fortuan Bridge plug-in there: sound and MIDI both ways, on its beat."
+    "Find where sound changed",
+    "Time Machine finds the version where these bars began to sound like this, and what changed."
    ],
    [
-    "Assistant animals, one per job",
-    "Mix, master, arrange, write and sound. It picks who answers, or press one to hold it."
+    "Tighter doubles",
+    "With Double on Voice Effects, s and t land with your voice, vowels stay wide."
    ],
    [
-    "Other programs see Fortuan",
-    "Pick the MIDI port Fortuan in another DAW, with nothing to set up."
+    "References in full quality",
+    "A reference, a stem or a new voice at another rate is converted once, by the best converter."
    ],
    [
-    "Machine Control",
-    "Play, Stop and Locate go to and from Pro Tools or a recorder, under MIDI clock and time code."
+    "Notices",
+    "They come out under the bell at the top right; on and off share one. Only important ones use the bottom right corner."
    ],
    [
-    "Build your own note effect",
-    "Grid Notes has chance, repeats, chords, steps and more to patch."
+    "Effects that see the band coming",
+    "A Ducker, Compressor or Gate that listens to another track no longer delays you live."
    ],
    [
-    "Steps or Cables",
-    "See your own device as a row of steps, or with every cable."
+    "Cicadas",
+    "A new one starts with ticks and a buzz, on your chords."
    ],
    [
-    "Formula in Grid",
-    "Shape sound or modulation with a line of maths, like tanh(x*a)."
+    "Grow hears the song",
+    "A bass line stays with the kick, drum fills land where phrases and sections end."
    ]
   ],
   "fresh": {

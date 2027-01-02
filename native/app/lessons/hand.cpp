@@ -45,6 +45,7 @@ Runner::Look Runner::look() const {
   k.browser = d && d->browserShows();
   k.chords = a->chordRow && !a->chordRow->hidden();
   k.diff = d && d->differs();
+  k.click = p.flag("midi.metronome");
   k.count = p.flag("midi.countIn");
   k.stems = p.flag("export.stems");
   k.preset = p.text("export.preset");
@@ -78,6 +79,7 @@ void Runner::lookBack(const Look& was) {
   if (is.clip != was.clip) { if (was.clip.empty()) a->pianoRoll()->close(); else a->openPianoRoll(was.clip); }
   for (auto& id : is.armed) if (std::find(was.armed.begin(), was.armed.end(), id) == was.armed.end()) a->arm(id, false);
   for (auto& id : was.armed) a->arm(id, true);
+  if (is.click != was.click) p.set("midi.metronome", frame::Json(was.click));
   if (is.count != was.count) p.set("midi.countIn", frame::Json(was.count));
   if (is.stems != was.stems) p.set("export.stems", frame::Json(was.stems));
   if (is.preset != was.preset) p.set("export.preset", frame::Json(was.preset));

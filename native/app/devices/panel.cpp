@@ -4477,6 +4477,7 @@ FloatWindow::FloatWindow(const DeviceDef& d, DeviceState s, DeviceHost* host, st
   un->lit = d.color;
   addWinTab(this, head, d.name, [host, id] { host->unfloat(id); },
             [host, id] { return std::vector<ui::MenuItem>{{"Put it back in device panel", [host, id] { host->unfloat(id); }}}; });
+  if (WinTab* t = winTabOf(this)) t->setPicture(d.family == Family::Plugin ? "plug" : "knob");
   setGlass(d.family == Family::Plugin ? "plugin" : "device");
   fPanel = add<DevicePanel>(d, std::move(s), host);
 }

@@ -207,6 +207,7 @@ struct Behind {
   ui::Glide aside;
   std::function<SkRect()> room;  // where it stands while the chat is empty, window points; its lower edge is the chat's
   static constexpr float kFade = 64;
+  bool off = false;  // all the helpers stand where the chat was: no picture over them
   SkRect chat(const View* v) const {  // the free part of the list, the view's own points
     const SkRect w = v->winRect(), r = room ? room() : w;
     return r.makeOffset(-w.left(), -w.top());
@@ -255,6 +256,7 @@ class AxoBehind : public frame::AxolotlCard {
   void speak(ui::Spoken& s) const override { s.role = ui::Role::Group; }
   void paint(SkCanvas*, const ui::Ctx&) override { useOverlay(); if (fThinks) arm(); }
   SkRect overlayArea() const override {
+    if (in.off) return SkRect::MakeEmpty();
     const Place p = place();
     SkRect r = boxOf(p.mid);
     r.join(water(p));
@@ -263,6 +265,7 @@ class AxoBehind : public frame::AxolotlCard {
     return r;
   }
   void paintOverlay(SkCanvas* c, const ui::Ctx&) override {
+    if (in.off) return;
     const Place p = place();
     const float k = std::max(0.5f, c->getTotalMatrix().getScaleX());
     const SkRect box = boxOf({0, 0});
@@ -399,12 +402,14 @@ class AnimalBehind : public View {
   std::string describe() const override { return "animal behind the chat"; }
   void paint(SkCanvas*, const ui::Ctx&) override { useOverlay(); }
   SkRect overlayArea() const override {
+    if (in.off) return SkRect::MakeEmpty();
     SkRect r = boxOf(place().mid);
     if (in.aside.at(now()) > 0) r.fBottom = std::min(r.bottom(), in.chat(this).bottom() + Behind::kFade);
     if (!r.intersect(bounds())) r.setEmpty();
     return r;
   }
   void paintOverlay(SkCanvas* c, const ui::Ctx&) override {
+    if (in.off) return;
     const Place p = place();
     const SkRect to = boxOf(p.mid);
     c->save();
@@ -445,19 +450,26 @@ class AnimalBehind : public View {
   float fT = -1;  // seconds of movement in the picture, -1 = it stands
 };
 
-// The team in one row, one animal per job: the one way to choose who answers. The one who answers stands on its own
+// The team, one animal per job: the row holds the main one and the five last at work, "All" shows every one. The one who answers stands on its own
 // colour with a line under it; a press holds that one (a frame in its colour), a press again or on Ask lets the question
 // pick. A planned one shows as Soon and cannot be pressed.
 class TeamMember : public View {
  public:
-  TeamMember(int i, std::function<void()> press) : fI(i), fPress(std::move(press)) {
-    height(52).grow().shrink(1).width(52);
+  TeamMember(int i, std::function<void()> press, bool tall = false) : fI(i), fPress(std::move(press)), fTall(tall) {
+    if (tall) height(68).width(78);
+    else height(52).grow().shrink(1).width(52);
+    who(i);
+  }
+  int helper() const { return fI; }
+  void who(int i) {
+    fI = i;
     const Helper& h = team()[(size_t)i];
     if (h.soon) tip = std::string(h.job) + ": " + h.does + " Not built yet";
     else {
       tip = std::string(h.name) + (*h.kind ? std::string(" (") + h.kind + ")" : std::string()) + ". " + h.does;
       cursor = fn::Cursor::Point;
     }
+    invalidate();
   }
   void set(bool lit, bool held) {
     if (lit == fLit && held == fHeld) return;
@@ -507,13 +519,65 @@ class TeamMember : public View {
     const std::string word = h.soon ? ui::kSoon : h.job;
     utf8::draw(c, word, std::round(cx - utf8::width(f, word) / 2), 44, f, ui::fillP(h.soon ? 0xff6f7280 : fLit ? 0xfff4f6ff : 0xff9aa0b0));   // colour: the assistant is the same dark panel in every theme
     if (h.soon) ui::drawSoonLine(c, x.th, b.makeInset(1, 1), rad);
+    if (!fTall) return;
+    // its name, and under a given name the animal, small and grey
+    const SkFont small = x.text.inter(500, 10.f), tiny = x.text.inter(500, 9.f);
+    utf8::draw(c, h.name, std::round(cx - utf8::width(small, h.name) / 2), 55, small, ui::fillP(0xffc3c8d6));   // colour: the same dark panel
+    if (*h.kind) utf8::draw(c, h.kind, std::round(cx - utf8::width(tiny, h.kind) / 2), 65, tiny, ui::fillP(0xff7d8393));   // colour: the same dark panel
   }
   std::string describe() const override { return std::string("helper ") + team()[(size_t)fI].job + (team()[(size_t)fI].soon ? " (soon)" : ""); }
 
  private:
   int fI;
   std::function<void()> fPress;
-  bool fLit = false, fHeld = false;
+  bool fTall = false, fLit = false, fHeld = false;
+};
+
+// "All" at the end of the row: every helper, by kind of work.
+class AllTile : public View {
+ public:
+  explicit AllTile(std::function<void()> press) : fPress(std::move(press)) {
+    height(52).grow().shrink(1).width(52);
+    tip = "All " + std::to_string(team().size()) + " helpers";
+    cursor = fn::Cursor::Point;
+  }
+  void set(bool open) {
+    if (open == fOpen) return;
+    fOpen = open;
+    invalidate();
+  }
+  bool canFocus() const override { return true; }
+  bool key(const KeyEvent& e) override {
+    if (e.key != fn::Key::Enter && e.key != fn::Key::Space) return false;
+    fPress();
+    return true;
+  }
+  bool pointer(const PointerEvent& e, SkPoint) override {
+    if (e.button != 0) return false;
+    if (e.kind == PointerEvent::Down) return true;
+    if (e.kind != PointerEvent::Up) return false;
+    fPress();
+    return true;
+  }
+  void paint(SkCanvas* c, const ui::Ctx& x) override {
+    const SkRect b = bounds();
+    const float cx = b.centerX(), rad = ui::ctlCorner(5);
+    SkPaint p;
+    p.setAntiAlias(true);
+    if (fOpen || hovered()) {
+      p.setColor(SkColorSetARGB(fOpen ? 34 : 18, 255, 255, 255));
+      c->drawRRect(SkRRect::MakeRectXY(b, rad, rad), p);
+    }
+    p.setColor(fOpen || hovered() ? 0xfff4f6ff : 0xff9aa0b0);   // colour: the assistant is the same dark panel in every theme
+    for (int i = 0; i < 9; ++i) c->drawCircle(cx - 8 + 8 * (i % 3), 10 + 8 * (i / 3), 2.4f, p);
+    const SkFont f = x.text.inter(600, 10.5f);
+    utf8::draw(c, "All", std::round(cx - utf8::width(f, "All") / 2), 44, f, p);
+  }
+  std::string describe() const override { return "all helpers"; }
+
+ private:
+  std::function<void()> fPress;
+  bool fOpen = false;
 };
 
 // The greeting of an empty chat: plain writing on the window, no card (Ilja's design of the axolotl's chat).
@@ -604,8 +668,12 @@ class AssistantView : public Panel {
     fRow = add<ContextRow>(ai, [this](const std::string& t) { sendText(t); }, [this](const std::string& t) { mention(t); });
     View* row = add<Through>();
     row->row().gap(2);
-    for (int i = 0; i < (int)team().size(); ++i)
-      fTeam.push_back(row->add<TeamMember>(i, [this, i] { fAi.assistant.hold(i); }));
+    loadRow();
+    for (int k = 0; k <= kSlots; ++k) {
+      const int i = k ? fSlot[k - 1] : 0;
+      fTeam.push_back(row->add<TeamMember>(i, [this, k] { fAi.assistant.hold(fTeam[(size_t)k]->helper()); }));
+    }
+    fAll = row->add<AllTile>([this] { showAll(fGrid->hidden()); });
     fAxo->in.room = fPic->in.room = [this] {  // the list under the newest line
       SkRect in = fScroll->winRect();
       if (!fList->children().empty()) in.fTop = std::min(in.fBottom, fList->children().back()->winRect().bottom());
@@ -618,6 +686,7 @@ class AssistantView : public Panel {
     fSettings->setHidden(true);
     fScroll = add<ChatList>();
     fScroll->height(360);
+    buildAll();
     fList = fScroll->content();
     fList->gap(6).padding(2);
     fVersions = add<Through>();  // the versions being compared: A / B / C, off, keep
@@ -686,6 +755,7 @@ class AssistantView : public Panel {
     }
     fField->setValue("");
     fDrawer->close();
+    showAll(false);
     fAi.assistant.send(t);
     fAi.kick();
   }
@@ -697,7 +767,10 @@ class AssistantView : public Panel {
     const auto& m = fAi.assistant.messages();
     const int now = fAi.assistant.helper();
     const Helper& h = team()[(size_t)now];
-    for (size_t i = 0; i < fTeam.size(); ++i) fTeam[i]->set((int)i == now, i > 0 && (int)i == fAi.assistant.held());
+    inRow(now);
+    const int held = fAi.assistant.held();
+    for (TeamMember* t : fTeam) t->set(t->helper() == now, t->helper() > 0 && t->helper() == held);
+    for (TeamMember* t : fEvery) t->set(t->helper() == now, t->helper() > 0 && t->helper() == held);
     const bool axo = h.animal == ui::Animal::Axolotl;
     if (!axo) fPic->show(h.animal);
     if (axo == fAxo->hidden()) {  // the other one takes the place, where this one stood
@@ -766,6 +839,70 @@ class AssistantView : public Panel {
     }
     return "Undo last change";
   }
+  // ---- the row: five places beside the main one. Who answers takes the place of the one longest not at work.
+  static constexpr int kSlots = 5;
+  void loadRow() {
+    const int n = (int)team().size();
+    const std::string was = fAi.frame.prefs.text("assistant.row");
+    size_t at = 0;
+    for (int& s : fSlot) s = 0;
+    for (int k = 0; k < kSlots && at < was.size(); ++k) {
+      const int i = std::atoi(was.c_str() + at);
+      if (i > 0 && i < n && !std::count(std::begin(fSlot), std::end(fSlot), i)) fSlot[k] = i;
+      at = was.find(',', at);
+      if (at != std::string::npos) ++at;
+    }
+    for (int k = 0, next = 1; k < kSlots; ++k) {
+      while (!fSlot[k]) {
+        if (!std::count(std::begin(fSlot), std::end(fSlot), next)) fSlot[k] = next;
+        ++next;
+      }
+    }
+  }
+  void inRow(int now) {
+    if (now <= 0) return;
+    int k = (int)(std::find(std::begin(fSlot), std::end(fSlot), now) - std::begin(fSlot));
+    const bool there = k < kSlots;
+    if (!there) {
+      k = (int)(std::min_element(std::begin(fUsed), std::end(fUsed)) - std::begin(fUsed));
+      // the one a press holds keeps its place
+      if (fSlot[k] == fAi.assistant.held()) k = (k + 1) % kSlots;
+      fSlot[k] = now;
+      fTeam[(size_t)k + 1]->who(now);
+      std::string s;
+      for (int i : fSlot) s += (s.empty() ? "" : ",") + std::to_string(i);
+      fAi.frame.prefs.set("assistant.row", Json(s));
+    }
+    fUsed[k] = ++fUses;
+  }
+  // ---- every helper, by kind of work, where the chat stands
+  void buildAll() {
+    fGrid = add<ScrollView>();
+    fGrid->height(360);
+    View* in = fGrid->content();
+    in->gap(2).padding(2);
+    for (int g = 0; g < (int)std::size(kGroups); ++g) {
+      in->add<Label>(kGroups[g], 1, Label::Custom, 700)->colorFn = [](const ui::Theme&) { return (SkColor)0xff9aa0b0; };   // colour: the same dark panel
+      View* r = in->add<View>();
+      r->row().wrap().gap(2);
+      for (int i = 0; i < (int)team().size(); ++i)
+        if (team()[(size_t)i].group == g)
+          fEvery.push_back(r->add<TeamMember>(i, [this, i] {
+            if (fAi.assistant.held() != i) fAi.assistant.hold(i);  // picking one again keeps it
+            showAll(false);
+          }, true));
+    }
+    fGrid->setHidden(true);
+  }
+  void showAll(bool on) {
+    fGrid->setHidden(!on);
+    fScroll->setHidden(on);
+    fAll->set(on);
+    fAxo->in.off = fPic->in.off = on;
+    fAxo->overlayMoved();
+    fPic->overlayMoved();
+    relayout();
+  }
   void showSettings(bool on) {
     fSettings->setHidden(!on);
     relayout();
@@ -820,7 +957,7 @@ class AssistantView : public Panel {
         to.kids.push_back({p, [this, p] { sendText(p); }});
       }
     if (all) {  // in the order of the work
-      const std::vector<std::string> order = {"Mix", "Dynamics", "Write", "Arrange", "Sound"};
+      const std::vector<std::string> order = {"Mix", "Dynamics", "Write", "Arrange", "Sound", "Live"};
       std::stable_sort(items.begin(), items.end(), [&](const ui::MenuItem& a, const ui::MenuItem& b) {
         return std::find(order.begin(), order.end(), a.label) < std::find(order.begin(), order.end(), b.label);
       });
@@ -953,7 +1090,10 @@ class AssistantView : public Panel {
   AiServices& fAi;
   AxoBehind* fAxo = nullptr;
   AnimalBehind* fPic = nullptr;
-  std::vector<TeamMember*> fTeam;
+  std::vector<TeamMember*> fTeam, fEvery;
+  AllTile* fAll = nullptr;
+  ScrollView* fGrid = nullptr;
+  int fSlot[kSlots] = {}, fUsed[kSlots] = {}, fUses = 0;
   Label* fSpend = nullptr;
   Button *fAiBtn = nullptr, *fClear = nullptr, *fCmds = nullptr, *fSend = nullptr;
   std::string fChipsOf;

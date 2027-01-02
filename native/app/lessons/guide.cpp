@@ -12,6 +12,8 @@
 #include "core/ui/menu_icons.h"
 #include "include/core/SkPathBuilder.h"
 #include "lessons/help_ways.h"
+#include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/pics.h"
 #include "tips/stage.h"
 #include "yoga/Yoga.h"
@@ -23,6 +25,7 @@ using namespace fn::ui;
 namespace {
 constexpr float kBox = 490, kMap = 148, kGap = 32;  // the gap holds the arrow
 constexpr float kLine = 1.9f, kRing = 4, kShort = 6;  // the line around box and arrow, the ring's distance, where the arrow stops before it
+constexpr double kPoint = 2.4;         // the pointing hand moves twice
 constexpr double kSlide = .4;           // seconds; a long way takes up to half as long again, and the arrow going first a quarter
 
 float ease(float p) { p = std::clamp(p, 0.f, 1.f); return p < .5f ? 4 * p * p * p : 1 - std::pow(2 - 2 * p, 3.f) / 2; }
@@ -442,12 +445,17 @@ Guide::Guide(Runner& r) : R(r) {
   fWay = fWays->add<Label>("", 1, Label::Mut, 600);
   fWay->snug();
   small(true, WayOn);
+  fLike = fWays->add<Button>("Like", [this] { act(Prefer); });  // teach mode: "explain it like this"
+  fLike->glows = false;
+  fLike->menuMark = false;
   t->add<Shut>([this] { act(Close); });
   fCards = m->add<View>();
   fCards->row().wrap().gap(9);
   YGNodeStyleSetMargin(fCards->node(), YGEdgeBottom, 2);
   fHow = m->add<Label>("", 2, Label::Lab);
   fHow->lines(3);
+  fBridge = m->add<Label>("", 2, Label::Mut);  // the term tied to what they know (path.h)
+  fBridge->lines(2);
   fPoints = m->add<View>();
   fPoints->gap(5);
   for (int k = 0; k < 3; ++k) fPoint[k] = fPoints->add<Label>("", 2, Label::Ink);
@@ -457,6 +465,8 @@ Guide::Guide(Runner& r) : R(r) {
   fAsk->gap(5);
   fSays = fAsk->add<Label>("", 2, Label::Ink);
   fSays->lines(4);
+  fSay = m->add<TextField>("", "Say it in your own words", 320);  // teach mode, at the end
+  fSay->onChange = [this](const std::string& s) { sayBack(R, s); };
   fBar = m->add<Bar>();
   fLive = m->add<Label>("", 2, Label::Custom);
   fLive->colorFn = [this](const Theme& th) { return R.ok ? th.ok : th.accent; };
@@ -593,7 +603,8 @@ void Guide::words() {
   const int at = R.les->partAt(R.i), last = (int)parts.size() - 1;
   const PartDef& part = parts[(size_t)at];
   const bool through = R.partDone(at);
-  fName->setText(R.les->title);
+  const int round = roundOf(R.les->id);
+  fName->setText(round ? std::to_string(round) + " · " + R.les->title : std::string(R.les->title));
   for (int k = 0; k <= last; ++k) {
     const PartDef& p = parts[(size_t)k];
     const bool open = !end && k == at;
@@ -683,8 +694,17 @@ void Guide::more() {
   }
   fAsk->setHidden(!asks);
   fLost->setHidden(!e || quiet || asks || R.ok || R.hand.on);
-  fHelp->setHidden(!quiet || R.ok);
-  fAlone->setHidden(!(end && R.finished && !ask && std::string(R.les->id) == "lm.firstSound"));
+  const bool dim = !end && !asks && R.faded();
+  fHelp->setHidden(!(quiet && !R.ok) && !dim);
+  const int round = roundOf(R.les->id);
+  const bool teach = teaching(R);
+  fLike->setHidden(!teach);
+  fLike->setOn(teach && preferred(R));
+  fSay->setHidden(!(teach && end && R.finished && !ask));
+  fAlone->setHidden(!(end && R.finished && !ask && round >= 1 && std::string(R.les->goal) != "Mixing" && std::string(R.les->goal) != "Arranging" && std::string(R.les->id) != "lm.saveExport"));
+  const char* bridge = end || quiet || asks ? "" : bridgeFor(R.step().check, R.app.frame().prefs.text("you.knows"));
+  fBridge->setText(bridge);
+  fBridge->setHidden(!*bridge);
   if (e && w == Steps) {
     const char* lines[3] = {e->find, e->act, e->hear};
     for (int k = 0; k < 3; ++k) fPoint[k]->setText(std::to_string(k + 1) + (k == 0 ? "  Find: " : k == 1 ? "  Do: " : "  Hear: ") + lines[k]);
@@ -718,12 +738,16 @@ void Guide::more() {
     fBar->setHidden(true);
     fLive->setHidden(true);
   }
+  if (dim) {  // they did it twice before: the words stay, the pictures and marks wait
+    fCards->setHidden(true);
+    fLost->setHidden(true);
+  }
   if (end && R.tried && R.finished && !ask) fHow->setText(R.helped ? "Done. Help was used " + std::to_string(R.helped) + (R.helped == 1 ? " time." : " times.") : "You did it all without help.");
 }
 
 // ---- where everything stands
 SkRect Guide::chipRect() const {
-  if (fChip.empty() || fPlace.r.isEmpty() || R.ok || R.alone) return SkRect::MakeEmpty();
+  if (fChip.empty() || fPlace.r.isEmpty() || R.ok || R.alone || R.faded()) return SkRect::MakeEmpty();
   const float w = 6.6f * (float)fChip.size() + 16;
   const SkSize s = window()->size();
   float x = fPlace.r.right() + 9, y = fPlace.r.centerY() - 10;
@@ -821,8 +845,8 @@ SkPoint Guide::tipAt(const SkRect& b) const {
 void Guide::aim(bool jump) {
   Look to;
   to.box = fStands;
-  to.ring = R.alone ? SkRect::MakeEmpty() : fPlace.r;
-  to.tip = tipAt(fStands);
+  to.ring = R.alone || R.faded() ? SkRect::MakeEmpty() : fPlace.r;
+  to.tip = R.faded() ? SkPoint{fStands.centerX(), fStands.centerY()} : tipAt(fStands);  // inside the box = no arrow
   if (fSeen && to == fTo) return;
   auto way = [](SkPoint a, SkPoint b) { return SkPoint::Distance(a, b); };
   const float d = std::max(way({to.box.centerX(), to.box.centerY()}, {fTo.box.centerX(), fTo.box.centerY()}), way(to.tip, fTo.tip));
@@ -919,7 +943,11 @@ bool Guide::tick(double now) {
     return true;
   }
   if (!fHandWas.isEmpty()) { invalidate(fHandWas); fHandWas = SkRect::MakeEmpty(); }
-  if (now - fFresh >= .3) return more;
+  const bool shows = points() && now - R.since < .6 + kPoint;
+  const bool dim = R.faded();
+  if (shows || (fHandWas.isEmpty() && points())) invalidate(reach().makeOutset(48, 48));
+  if (dim != fDim) { fDim = dim; invalidate(); fFresh = now; }
+  if (now - fFresh >= .3) return more || shows;
   refresh();
   return true;
 }
@@ -955,6 +983,7 @@ void Guide::wake(double now) {
     case AskFix: lessons::lostFix(); break;
     case Alone: lessons::tryAlone(); return;
     case Help: lessons::wantHelp(); break;
+    case Prefer: preferWay(r); break;
     case None: break;
   }
   if (!r.les || r.guide != this) return;
@@ -985,7 +1014,7 @@ void Guide::paint(SkCanvas* c, const Ctx& x) {
   // the ring fades over: out at the thing before, in at the next one
   auto faded = [&](const SkRect& around, float a) { const SkRect all = around.makeOutset(16, 16); c->saveLayerAlphaf(&all, a); };
   if (fSlides && old > 0 && !fFrom.ring.isEmpty()) { faded(fFrom.ring, old); ringAt(fFrom.ring, t.accent); c->restore(); }
-  if (!fPlace.r.isEmpty() && in > 0 && !R.alone) {
+  if (!fPlace.r.isEmpty() && in > 0 && !R.alone && !R.faded()) {
     if (in < 1) faded(reach(), in);
     const SkColor col = R.ok ? t.ok : t.accent;
     for (auto& g : fPlace.ghost) {
@@ -1031,7 +1060,20 @@ void Guide::paint(SkCanvas* c, const Ctx& x) {
   c->drawRRect(map, fillOf(t.light ? t.chrome : t.well));
   c->drawRect(SkRect::MakeXYWH(side.right() - 1, side.top(), 1, side.height()), fillOf(t.line));
 }
+// the first time somebody meets an action, a hand stands at the thing and shows the move (it does nothing)
+bool Guide::points() const {
+  return R.les && !R.ended && R.fade == 0 && !R.ok && !R.alone && !R.hand.on && !fSlides && !fPlace.r.isEmpty() && fPlace.first.empty() && roundOf(R.les->id);
+}
 void Guide::paintOver(SkCanvas* c, const Ctx& x) {
+  if (points()) {
+    const double t = std::max(0.0, x.now - R.since - .6);
+    const float k = t < kPoint ? (float)std::fabs(std::sin(t * 3.14159265 / 1.2)) : 0.f;
+    const SkPoint g = grip();
+    SkPoint at = g + SkPoint{6, 8} * (1 - k);
+    if (fPlace.act == Place::Drag && t < kPoint) at = g + SkPoint{fPlace.by.x() * k, fPlace.by.y() * k};
+    else if (k > .85f) c->drawCircle(g, 9, lineOf(withAlpha(x.th.accent, .8f), 2));
+    tips::drawHand(c, Cursor::Arrow, at, 1.2f, pixelScale());
+  }
   if (!R.hand.on) return;
   const Runner::Hand& h = R.hand;
   const double dt = x.now - h.downAt;

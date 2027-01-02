@@ -29,6 +29,11 @@ class Names(unittest.TestCase):
         self.assertEqual(len(self.look(c_cpp=bad)), 1)
         self.assertEqual(self.look(c_cpp=bad.replace('(fs', '((long long)fs')), [])
 
+    def test_array(self):
+        use = 'std::array<int, 3> a;\n'
+        self.assertEqual(len(self.look(a_h='#include <functional>\n' + use)), 1)
+        self.assertEqual(self.look(a_h='#include <array>\n', c_cpp='#include "a.h"\n' + use), [])
+
     def test_no_windows_header(self):
         self.assertEqual(self.look(c_cpp='float near = 1;\n'), [])
 
