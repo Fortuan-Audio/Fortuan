@@ -30,6 +30,7 @@ v1.878 [fixed Browser] One guess at key for all. Sample fit and assistant no lon
 v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref and close stay in view while notices come and go.
 v1.878 [fixed Speed] Fortuan rests again. In 1.877 CPU box kept it drawing while nothing moved.
 v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
+v1.880 [new Clips] Rebuild loops from your samples. Right-click clip, Swap for a similar sample: your one-shots play its hits.
 v1.880 [better Instruments] One Analog synth. Nine look-alike synths are one entry; its arrow opens their sounds. Joined effects have that arrow too.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
 v1.878 [better Controllers] Grow follows your chords. New notes land in the chord; hold a pad to hear it only while held.
