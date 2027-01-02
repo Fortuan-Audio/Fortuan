@@ -27,6 +27,7 @@ when it rolls, else Shapeshift). `RenderContext` reads it, so tempo-synced effec
 Shapeshift off, renders are sample for sample as before.
 
 Built on 2 Jan 2027, see `docs/live/one-clock.md`. "Sing it once" stays with the song on purpose.
+Since later that day it needs no clock: it follows the voice (J5, `part_follow.h`).
 
 **J3. One way to the speakers** (ChatGPT Sol medium).
 The pads' sound goes into the mix before the meters, as a source that can take the song's master effects, is metered, and is in
@@ -73,6 +74,23 @@ Built on 2 Jan 2027, the live half (for 1.874):
   Whole recordings, against both people's notes: nobody worse in the first, second or third take (mean of both, limit a quarter point);
   third take 21.1 to 19.2 and 24.0 to 21.5 percent wrong, jumps 3950 to 3381. The price is one point of the gain and a later start.
   The same singers begun at other places: none worse in the first take, none to two of 40 later, by up to 1.8 points. Singers outside these 40: not tried.
+- **Sing it once follows the singer** (`core/part_follow.h`, 2 Jan 2027). The learned notes were read by the song's beat alone. On the
+  same 40 singers, with the notes of the second person as the part and the first person's as the truth, a singer 0.15 s late was then
+  worse off than without a part. Now the beat says where about (0.4 s early or late) and the voice which note; with the song
+  standing the voice alone tells where in the part it is. Wrong-note time in percent (21.1 without a part):
+
+  | The singer | Before | Now |
+  |---|---|---|
+  | on the beat | 12.3 | 9.4 |
+  | 0.15 s late | 35.7 | 10.4 |
+  | 0.15 s early | 22.0 | 11.8 |
+  | 0.3 s late | 54.8 | 12.2 |
+  | song standing, at their own pace | 21.1 | 14.5 |
+  | song standing, 16 percent of the part wrong or missing | 21.1 | 16.7 |
+
+  While the song plays none of the 40 is worse off than without a part. Standing, with the right part: none. With the part of another
+  song learned and not forgotten: 21.0 all in all, four of the 40 worse, by up to 2.6 points. Not tried: two takes of one singer
+  (the recordings have one each), and singing with a part while hearing it.
 - **Lessons fit the player** (`hands::fit`): each moment reaches half way to the next one, at most .16 and at least .04 of the range.
   With a simulated player the knob's error after 10 lessons went from .160 to .113 for somebody who uses a quarter of the range,
   from .111 to .080 for half of it, and stayed the same (.067) for all of it. No person has tried it.
