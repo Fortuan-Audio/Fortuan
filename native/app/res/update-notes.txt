@@ -1,3 +1,4 @@
+v1.882 [better Speed] Lighter scrolling and zooming. Track headers and devices are no longer drawn again while the song moves past them.
 v1.882 [new Tracks] Song structure. Right-click a section to add the next part; borders show how well parts fit; the places list scores the order.
 v1.882 [new Look] 3D look. Buttons, dials and faders stand out, fields lie deeper. It starts off: Settings, General, 3D look.
 v1.881 [new Live] Sing a written melody. Without a take, Sing it once learns the melody of another track, and Correct leads you along it.
