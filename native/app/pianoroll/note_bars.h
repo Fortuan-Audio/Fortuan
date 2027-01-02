@@ -111,6 +111,7 @@ class NoteBoxes : public View {
   enum Which { Clip, Keys, Selected, NoteTools, kBoxes };
   void refresh();       // the keys, the clip
   void refreshNotes();  // the selection
+  const std::string& notesTitle() const { return fTitle; }
   void step(NoteField* f, int dir, bool big);
   void take(NoteField* f, const std::string& text);
   void next(NoteField* f, int dir);

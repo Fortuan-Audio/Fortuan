@@ -19,6 +19,7 @@
 
 #include "scene.h"
 #include "samples/sound_model.h"
+#include "ai/own_tools.h"
 #include "frame/settings_look.h"
 #include "ai/ai.h"
 #include "ai/chat_parts.h"
@@ -348,6 +349,50 @@ void skillsTest(const std::string& dir, const std::string& out) {
     ai->bridge.markedRange = marked;
     while (text(root()) != before && r.app->arrangement()->undo()) {}
     reset();
+  }
+
+  {  // clicked as a person does it: the range menu's entries open their versions, the own song stays until one is chosen
+    ui::Window& W = r.win();
+    for (const auto& [entry, title] : {std::pair<const char*, const char*>{"Keep Going Into Drop", "Keep going"}, {"Other Ways", "Other ways"}}) {
+      a.clear();
+      std::string row;
+      for (const auto& t : s->tracks) if (t.name == "Bass") row = t.id + "|";
+      const std::string was = text(root());  // the bass, its first four bars
+      r.app->arrangement()->setRange({0, 16, row, row});
+      r.settle();
+      r.app->arrangement()->rangeMenu({400, 200});
+      r.settle();
+      ui::View* item = nullptr;
+      for (ui::View* l : W.layers()) if (!item) item = r.find(l, entry);
+      check(item != nullptr, std::string("the range menu has ") + entry);
+      if (!item) continue;
+      const SkRect at = item->winRect();
+      r.press({at.centerX(), at.centerY()});
+      r.waitJobs(60);
+      const std::string said = a.messages().empty() ? std::string() : a.messages().back().text;
+      check(said.find(title) != std::string::npos && said.find("Your own is on") != std::string::npos && text(root()) == was, std::string(entry) + " offers versions: " + said.substr(0, 200));
+      r.shot(std::string("versions-") + (entry[0] == 'K' ? "keep-going" : "other-ways"));
+      ui::View* b = nullptr;
+      std::function<void(ui::View*)> walk = [&](ui::View* v) {
+        if (v->hidden()) return;
+        if (!b && v->describe().rfind("A  ", 0) == 0) b = v;  // "A  Echo"
+        for (auto& k : v->children()) walk(k.get());
+      };
+      walk(W.root());
+      for (ui::View* l : W.layers()) walk(l);
+      check(b != nullptr, std::string(entry) + " has a button for A");
+      if (b) {
+        const SkRect br = b->winRect();
+        r.press({br.centerX(), br.centerY()});
+        r.waitJobs(60);
+        check(text(root()) != was, std::string(entry) + ": pressing A puts that version on");
+        r.app->arrangement()->undo();
+        check(text(root()) == was, std::string(entry) + ": one undo brings the own song back");
+      }
+      r.app->arrangement()->setRange({});
+      r.closeAll();
+      reset();
+    }
   }
 
   {  // one song key everywhere: what was chosen wins over what the notes suggest
@@ -1885,6 +1930,49 @@ int main(int argc, char** argv) {
     check(as.held() == 0, "team: a place that is not there cannot be held");
   }
 
+  // ---- Fortuan's own model: its commands on a made-up song, the self-test cases, and the helper with a fake server
+  {
+    const fm::Value song = ownTestSong();
+    std::vector<std::string> ids;
+    const std::string state = ownState(song, ids);
+    check(ids.size() == 5 && state.rfind("{\"groups\": {}, \"key\": ", 0) == 0 && state.find("\"volume\": -3") != std::string::npos,
+          "own model: the song is written as it learned it");
+    check(state.find("\"mid_freq\": ") != std::string::npos && state.find("\"decay\": ") != std::string::npos, "own model: device dials are listed");
+    for (const OwnCase& c : ownCases()) {
+      const std::string right = c.right == "ask" ? R"([{"tool":"ask","question":"Which?"}])" : c.right;
+      check(ownRight(song, c, right), "own model: right calls pass: " + c.request);
+      check(!ownRight(song, c, R"([{"tool":"set_tempo","bpm":99}])"), "own model: wrong calls fail: " + c.request);
+    }
+    Json calls;
+    check(ownParse("```json\n[{\"tool\":\"mute\",\"track\":\"vocal\",\"on\":true}]\n```", calls) && ownRun(song, calls, ids).did.size() == 1,
+          "own model: a track by name, the list inside other text");
+    check(!ownParse("sure!", calls), "own model: no list is no answer");
+    ownParse(R"([{"tool":"set_volume","track":9,"db":-3},{"tool":"set_param","track":2,"device":"EQ","param":"low_gain","value":3}])", calls);
+    const OwnDone d = ownRun(song, calls, ids);
+    check(d.missed.size() == 1 && d.did.size() == 1 && !d.song.sameNode(song), "own model: what cannot be done is said, the rest is done");
+    std::vector<std::string> i2;
+    check(ownState(d.song, i2).find("\"low_gain\": 3") != std::string::npos, "own model: the EQ's low shelf moved");
+    ownParse(R"([{"tool":"duplicate_clip","track":3,"clip":"A","times":2}])", calls);
+    check(ownState(ownRun(song, calls, ids).song, i2).find("\"C\": {\"end_bar\": 24") != std::string::npos, "own model: two more copies of the clip");
+#if !defined(_WIN32)
+    Jobs jobs(1);
+    FakeHttp http;
+    http.answers = {"{}", R"({"choices":[{"message":{"content":"[{\"tool\":\"set_tempo\",\"bpm\":145}]"}}]})"};
+    Brain brain(jobs, &http, (root / "brain").string());
+    brain.program = {"/bin/sh", "-c", "sleep 30", "x"};
+    std::string said, err = "none";
+    brain.ask("Song state: {}\nRequest: faster", [&](std::string a, std::string e, double) { said = a; err = e; });
+    jobs.wait();
+    check(err.empty() && said.find("145") != std::string::npos, "own model: helper started, asked, answered (" + err + ")");
+    bool keyed = false;
+    if (http.seen.size() == 2) for (auto& h : http.seen[1].headers) keyed |= h.first == "Authorization" && h.second.size() > 30;
+    check(keyed && http.seen[1].url.rfind("http://127.0.0.1:", 0) == 0, "own model: only on this computer, behind a key");
+    check(brain.running(), "own model: the helper stays for the next question");
+    brain.unload();
+    check(!brain.running(), "own model: and ends when told");
+#endif
+  }
+
   // ---- the app's screens
   {
     Rig r((root / "state").string(), out);
@@ -2346,11 +2434,34 @@ int main(int argc, char** argv) {
   talkTest();
   skillsTest((root / "skills").string(), out);
 
+  {  // speech: the picture of the sound and the words from their ids (the model itself is below, and in lessons_test)
+    const std::vector<float> mel = speechMel(mono(tone(1000, 1, .5, 16000)));
+    check(mel.size() == (size_t)kSpeechMels * kSpeechFrames, "speech: 80 x 3000");
+    auto at = [&](int m, int t) { return mel[(size_t)m * kSpeechFrames + (size_t)t]; };
+    int loud = 0;
+    for (int m = 1; m < kSpeechMels; ++m) if (at(m, 50) > at(loud, 50)) loud = m;
+    check(loud > 25 && loud < 30 && at(loud, 50) > at(loud, 2000) + 1.9f, "speech: 1 kHz in its band, silence after it (" + std::to_string(loud) + ")");
+    const auto v = speechVocab(R"({"What":0,"\u0120is":1,"\u0120Mute":2,"?":3,"<|endoftext|>":50257})");
+    check(v.size() == 4 && speechText({0, 1, 2, 3, 50257}, v) == "What is Mute?", "speech: the words from their ids");
+  }
+
   // ---- optional: a real model through ONNX Runtime
+  // FN_SPEECH_DIR = a models folder holding whisper-base-q8 (speech.h), FN_SPEECH_WAV = somebody asking a question
   if (const char* lib = std::getenv("FN_ORT_LIB")) {
     std::string err;
     OnnxRuntime* rt = OnnxRuntime::load(lib, err);
     check(rt != nullptr, "ONNX Runtime loads (" + (rt ? rt->version() : err) + ")");
+    if (const char* dir = std::getenv("FN_SPEECH_DIR"); rt && dir && std::getenv("FN_SPEECH_WAV")) {
+      ModelStore store(dir, nullptr);
+      Speech speech(store, "linux-x64");
+      Audio in;
+      readWav(std::getenv("FN_SPEECH_WAV"), in, err);
+      std::string said;
+      const auto t0 = std::chrono::steady_clock::now();
+      const bool ok = speech.hear(in, said, nullptr, no, err);
+      std::printf("     heard in %d ms: \"%s\"\n", (int)ms(t0), said.c_str());
+      check(ok && !said.empty(), "Whisper reads it " + err);
+    }
     const char* model = std::getenv("FN_STEM_MODEL");
     const char* wav = std::getenv("FN_STEM_WAV");
     if (rt && model && wav) {
@@ -2376,6 +2487,69 @@ int main(int argc, char** argv) {
       }
     }
   }
+
+#if !defined(_WIN32)
+  // ---- Fortuan's own model in the chat: a sentence changes the song as one step, Undo keeps it as a lesson, the self-test runs
+  {
+    auto* before = testHttp;
+    testHttp = []() -> std::unique_ptr<Http> { return std::make_unique<FakeHttp>(); };
+    const std::string dir = (root / "own-state").string();
+    {
+      Rig r(dir, out);
+      testHttp = before;
+      AiServices* ai = r.app->ai();
+      r.app->newSong("");
+      r.settle(0.5);
+      ai->brain->program = {"/bin/sh", "-c", "sleep 60", "x"};
+      ai->assistant.settings.provider = "fortuan";
+      song::Song* s = ai->studio->song();
+      FakeHttp* fake = static_cast<FakeHttp*>(ai->http.get());
+      check(s != nullptr && fake != nullptr, "own chat: a song and a stand-in server");
+      if (s && fake) {
+        s->restore(ownTestSong(), "test song");
+        const size_t steps = s->history().undoSteps().size();
+        auto says = [](const std::string& c) {
+          Json m = Json::object(), ch = Json::object(), top = Json::object(), list = Json::array();
+          m.set("content", c);
+          ch.set("message", m);
+          list.push(ch);
+          top.set("choices", list);
+          return top.dump();
+        };
+        auto settled = [&] { for (int i = 0; i < 400 && ai->assistant.busy(); ++i) { r.waitJobs(); } };
+        fake->answers = {"{}", says(R"([{"tool":"mute","track":5,"on":true},{"tool":"set_tempo","bpm":140}])")};
+        ai->openAssistant("");
+        ai->assistant.send("Lose the singer and push it to 140");
+        ai->kick();
+        settled();
+        const auto& m = ai->assistant.messages();
+        check(s->tracks.size() == 5 && s->tracks[4].mute && std::fabs(s->bpm - 140) < .01, "own chat: both commands done");
+        check(s->history().undoSteps().size() == steps + 1, "own chat: as one undo step (" + std::to_string(s->history().undoSteps().size() - steps) + ")");
+        check(!m.empty() && m.back().own && m.back().undoable, "own chat: the answer can be undone and marked wrong");
+        r.shot("assistant-own-model");
+        ai->ownWrong();
+        check(!s->tracks[4].mute && std::fabs(s->bpm - 128) < .01, "own chat: That Was Wrong takes it back");
+        std::ifstream miss(dir + "/own-ai/misses.jsonl");
+        const std::string kept((std::istreambuf_iterator<char>(miss)), {});
+        check(kept.find("marked wrong") != std::string::npos && kept.find("push it to 140") != std::string::npos, "own chat: and keeps the lesson here");
+        fake->answers.clear();
+        for (const OwnCase& c : ownCases()) {
+          fake->answers.push_back("{}");  // it asks whether the helper is up before every question
+          fake->answers.push_back(says(c.right == "ask" ? R"([{"tool":"ask","question":"Which?"}])" : c.right));
+        }
+        const auto was = s->store().root();
+        ai->assistant.send("Test yourself");
+        ai->kick();
+        settled();
+        const std::string n = std::to_string(ownCases().size());
+        check(!m.empty() && m.back().text.find(n + " of " + n + " right") != std::string::npos, "own chat: self-test counts (" + (m.empty() ? "" : m.back().text) + ")");
+        check(s->store().root().sameNode(was), "own chat: the self-test leaves the song alone");
+        r.shot("assistant-self-test");
+      }
+    }
+    testHttp = before;
+  }
+#endif
 
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return gFails ? 1 : 0;

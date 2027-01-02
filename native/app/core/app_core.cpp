@@ -962,6 +962,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return l;
   };
   fArr->pianoRoll()->micInput = [this] { return fFrame->prefs.text("audio.input"); };
+  fArr->pianoRoll()->micTaken = [this] { return fAi && fAi->micOn; };  // the assistant listens
   fArr->pianoRoll()->onKey = [this](int root, const std::string& scale) {  // the key belongs to the song; a MIDI Toolkit set to it hears it at once
     song::Song* s = fArr->song();
     if (!s) return;
@@ -1497,6 +1498,7 @@ ai::SongBridge AppCore::songBridge() {
   b.startLoop = [this](const std::string& g, const ai::MusicKey& k, int bars, uint32_t seed) { return tpl::startLoop(*this, {g, k, bars, seed}); };
   b.setBpm = [this](double v) { fArr->setBpm(v); };
   b.playing = [this] { return fArr->playing(); };
+  b.dropouts = [this] { return fArr->engine().dropouts(); };
   b.selectedTrack = [this] { return fArr->song() ? fArr->selTrack : -1; };
   b.edited = [this] { fArr->edited(true); };
   b.compareRange = [this]() -> std::pair<double, double> {
@@ -1519,11 +1521,11 @@ ai::SongBridge AppCore::songBridge() {
     if (t == (int)s->tracks.size()) fArr->selectMaster(); else fArr->selectTrack(t);
   };
   b.selectedClips = [this] { return fArr->selected(); };
-  fArr->onCarryVersions = [this] {
+  fArr->onWays = [this](const char* words) {
     ai::AiServices* A = ai();
     if (!A || A->assistant.busy()) return false;
     A->openAssistant();
-    A->assistant.send("Keep going into the drop");
+    A->assistant.send(words);
     return true;
   };
   b.markedRange = [this](song::RangeSel& r) {
@@ -1735,6 +1737,19 @@ ai::SongBridge AppCore::songBridge() {
     return e.previewsPlayed + e.previewStops == n;
   };
   b.hush = [this] { fArr->engine().previewStop(); };
+  b.mic = [this](bool on, std::function<void(bool, const std::string&)> done) {
+    song::Engine& e = fArr->engine();
+    if (!on) { e.hear(false, "", nullptr); return; }
+    if (auto* r = fArr->pianoRoll(); r && r->sing()) { done(false, "Sing to notes has the microphone. Close it, then speak."); return; }
+    std::string uid = fFrame->prefs.text("audio.input");
+    if (uid == "computer" || uid == "link") uid.clear();  // a voice comes in through a microphone
+    if (e.microphone(true) <= 0) { done(false, "Allow the microphone for Fortuan, then press Speak again."); return; }
+    e.hear(true, uid, [done](bool ok, const std::string&) { done(ok, ok ? "" : "Microphone did not open. Check input in Settings > Audio."); });
+  };
+  b.micTake = [this](std::vector<float>& x) {
+    std::vector<song::Engine::HearBlock> blocks;
+    return fArr->engine().hearTake(x, blocks);
+  };
   return b;
 }
 

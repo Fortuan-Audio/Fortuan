@@ -275,8 +275,17 @@ SkRect BrowseList::row(int i) const {
 SkRect BrowseList::star(int i) const {
   if (!cols.marks) return SkRect::MakeEmpty();
   const SkRect r = row(i);
-  if (flush()) return SkRect::MakeXYWH(r.right() - 30, r.centerY() - 10, 22, 20);  // (the scroll bar runs beside it)
-  return rows() ? SkRect::MakeXYWH(r.right() - 22, r.centerY() - 11, 22, 22) : SkRect::MakeXYWH(r.right() - 24, r.top() + 4, 20, 20);
+  const BrowseItem* it = at(i);
+  const float in = it && it->arrow && rows() ? 20.f : 0.f;  // the arrow has the right end
+  if (flush()) return SkRect::MakeXYWH(r.right() - 30 - in, r.centerY() - 10, 22, 20);  // (the scroll bar runs beside it)
+  return rows() ? SkRect::MakeXYWH(r.right() - 22 - in, r.centerY() - 11, 22, 22) : SkRect::MakeXYWH(r.right() - 24, r.top() + 4, 20, 20);
+}
+SkRect BrowseList::arrow(int i) const {
+  const BrowseItem* it = at(i);
+  if (!it || !it->arrow) return SkRect::MakeEmpty();
+  const SkRect r = row(i);
+  if (flush()) return SkRect::MakeXYWH(r.right() - 30, r.centerY() - 10, 22, 20);
+  return rows() ? SkRect::MakeXYWH(r.right() - 22, r.centerY() - 11, 22, 22) : SkRect::MakeXYWH(r.right() - 22, r.bottom() - 22, 20, 20);
 }
 SkRect BrowseList::dot(int i) const {
   if (!cols.marks) return SkRect::MakeEmpty();
@@ -405,7 +414,16 @@ void BrowseList::paint(SkCanvas* c, const Ctx& x) {
       } else if (sel || hot || !list) {
         c->drawRRect(SkRRect::MakeRectXY(r, 5, 5), fillP(sel ? withAlpha(x.th.accent, 0.24f) : withAlpha(x.th.ink, hot ? 0.09f : 0.035f)));
       }
+      auto drawArrow = [&] {
+        if (!it.arrow) return;
+        const SkRect a = arrow(f);
+        c->save();
+        if (it.arrow == 2) c->rotate(180, a.centerX(), a.centerY());
+        ui::drawListArrow(c, {a.centerX(), a.centerY()}, list ? ink : x.th.ink);
+        c->restore();
+      };
       auto drawMarks = [&] {
+        drawArrow();
         if (!cols.marks || it.soon) return;
         const SkPoint o{star(f).left() - 10, star(f).centerY()};
         if (it.tags) drawTagDots(c, o, 4.5f, it.tags);
@@ -442,7 +460,7 @@ void BrowseList::paint(SkCanvas* c, const Ctx& x) {
         fPics->draw(c, x, it, SkRect::MakeLTRB(r.left() + 4, r.top() + 4, r.right() - 4, r.bottom() - foot), false);
         // an effect's logo stands before its name
         const float lg = logo(SkRect::MakeXYWH(r.left() + 4, r.bottom() - foot + (big ? 3 : 4.5f), 16, 16)) ? 20 : 0;
-        browseWords(c, x, it.name, r.left() + 5 + lg, r.bottom() - foot + (big ? 11 : 12.5f), r.width() - 11 - lg, x.th.fs1, x.th.ink, sel ? 600 : 500);
+        browseWords(c, x, it.name, r.left() + 5 + lg, r.bottom() - foot + (big ? 11 : 12.5f), r.width() - 11 - lg - (it.arrow ? 16 : 0), x.th.fs1, x.th.ink, sel ? 600 : 500);
         if (big) browseWords(c, x, it.sub, r.left() + 6, r.bottom() - 9, r.width() - 12, x.th.fs1, x.th.mut);
         if (sel && !x.th.flat) {
           SkPaint p = fillP(x.th.accent);
@@ -450,6 +468,7 @@ void BrowseList::paint(SkCanvas* c, const Ctx& x) {
           p.setStrokeWidth(1.5f);
           c->drawRRect(SkRRect::MakeRectXY(r.makeInset(.75f, .75f), 5, 5), p);
         }
+        if (!(cols.marks && (it.tags || it.fav || hot))) drawArrow();
         if (cols.marks && (it.tags || it.fav || hot)) {  // the marks stand on the picture: on a dark plate, so they show on any
           const float left = it.tags || hot ? star(f).left() - 18 - tagDotsWidth(it.tags) : star(f).left() + 2;
           const float rad = markCorner(8);
@@ -460,7 +479,7 @@ void BrowseList::paint(SkCanvas* c, const Ctx& x) {
       }
       const bool line1 = fView == BrowseView::List;
       const float pw = line1 ? 30 : kPicW, ph = line1 ? 17 : kPicH, ls = line1 ? 15 : 17;
-      const SkRect pic = SkRect::MakeXYWH(r.left() + (flush() ? 8 : 3), std::round(r.centerY() - ph / 2), pw, ph);
+      const SkRect pic = SkRect::MakeXYWH(r.left() + (flush() ? 8 : 3) + (it.version ? 14 : 0), std::round(r.centerY() - ph / 2), pw, ph);
       fPics->draw(c, x, it, pic, true);
       float lg = 0;
       if (it.group == "Snapshots") {  // its sign, so that a snapshot is told from the instrument wherever it is listed
@@ -470,7 +489,7 @@ void BrowseList::paint(SkCanvas* c, const Ctx& x) {
       const float tx = pic.right() + 8 + lg;
       if (line1) {
         for (const TableColumns::Slot& k : slot) {
-          if (!k.col) { browseWords(c, x, it.name, tx, r.centerY(), k.w - tx, x.th.fs2, ink, sel ? 600 : 400); continue; }
+          if (!k.col) { browseWords(c, x, it.name, tx, r.centerY(), k.w - tx - (it.arrow ? 20 : 0), x.th.fs2, ink, sel ? 600 : 400); continue; }
           if (cell) browseWords(c, x, cell(it, k.col), k.x, r.centerY(), k.w, x.th.fs1, browseQuiet(x.th, sel, x.th.lab), 400, cols.all[(size_t)k.col].right ? 2 : 0);
         }
       } else {
@@ -518,6 +537,7 @@ bool BrowseList::pointer(const PointerEvent& e, SkPoint p) {
     return true;
   }
   if (e.button != 0) return false;
+  if (arrow(i).contains(p.x(), p.y())) { if (onArrow) onArrow(i); return true; }
   if (star(i).contains(p.x(), p.y())) { if (onStar) onStar(i); return true; }
   if (dot(i).contains(p.x(), p.y())) { if (onDot) onDot(i, win(dot(i))); return true; }
   if (e.clicks == 1) { fGrab.down(e); fHeld = *at(i); }

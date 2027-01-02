@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <thread>
 
+#include "ai/speak_button.h"
 #include "ai/ai.h"
 #include "ai/limits.h"
 #include "ai/chat_parts.h"
@@ -707,6 +708,8 @@ class AssistantView : public Panel {
     // while typing, the drawer over the field fills with what fits
     fField->onChange = [this](const std::string& t) { fDrawer->set(picksFor(fAi, t)); };
     field->first = [this](const KeyEvent& e) { return fDrawer->key(e); };
+    // a question by voice: the words go into the field, Send sends them
+    in->add<SpeakButton>(ai, [this](const std::string& t) { fill(t); });
     fSend = in->add<Button>("Send", [this] {
       if (fAi.assistant.busy()) fAi.assistant.stop();
       else sendText(fField->value());
@@ -911,6 +914,7 @@ class AssistantView : public Panel {
   void openAis() {
     std::vector<ui::MenuItem> items;
     for (auto& p : providers()) {
+      if (p.id == "fortuan" && !fAi.brain->installed()) continue;  // not on this computer: no dead choice
       ui::MenuItem it{p.name, [this, id = p.id] { useAi(id); }};
       it.check = true;
       it.checked = p.id == fAi.assistant.settings.provider;
@@ -926,6 +930,7 @@ class AssistantView : public Panel {
   }
   void useAi(const std::string& id) {
     fAi.assistant.settings.provider = id;
+    if (id != "fortuan") fAi.brain->unload();  // its memory back
     fAi.assistant.settings.model = "";
     fAi.frame.prefs.set("assistant.provider", Json(id));
     fAi.frame.prefs.set("assistant.model", Json(""));
@@ -972,13 +977,20 @@ class AssistantView : public Panel {
     std::vector<std::string> next;
     const auto& m = fAi.assistant.messages();
     if (!m.empty() && m.back().card) next = nextAfter(*m.back().card);
-    std::string key = std::to_string(helper);
+    const bool own = fAi.assistant.settings.provider == "fortuan" && !fAi.assistant.busy();
+    const bool wrong = own && !m.empty() && m.back().own;
+    std::string key = std::to_string(helper) + (own ? wrong ? "w" : "o" : "");
     for (auto& n : next) key += "|" + n;
     if (key == fChipsOf) return;
     fChipsOf = key;
     fChips->clearChildren();
     const Helper& h = team()[(size_t)helper];
     fCmds->tip = std::string("Everything ") + h.name + " does without AI";
+    if (own) {
+      if (wrong) fChips->add<Button>("That Was Wrong", [this] { fAi.ownWrong(); })->tip = "Undo it and keep it on this computer as a lesson";
+      fChips->add<Button>("Test Yourself", [this] { sendText("Test yourself"); })->tip = "Fixed commands on a made-up song: right or wrong, time, memory";
+      if (wrong) return;
+    }
     if (!next.empty()) {
       rowName(fChips, "Next");
       for (auto& c : next) fChips->add<Button>(c, [this, c] { sendText(c); });

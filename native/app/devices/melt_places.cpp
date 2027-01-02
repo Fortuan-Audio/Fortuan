@@ -139,7 +139,7 @@ bool liveNumber(const DeviceState& s, const std::string& key, std::string& name,
 std::vector<ui::MenuItem> instruments(const DeviceState& s, int i, std::function<void(DeviceState)> pick) {
   std::vector<ui::MenuItem> items;
   const DeviceDef* now = def(s, i);
-  for (auto& g : Catalog::get().groups(true)) {
+  for (auto& g : Catalog::get().groups(true, false, false, true)) {
     ui::MenuItem m{g.name};
     for (const DeviceDef* d : g.items) {
       if (!holds(*d)) continue;

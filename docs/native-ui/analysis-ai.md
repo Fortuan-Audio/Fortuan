@@ -82,6 +82,21 @@ Rules for a new one:
 - The conversation sent to Claude only grows: the system text is fixed when a talk starts and news goes in front of the next message
   (`Assistant::send`). Changing earlier turns, or the tool list, makes Claude refuse its own thinking blocks.
 
+## Fortuan's own model (2 Jan 2027)
+
+The trained 4B answers in the assistant as "Fortuan's own (on this computer)" (`own_tools.*`, `own_model.*`, `own_chat.cpp`).
+It is listed only when `<settings>/models/fortuan-4b/` holds `fortuan-4b.gguf` and `llama-server` (llama.cpp, MIT; Mac and
+Linux so far). The helper is a process of its own on 127.0.0.1 behind a fresh key, at low priority; a shell ends it when the app
+goes. It knows only the 16 commands it was trained on; `own_tools.cpp` writes the song the way its lessons did and turns the
+calls into one undo step. The built-in skills still answer their sentences first.
+
+- **Test Yourself** runs the fixed cases of `ownCases()` on a made-up song: right or wrong, seconds, memory, sound dropouts
+  while a song plays.
+- **That Was Wrong**, an Undo of its change, a call it could not do and a failed test case are kept in
+  `<settings>/own-ai/misses.jsonl`. Nothing leaves the computer. Turning them into lessons is not built yet.
+- Not yet: getting the files onto other computers by itself, Windows, other commands than these, the engine's own learning
+  parts as tools.
+
 ## Unmix, and splits beside the app (task UNM, 30 Dec 2026)
 
 Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other; behind More also Kick, Snare, Toms, Strings and Synth. The band comes from HTDemucs 6 (Fast) or BS-RoFormer SW, Sax & Brass from

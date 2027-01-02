@@ -156,6 +156,7 @@
      "name": "Playback",
      "sub": "clips, tempo, warping by kind and piece",
      "list": [
+      "Play starts while an edit loads",
       "Dropout shield: a late block is carried over"
      ],
      "code": [
@@ -540,6 +541,19 @@
      "note": "Measures a track or the song and, with the sound search model, says what it sounds like. The assistant asks it."
     },
     {
+     "id": "ownmodel",
+     "kind": "work",
+     "icon": "chat",
+     "name": "Own model",
+     "sub": "commands, on this computer",
+     "code": [
+      "native/app/ai/own_model.cpp",
+      "native/app/ai/own_tools.cpp",
+      "native/app/ai/own_chat.cpp"
+     ],
+     "note": "A small trained model does plain commands without internet. It runs apart from the sound."
+    },
+    {
      "id": "similar",
      "kind": "work",
      "icon": "ear",
@@ -604,6 +618,7 @@
       "native/app/ai/team.cpp",
       "native/app/ai/screens.cpp",
       "native/app/ai/chat_parts.cpp",
+      "native/app/ai/speech.cpp",
       "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],

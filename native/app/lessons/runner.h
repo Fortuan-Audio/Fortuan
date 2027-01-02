@@ -120,6 +120,8 @@ class Runner {
   std::function<void(Runner&)> lostFix;
   bool alone = false, nextAlone = false, aloneLater = false, tried = false;  // "Try alone": help hidden; tried = this run was one
   int helped = 0;
+  bool warm = false, resting = false;  // a warm-up (habits.h); "Pause after" was reached
+  int sitting = 0;                     // actions done by themselves since the last pause
   int fade = 0;             // 0 ring and hand, 1 ring, 2 nothing until they wait or ask (path.h)
   double since = 0;         // when the action began
   bool asked = false, byHand = false;  // help was asked for; the hand did it

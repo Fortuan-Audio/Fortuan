@@ -121,9 +121,15 @@ std::string DeviceCard::shortLine(const DeviceDef& d) {
   return d.desc.size() <= 24 && d.desc != d.name ? d.desc : "";  // a plug-in
 }
 
+SkRect DeviceCard::arrowRect() const {
+  const SkRect b = bounds();
+  if (!arrow) return SkRect::MakeEmpty();
+  return fRow ? SkRect::MakeXYWH(b.right() - 26, b.centerY() - 10, 20, 20) : SkRect::MakeXYWH(b.right() - 22, b.height() - 23 - kLine, 20, 20);
+}
+
 SkRect DeviceCard::star() const {
   const SkRect b = bounds();
-  return fRow ? SkRect::MakeXYWH(b.right() - 26, b.centerY() - 10, 20, 20) : SkRect::MakeXYWH(b.right() - 25, 6, 20, 20);
+  return fRow ? SkRect::MakeXYWH(b.right() - 26 - (arrow ? 20 : 0), b.centerY() - 10, 20, 20) : SkRect::MakeXYWH(b.right() - 25, 6, 20, 20);
 }
 
 SkRect DeviceCard::dot() const {
@@ -152,6 +158,14 @@ void DeviceCard::paint(SkCanvas* c, const Ctx& x) {
   }
   const bool starred = fav || hovered();
   const SkColor quiet = fRow ? browseInk(x.th, selected, x.th.ink) : x.th.ink;
+  auto arrow1 = [&] {
+    if (!arrow) return;
+    const SkRect a = arrowRect();
+    c->save();
+    if (arrow == 2) c->rotate(180, a.centerX(), a.centerY());
+    ui::drawListArrow(c, {a.centerX(), a.centerY()}, quiet);
+    c->restore();
+  };
   auto star1 = [&] {
     const SkPoint o{dot().right() - 10, dot().centerY()};
     if (!fRow && (starred || tags)) {  // on the picture: a dark plate, so the marks show on any
@@ -173,20 +187,22 @@ void DeviceCard::paint(SkCanvas* c, const Ctx& x) {
     drawBrowseRow(c, x.th, b, selected, hovered());
     const SkColor ink = browseInk(x.th, selected, x.th.ink);
     const float ph = b.height() - 4, pw = std::min(std::round(ph * 1.733f), b.width() * 0.31f);  // (in a slim column the name keeps its room)
+    const float in = version ? 14.f : 0.f;
     c->save();
-    c->clipRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(8, 2, pw, ph), markCorner(3), markCorner(3)), true);
+    c->clipRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(8 + in, 2, pw, ph), markCorner(3), markCorner(3)), true);
     // drawn at twice the size and scaled down, so lines and dots get smaller with the picture
-    c->translate(8, 2);
+    c->translate(8 + in, 2);
     c->scale(0.5f, 0.5f);
     drawPicture(c, SkRect::MakeWH(pw * 2, ph * 2), PicArgs{fD, fS, fD.color, x.th, true});
     c->restore();
     const float ls = std::min(18.f, ph - 6);  // an effect's logo, before its name
-    const float lg = !fD.inst && drawFxLogo(c, SkRect::MakeXYWH(pw + 14, std::round(b.centerY() - ls / 2), ls, ls), fD.type, fD.color) ? ls + 6 : 0;
-    const float tw = b.width() - pw - lg - 19 - (tags || hovered() ? 40 + tagDotsWidth(tags) : starred ? 20 : 0);
-    auto t = x.text.paragraph(fD.name, x.th.fs2, ink, tw, selected);
-    if (t->getMaxIntrinsicWidth() > tw) t = x.text.paragraph(fD.name, x.th.fs1, ink, tw, selected);  // a long name a size smaller
-    t->paint(c, pw + 16 + lg, b.centerY() - t->getHeight() / 2);
+    const float lg = !fD.inst && drawFxLogo(c, SkRect::MakeXYWH(pw + 14 + in, std::round(b.centerY() - ls / 2), ls, ls), fD.type, fD.color) ? ls + 6 : 0;
+    const float tw = b.width() - pw - lg - in - 19 - (arrow ? 20 : 0) - (tags || hovered() ? 40 + tagDotsWidth(tags) : starred ? 20 : 0);
+    auto t = x.text.paragraph(shownName(), x.th.fs2, ink, tw, selected);
+    if (t->getMaxIntrinsicWidth() > tw) t = x.text.paragraph(shownName(), x.th.fs1, ink, tw, selected);  // a long name a size smaller
+    t->paint(c, pw + 16 + lg + in, b.centerY() - t->getHeight() / 2);
     star1();
+    arrow1();
     return;
   }
   p.setColor(x.th.flat ? x.th.strip : mix(x.th.panel, x.th.bg, hovered() ? 0.6f : 0.85f));
@@ -200,7 +216,7 @@ void DeviceCard::paint(SkCanvas* c, const Ctx& x) {
   one.weight = 600;
   one.maxLines = 1;
   const float lg = !fD.inst && drawFxLogo(c, SkRect::MakeXYWH(5, nameY, 16, 16), fD.type, fD.color) ? 20 : 0;
-  auto t = x.text.layout(fD.name, one, b.width() - 23 - lg);
+  auto t = x.text.layout(shownName(), one, b.width() - 23 - lg - (arrow ? 16 : 0));
   t->paint(c, 6 + lg, nameY);
   one.color = x.th.mut;
   one.weight = 400;
@@ -213,8 +229,9 @@ void DeviceCard::paint(SkCanvas* c, const Ctx& x) {
   }
   p.setStyle(SkPaint::kFill_Style);
   p.setColor(fD.color);
-  c->drawRect(SkRect::MakeXYWH(b.width() - 14, nameY + 6, 8, 3), p);
+  if (!arrow) c->drawRect(SkRect::MakeXYWH(b.width() - 14, nameY + 6, 8, 3), p);
   star1();
+  arrow1();
 }
 
 bool DeviceCard::pointer(const PointerEvent& e, SkPoint q) {
@@ -225,6 +242,7 @@ bool DeviceCard::pointer(const PointerEvent& e, SkPoint q) {
   const SkRect w = winRect();
   const float k = winScale();
   if (e.button == 1) { if (onMenu) onMenu(this, {w.left() + q.x() * k, w.top() + q.y() * k}); return true; }
+  if (e.button == 0 && arrowRect().contains(q.x(), q.y())) { if (onArrow) onArrow(this); return true; }
   if (e.button == 0 && star().contains(q.x(), q.y())) { if (onStar) onStar(this); return true; }
   if (e.button == 0 && dot().contains(q.x(), q.y())) { if (onDot) onDot(this, {w.left() + dot().left() * k, w.top() + dot().bottom() * k}); return true; }
   if (e.kind == PointerEvent::Down && e.button == 0) {
@@ -457,6 +475,7 @@ BrowserDrawer::BrowserDrawer() {
   fList->onLet = [this] { letGo(); };
   fList->onDrag = away;
   fList->onStar = [this](int i) { const BrowseItem it = *fList->at(i); favItem(it, !it.fav); };
+  fList->onArrow = [this](int i) { turnArrow(*fList->at(i)->def); };
   fList->onDot = [this](int i, SkPoint at) { tagAt(*fList->at(i), at); };
   fList->onMenu = [this](int i, SkPoint at) { fList->select(i); info(); itemMenu(*fList->at(i), at); };
   fColumns = fListPart->add<ColumnsView>(&fPics);
@@ -1362,7 +1381,7 @@ void BrowserDrawer::rebuild() {
   if (fLook.pane() && !tight()) win.fWidth = std::max(300.f, win.width() - PreviewPane::kWidth - 8);
   fRebuild = false;
   fPlugV = Catalog::pluginsVersion();
-  struct G { std::string name; SkColor col; std::vector<const DeviceDef*> items; std::vector<std::pair<int, int>> parts; };  // parts: column, how many
+  struct G { std::string name; SkColor col; std::vector<const DeviceDef*> items; std::vector<std::pair<int, int>> parts; std::vector<BrowseItem> rows; };  // parts: column, how many; rows: as items, with what each shows
   std::vector<G> gs, plugs;  // the app's own devices; the VST3 plug-ins under them
   for (auto& g : Catalog::get().groups(fInst, false, true, true)) {
     if (!fGroup.empty() && g.name != fGroup) continue;
@@ -1396,6 +1415,13 @@ void BrowserDrawer::rebuild() {
         for (size_t i = 0; i < v.size(); ++i) g.items[i] = v[i].def;
       }
   }
+  // each group's rows, with the versions an open arrow shows (planned with them)
+  for (auto* set : {&gs, &plugs})
+    for (auto& g : *set) {
+      g.rows = withVersions(g.items, true);
+      g.items.clear();
+      for (const BrowseItem& it : g.rows) g.items.push_back(it.def);
+    }
   fGrid->clearChildren();
   fCardsV.clear();
   fGroupRows.clear();
@@ -1403,7 +1429,7 @@ void BrowserDrawer::rebuild() {
   if (gs.empty()) nothing(fGrid);
   otherKind(fGrid, !gs.empty());
   auto head = [this](View* to, const G& g) {
-    const int n = (int)std::count_if(g.items.begin(), g.items.end(), [](const DeviceDef* d) { return d->offered; });
+    const int n = (int)std::count_if(g.rows.begin(), g.rows.end(), [](const BrowseItem& it) { return !it.soon && !it.version; });
     to->add<GroupHead>(g.name, g.col, n, g.name == fGroup, !fShutGroups.count(g.name), [this, n = g.name](bool all) { foldGroup(n, all); }, !fGroups && fGroup.empty() ? std::function<void()>() : [this, n = g.name] {
       fGroupNext = n;  // after this click: the heading itself is about to go
       fRebuild = true;
@@ -1413,6 +1439,11 @@ void BrowserDrawer::rebuild() {
   auto cards = [this](View* to, const G& g, size_t from, size_t end, float w, float h, bool row) {
     for (size_t i = from; i < end; ++i) {
       auto* card = to->add<DeviceCard>(*g.items[i], w, h, row);
+      const BrowseItem& shows = g.rows[i];
+      if (shows.name != card->def().name) card->title = shows.name;
+      card->arrow = shows.arrow;
+      card->version = shows.version;
+      card->onArrow = [this](DeviceCard* c) { turnArrow(c->def()); };
       fGroupRows[g.name].push_back(card);
       card->setHidden(fShutGroups.count(g.name) > 0);
       if (card->soon()) continue;  // only to look at: no click, no drag, not among the cards the keys go through
@@ -1503,7 +1534,7 @@ void BrowserDrawer::rebuild() {
   if (onHeight && !fSizing) onHeight(fLook.big() ? 0 : fListH);
   DeviceCard* again = nullptr;  // only the pictures' size is another: the same one stays picked, in the same place
   for (auto* c : fCardsV) if (fSizing && &c->def() == fSel) again = c;
-  if (!fSizing) fScroll->scrollTo(0);
+  if (!fSizing && !std::exchange(fStay, false)) fScroll->scrollTo(0);
   select(again);
   heading();
   relayout();
@@ -1529,7 +1560,7 @@ void BrowserDrawer::heading() {
   if (pageMode()) return;
   const std::string name = title();
   size_t n = 0;
-  if (cardsMode()) n = fCardsV.size();
+  if (cardsMode()) n = (size_t)std::count_if(fCardsV.begin(), fCardsV.end(), [](const DeviceCard* c) { return !c->version; });  // not what an arrow opened
   else for (auto& s : fLook.view == BrowseView::Columns ? fParts : fList->sections()) n += (size_t)s.count();
   fPartHead->set(name, n ? (int)n : -1, !fShut, !cardsMode() && fLook.view == BrowseView::List && fList->count() + fList->sections().size() > 0);
   std::vector<PathLine::Step> s{{name, "all"}};
@@ -1726,7 +1757,7 @@ std::vector<BrowseList::Section> BrowserDrawer::quickFind(const std::string& typ
     if (!r.items.empty()) S.push_back(std::move(r));
     for (auto& g : Catalog::get().groups(inst)) {
       BrowseList::Section o{g.name, g.color, {}};
-      for (const DeviceDef* d : g.items) if (fits(*d)) { o.items.push_back(itemOf(*d)); o.items.back().sub.clear(); }  // the heading says it
+      for (const DeviceDef* d : g.items) if (fits(*d)) { o.items.push_back(itemOf(*d)); o.items.back().sub.clear(); nameHead(o.items.back()); o.items.back().arrow = 0; }  // the heading says it
       if (!o.items.empty()) S.push_back(std::move(o));
     }
     return S;
@@ -1851,12 +1882,51 @@ PreviewInfo BrowserDrawer::previewOf(const BrowseItem* it) const {
 }
 
 // the instruments or effects as the lists have them: the groups, narrowed by the search and the buttons beside it
+void BrowserDrawer::nameHead(BrowseItem& it) const {
+  const DeviceFamily* f = familyOfType(it.def->type, it.def->inst);
+  if (!f || f->modes[0].type != it.def->type) return;
+  it.arrow = fOpenFams.count(f->name) ? 2 : 1;
+  // an instrument's one entry carries the family's name, unless the search asked for this one by its own
+  if (f->inst && (fQuery.empty() || lower(it.def->name).find(fQuery) == std::string::npos)) it.name = f->name;
+}
+
+std::vector<BrowseItem> BrowserDrawer::withVersions(const std::vector<const DeviceDef*>& items, bool open) const {
+  std::vector<BrowseItem> out;
+  std::set<const DeviceDef*> have(items.begin(), items.end());
+  for (const DeviceDef* d : items) {
+    out.push_back(itemOf(*d));
+    if (fOnly == Recents || fOnly == Plugins) continue;  // what was used, by its own name
+    nameHead(out.back());
+    if (!open || out.back().arrow != 2) continue;
+    const DeviceFamily* f = familyOfType(d->type, d->inst);
+    std::set<const DeviceDef*> put;  // (Hall and Plate are one device)
+    // an effect's entry is its own first version; an instrument's carries the family's name, so all its sounds follow
+    for (size_t i = f->inst ? 0 : 1; i < f->modes.size(); ++i) {
+      const DeviceDef* v = Catalog::get().find(f->modes[i].type, f->inst);
+      if (!v || !v->offered || !put.insert(v).second || (v != d && have.count(v))) continue;
+      out.push_back(itemOf(*v));
+      out.back().version = true;
+    }
+  }
+  return out;
+}
+
+void BrowserDrawer::turnArrow(const DeviceDef& d) {
+  const DeviceFamily* f = familyOfType(d.type, d.inst);
+  if (!f) return;
+  if (!fOpenFams.erase(f->name)) fOpenFams.insert(f->name);
+  fStay = true;
+  later();
+}
+
 std::vector<BrowseList::Section> BrowserDrawer::deviceSections() {
   std::vector<BrowseList::Section> S;
   for (auto& g : Catalog::get().groups(fInst, false, true, true)) {
     if (!fGroup.empty() && g.name != fGroup) continue;
     BrowseList::Section o{g.name, g.color, {}};
-    for (const DeviceDef* d : g.items) if (offers(*d)) o.items.push_back(itemOf(*d));
+    std::vector<const DeviceDef*> in;
+    for (const DeviceDef* d : g.items) if (offers(*d)) in.push_back(d);
+    o.items = withVersions(in, fLook.view != BrowseView::Columns);  // (Columns show them in the next column)
     if (!o.items.empty()) S.push_back(std::move(o));
   }
   if (fOnly == Recents && !S.empty()) {  // one list, the newest first
@@ -1892,7 +1962,7 @@ std::vector<ColNode> BrowserDrawer::columnNodes(const std::vector<const ColNode*
       n.item = !it.soon;
       n.note = it.soon;  // it cannot be chosen
       n.it = it;
-      n.more = n.stay = it.kind == BrowseItem::Device && fTab != Presets && presetsIn(*it.def);
+      n.more = n.stay = it.kind == BrowseItem::Device && fTab != Presets && (it.arrow || presetsIn(*it.def));
       v.push_back(std::move(n));
     }
   };
@@ -1938,6 +2008,14 @@ std::vector<ColNode> BrowserDrawer::columnNodes(const std::vector<const ColNode*
   const ColNode& last = *path.back();
   if (last.item && last.it.kind == BrowseItem::Device && fTab != Presets) {
     const auto p = presetsOf(last.it.def);
+    if (last.it.arrow) {  // a joined device: its versions first, then its own sounds
+      std::vector<BrowseItem> all;
+      const DeviceFamily* f = familyOfType(last.it.def->type, last.it.def->inst);
+      std::set<const DeviceDef*> put;
+      for (size_t i = f->inst ? 0 : 1; i < f->modes.size(); ++i)
+        if (const DeviceDef* d = Catalog::get().find(f->modes[i].type, f->inst); d && d->offered && put.insert(d).second) all.push_back(itemOf(*d));
+      things(all);
+    }
     if (!bySound(p)) things(p);
     return v;
   }

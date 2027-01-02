@@ -205,6 +205,7 @@ jobs:
           build/fortuan_native_play_test nui-out/Fractals.421 2 | tee play.txt
           build/fortuan_native_play_test --reductions
           build/fortuan_native_play_test --stop nui-out/Fractals.421
+          build/fortuan_native_play_test --play-load nui-out/Fractals.421
           build/fortuan_native_play_test --pads nui-out/Fractals.421
           build/fortuan_native_play_test --pads new
           build/fortuan_native_song_maker_test
