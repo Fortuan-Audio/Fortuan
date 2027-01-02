@@ -79,11 +79,18 @@ int stemOf(const StemModel& m, int part) {  // where a model has this part
 }
 }  // namespace
 
+namespace {
+// the usual order is the enum's, with the synth in front: a guitar or piano model that hears it first takes all of it
+int turn(int part) { return part == kSynth ? -1 : part; }
+bool usual(int a, int b) { return turn(a) < turn(b); }
+}  // namespace
+
 std::vector<int> unmixOrder(const std::vector<int>& order) {
   std::vector<int> o, all;
-  for (int p : order) if (p >= 0 && p < kUnmixParts && p != kOther && !isKit(p) && std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p);
-  for (int p = 0; p < kUnmixParts; ++p)  // the enum is the usual order
-    if (p != kOther && !isKit(p) && std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p);
+  auto add = [&](int p) { if (p >= 0 && p < kUnmixParts && p != kOther && !isKit(p) && std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p); };
+  if (std::find(order.begin(), order.end(), (int)kSynth) == order.end()) add(kSynth);
+  for (int p : order) add(p);
+  for (int p = 0; p < kUnmixParts; ++p) add(p);
   for (int p : o) {
     all.push_back(p);
     if (p == kDrums) all.insert(all.end(), {kKick, kSnare, kToms});
@@ -110,19 +117,26 @@ std::vector<UnmixStep> unmixPlan(const std::vector<bool>& keep, int quality, con
   for (int p : {kKick, kSnare, kToms}) if (wants(keep, p)) kit.push_back(p);
   for (int p : unmixOrder(order)) if (p != kOther && !isKit(p) && (wants(keep, p) || (p == kDrums && !kit.empty()))) want.push_back(p);
   auto ofBand = [](int p) { return p <= kPiano; };
-  if (std::is_sorted(want.begin(), want.end())) {
+  if (std::is_sorted(want.begin(), want.end(), usual)) {
+    std::vector<int> gone;
+    if (!want.empty() && want[0] == kSynth) {
+      more({kSynth}, {});
+      gone = {kSynth};
+      want.erase(want.begin());
+    }
     const std::vector<int> mine(want.begin(), std::find_if_not(want.begin(), want.end(), ofBand)), others(want.begin() + (long)mine.size(), want.end());
-    if (others.empty()) band(mine, {});
+    auto with = [&](std::vector<int> p) { p.insert(p.end(), gone.begin(), gone.end()); return p; };
+    if (others.empty()) band(mine, gone);
     else {
-      v.push_back({six, all, {}});
-      more(others, all);
-      if (quality > 1) band(mine, others);  // again, now that the others are gone
+      v.push_back({six, all, gone});
+      more(others, with(all));
+      if (quality > 1) band(mine, with(others));  // again, now that the others are gone
     }
   } else {
     std::vector<int> run, gone;
     for (size_t i = 0; i < want.size(); ++i) {
       run.push_back(want[i]);
-      if (i + 1 < want.size() && want[i + 1] > want[i] && ofBand(want[i + 1]) == ofBand(want[i])) continue;
+      if (i + 1 < want.size() && usual(want[i], want[i + 1]) && ofBand(want[i + 1]) == ofBand(want[i])) continue;
       if (ofBand(run[0])) band(run, gone);
       else more(run, gone);
       gone.insert(gone.end(), run.begin(), run.end());

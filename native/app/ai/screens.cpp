@@ -1504,7 +1504,7 @@ class SplitView : public ListenPanel {
   SplitWant want() const { return {fKey, fKeep, fQuality, fOrder}; }
   void ownOrder(std::vector<int> o) {
     std::erase_if(o, [](int p) { return p == kOther || isKit(p); });
-    if (std::is_sorted(o.begin(), o.end())) o.clear();
+    if (unmixOrder(o) == unmixOrder()) o.clear();
     fOrder = o;
     fList->order(unmixOrder(o), true);
     say();

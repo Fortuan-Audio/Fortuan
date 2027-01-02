@@ -1145,8 +1145,8 @@ void findTest(const fs::path& root) {
 // Unmix (ai/unmix.h): the order, parts that add up to the song, and a split beside the app that can never take it down
 void unmixTest(const std::string&, const fs::path& root) {
   using V = std::vector<int>;
-  check(unmixOrder() == V{kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kHorns, kStrings, kSynth, kOther} &&
-            unmixOrder({kHorns, kVocals, kSnare, kHorns, 99}) == V{kHorns, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kStrings, kSynth, kOther},
+  check(unmixOrder() == V{kSynth, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kHorns, kStrings, kOther} &&
+            unmixOrder({kHorns, kVocals, kSnare, kHorns, 99}) == V{kSynth, kHorns, kVocals, kDrums, kKick, kSnare, kToms, kBass, kGuitar, kPiano, kStrings, kOther},
         "the usual order has the horns after the band, the kit under Drums; an own order keeps every part, and Other last");
   auto models = [](const std::vector<bool>& keep, int q, const V& order) { std::string s; for (auto& k : unmixPlan(keep, q, order)) s += k.model + " "; return s; };
   const V first{kHorns, kVocals, kDrums, kBass, kGuitar, kPiano};
@@ -1169,7 +1169,8 @@ void unmixTest(const std::string&, const fs::path& root) {
     check(p.size() == 2 && p[0].parts == V{kDrums} && p[1].parts == V{kKick, kSnare} && p[1].from == kDrums && p[1].minus.empty(), "the kit: the drums first, then kick and snare out of them");
     k.assign(kUnmixParts, true);
     const auto q = unmixPlan(k, 2);
-    check(q.size() == 5 && q[1].parts == V{kHorns, kStrings, kSynth} && q[2].model == "fis" && q[2].minus == V{kHorns, kStrings, kSynth} && q[4].from == kDrums, "all twelve in High: five passes");
+    check(q.size() == 6 && q[0].parts == V{kSynth} && q[0].minus.empty() && q[1].minus == V{kSynth} && q[2].parts == V{kHorns, kStrings} && std::count(q[2].minus.begin(), q[2].minus.end(), (int)kSynth) == 1 &&
+          q[3].model == "fis" && q[3].minus == V{kHorns, kStrings, kSynth} && q[5].from == kDrums, "all twelve in High: the synth first, or piano and guitar take it");
     SplitWant w;
     w.keep = k;
     check(modelsFor(w).size() == 7 && modelsFor(w)[1]->key == "wind", "each instrument has a file of its own");
@@ -2213,7 +2214,7 @@ int main(int argc, char** argv) {
         r.settle(1);
         check(more && more->hidden() && list->bounds().height() == h7 + 5 * 25 && list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "More shows five more parts, unticked");
         const SkRect b = list->winRect();
-        click(b.left() + 120, b.top() + 25 * 2 + 12);
+        click(b.left() + 120, b.top() + 25 * 3 + 12);
         check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is ticked: " + list->describe());
         r.shot("split-more");
         auto drag2 = [&](int from, int to) {
@@ -2222,15 +2223,15 @@ int main(int argc, char** argv) {
           for (int k = 1; k <= 6; ++k) { r.app->pointer({PointerEvent::Move, x, at + (end - at) * k / 6, 0, 1, 0}); r.frame(); }
           r.app->pointer({PointerEvent::Up, x, end, 0, 1, 0});
         };
-        drag2(2, 0);
+        drag2(3, 0);
         check(list->describe() == "unmix parts: Vocals, Drums, Kick, Bass, Guitar, Piano, Sax & Brass, Other,", "the kit stays under Drums");
         r.settle(1);
-        drag2(1, 0);
+        drag2(2, 0);
         check(list->describe() == "unmix parts: Drums, Kick, Vocals, Bass, Guitar, Piano, Sax & Brass, Other,", "Drums take their kit along: " + list->describe());
         r.settle(1);
         if (auto* u = first(sp, starts("Usual order"))) static_cast<ui::Button*>(u)->onClick();
         r.settle(1);
-        click(b.left() + 120, b.top() + 25 * 2 + 12);
+        click(b.left() + 120, b.top() + 25 * 3 + 12);
         check(list->describe() == "unmix parts: Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other,", "Kick is off again");
       }
     }
