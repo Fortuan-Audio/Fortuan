@@ -40,7 +40,7 @@ void ArrTimeline::handDrag(SkPoint p) {
   fS->fV.y0 = fView0.y0 - (p.y() - fP0.y());
   fS->roam();
   fS->roamTop();
-  fS->viewChanged();
+  fS->viewChanged(ArrangeScreen::Moved::Place);
 }
 void ArrTimeline::handUp() {
   if (fTrail.size() < 2) return;
@@ -114,7 +114,7 @@ bool ArrTimeline::tick(double t) {
   v.y0 += dy;
   fS->roam();
   fS->roamTop();
-  fS->viewChanged();
+  fS->viewChanged(ArrangeScreen::Moved::Place);
   // at the start or the end of the song that direction stops
   fVel.fX = std::fabs(dx) > 0.01f && std::fabs(v.x0 - x) * v.ppb <= 0.01 ? 0 : fVel.x() * (float)k;
   fVel.fY = std::fabs(dy) > 0.01f && std::fabs(v.y0 - y) <= 0.01f ? 0 : fVel.y() * (float)k;

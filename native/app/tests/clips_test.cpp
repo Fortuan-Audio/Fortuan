@@ -36,6 +36,7 @@ void check(bool ok, const std::string& what) {
   std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
   if (!ok) ++gFails;
 }
+#include "slot_rec_checks.h"
 struct TestHost : Host {
   std::string dir;
   sk_sp<SkFontMgr> fm = makeSystemFontMgr();
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   fs::create_directories(out + "/state");
   for (auto& e : fs::directory_iterator(out + "/state")) fs::remove_all(e.path());
+  testSlotRec(out);
   song::setEngineFactory(&makeRec);
   TestHost host;
   host.dir = out + "/state";

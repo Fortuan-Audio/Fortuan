@@ -82,6 +82,7 @@ class Decks {
   void refresh();
   void event(Device& d, const Event& e);
   void act(Device& d, const std::string& id, bool down);
+  void letGo(Device& d);
   void page(Device& d, int to);
   void tell(Device& d);
   void again(double after);  // looks for a device that another program has, without a frame until then

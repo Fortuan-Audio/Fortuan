@@ -8,3 +8,11 @@ One line each: date, the claim, where it came from, what proof is missing. A cla
 - 2026-12-31: 7 thread-timing or audio-device claims. Same reviews. No check that fails every time.
 - 2026-12-31: a rare crash when a set-list song's tail ends. Seen in the code. No way to reproduce it found.
 - 2027-01-01: an in-process plug-in can hold up audio during a state read. Hosting review, `vst3StateJson` in `native/engine/plug/vst3_nodes.cpp`. Need an in-process fixture that holds a shared lock in `getState` and checks whether the audio block can finish before the lock is released.
+- 2027-01-02: `retroCmd` ignores what `fclose` says, so a full disk could pass as a kept take. Deep check, `native/engine/parts/record.inc`. Need a disk that fills at the last write.
+- 2027-01-02: backup copies run on a thread nobody joins. Deep check, `copyBackup` and `copyTo` in `native/app/core/app_settings.cpp`. Need a quit during a slow copy.
+- 2027-01-02: a warp render that failed once is not tried again until the clip changes. Deep check, `fWarpTried`. Need a render that fails once.
+- 2027-01-02: notes still held in overdub when Stop is pressed are not written. Deep check, `SlotRec::stopped` in `native/app/clips/slot_rec.cpp`. Perhaps meant so: ask before changing.
+- 2027-01-02: a damaged WAV can make the spectrum's own reader loop or read past the end. Gemini 88, `readWavF32` in `native/app/spectral/song_model.cpp`. Need such a file that reaches it.
+- 2027-01-02: numbers in settings and sample files are read with the system's decimal sign (`atof`). Gemini 87 and 92. Need a system where the app sets that.
+- 2027-01-02: fixes in the assistant that count 4 beats to a bar land wrong in 3/4, and volume rides after a tempo change. Gemini 96, `beatOfBar` in `native/app/ai/skills_arrange.cpp`, `ride` in `skills_checks.cpp`. Need the two songs as tests.
+- 2027-01-02: TourBox greeting in pieces is read as button presses; Loupedeck answers in pieces wait 500 ms. Gemini 90, `native/app/decks/proto.cpp`, `link.cpp`. Need the real devices.

@@ -26,6 +26,7 @@
 #include "ai/net.h"
 #include "ai/stems.h"
 #include "ai/train.h"
+#include "ai/speech.h"
 #include "ai/voice.h"
 #include "core/ui/view.h"
 #include "song/song.h"
@@ -92,6 +93,10 @@ struct SongBridge {
   std::function<SkRect()> notesRect;                                   // the note editor on the screen, window points (empty = closed)
   std::function<void(double beat)> play;                               // from this song beat
   std::function<void()> stop;
+  // the microphone, for a spoken question: mic opens or closes it (done(false, why) = it did not open), micTake appends what
+  // it heard since the last call, mono, and returns its rate
+  std::function<void(bool on, std::function<void(bool ok, const std::string& why)> done)> mic;
+  std::function<double(std::vector<float>&)> micTake;
   std::function<std::vector<song::Song::LaneChord>()> chordSet;        // the Chord Match set in use
   std::function<void()> chordsChanged;                                 // the song's chord lane was written
   std::function<void(const std::string& clip, std::function<void(Audio)> done)> hearClip;  // one clip alone, without effects; empty = it did not work
@@ -125,6 +130,8 @@ struct AiServices {
   ModelStore store;
   StemSplitter splitter;
   VoiceAi voice;  // stage 15b: AI voices
+  Speech speech;  // a spoken question, read on this computer
+  bool micOn = false;  // the assistant listens: nothing else reads the microphone meanwhile
   CortexStore cortex;
   CortexTrainer trainer;  // Cortex's Train page
   SampleLibrary samples;

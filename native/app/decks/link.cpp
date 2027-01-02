@@ -8,7 +8,7 @@
 namespace fn::decks {
 namespace {
 using Clock = std::chrono::steady_clock;
-int msTo(Clock::time_point t) { return (int)std::max<long long>(0, std::chrono::duration_cast<std::chrono::milliseconds>(t - Clock::now()).count()); }
+int msTo(Clock::time_point t) { return (int)std::max<long long>(0, std::chrono::ceil<std::chrono::milliseconds>(t - Clock::now()).count()); }
 }  // namespace
 
 bool usable(const Model& m, const Port& p) {

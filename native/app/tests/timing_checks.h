@@ -7,6 +7,7 @@
 #include "timing/beats.h"
 #include "rest/double_bar.h"
 #include "timing/double.h"
+#include "timing_small_checks.h"
 #include "timing/lineup.h"
 #include "timing/windows.h"
 #include "tips/demo_song.h"
@@ -506,6 +507,55 @@ void testTimingAlone(Rig& R) {
     const bool kept = press("Keep");
     draw(nullptr);
     check(kept && (win.layers().empty() || S->history().undoSteps().size() == steps), "without an app: Keep closes the window or says that there is nothing to change");
+  }
+  // what is heard late: answers that belong to a clip or a lead that is not there any more
+  {
+    std::vector<std::function<std::function<void()>()>> jobs;
+    timing::Hooks late = h;
+    late.background = [&](std::function<std::function<void()>()> w) { jobs.push_back(std::move(w)); };
+    auto finish = [&] { auto now = std::move(jobs); jobs.clear(); for (auto& w : now) if (auto then = w()) then(); draw(nullptr); };
+    auto head = [&](const char* what) { for (ui::View* l : win.layers()) if (Rig::find(l, what)) return true; return false; };
+    auto enabled = [&](const char* what) { for (ui::View* l : win.layers()) if (ui::View* b = Rig::find(l, what)) return b->enabled(); return false; };
+    const std::string drums = id(tips::kDrums), guitar = id(tips::kGuitar);
+    win.openLayer(timing::followWindow(A, drums, late), {120, 60}, false, false);
+    draw(nullptr);
+    finish();
+    S->setClipGain(drums, -3);  // changed while the window is open
+    A->edited(true);
+    press("Keep");
+    draw(nullptr);
+    check(head("Listening…") && !enabled("Keep"), "the clip was changed: Keep waits until it was listened to again");
+    const size_t steps = S->history().undoSteps().size();
+    press("Keep");
+    check(S->history().undoSteps().size() == steps, "and the beats of before are not written into it");
+    finish();
+    check(!head("Listening…"), "then the beats are there");
+    press("Cancel");
+    draw(nullptr);
+
+    std::vector<std::string> all;
+    for (auto& c : S->tracks[tips::kDrums].clips) all.push_back(c.id);
+    double at = 4000;
+    for (auto& k : all) S->editClip(k, "Move", [&](Value& c) { c = fm::objWith(c, fm::key("start"), Value::num(at += 100)); return true; });
+    A->edited(true);
+    win.openLayer(timing::lineUpWindow(A, guitar, late), {120, 60}, false, false);
+    draw(nullptr);
+    const auto first = std::move(jobs);
+    jobs.clear();
+    const std::string drumsName = S->tracks[tips::kDrums].name;
+    bool picked = false;
+    for (const song::Track& t : S->tracks) if (!picked) picked = press((t.name + " ▾").c_str());
+    draw(nullptr);
+    picked = picked && press(drumsName.c_str());
+    draw(nullptr);
+    check(picked && head("No lead here"), std::string("a lead with no sound where the clip plays is said so") + (picked ? "" : " (not picked)"));
+    for (auto& w : first) if (auto then = w()) then();
+    draw(nullptr);
+    check(head("No lead here") && !enabled("Line up"), "what was heard of the lead before comes too late and changes nothing");
+    press("Close");
+    draw(nullptr);
+    while (S->history().undoSteps().size() > steps - 1 && S->undo()) {}
+    A->edited(true);
   }
   S->lockClips({id(tips::kGuitar), id(tips::kDrums)}, true);
   check(!timing::lineUpWindow(A, id(tips::kGuitar), h) && !timing::followWindow(A, id(tips::kDrums), h), "a locked clip is neither lined up nor moved for the tempo");

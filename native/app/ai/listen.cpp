@@ -116,6 +116,10 @@ SampleInfo analyse(const Audio& in, const std::string& name) {
     }
   }
   a.ch = al::aj::chroma(L, n, in.sr);
+  if (in.ch.size() > 1) {  // both sides: what plays on the right alone counts too
+    const auto r = al::aj::chroma(R, n, in.sr);
+    for (size_t i = 0; i < a.ch.size() && i < r.size(); ++i) a.ch[i] = (a.ch[i] + r[i]) / 2;
+  }
   al::aj::Key K = al::aj::key(L, in.ch.size() > 1 ? R : nullptr, n, in.sr);
   if (K.ok && a.nz <= .45) { a.keyRoot = K.r; a.keyMode = K.m; }
   a.peaks = peaksOf(in);
@@ -158,7 +162,7 @@ Fit SampleLibrary::fits(const SampleInfo& a, const SongKey& song) {
       why.push_back(keyName(a.keyRoot, a.keyMode) + (ks >= .6 ? " fits " : " clashes with ") + kn);
     }
   }
-  if (a.bpm > 0 && a.kind != "one-shot") {
+  if (a.bpm > 0 && song.bpm > 0 && a.kind != "one-shot") {
     double r = song.bpm / a.bpm;
     while (r > 1.5) r /= 2;
     while (r < .75) r *= 2;
