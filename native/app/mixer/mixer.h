@@ -776,6 +776,7 @@ class MixerPanel : public View {
   void popGone(const View* v) { if (fHistPop == v) fHistPop = nullptr; if (fVol == v) fVol = nullptr; }
   View* compareButton() const { return (View*)fCmpBtn; }    // the square arrow that opens the compare bar
   View* refButton() const { return (View*)fRefBtn; }
+  SkRect buttonRows() const;  // the pill's buttons and the open compare row under them, in window points
   View* mixButton(int k) const { return (View*)fMixBtn[k]; }  // A and B on the pill
   void liveTitle(bool onOff);  // what Live says in the title changed, or Live went on or off
   View* linkedMark() const { return (View*)fLinkBtn; }      // "2 linked" on the pill, hidden with fewer than two

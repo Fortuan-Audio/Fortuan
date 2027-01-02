@@ -508,6 +508,7 @@ class Window {
   // Only one that is important (kMustSee) or waits for an answer (buttons, no seconds) stands in the bottom right corner,
   // stacking up. Neither lies on this band of the window (top and bottom, window points; both 0 = none): the transport bar.
   float noteAvoidTop = 0, noteAvoidBottom = 0;
+  std::function<SkRect()> noteClear;  // a row of buttons that ordinary notices step below (the Mixer's pill), in window points; empty = none
   std::function<SkRect()> noteUnder;  // the bell, in window points; none or empty = the height of the top bar
   // A plain notice about the same thing as one still showing takes its place, without a new fade: "… on" and "… off"
   // a notice with buttons. With `seconds` it is one small line that goes by itself (not while the pointer is on it): the
