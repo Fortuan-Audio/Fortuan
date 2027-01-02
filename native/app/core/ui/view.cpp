@@ -806,6 +806,9 @@ void Window::layoutAll() {
   float down = (bell.isEmpty() ? 40 : bell.bottom()) + 8, up = fSize.height() - 12;
   const SkRect clear = noteClear ? noteClear() : SkRect::MakeEmpty();
   const bool band = noteAvoidBottom > noteAvoidTop;
+  // the windows first, so a notice knows where their buttons are (a window that has just made them anew too)
+  auto notice = [&](const Layer& l) { return std::find(fToasts.begin(), fToasts.end(), l.v.get()) != fToasts.end(); };
+  for (auto& l : fLayers) if (!notice(l)) layoutLayer(l);
   for (auto it = fToasts.rbegin(); it != fToasts.rend(); ++it)
     for (auto& l : fLayers)
       if (l.v.get() == *it) {
@@ -846,7 +849,7 @@ void Window::layoutAll() {
         if (corner) up = y - 8;
         else down = y + h + 8;
       }
-  for (auto& l : fLayers) layoutLayer(l);
+  for (auto& l : fLayers) if (notice(l)) layoutLayer(l);
 }
 
 // ---- drawing
