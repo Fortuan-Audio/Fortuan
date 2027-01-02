@@ -1,5 +1,7 @@
 # Cicadas: a plain-language guide
 
+![Cicadas in Fortuan](img/cicadas.webp)
+
 A swarm of up to 48 cicadas that sings along with your song. Add it to an empty track: while the song plays it sings by itself, on the song's chords and beat. No notes needed.
 
 ## Swarm

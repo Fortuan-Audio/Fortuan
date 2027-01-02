@@ -1,5 +1,7 @@
 # Meter: a plain-language guide
 
+![Meter in Fortuan](img/meter.webp)
+
 Meter is an **all-in-one measuring suite** that puts nine studio meters into a single device: **Overview** (everything at once), **Loudness** (ITU-R BS.1770-5 / EBU R128 LUFS against club, streaming, or broadcast targets), **Levels** (Peak, RMS, True Peak, Crest, PSR, PLR), **Spectrum**, **Low end** (`20–200 Hz` sub/kick zoom with mono-safety check), **Spectrogram**, **Stereo** (vectorscope, correlation, L/R balance, and 4-band width), **Waveform** (scrolling headroom and clip monitor), and **Minimal** (a tiny strip built to float over the arrangement). Drop Meter at the end of your **Master** chain (or on any track or bus), click its **Pin** icon to keep it floating while you work on other tracks, and switch views from the **Show** menu. Meter has **zero latency**, passes your audio through **untouched bit-for-bit** in both **421Thalamus** and the **web engine**, and sits under **Analysis** in the **Effects Browser** (click **＋ Add effect** in the Devices panel, or right-click a mixer channel's device list).
 
 *(Want a dedicated bench-style FFT with up to `32768`-point resolution, automatic peak markers, piano Harmonic ruler, and Alt+drag Band Listen? Use [Spectrum](spectrum.md). Want a single-focus LUFS + goniometer panel with a draggable target line? Use [Loudness](loudness.md). Need to fix something Meter reveals? Put [Pro EQ](pro-eq.md), [Stereo Imager](stereo-imager.md), [Ducker](ducker.md), [Clipper](clipper.md), or [Limiter](limiter.md) before Meter.)*

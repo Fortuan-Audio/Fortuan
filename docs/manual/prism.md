@@ -1,5 +1,7 @@
 # Prism: a plain-language guide
 
+![Prism in Fortuan](img/prism.webp)
+
 Prism is a **frequency-dispersion effect** that smears a sound in time by frequency without changing its volume balance. Just as a glass prism splits a beam of white light into colours, Prism passes audio through up to **256 all-pass stages** so different frequencies arrive at different moments: a sharp click turns into a falling or rising **laser chirp**, a kick or snare gains a tight sculpted snap, a bass gets sweeping liquid phase motion, and pads dissolve into watery or glassy haze. It has **zero latency**, runs in **421Thalamus** (the Fortuan desktop app's native engine), and sits under **Tone** in the **Effects browser** and **＋ Add effect** menus (short mixer name: **`Prism`**; Command Palette: **`Add Prism to the selected track`**).
 
 *(Prism plays in **421Thalamus** only: turn on **View > Play Through 421Thalamus** in the desktop app. When 421Thalamus is off — or in the web version — Prism lets your audio pass through untouched and displays a notice at the bottom of its screen. For struck, plucked, or bowed physical modal tones, see [Resonant Matter](resonant-matter.md); for waveguide strings and wind tubes, see [Filament](filament.md); for tuned delay-line ringing pitches, see [Comb and Resonator](comb.md); for sweeping frequency notches, see [Phaser](phaser.md); for pitch-shifted or granular haze, see [Clouds](clouds.md) or [Blur](blur.md).)*

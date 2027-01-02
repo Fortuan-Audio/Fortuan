@@ -1,5 +1,7 @@
 # Echo delay: a plain-language guide
 
+![Echo delay in Fortuan](img/echo-delay.webp)
+
 Echo delay is a clean, tempo-synced stereo and ping-pong delay with feedback-loop tone filters, progressive **Diffusion**, and automatic **Duck**ing so repeats tuck cleanly behind the original sound. Use it for crisp 1/8 or dotted-1/8 rhythm echoes, wide ping-pong plucks, tight vocal slapback, dub throws that darken on every bounce, or diffused ambient trails. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and sits under **Space & time** in the track **＋ Add effect** menu (and **Delay & space** in the Effects browser).
 
 *(Want vintage tape machines, wow/flutter, swing, or a custom multi-tap rhythm grid in 421Thalamus? Use [Echo Tape](echo-tape.md).)*

@@ -1,5 +1,9 @@
 ![Fortuan](docs/store/0-logo-wall.jpg)
 
+[![Play First Light, one minute made in Fortuan](listen/first-light.png)](https://fortuan421.github.io/Fortuan/listen/)
+
+**[▶ Hear one minute made in Fortuan](https://fortuan421.github.io/Fortuan/listen/)** · [Its song file, to open in Fortuan](https://github.com/Fortuan421/Fortuan/raw/main/listen/first-light.421)
+
 # Fortuan (alpha)
 
 **Fortuan is an open source DAW, now in alpha.** Record, make beats and melodies, mix your song and play it live. Free for Windows, Mac and Linux, written in C++: the UI is drawn with Skia, the sound engine is 421Thalamus.
@@ -25,8 +29,8 @@ F O R T U A N   -   A L P H A
 - Piano roll with quantize and swing
 
 **Sound**
-- 49 built-in instruments
-- 100 built-in effects and MIDI tools
+- 54 built-in instruments
+- 111 built-in effects and MIDI tools
 - Modulators that move any dial
 - Your own VST3, CLAP and LV2 plug-ins, with ARA
 
@@ -63,7 +67,7 @@ The AI assistant is optional. It answers questions and changes your song when yo
 
 ![Mix in 3D](docs/store/2-mix-in-3d.jpg)
 
-![49 instruments built in](docs/store/3-instruments.jpg)
+![Instruments built in](docs/store/3-instruments.jpg)
 
 ![Get creative with effects](docs/store/4-effects.jpg)
 
@@ -106,6 +110,7 @@ Your songs are your own files and stay where you saved them.
 | `native/pf-thumb/` | song pictures in Finder (Quick Look) and Explorer |
 | `docs/native-ui/` | how the app is built, and what is done |
 | `tools/` | engine labs, reference data and test songs |
+| `listen/` | the minute of music on the front page, its song file and its player (made with `tools/demo/`) |
 
 ## Build
 See `docs/native-ui/app-skeleton.md`. In short: `tools/native-app/fetch_skia.sh <platform> <dir>`, then

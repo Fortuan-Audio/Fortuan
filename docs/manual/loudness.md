@@ -1,5 +1,7 @@
 # Loudness: a plain-language guide
 
+![Loudness in Fortuan](img/loudness.webp)
+
 Loudness is a real-time **ITU-R BS.1770-5 / EBU R128** loudness, true-peak, and stereo-phase meter. It shows Momentary, Short-term, and Integrated loudness in **LUFS**, Loudness Range (**LRA**), a scrolling loudness history graph against your chosen target, a stereo goniometer and phase-correlation bar, and 4× oversampled **True Peak** bars in **dBTP**. Put it last on your **Master** chain (after your limiter) to hit streaming, broadcast, podcast, or club loudness targets without inter-sample clipping or mono phase trouble, or drop it on any track or bus to compare relative levels by ear and eye. Loudness has **zero latency**, passes your audio through **untouched bit-for-bit** in both **421Thalamus** and the **web engine**, and sits under **Dynamics** in the track **＋ Add effect** menu (and under **Analysis** in the Effects browser).
 
 *(Want to push your mix up to a loudness target cleanly? Place [Limiter](limiter.md) or [Clipper](clipper.md) right before Loudness. Want to narrow a wide bass or fix negative stereo correlation? Place [Stereo Imager](stereo-imager.md) earlier in the chain. Want loudness alongside spectrum, spectrogram, low-end, and waveform views in one panel? Use **Meter**, or click the Master LUFS box in the top transport bar.)*

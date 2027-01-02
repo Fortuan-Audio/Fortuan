@@ -1,5 +1,7 @@
 # Clouds: a plain-language guide
 
+![Clouds in Fortuan](img/clouds.webp)
+
 Clouds is a granular effect that slices the last few seconds of incoming audio into tiny overlapping snippets ("grains") and rearranges them into lush ambient pads, shimmering pitch clouds, reverse washes, dusty crackle, frozen drones, or rhythmic stutters. It holds up to **64 simultaneous grains** over an internal buffer of several seconds, runs in both 421Thalamus and the web engine with zero extra latency, and sits in **Space & time** (in the track Add Effect menu) and **Delay & space** (in the Effects browser).
 
 (Source of every name, range, and default below: the Clouds panel, presets, tooltips, display, and `al-snd-cld` core in `index.html`, and the native engine in `native/engine/core/dev_cld.h`. The recipes are starting points to tune by ear.)

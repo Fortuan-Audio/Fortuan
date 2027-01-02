@@ -1,5 +1,7 @@
 # Synapse: a plain-language guide
 
+![Synapse in Fortuan](img/synapse.webp)
+
 Synapse is Fortuan's **real-time neural timbre-transfer effect** (built in the causal RAVE / BRAVE family). Drop it onto any audio track — drums, chords, noise, vocals, guitar, or synth lines — and a small trained autoencoder squeezes the incoming audio into **8 numbers every 256 samples** (`187.5 times a second` at `48 kHz`) and rebuilds it in real time as the sound its chosen **Model** learned: **Drums**, **[Proxima Centauri](proxima-centauri.md)**, **[Quasar](quasar.md)**, or **All three (base)**. Unlike [Cortex](cortex.md), Synapse uses **no pitch tracker**, so it reacts directly to rhythm, texture, chords, clicks, and breath just as easily as single notes: hums and thumps become kicks, taps and breaths become hats, and chords bloom into alien synth washes.
 
 Synapse runs **only in 421Thalamus** (the desktop app, **View › Play Through 421Thalamus**; in the browser web preview the effect passes audio through unchanged while keeping your panel and settings saved). It lives under **Pitch & voice** in the **Effects** browser right beside **Cortex** (Command Palette: **`Add Synapse to the selected track`**).

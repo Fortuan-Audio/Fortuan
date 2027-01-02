@@ -1,5 +1,7 @@
 # Wavetable: a plain-language guide
 
+![Wavetable in Fortuan](img/wavetable.webp)
+
 Wavetable is Fortuan's **scanning wavetable synthesizer** for modern leads, evolving pads, growling and rolling basses, glassy bells, organs, and risers. Instead of locking an oscillator to one fixed waveform, each wavetable holds **8 smoothly morphed frames** (255 harmonics per frame, automatically band-limited across 9 pitch levels so high notes stay clean without aliasing). You pick from **12 built-in wavetables** — or import audio files and draw your own custom tables in the built-in **Wavetable editor (`Tables…`)** — then animate **Position** with a built-in **Scan LFO** and **Env scan**, stack up to **5 detuned stereo unison voices**, add a pre-filter **Sub** and **Noise**, and shape the result through a resonant **Low-pass / High-pass / Band-pass** filter. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, and lives under **Synths** in the **Instruments** browser.
 
 *(For black-hole sound design that shares the same 12 wavetables, see [Quasar](quasar.md); for a classic dual-oscillator supersaw, FM, and Space synth, see [Plant](plant.md); for six-operator FM pianos, bells, and leads, see [FM6](fm6.md); for dedicated sub or psytrance bass, see [Sub](sub.md), [Psy Bass](psy-bass.md), and [Acid](acid.md); for adding extra width, grit, or space after Wavetable, see [Chorus / Flanger](chorus.md), [Drive](drive.md), [Auto Filter](auto-filter.md), and [Hall](hall.md).)*

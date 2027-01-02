@@ -1,5 +1,7 @@
 # Gate: a plain-language guide
 
+![Gate in Fortuan](img/gate.webp)
+
 Gate silences — or gently turns down — quiet noise, bleed, hum, and unwanted tails between hits or phrases, while letting loud notes pass cleanly at full volume. Switch it to **Expander** mode for softer, natural noise reduction that turns quiet passages down without cutting to dead silence, or wire an external **Sidechain** so another track (such as a kick or hi-hat) opens and closes the gate rhythmically. It runs in both 421Thalamus and the web engine with zero latency by default (or the **Look-ahead** time you set), and sits in the **Dynamics** group of both the Effects browser and the track Add Effect menu.
 
 *(Want to draw a beat-synced rhythmic trance gate pattern by hand? Use **LFO Shaper** or **Fractal**. Want one track to dip out of another track's way instead of opening with it? Use **Ducker**.)*

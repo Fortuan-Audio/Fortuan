@@ -1,5 +1,7 @@
 # Fractal: a plain-language guide
 
+![Fractal in Fortuan](img/fractal.webp)
+
 Fractal is a pulse-pattern synth and effect. A repeating row of short pulses — one level per step, or a curve you draw yourself — chops a sound cleanly without harsh digital aliasing. At slow, song-synced speeds it acts as a trance gate, stutter, or looping sidechain pump; turned fast into audio rate (up to 4,000 pulses a second), the pulses fuse into a pitched tone of their own, creating rattles, growls, buzzes, and crackle textures.
 
 Fractal lives in two places in Fortuan: as an **instrument** (under **Synths / Bass** in the Instrument Browser, with its own built-in oscillator and key-tracking) and as an **effect** (under **Modulation** in the Effects Browser, chopping any track you place it on). Both work in **421Thalamus** and the web engine.

@@ -1,5 +1,7 @@
 # Sampler: a plain-language guide
 
+![Sampler in Fortuan](img/sampler.webp)
+
 Sampler is Fortuan's **all-purpose sample player and granular instrument**. Load one of the **three built-in stereo samples** (`Choir "ahh"`, `Glass tone`, `Rain texture`), pick an audio clip already in your song, or drop any **`WAV`, `MP3`, `AIFF`, or `FLAC`** file straight onto the waveform — then play it across your keyboard in **Classic** (looped sustain), **One-shot** (full hit every time), or **Grains** (overlapping granular clouds, freezes, time-stretches, and stutters). Beyond single samples, Sampler also supports **multisample Zones & Round Robin** across keys and velocities, plus **64-slice keyboard chopping** directly from any audio clip. It has **zero latency**, supports the **High quality** quality switch for cleaner high-pitched playback, runs in both **421Thalamus** and the **web engine**, and lives under **Sampling** in the **Instruments** browser.
 
 *(For a 16-pad drum machine with synthesized voices and 16-pad beat slicing, see [Drum kit](drum-kit.md); for launching granular particles across a sample's spectrogram, see [Emit](emit.md); for a physics particle-field granular looper, see [Vector Grain](vector-grain.md); for turning live audio tracks into granular clouds as an effect, see [Clouds](clouds.md); for shaping or widening a Sampler track further, see [Pro EQ](pro-eq.md) and [Hall](hall.md).)*

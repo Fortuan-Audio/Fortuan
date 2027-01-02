@@ -992,9 +992,8 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     }
     const double sr = fFrame->prefs.text("audio.sampleRate") == "auto" ? 0 : std::atof(fFrame->prefs.text("audio.sampleRate").c_str());
     if (sr > 0) { char k[24]; std::snprintf(k, sizeof k, " · %g kHz", sr / 1000); a.engine += k; }
-    a.instruments = (int)dev::Catalog::get().instruments().size();
-    a.effects = 0;
-    for (const auto& d : dev::Catalog::get().effects()) a.effects += d.offered ? 1 : 0;
+    a.instruments = dev::Catalog::get().builtIn(true);
+    a.effects = dev::Catalog::get().builtIn(false);
     if (!fPlug->list().empty()) a.plugins = (int)fPlug->list().plugins.size();
   };
   fPlug->setAraClips(fFrame->prefs.flag("audio.araClips"));

@@ -1,5 +1,7 @@
 # MIDI Toolkit: a plain-language guide
 
+![MIDI Toolkit in Fortuan](img/midi-toolkit.webp)
+
 MIDI Toolkit is Fortuan's **all-in-one MIDI transformer** for instrument tracks. Drop it on a track with a MIDI clip and you can **lock notes to any scale** (or follow the song's **Project key** automatically), **transpose** by up to four octaves, keep pitches inside a playable **note range**, add up to **two scale-aware harmony voices**, **compress, expand, fix, or randomise velocity**, **humanise** timing and note lengths, thin out patterns with **Probability**, and generate tempo-synced **MIDI note echoes** that climb or fall in pitch. MIDI Toolkit has **zero audio latency**, passes audio untouched, runs identically note-for-note in both **421Thalamus** and the **web engine**, and sits under **MIDI** in the Effects Browser and Mixer `＋ Add effect` menu.
 
 *(Want a 16-step rhythmic arpeggio? Use [Arpeggiator](arpeggiator.md). Want one-finger chords with up to 16 voices and upward strum on live keyboard input? Use [Chord](chord.md). Want physics-driven bouncing note patterns? Use [Bouncy Notes](bouncy-notes.md).)*

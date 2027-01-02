@@ -1,5 +1,7 @@
 # Low-pass filter: a plain-language guide
 
+![Low-pass filter in Fortuan](img/low-pass-filter.webp)
+
 Low-pass filter is Fortuan's fast, two-knob **12 dB/oct low-pass filter** for instant tone darkening, breakdown sweeps, soft top-end roll-offs, and resonant acid squelch. With just **Cutoff**, **Resonance**, **Gain**, and **28 built-in presets**, it is the quickest way to take harshness off a sound or automate a clean filter sweep without opening a multi-model rack.
 
 Low-pass filter adds **zero latency** in both **421Thalamus** (running a smooth TPT state-variable low-pass) and the **web engine** (running a standard 2-pole low-pass biquad), sits under **EQ & filter** in the `＋ Add effect` popup and **Tone & colour** in the left **Effects** browser, and appears in the Mixer's effects rack as **`LPF`**.

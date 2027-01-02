@@ -113,6 +113,8 @@ jobs:
         run: |
           build/fortuan_native_frame_test --out nui-out/frame | tee frame.txt
           { echo "### Linux app frame"; echo; echo '```'; tail -3 frame.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Front page - its numbers are the program's
+        run: build/fortuan_native_page_numbers_test --repo .
       - name: Window tab (task WCN) - every command's window has its name, gear and X in the corner, and they work
         run: |
           build/fortuan_native_wintab_test --out nui-out/wintab | tee wintab.txt

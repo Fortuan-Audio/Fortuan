@@ -1,5 +1,7 @@
 # Vocal and Talk Box: a plain-language guide
 
+![Vocal in Fortuan](img/throat.webp)
+
 The instrument is called **Vocal** in the app, the effect **Talk Box**.
 
 This is a **voice that is built, not recorded**. Two vocal folds push air into a tube, and a tongue, lips, a soft palate and the size of the throat

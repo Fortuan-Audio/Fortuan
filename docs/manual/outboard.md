@@ -1,5 +1,7 @@
 # Outboard: a plain-language guide
 
+![Outboard in Fortuan](img/outboard.webp)
+
 Outboard sends a track to your hardware and brings it back, in time with the song. Use it for a compressor or a pedal. You need a sound card with more than two outputs. There is also an instrument called Outboard, for a synth that stands on your desk (see below).
 
 ## In one minute
