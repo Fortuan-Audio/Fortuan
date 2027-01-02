@@ -163,6 +163,13 @@ int main(int argc, char** argv) {
   for (const char* id : {"transport.latency", "transport.mixer", "transport.capture", "transport.metronome",
                          "top.samples", "top.undo", "top.redo", "top.timeMachine", "top.help", "top.notifications", "top.follow", "top.archive", "top.snap", "top.drag"})
     check(!static_cast<ui::WebButton*>(view(id))->lit, std::string("no light: ") + id);
+  {  // Ilja's picks of 2 Jan 2027: history beside the song tabs, Help and the bell in the corner, no Feedback button as it comes
+    auto left = [&](const char* id) { return view(id)->winRect().left(); };
+    check(left("top.new") < left("top.undo") && left("top.undo") < left("top.redo") && left("top.redo") < left("top.timeMachine"), "Undo, Redo, Time Machine follow the + in this order");
+    check(left("top.timeMachine") < r.app->ui().size().width() / 2 && left("top.help") > r.app->ui().size().width() / 2, "history stands at the left, Help at the right");
+    check(left("top.help") < left("top.notifications") && left("top.notifications") < view("transport.logo")->winRect().left(), "Help, Notifications, then the Fortuan button");
+    check(view("top.feedback")->hidden(), "no Feedback button as it comes");
+  }
   {  // Ilja, 23 Dec: the top bar's buttons are plain: one that is on changes nothing on the button beside it
     A->setFollow(true);
     r.frames(10);
