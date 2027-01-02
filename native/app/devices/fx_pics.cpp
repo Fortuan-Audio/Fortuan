@@ -640,6 +640,7 @@ void clipMove(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   const auto& q = falling(a, {{dbOf(a.heard->rep(1)), 40}, {std::max(0., a.heard->rep(0)), 40}});
   liveSpot(c, B.x(q[0] - B.gain), B.y(q[0]), B.y(q[0] - q[1]));
   liveDb(c, a, q[1], B.L + B.W - 4, B.T + B.H - 6);
+  if (const double ms = a.heard->rep(3); ms >= 0.05 && q[1] >= 0.5) text(c, a, fmt("%.1f ms cuts", ms), B.L + B.W - 4, B.T + B.H - 18, white(.7f), 9, 2);
 }
 
 void clipHandles(const DeviceDef& d, const DeviceState& s, SkSize z, const PicUi&, std::vector<PicHandle>& o) {

@@ -628,7 +628,7 @@ const std::vector<std::string>& ids() {
     "inst.quasar.ab", "fx.blackHole.setB", "fx.blackHole.ab", "inst.acen.abduct", "inst.acen.loadSample", "inst.fila.render",
     "inst.rmat.render", "inst.latt.render", "inst.mlth.render", "inst.topo.render", "inst.acen.render", "inst.cortex.render",
     "export.groupStems", "clip.linkedDup", "clip.unique", "clip.tie", "clip.lock", "clip.rotateLater", "clip.rotateEarlier", "auto.stay", "clip.dragCopy", "clip.marquee", "edit.bounce", "edit.pasteAudio", "note.chance", "note.expr",
-    "auto.range", "auto.piece", "auto.curve", "auto.box", "auto.random", "song.key", "song.tuning", "clip.splitVoices", "fx.fair", "fx.fairOff", "fx.blind", "ses.record",
+    "auto.range", "auto.piece", "auto.curve", "auto.box", "auto.random", "song.key", "song.tuning", "clip.splitVoices", "fx.fair", "fx.fairOff", "fx.blind", "mix.chain", "ses.record",
     // part B
     "ref.panel", "ref.flip", "ref.mode", "ref.loopLoud", "album.page", "album.export", "mix.mfit", "arr.phrases", "arr.build",
     "ni.energyArc", "ni.drawArc", "ni.mixCheck", "ni.gainStaging", "ni.clashes", "ni.monoLoss", "ni.hpHints", "ni.freqMap", "ni.kickBass", "ni.levelJourney", "ni.clipExplain", "ni.harmonicRuler", "help.tour",
@@ -659,6 +659,7 @@ void install(AppCore& app) {
   installC(app, C);
   installMix(app, C);
   installFair(app, C);
+  installChain(app, C);
   installMatchTone(app);
   installLimiter(app, C);
   installRacks(app, C);

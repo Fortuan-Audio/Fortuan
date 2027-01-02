@@ -2109,7 +2109,9 @@ bool ArrangeScreen::takeReductions(double now, bool pl, float k) {
     fSign[id] = l.amount;
     fSignAt[id] = now;
     if (!l.moves.empty()) fEqMoves[id] = std::move(l.moves);
+    if (l.db >= 0) taken[id] = {l.db, l.ms, now};
   }
+  if (onTaken) onTaken(now);
   for (auto& [id, a] : fSign) {
     if (a <= 0 || (pl && now - fSignAt[id] < 0.25)) continue;  // the same fall as the bars beside the levels
     a = a * k < 0.02f ? 0 : a * k;

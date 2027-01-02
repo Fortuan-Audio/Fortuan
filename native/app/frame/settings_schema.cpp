@@ -460,7 +460,7 @@ std::vector<SettingTab> build() {
   t.push_back({"export", "Export", {
     H("Preset"),
     C("export.preset", "Preset", "custom", {"custom|Your own choices", "streaming|Streaming: Spotify, YouTube (-14 LUFS)", "apple|Apple Music and podcasts (-16 LUFS)",
-      "club|Club and festival (-9 LUFS)", "cd|CD master (16 bit, 44.1 kHz)", "archive|Archive (32-bit float, no processing)"}, "Sets rows below"),
+      "club|Club and festival (-9 LUFS)", "both|Club and Streaming: two files in one go", "cd|CD master (16 bit, 44.1 kHz)", "archive|Archive (32-bit float, no processing)"}, "Sets rows below"),
     A("export.savePreset", "Save as a preset", "Keeps the export choices below under a name, on this computer", "Save"),
     A("export.deletePreset", "Delete picked preset", "Your own only", "Delete"),
     H("File"),
