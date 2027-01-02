@@ -9,6 +9,7 @@
 
 #include "arrange/arrange.h"
 #include "core/app_core.h"
+#include "core/sound_page.h"
 #include "core/track_presets.h"
 #include "devices/catalog.h"
 #include "devices/dock.h"

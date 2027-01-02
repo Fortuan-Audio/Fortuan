@@ -229,7 +229,7 @@ class SoundPage {
   mutable std::string fKnownFor = "?";
   mutable DeviceProfile fKnown;
   mutable bool fIsKnown = false;
-  double fRecord = 0, fRecordQuiet = 0, fRateSoon = 0;  // recordRate(): since when it is silent; the song's rate until the output says it
+  double fRecord = 0, fRecordQuiet = 0, fRateSoon = 0, fRecordFrom = 0;  // recordRate(): since when it is silent; when what waits may begin; the song's rate until the output says it
   std::function<bool()> fRecordSounds;
   struct RecordWatch;
   RecordWatch* fRecordWatch = nullptr;  // a hidden view of the window's root

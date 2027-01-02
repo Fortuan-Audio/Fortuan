@@ -1271,7 +1271,7 @@ std::vector<ui::MenuItem> SoundPage::outputMenu() {
 void SoundPage::takeOutput(double rate, std::function<void(float*, float*, int)> source, std::function<void(double, const Direct&)> done, std::function<void()> ended) {
   if (fArr.playing()) fArr.stop();
   if (fHeld) fArr.engine().playPull([](float* l, float* r, int n) { std::fill(l, l + n, 0.0f); std::fill(r, r + n, 0.0f); });  // the source before was made for the old rate
-  if (fRecord > 0) { fRecord = 0; fRecordSounds = nullptr; fArr.engine().previewStop(); fArr.engine().holdPreviews(false); }  // what it ran at before is known
+  if (fRecord > 0) { fRecord = fRecordFrom = 0; fRecordSounds = nullptr; fArr.engine().previewStop(); fArr.engine().holdPreviews(false); }  // what it ran at before is known
   else if (!fHeld) { fPullBack = fNow.open ? fNow.rate : 0; fPullUid = outputNow(); }
   fHeld = true;
   fPullEnded = std::move(ended);
@@ -1320,6 +1320,11 @@ struct SoundPage::RecordWatch : ui::View {
   void wake(double t) override {
     SoundPage& s = page;
     if (s.fRecord <= 0) return;
+    if (s.fRecordFrom > 0) {
+      if (t < s.fRecordFrom) return wakeAt(s.fRecordFrom);
+      s.fRecordFrom = 0;
+      s.fArr.engine().holdPreviews(false);
+    }
     if (s.fRecordSounds && s.fRecordSounds()) s.fRecordQuiet = t;
     else if (t - s.fRecordQuiet > 5) return s.recordOver();  // the next record of the same rate comes without a gap until then
     wakeAt(t + 1);
@@ -1343,7 +1348,12 @@ bool SoundPage::recordRate(double rate, std::function<bool()> sounds) {
   if (std::fabs(was - rate) < 0.5) return true;
   fArr.engine().holdPreviews(true);
   fOpen(false);
-  askNow([this, mine = ++fPull] { if (mine == fPull) fArr.engine().holdPreviews(false); });
+  fRecordFrom = 0;
+  askNow([this, mine = ++fPull] {
+    if (mine != fPull) return;
+    fRecordFrom = fUi.now() + 0.5;  // many DACs are silent for a moment after another rate: the first notes are not lost in it
+    fRecordWatch->wakeAt(fRecordFrom);
+  });
   return true;
 }
 
@@ -1352,6 +1362,7 @@ void SoundPage::recordOver() {
   const bool moved = std::fabs(fRecord - fPullBack) > 0.5;
   fRecord = 0;
   fRecordSounds = nullptr;
+  fRecordFrom = 0;
   ++fPull;
   fArr.engine().holdPreviews(false);
   if (!moved) { fPullRate = 0; return; }

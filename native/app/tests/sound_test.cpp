@@ -810,6 +810,9 @@ int main(int argc, char** argv) {
     }
     {  // a record while the song stands (Roast Room r19): its own rate, and the song's again at its end or when the song starts
       bool heard = true;
+      P.reset("audio.sampleRate");
+      r.until(5, [&] { SP->look(); return rate() == 44100 && SP->direct().state == 3; });
+      r.run(0.5);
       check(SP->recordRate(96000, [&] { return heard; }) && r.until(5, [&] { return rate() == 96000; }) && line("96 kHz, as the record") && SP->direct().state == 3, "Record: the DAC takes its rate, the line says so: " + SP->directLine());
       r.page();
       r.shot(out + "/record.png");
@@ -818,6 +821,7 @@ int main(int argc, char** argv) {
       check(r.until(5, [&] { return rate() == 44100 && A->playing(); }) && SP->atRecord() == 0, "Record: the song starts, its rate is back first");
       check(!SP->recordRate(96000, [&] { return heard; }) && rate() == 44100, "Record: while you work nothing moves");
       A->stop();
+      r.until(5, [&] { SP->look(); return !A->playing() && SP->direct().state == 3; });
       check(SP->recordRate(48000, [&] { return heard; }) && r.until(5, [&] { return rate() == 48000; }), "Record: 48 kHz");
       heard = false;
       check(r.until(9, [&] { return SP->atRecord() == 0 && rate() == 44100 && songRate() == 44100; }), "Record: some seconds after its end the song's rate is back");
@@ -829,7 +833,6 @@ int main(int argc, char** argv) {
       r.run(0.5);
       P.set("audio.sampleRate", Json("44100"));
       r.until(5, [&] { return rate() == 44100; });
-      P.reset("audio.sampleRate");
       check(line("44.1 kHz"), "Record: and back");
     }
     P.set("audio.direct", Json("mixed"));

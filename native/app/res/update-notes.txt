@@ -1,6 +1,6 @@
 v1.878 [better Sound] Straight to DAC is On or Off. A green tick shows that it works. Rest is in Details, and no row moves.
 v1.878 [better Sound] Your DAC follows the record. While you only listen it takes the file's own rate; while you work it stays still.
-v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref and close stay in view while notices come and go.
+v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref, Throw and close stay in view while notices come and go.
 v1.878 [fixed Speed] Fortuan rests again. In 1.877 CPU box kept it drawing while nothing moved.
 v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
