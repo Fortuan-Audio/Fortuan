@@ -1,3 +1,5 @@
+v1.880 [new Mixer] Master chain. Hear Master without its effects, then one at a time, equally loud. See what clippers and limiters take off, with a blind test.
+v1.880 [new Export] Both. One export writes a Club and a Streaming master.
 v1.880 [better Look] No glow. Glow playhead line and soft light around pointer are gone, and Butterfly and Vector draw sharp dots and lines.
 v1.880 [fixed Export] Export waits for edited clips. A clip you just changed is in the file as you hear it.
 v1.880 [fixed Export] Pads stay out of export. Playing Shapeshift pads while a file is written changes nothing in it.

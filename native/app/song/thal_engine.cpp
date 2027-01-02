@@ -1203,6 +1203,11 @@ class ThalEngine : public Engine {
         Live& l = fSign[w->first];  // the Mixer's live sign: the most it did since the UI last looked
         l.amount = std::max(l.amount, signAmount(w->second, p.v.data(), (int)p.v.size()));
         if (w->second == "eq") l.moves = p.v;  // how far each band of a Pro EQ moves now
+        const std::string& ty = w->second;
+        if (ty == "clip" || ty == "limit" || ty == "mlim" || ty == "slim") {
+          l.db = std::max(l.db, ty == "clip" ? std::max(0.f, p.v[0]) : reductionDb(ty, p.v.data(), (int)p.v.size()));
+          if (ty == "clip" && p.v.size() > 3) l.ms = std::max(l.ms, p.v[3]);
+        }
       }
     for (auto& p : f.reports) {
       if (p.instrument) { if (p.id == fReportOf) fReport = std::move(p.v); }
