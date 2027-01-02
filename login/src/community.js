@@ -4,6 +4,7 @@ import { DAY, HOUR, address, addresses, allow, esc, json, page, random, sql, str
 import { go, text, webSession } from './web.js';
 import { HEADERS, button, icon, shell, title } from './shell.js';
 import * as waves from './waves.js';
+import * as direct from './direct.js';
 
 export const ROOMS = { how: ['How do I…?', 'chat'], feedback: ['Feedback', 'eye'], together: ['Collaborate', 'people'], sounds: ['Sounds and presets', 'wave'] };
 // Server light: small files and short previews only, long things stay in the sharer's own cloud.
@@ -38,6 +39,7 @@ export const mine = async (env, id) => {
 export const filesOf = async (env, id) => (await sql(env, 'SELECT id FROM items WHERE author = ?', id).all()).results.map(x => x.id);
 export const dropFiles = async (env, ids) => { for (const id of ids) { await env.FILES?.delete(id); await env.FILES?.delete(id + '-p'); } };
 export const forgetting = (env, id) => [
+  ...direct.forgetting(env, id),
   sql(env, 'DELETE FROM replies WHERE author = ?1 OR post IN (SELECT id FROM posts WHERE author = ?1)', id),
   sql(env, 'DELETE FROM posts WHERE author = ?', id),
   sql(env, 'DELETE FROM items WHERE author = ?', id),
@@ -214,6 +216,12 @@ export async function route(env, req, url, ops) {
   if (m !== 'GET' && !await ops.limit()) return api ? json({ error: 'Too many requests' }, 429) : page('Too many tries', '<p>Wait a minute.</p>', { status: 429 });
   const path = url.pathname.replace(/^(\/api)?\/community\/?/, ''), file = /^(file|preview)\/([\w-]{10,40})$/.exec(path);
   if (file && m === 'GET') return download(env, req, me.id, file[2], file[1] === 'preview');
+  if (path === 'send' || path.startsWith('send/')) {
+    const owners = addresses(env.OWNER_EMAIL), answer = await direct.handle(env, me.id, owners, path, req, url, ops.input);
+    if (answer) return answer;
+    if (!api && m === 'GET' && path === 'send') return direct.view(env, me.id, owners, { community: true });
+    return json({ error: 'Not found' }, 404);
+  }
   if (api && m === 'GET') {
     if (path === 'rooms') return json({ rooms: Object.entries(ROOMS).map(([id, [name]]) => ({ id, name })), owner: me.owner });
     if (path === 'posts') return json({ posts: await posts(env, me.id, url.searchParams.get('room')) });

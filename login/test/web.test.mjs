@@ -119,6 +119,23 @@ test('community: closed until invited; post, reply, share, report, block, judge'
   assert.equal((await owner('/community/file/' + file)).status, 404);
 });
 
+test('community: direct sending passes only the handshake, between members only', async () => {
+  const owner = await signIn('owner@x.co'), friend = await signIn('f@x.co'), stranger = await signIn('s@x.co');
+  await owner('/account/invite', { email: 'f@x.co' });
+  const people = await (await owner('/community/send/people')).json(); assert.equal(people.people.length, 1);
+  const post = async (at, path, body) => (await at(path, body)).json();
+  const offer = 'v=0 offer', made = await post(owner, '/community/send', { to: people.people[0].id, name: 'song.wav', size: '100', offer });
+  assert(made.id, JSON.stringify(made));
+  assert.equal((await stranger('/community/send/inbox')).status, 403);
+  const inbox = await (await friend('/community/send/inbox')).json(); assert.equal(inbox.files[0].offer, offer);
+  await post(friend, '/community/send/answer', { id: made.id, answer: 'v=0 answer' });
+  assert.equal((await (await owner('/community/send/state?id=' + made.id)).json()).answer, 'v=0 answer');
+  assert.equal((await (await friend('/community/send/state?id=' + made.id)).json()).error, 'Gone');
+  await post(friend, '/community/send/done', { id: made.id });
+  assert.equal((await owner('/community/send/state?id=' + made.id)).status, 410);
+  assert.match(await text(owner('/community/send')), /Send a file to a person/);
+});
+
 test('community: the app uses the same community with its own key', async () => {
   const api = (path, body, key) => worker.fetch(new Request('https://id.test' + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}) } }), env);
   const start = await (await api('/api/start', { computer: 'MacBook' })).json();
