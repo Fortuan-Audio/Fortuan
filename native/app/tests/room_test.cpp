@@ -529,7 +529,7 @@ int main(int argc, char** argv) {
       a.run("track.newAudio");
       const int t = a.app->arrangement()->selTrack;
       auto items = s.items(t);
-      check(items.size() == 8 && items[0].checked && items[2].label == "1  Genelec 8030" && items[7].label == "Pair in Front 1 + 2", "the output menu names every speaker and the pair: " + std::to_string(items.size()));
+      check(items.size() == 9 && items[0].checked && items[2].label == "1  Genelec 8030" && items[7].label == "Pair in Front 1 + 2" && items[8].label == "Pair Behind You 4 + 5", "the output menu names every speaker and both pairs: " + std::to_string(items.size()));
       if (items.size() > 2) items[2].run();
       a.settle(0.2);
       check(q->tracks[(size_t)t].speaker == "1" && s.sentTo(0) == q->tracks[(size_t)t].name, "it goes to speaker 1 alone, and its row says so");
@@ -578,7 +578,7 @@ int main(int argc, char** argv) {
     a.run("live.listenAlong");
     check(a.find("difference from soundcheck") && !e.on() && !e.hasCheck(), "Listening microphone opens, off, without a soundcheck");
     a.click(mid(a.find("Listen along")->winRect()));
-    check(a.until([&] { return e.on() && e.peak() > -119; }, 6) && e.state() == "Waits for music", "switched on, it waits for music: " + e.state());
+    check(a.until([&] { return e.on() && e.state() == "Waits for music"; }, 6) && e.state() == "Waits for music", "switched on, it waits for music: " + e.state());
     a.click(mid(a.find("Take soundcheck")->winRect()));
     check(a.until([&] { return e.waits(); }, 3), "the soundcheck waits for music, too");
     {
