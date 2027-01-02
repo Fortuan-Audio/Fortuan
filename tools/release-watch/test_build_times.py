@@ -23,13 +23,13 @@ class Times(unittest.TestCase):
         self.assertIn('ran out of time after 125 min', got[0])
 
     def test_half_of_it_is_setup(self):
-        got = b.judge([job('windows-part 1/4')], {}, {1: LOG})
-        self.assertEqual(got, ['windows-part 1/4: 25 of 55 min went into setting up, not building'])
+        got = b.judge([job('windows-build')], {}, {1: LOG})
+        self.assertEqual(got, ['windows-build: 25 of 55 min went into setting up, not building'])
 
     def test_near_the_limit_and_slower_than_usual(self):
-        got = b.judge([job('windows', minutes=90)], {'windows': [1800, 1900, 2000]}, {})
+        got = b.judge([job('windows', minutes=35)], {'windows': [700, 800, 900]}, {})
         self.assertEqual(len(got), 2)
-        self.assertIn('90 of the 95 min', got[0])
+        self.assertIn('35 of the 40 min', got[0])
 
     def test_all_well(self):
         self.assertEqual(b.judge([job('mac', minutes=30), job('linux', 'canceled', 1)], {'mac': [1800] * 3}, {}), [])

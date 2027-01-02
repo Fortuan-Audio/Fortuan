@@ -442,6 +442,30 @@ test('Users requires a verified owner browser with no public or cross-origin act
   assert.equal((await browser('GET', '/users', null, owner)).status, 401);
 });
 
+test('a sent code keeps its field on reload, and passkey shows only when there is one', async () => {
+  const first = await (await browser('GET', '/users')).text();
+  assert(!first.includes('Use passkey'));
+  const before = mails.length;
+  const res = await browser('POST', '/users/mail', {});
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/users?code=sent');
+  const proof = cookieOf(res, '__Host-fortuan-owner-proof');
+  for (let i = 0; i < 2; i++) {
+    const text = await (await browser('GET', '/users?code=sent', null, proof)).text();
+    assert.match(text, /Code sent to o…@example\.test/);
+    assert.match(text, /name="code"/);
+    assert(!text.includes(OWNER));
+  }
+  assert.equal(mails.length, before + 1);
+  const inside = await (await browser('GET', '/users', null, await ownerBrowser())).text();
+  const ticket = /data-t="([\w-]{43})"/.exec(inside)[1];
+  const challenge = await (await call('POST', '/passkey/challenge', { t: ticket })).json();
+  assert(challenge.challenge && challenge.user);
+  await q("INSERT INTO passkeys SELECT ?, id, -7, 'key', at FROM accounts WHERE email = ?", 'p'.repeat(32), OWNER).run();
+  assert((await (await browser('GET', '/users')).text()).includes('Use passkey'));
+  assert(!(await (await browser('GET', '/users', null, await ownerBrowser())).text()).includes('Add passkey'));
+});
+
 test('owner passkey requires the owner credential and local user verification', async () => {
   await signIn(OWNER);
   await signIn(MEMBER);
@@ -495,6 +519,21 @@ test('Users collects sign-up and sign-in once, keeps presence daily, and shows w
   const updated = await q('SELECT * FROM accounts WHERE id = ?', account.id).first();
   assert.deepEqual([updated.country, updated.version, updated.system], ['NL', '1.874', 'Linux']);
   assert(updated.last_seen > 0);
+});
+
+test('several owner addresses: each gets the same code, and none of their accounts can be deleted', async () => {
+  const env = { ...usersEnv, OWNER_EMAIL: OWNER + ', second@example.test' }, before = mails.length;
+  let res = await browser('POST', '/users/mail', {}, null, undefined, env);
+  assert.equal(res.status, 303);
+  const got = mails.slice(before).map(m => /code: (\d{6})/.exec(JSON.parse(m.body).Content.Simple.Body.Text.Data)[1]);
+  assert.equal(got.length, 2); assert.equal(got[0], got[1]);
+  const proof = cookieOf(res, '__Host-fortuan-owner-proof');
+  res = await browser('POST', '/users/code', { code: got[0] }, proof, undefined, env);
+  assert.equal(res.status, 303);
+  const id = 's'.repeat(32);
+  await q('INSERT INTO accounts (id, email, at, joined_by) VALUES (?,?,?,?)', id, 'second@example.test', Date.now(), 'mail').run();
+  res = await browser('POST', '/users/action', { action: 'delete', id, confirm: 'second@example.test' }, cookieOf(res, '__Host-fortuan-owner'), undefined, env);
+  assert.equal(res.status, 409);
 });
 
 test('owner resend is tied to a live attempt, and export, sign-out and delete are logged', async () => {

@@ -73,6 +73,7 @@ struct Comp : Processor {
     }
     bool worklet() const override { return false; }
     int lookAhead() const override { return LookAhead::frames(p.nnNum("look", LookAhead::kCompMs), sr); }
+    int ahead() const override { return lookAhead(); }
 
     double val(const char* k, double d) const { const double v = p.nnNum(k, d); return std::isfinite(v) ? v : d; }
     void apply() {
@@ -102,7 +103,7 @@ struct Comp : Processor {
     void process(const float* L, const float* R0, float* oL, float* oR, int n) override {
         NodeFloatState fz;
         ensure();
-        la.to(lookAhead());
+        la.to(sees ? 0 : lookAhead());
         const float* inR = (monoIn || !R0) ? L : R0;
         const float* kL = keyL ? keyL + keyPos : nullptr; const float* kR = keyR ? keyR + keyPos : kL;   // task NB FX run 53: sidechain
         monoOut = false;

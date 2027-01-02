@@ -17,7 +17,7 @@ static std::string latJson() {
             int v = -1;
             if (c && map[i] >= 0 && map[i] < (int)c->size()) {
                 ChainSlot& sl = c->slot(map[i]); const Processor& pr = sl.dev->proc();
-                v = src ? std::max(pr.maxAddedLatency(), pr.lookAhead()) : pr.lookAhead(); if (sl.on && !sl.skip) all += v;
+                v = src ? std::max(pr.maxAddedLatency(), pr.lookAhead()) : pr.lookAhead(); if (sl.on && !sl.skip) all += pr.sees ? v - pr.ahead() : v;
                 if (sl.on && sl.skip) skip += (skip.empty() ? "" : ",") + std::to_string(i);
             }
             fx += (i ? "," : "") + std::to_string(v);
