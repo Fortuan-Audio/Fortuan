@@ -473,6 +473,9 @@ static void renderBlock(float** out, int frames) {
     // sample (-1 to 1, and -0) passes untouched, so this costs nothing in bit-perfect terms.
     // the output guard reads the mix before it is held: broken sound gets silence until it is let go (mix/out_guard.h)
     const float guard = NPG.process(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed), E.monLive.load(std::memory_order_relaxed));
+    // a song played from the pads joins the mix here, no later than before: in the meters, in what is kept and in the listening stage.
+    // Behind the guard: loud pads beside an open microphone are no howl, and a broken plug-in does not take the pads away
+    if (pads) pads->mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed), steadyNs());
     uint32_t nf = 0, cl = 0;
     for (int c = 0; c < 2; c++) { float* o = out[c]; for (int i = 0; i < frames; i++) { float x = o[i]; if (!std::isfinite(x)) { o[i] = 0.f; nf++; } else if (x > 1.f) { o[i] = 1.f; cl++; } else if (x < -1.f) { o[i] = -1.f; cl++; } } }
     if (nf) E.nonFinite += nf;
@@ -530,10 +533,6 @@ static void renderBlock(float** out, int frames) {
     }
     if (SCR.active()) {   // the song under the hand, past every meter; held at full scale
         SCR.mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed));
-        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = std::max(-1.f, std::min(1.f, out[c][i]));
-    }
-    if (pads) {   // a song played from the pads, past every meter; held at full scale
-        pads->mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed), steadyNs());
         for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = std::max(-1.f, std::min(1.f, out[c][i]));
     }
     SPT.mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed));   // the Stage's test sound, at the same point (a relaxed load when it is off)

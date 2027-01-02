@@ -9,7 +9,7 @@ tempo and bar plug-ins ask for. Stop the pads and everything is as it was.
   rendering thread only: no queue, no lock. A device asks `performedRolling()`; `rolling()` still means the song.
 - **The tempo is calm** (`SteadyTempo`): the song leans up to 12 % towards the player at a hit. Effects get the tempo of about the last
   second and a new one only once it is 1.5 % away, or an echo would wobble in pitch.
-- The song alone still drives clips, ARA, automation, recording and export. Sound the pads make has its own way out (`pads-through-mix`).
+- The song alone still drives clips, ARA, automation, recording and export.
 - **Sing it once stays with the song.** Its notes stand at beats of this song, and a song on the pads is another one with beats of its own:
   it would pull a singer to notes of the wrong place. (The first version, #2063, did so.)
 
