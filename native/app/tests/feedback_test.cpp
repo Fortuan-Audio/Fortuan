@@ -147,7 +147,10 @@ int main(int argc, char** argv) {
 
   // ---- one press, and one can write
   View* b = A->findControl("top.feedback")->view;
-  check(!b->winRect().isEmpty() && !b->hidden(), "the button stands in the top bar");
+  check(b->hidden(), "the button is off the top bar as it comes: Send Feedback opens from Help");
+  A->hideControl("top.feedback", false);  // Show again
+  settle(0.3);
+  check(!b->winRect().isEmpty() && !b->hidden(), "shown again, the button stands in the top bar");
   click(b);
   settle(0.4);
   check(win() && U.focused() && U.focused()->typing(), "one press opens the window, the field is ready");

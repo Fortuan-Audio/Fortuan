@@ -255,7 +255,7 @@ void Button::paintOver(SkCanvas* c, const Ctx& x) {
     const SkColor ink = fLabel->colorFn(x.th);
     drawListArrow(c, {a.centerX(), a.centerY() + 0.5f}, fOn || !enabled() ? ink : withAlpha(ink, 0.72f));
   }
-  if (!onRightClick || !menuMark) return;
+  if (!onRightClick || !menuMark || (menuMarkOnHover && !hovered())) return;
   const SkRect r = bounds();
   SkPathBuilder b;
   b.moveTo(r.right() - 2, r.bottom() - 6).lineTo(r.right() - 2, r.bottom() - 2).lineTo(r.right() - 6, r.bottom() - 2).close();
