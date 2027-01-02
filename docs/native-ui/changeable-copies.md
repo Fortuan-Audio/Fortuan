@@ -10,12 +10,11 @@ and for a producer who does not have the plug-in.
   as the command `track.keepDials`.
 - Whole keyboard (30 Dec): instead of the notes of this song, a recording every few keys from C1 to C7 (wider where the track
   plays further), in several touches: the copy is then an instrument to play. Light (every 6 keys, 2 touches), **Standard**
-  (every 4, 4; recommended and preselected), Fine (every 3, 6), Every key (8). Each choice shows its size. A track without notes
-  starts here. A row "For" sets it: This song (only its notes), Instrument (★ Standard), Live (★ Fine), Sending (★ Light),
-  with a line saying what the choice does (Ilja, 31 Dec: purpose and descriptions). Not for drum kits: a key without its own recording is moved up to two half steps.
+  (every 4, 4), Fine (every 3, 6), Every key (8). Each choice shows its size. The window always opens at ★ Standard for the whole
+  keyboard. Choose Song notes to record only what the track plays. Not for drum kits: a key without its own recording is moved up to two half steps.
 - The window (`copies/window.cpp`): a "Kind" row, Snapshot (samples only) or Dynamic Multisample; up to eight dials (four chosen at first), each with its steps as dots (drag for more or fewer, 2 to 9, five at first), up to
   four more versions of the sound, Small or Full, and the size before anything is recorded.
-- "Every plug-in track": records each plug-in track, one after the other, with the same kind, purpose and closeness.
+- "Every plug-in track": records each plug-in track, one after the other, with the same kind, keys and closeness.
 - The library (Ilja, 31 Dec): a whole-keyboard freeze is kept in <library>/Snapshots. Browser: a Snapshots tab after a line (by plug-in),
   a Snapshots section in Library and among Instruments; each row carries the camera sign and its kind.
 - Settings > Plug-ins > Copies: Small or Full, for new copies.

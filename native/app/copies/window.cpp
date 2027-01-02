@@ -28,20 +28,12 @@ using ui::View;
 namespace {
 constexpr const char* kId = "keep-dials";
 
-// what the copy is for, and the closeness that suits it (★). Fortuan picks one by the track; any can be chosen
-struct For { const char *name, *does; int detail; };  // detail -1: only the notes of this song
-constexpr For kFor[] = {{"This song", "Records only notes this song plays. Smallest and quickest.", -1},
-                        {"Instrument", "Play it on any key. Suits most sounds.", kStandard},
-                        {"Live", "For stage: more strengths of touch, so it follows your hands closer.", 2},
-                        {"Sending", "For someone without this plug-in: whole keyboard, smallest to send.", 0}};
-constexpr int kForCount = 4;
-
 class KeepSheet : public Sheet {
  public:
   KeepSheet(AppCore& app, int ti) : Sheet("Freeze and keep dials", 500), fA(app) {
     song::Song& S = *rest::songOf(app);
     fAll = dialsOf(S, ti);
-    fP = planFor(S, ti, app.frame().prefs.text("copies.size") == "full", !hasNotes(S, ti));
+    fP = planFor(S, ti, app.frame().prefs.text("copies.size") == "full", true);
     if (!fP.plug.empty() && dev::plugSettings) {
       if (const dev::PlugFace* f = dev::plugFace(fP.plug)) fFirstAt = f->v;
       dev::plugSettings(fP.plug, [this, alive = fAlive](std::string st) { if (*alive) fFirst = std::move(st); });
@@ -61,11 +53,10 @@ class KeepSheet : public Sheet {
     fVers->row().alignItems(1).gap(6);
     View* n = body->add<View>();
     n->row().alignItems(1).gap(6);
-    n->add<Label>("For", 2, Label::Ink, 600)->oneLine();
-    for (int i = 0; i < kForCount; ++i) {
-      fFor[i] = n->add<ui::FaceButton>(ui::FaceButton::Choice, "", kFor[i].name, [this, i] { purpose(i); });
-      fFor[i]->tip = kFor[i].does;
-    }
+    n->add<Label>("Keys", 2, Label::Ink, 600)->oneLine();
+    fKeyboard = n->add<ui::FaceButton>(ui::FaceButton::Choice, "", "Whole keyboard", [this] { keys(true); });
+    fKeyboard->tip = "Play it on any key";
+    fSongNotes = n->add<ui::FaceButton>(ui::FaceButton::Choice, "", "Song notes", [this] { keys(false); });
     fClose = body->add<View>();
     fClose->row().alignItems(1).gap(6);
     fDoes = body->add<Label>("", 2, Label::Mut);
@@ -96,7 +87,6 @@ class KeepSheet : public Sheet {
       fRest->tip = "The copy goes along with the song and plays on a computer without this plug-in";
     body->add<Label>("Before sharing song, check plug-in licence allows recordings.", 2, Label::Mut);
     }
-    fPurpose = fP.whole ? 1 : 0;  // notes there: this song; an empty track: an instrument
     show();
   }
   ~KeepSheet() override { *fAlive = false; }
@@ -153,19 +143,22 @@ class KeepSheet : public Sheet {
       b->setEnabled(!fWork);
     }
     song::Song* S = rest::songOf(fA);
-    for (int i = 0; i < kForCount; ++i) {
-      fFor[i]->setOn(fPurpose == i);
-      fFor[i]->setEnabled(!fWork && (i > 0 || (S && hasNotes(*S, S->trackIndex(fP.track)))));
-    }
+    const bool songNotes = S && hasNotes(*S, S->trackIndex(fP.track));
+    fKeyboard->setOn(fP.whole);
+    fKeyboard->setEnabled(!fWork);
+    fSongNotes->setOn(!fP.whole);
+    fSongNotes->setEnabled(!fWork && songNotes);
+    fSongNotes->tip = songNotes ? "Record only notes this song plays" : "Track has no notes";
     const Detail& t = kDetails[fP.detail];
-    fDoes->setText(std::string(kFor[fPurpose].does) + (!fP.whole ? "" : std::string(" ") + t.name + ": " + (t.every == 1 ? "every key" : "every " + std::to_string(t.every) + " keys") + ", " + std::to_string(t.touches) + " strengths of touch."));
+    const std::string spacing = t.every == 1 ? "Every key" : "Every " + std::to_string(t.every) + " keys";
+    fDoes->setText(fP.whole ? spacing + ", " + std::to_string(t.touches) + " strengths of touch." : "Records only notes this song plays.");
     fClose->clearChildren();
     for (int i = 0; fP.whole && i < kDetailCount; ++i) {  // how closely, each with what it costs
       Plan q = fP;
       q.detail = i;
       q.notes = S ? notesOf(*S, S->trackIndex(fP.track), true, i) : fP.notes;
-      auto* b = fClose->add<ui::FaceButton>(ui::FaceButton::Choice, "", std::string(i == kFor[fPurpose].detail ? "★ " : "") + kDetails[i].name + " · " + sizeText(sizeOf(q).bytes), [this, i] { fP.detail = i; keys(true); });
-      b->tip = (i == kFor[fPurpose].detail ? "Recommended. " : "") + std::string(i == 3 ? "Every key" : "Every " + std::to_string(kDetails[i].every) + " keys") + ", " + std::to_string(kDetails[i].touches) + " strengths of touch";
+      auto* b = fClose->add<ui::FaceButton>(ui::FaceButton::Choice, "", std::string(i == kStandard ? "★ " : "") + kDetails[i].name + " · " + sizeText(sizeOf(q).bytes), [this, i] { fP.detail = i; keys(true); });
+      b->tip = (i == kStandard ? "Recommended. " : "") + std::string(i == 3 ? "Every key" : "Every " + std::to_string(kDetails[i].every) + " keys") + ", " + std::to_string(kDetails[i].touches) + " strengths of touch";
       b->setOn(fP.detail == i);
       b->setEnabled(!fWork);
     }
@@ -181,11 +174,6 @@ class KeepSheet : public Sheet {
     size();
     relayout();
   }
-  void purpose(int i) {
-    fPurpose = i;
-    if (kFor[i].detail >= 0) fP.detail = kFor[i].detail;
-    keys(kFor[i].detail >= 0);
-  }
   void keys(bool whole) {
     song::Song* S = rest::songOf(fA);
     if (!S) return;
@@ -193,7 +181,7 @@ class KeepSheet : public Sheet {
     fP.notes = notesOf(*S, S->trackIndex(fP.track), whole, fP.detail);
     show();
   }
-  // the other plug-in tracks, and what each would record: the same kind, purpose and closeness as here
+  // the other plug-in tracks, and what each would record: the same kind, keys and closeness as here
   std::vector<int> others() const {
     song::Song* S = rest::songOf(fA);
     std::vector<int> v;
@@ -337,8 +325,7 @@ class KeepSheet : public Sheet {
   bool fAsked = false, fGoes = false;  // a plug-in is telling its settings for a version; Record was pressed meanwhile
   int fNo = 0;
   View *fRows, *fVers, *fClose, *fMore = nullptr;
-  ui::FaceButton *fEvery, *fStill, *fMoves, *fFor[kForCount], *fSmall, *fFull, *fGo, *fNow = nullptr, *fRest = nullptr;
-  int fPurpose = 0;
+  ui::FaceButton *fEvery, *fStill, *fMoves, *fKeyboard, *fSongNotes, *fSmall, *fFull, *fGo, *fNow = nullptr, *fRest = nullptr;
   View* fEveryRow = nullptr;
   bool fEach = false;
   bool fOnly = false;  // a snapshot of samples only: no dials, no versions

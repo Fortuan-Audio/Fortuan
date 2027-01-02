@@ -339,6 +339,7 @@ int measurePlug(App& a, const std::string& name, const std::string& folder) {
     copies::open(*a.app, 0);
     a.settle(1);
     a.until([&] { return rest::findSheet("keep-dials") != nullptr; });
+    check(a.pick("Song notes"), "record this song's notes for the versions check");
     const dev::PlugFace* face = dev::plugFace("kcopy1");
     const std::map<std::string, double> firstAt = face->v;
     for (size_t i = 0; i < D; ++i) dev::turnPlug("kcopy1", p.dials[i].d.k, base[i] > .5 ? base[i] - .45 : base[i] + .45);
@@ -505,6 +506,30 @@ int main(int argc, char** argv) {
       was = n.bytes;
     }
   }
+  auto detailLabel = [&](int detail) {
+    copies::Plan p = copies::planFor(S, 0, false, true);
+    p.detail = detail;
+    p.notes = copies::notesOf(S, 0, true, detail);
+    return std::string(detail == copies::kStandard ? "★ " : "") + copies::kDetails[detail].name + " · " + copies::sizeText(copies::sizeOf(p).bytes);
+  };
+  auto chosen = [&](const std::string& name) {
+    auto* button = dynamic_cast<ui::Button*>(a.find(name));
+    return button && button->on();
+  };
+  {
+    S.editTracks({0}, "Remove clips", [](Value& t) { t = fm::objWith(t, fm::key("clips"), fm::emptyArr()); });
+    a.app->arrangement()->edited(true);
+    copies::open(*a.app, 0);
+    a.settle(.4);
+    ui::View* notes = a.find("Song notes");
+    check(chosen("Whole keyboard") && chosen(detailLabel(copies::kStandard)), "an empty track starts at Standard for the whole keyboard");
+    check(notes && !notes->enabled(), "song notes is unavailable on an empty track");
+    const std::string fine = detailLabel(2);
+    check(a.pick(fine) && chosen(fine), "an empty track also allows a different resolution");
+    if (rest::Sheet* sh = rest::findSheet("keep-dials")) sh->close();
+    check(S.undo(), "restore song notes before reopening Keep dials");
+    a.app->arrangement()->edited(true);
+  }
   // the question and the window
   a.app->arrangement()->selectTrack(0);
   check(cmds::freezeAsk(*a.app, {0}), "Freeze asks");
@@ -514,6 +539,13 @@ int main(int argc, char** argv) {
   a.settle(.4);
   a.png("2-window.png");
   check(rest::findSheet("keep-dials") != nullptr, "its window opens");
+  const std::string standard = detailLabel(copies::kStandard);
+  const std::string fine = detailLabel(2);
+  check(chosen("Whole keyboard") && chosen(standard), "a track with notes also starts at Standard for the whole keyboard");
+  for (int i = 0; i < copies::kDetailCount; ++i) check(a.find(detailLabel(i)), std::string("size shown for ") + copies::kDetails[i].name);
+  check(a.pick(fine) && chosen(fine) && a.find(standard) && !chosen(standard), "Fine can be chosen while Standard stays recommended");
+  check(a.pick("Song notes") && chosen("Song notes") && !a.find(standard), "song notes is an explicit choice without keyboard resolution");
+  check(a.pick("Whole keyboard") && chosen(fine), "switching back to the whole keyboard keeps the chosen resolution");
   {
     ui::View* dots = nullptr;
     std::function<void(ui::View*)> go = [&](ui::View* v) { if (!dots && v->describe().find(", 5 steps") != std::string::npos) dots = v; for (auto& k : v->children()) go(k.get()); };
@@ -529,6 +561,7 @@ int main(int argc, char** argv) {
   }
   if (gEngine) {
     const files::Pcm real = heard(a);
+    check(a.pick("Song notes"), "record only song notes for the playback check");
     const auto t0 = std::chrono::steady_clock::now();
     check(a.pick("Record copy") && copies::busy(), "Record copy starts");
     a.settle(.3);
@@ -569,6 +602,7 @@ int main(int argc, char** argv) {
     // stopped in the middle: nothing changes
     copies::open(*a.app, 0);
     a.settle(.3);
+    check(a.pick("Song notes"), "record only song notes for the stop check");
     check(a.pick("Record copy"), "once more");
     a.settle(.2);
     check(a.pick("Stop") && a.until([&] { return !copies::busy(); }, 60) && fm::json::toText(S.trackValue(0)) == was, "Stop changes nothing");
@@ -587,10 +621,6 @@ int main(int argc, char** argv) {
       const files::Pcm want = high();
       copies::open(*a.app, 0);
       a.settle(.3);
-      const std::string standard = std::string("★ Standard · ") + copies::sizeText(copies::sizeOf(copies::planFor(S, 0, false, true)).bytes);
-      check(a.pick("Live") && a.find("★ Fine · 102 MB"), "for Live it recommends Fine");
-      check(a.pick("Sending") && a.find("★ Light · 38 MB"), "for Sending it recommends Light");
-      check(a.pick("Instrument") && a.find(standard) && a.find("Every key · 340 MB"), "the window shows each closeness with its size");
       a.png("5-keys.png");
       check(a.pick("Snapshot") && !a.find("Add sound as it is now"), "a snapshot is samples only: no dials, no versions");
       a.png("6-snapshot.png");
@@ -690,6 +720,7 @@ int main(int argc, char** argv) {
     // a second sound of its own, and the pad between the two
     copies::open(*a.app, 0);
     a.settle(.3);
+    check(a.pick("Song notes"), "record this song's notes for the versions pad check");
     auto wtab = [&](double pos, double hz) { S.editTracks({0}, "Sound", [&](Value& t) { t = fm::objWith(t, fm::key("inst"), fm::objWith(fm::objWith(t.get("inst"), fm::key("pos"), Value::num(pos)), fm::key("cut"), Value::num(hz))); }); a.app->arrangement()->edited(true); a.settle(.3); };
     wtab(.9, 700);
     const files::Pcm second = heard(a);

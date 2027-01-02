@@ -366,11 +366,10 @@
      "kind": "work",
      "icon": "split",
      "name": "Unmix and stem split",
-     "sub": "tracks, or layers in the clip",
+     "sub": "a program of its own",
      "code": [
       "native/app/ai/stems.h",
-      "native/app/ai/unmix.h",
-      "native/app/spectral/layers.h"
+      "native/app/ai/unmix.h"
      ]
     },
     {
@@ -400,8 +399,7 @@
      "name": "Your own devices",
      "sub": "patch, front, device file",
      "list": [
-      "Device Workshop: build instrument, effect, note effect",
-      "Note steps, sound and effects in one device",
+      "Grid: instrument, effect, note effect",
       "Steps or cables, own formulas and sounds",
       "Whole devices as modules",
       "Wishes and first steps",
@@ -414,7 +412,6 @@
       "native/app/devices/grid_help.cpp",
       "native/app/devices/grid_share.cpp",
       "native/app/rest/device_maker.cpp",
-      "native/app/rest/device_workshop.cpp",
       "native/instruments/grid_fx.h",
       "native/engine/core/dev_grid_notes.h",
       "native/common/formula.h"
@@ -426,34 +423,6 @@
      "icon": "check",
      "name": "Mix check",
      "sub": "levels, clashes, Start my mix"
-    },
-    {
-     "id": "foresight",
-     "kind": "work",
-     "icon": "check",
-     "name": "Look ahead",
-     "sub": "the whole song, before Play",
-     "about": false,
-     "code": [
-      "native/app/rest/foresight.cpp",
-      "native/engine/thalamus/parts/bounce.inc"
-     ],
-     "now": "While nothing plays, the song is rendered quietly. It finds where the Master clips, how loud the song is and which bars are too heavy. An edit renders only the parts it is heard in.",
-     "next": "Use the same quiet render to have an export ready at once."
-    },
-    {
-     "id": "soundhist",
-     "kind": "work",
-     "icon": "clock",
-     "name": "Sound history",
-     "sub": "when a part changed",
-     "about": false,
-     "code": [
-      "native/app/rest/sound_history.cpp",
-      "native/app/frame/time_machine.cpp"
-     ],
-     "now": "In the Time Machine: older versions of a few bars are rendered quietly and compared. It finds the version where they began to sound as they do, and says what changed.",
-     "next": "Songs with plug-ins."
     },
     {
      "id": "seal",
@@ -500,23 +469,15 @@
      "sub": "ideas, hum to notes"
     },
     {
-     "id": "grow",
-     "kind": "work",
-     "icon": "piano",
-     "name": "Grow",
-     "sub": "variations on Push pads",
-     "code": [
-      "native/perform/grow.cpp",
-      "native/app/ctl/grow_pads.cpp",
-      "native/app/ctl/push1_grow.cpp"
-     ]
-    },
-    {
      "id": "copies",
      "kind": "work",
      "icon": "rec",
      "name": "Keep dials",
      "sub": "copies of instruments, effects",
+     "list": [
+      "Snapshots start at Standard for the whole keyboard",
+      "Choose Song notes for a smaller copy"
+     ],
      "code": [
       "native/app/copies"
      ]
@@ -541,16 +502,13 @@
      "id": "assistant",
      "kind": "net",
      "icon": "chat",
-     "name": "Engineers",
-     "sub": "the axolotl and its team",
+     "name": "Assistant",
+     "sub": "a team of animals",
      "code": [
       "native/app/ai/team.cpp",
-      "native/app/ai/screens.cpp",
-      "native/app/ai/chat_parts.cpp",
-      "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],
-     "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."
+     "note": "One engine, a helper per job; runs on the service you choose."
     },
     {
      "id": "updates",
@@ -564,7 +522,7 @@
       "tools/native-app/keep_older.py",
       "tools/native-app/hand_publish.py"
      ],
-     "note": "Updates and older versions come from downloads.fortuan421.com first, with GitHub as a fallback. Mac and Windows each get their update as soon as their own build passes. The app checks file size and SHA-256 before unpacking."
+     "note": "Updates and older versions come from downloads.fortuan421.com first, with GitHub as a fallback. The app checks file size and SHA-256 before unpacking."
     },
     {
      "id": "splice",
@@ -600,10 +558,9 @@
      "sub": "an account if you want one",
      "status": "building",
      "code": [
-      "login",
-      "native/app/account"
+      "login"
      ],
-     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys."
+     "note": "Email, Google, Microsoft, Discord, GitHub and passkeys. Private Users page and app count are in draft. Account window is in a separate pull request."
     },
     {
      "id": "daily-run",
@@ -627,17 +584,13 @@
      "sub": "sound and design picks",
      "about": false,
      "list": [
-      "Picks page: every open pick",
-      "Picks send themselves to Claude",
       "Sound Lab, straight to the DAC: key layouts, melodies that learn your taste",
       "Desktop SDK",
       "The same picks on phone and here",
       "Notes by voice"
      ],
      "code": [
-      "native/app/labs",
-      "native/app/rest/picks_page.cpp",
-      "native/app/rest/pick_send.cpp"
+      "native/app/labs"
      ]
     },
     {
