@@ -1,6 +1,7 @@
 v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
 v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
+v1.878 [better Controllers] Grow follows your chords. New notes land in the chord; hold a pad to hear it only while held.
 v1.878 [better Controllers] Grow in Live moves no knobs. No plug-in can jump. Thinner variations drop the weakest beats first.
 v1.877 [fixed Live] Spare computer stays silent. Editing a very long song no longer makes it start beside the main one.
 v1.877 [fixed Playing] One song key on every keyboard. Push and computer keyboard piano now set and follow key of song.

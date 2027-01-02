@@ -601,6 +601,10 @@ void growHears(const std::string& out, const std::string& theme) {
   for (double t : g.now.ties) ties += n3(t) + " ";
   check(g.now.ties.size() == 3 && eq(g.now.ties[0], 0) && eq(g.now.ties[1], 2) && eq(g.now.ties[2], 4.5), "the bass hears the kick of a trimmed drum clip where it sounds, not the hat: " + ties);
   check(g.now.ends.size() == 1 && eq(g.now.ends[0].at, 8) && g.now.ends[0].section, "and that its section ends with it");
+  check(g.now.harmony.empty(), "no chords where only the bass and drums play");
+  a.song()->setChords({{0, 4, 9, "min"}, {4, 4, 5, "maj"}}, "chords");
+  const ctl::CGrow h = M.growRead(0, "a1");
+  check(h.now.harmony.size() == 4 && h.now.harmony[0].mask == 0x211u && h.now.harmony[2].mask == 0x221u, "the chord lane: A minor, then F");
 }
 }  // namespace
 
