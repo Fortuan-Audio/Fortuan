@@ -274,6 +274,49 @@ int main(int argc, char** argv) {
         check(sa > 0 && sb / sa > 0.85 && sb / sa < 1.15 && diff / a.size() < 1.5, t);
       }
   }
+  {  // the round pen (ui::LineMesh::pen, the sung pitch): the path's light and, unlike the mitred band, its corners
+    auto draw = [](bool cheap, float sc) {
+      auto sf = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(620, 150, SkColorSpace::MakeSRGB()));
+      SkCanvas* c = sf->getCanvas();
+      c->clear(0xff000000);
+      c->scale(sc, sc);
+      std::vector<std::vector<SkPoint>> lines(1);
+      for (int i = 0; i < 60; ++i) {
+        if (i % 20 == 19) lines.emplace_back();  // a breath
+        lines.back().push_back({8 + i * 5.f, 40 + 18 * std::sin(i * 0.5f) + (i % 7 == 0 ? -16.f : 0.f)});
+      }
+      lines.push_back({{310, 20}});  // one point alone: a dot
+      if (cheap) {
+        ui::LineMesh mesh(c, 3);
+        for (const auto& l : lines) mesh.pen(l.data(), l.size(), 0xffffffff);
+      } else {
+        SkPathBuilder pb;
+        for (const auto& l : lines) { pb.moveTo(l[0]); for (const SkPoint& p : l) pb.lineTo(p); }
+        SkPaint p;
+        p.setColor(0xffffffff);
+        p.setAntiAlias(true);
+        p.setStroke(true);
+        p.setStrokeWidth(3);
+        p.setStrokeCap(SkPaint::kRound_Cap);
+        p.setStrokeJoin(SkPaint::kRound_Join);
+        c->drawPath(pb.detach(), p);
+      }
+      SkPixmap pm;
+      sf->peekPixels(&pm);
+      std::vector<int> v;
+      for (int y = 0; y < pm.height(); ++y) for (int x = 0; x < pm.width(); ++x) v.push_back(SkColorGetG(pm.getColor(x, y)));
+      return v;
+    };
+    for (float sc : {1.f, 1.85f}) {
+      const std::vector<int> a = draw(false, sc), b = draw(true, sc);
+      double sa = 0, sb = 0;
+      size_t off = 0, lit = 0;
+      for (size_t i = 0; i < a.size(); ++i) { sa += a[i]; sb += b[i]; off += std::abs(a[i] - b[i]) > 96; lit += a[i] > 0; }
+      char t[160];
+      std::snprintf(t, sizeof t, "the round pen at %.0f %%: %.3f of the path's light, %zu of its %zu pixels clearly different", sc * 100, sb / std::max(1.0, sa), off, lit);
+      check(sa > 0 && sb / sa > 0.96 && sb / sa < 1.04 && off * 200 < lit, t);
+    }
+  }
   {  // The transport bar's middle gap at an interface size that is no whole number of pixels (185 %, the Mac mini's): it
      // went back and forth by a point for ever, a window layout and a redraw of the bar in every frame (24 Dec 2026).
     const int W2 = 3722, H2 = 2054;
