@@ -1,3 +1,6 @@
+v1.882 [better Plug-ins] Helper Computer, track by track. Send a track's plug-ins to a second computer. It says what it can run and names what it lacks.
+v1.882 [new Plug-ins] Heavy ones to helper. One button sends heavy tracks. Armed tracks stay here.
+v1.882 [better Plug-ins] Helper gone, song plays on. Its tracks play their recordings until their plug-ins run here again.
 v1.882 [new! Controllers] Your own song on Push pads. Shapeshift takes your open song track by track, a part or the whole song, section by section. Nothing is split by AI.
 v1.882 [new Controllers] Rehearse in Shapeshift. It asks which pad is which when two sounds always come together, and says what you missed in which bar.
 v1.882 [new Controllers] Keep Timing. Notes in your song move to where you played them on the pads, in one undo step.

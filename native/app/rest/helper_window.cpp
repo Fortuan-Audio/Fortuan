@@ -169,7 +169,7 @@ void ask(AppCore& app) {
       if (no != gAsked.no) return;
       gAsked.asking = false;
       gAsked.is = is;
-      gAsked.why = is.ok ? "" : err.empty() ? "The helper's answer can't be read" : err;
+      gAsked.why = is.ok ? "" : err.empty() ? "Helper's answer can't be read" : err;
       redraw();
     };
   });

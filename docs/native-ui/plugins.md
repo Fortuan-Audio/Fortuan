@@ -302,7 +302,8 @@ round trip a block, so no delay is added. ARA plug-ins too, see below.
 ## Recordings that stand in (song/standby.*, rest/standby.*, engine/mix/stand_in.h)
 Setting `plugins.standby`. While nothing plays, every track with a plug-in is rendered into the song's file
 (`standby/<track>.flac`, 16 bits, 15 to 25 MB for five minutes); view value `standby` says what it was made of. Heard when a
-plug-in is not on this computer, and on Fortuan OS from the moment one fails until it is back. Only while the song plays:
+plug-in is not on this computer, and from the moment one fails until it is back: on Fortuan OS every one, elsewhere those of a
+track on the helper computer (helper.md). Only while the song plays:
 notes played by hand have no recording. Groups, returns and the master have none. In a song several people work on, the finished
 sound that came with the track goes before it (together.md, section 14).
 

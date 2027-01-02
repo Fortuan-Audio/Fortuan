@@ -219,7 +219,7 @@
       "native/engine/plug",
       "native/host"
      ],
-     "note": "A second computer can run heavy ones (View, Helper Computer). Proven, light plug-ins share one process; new, heavy and once crashed ones each run alone. One that crashes turns grey and is loaded again. ARA plug-ins too, one process for each kind.",
+     "note": "A second computer can run those of heavy tracks (View, Helper Computer); if it disappears they go on here. Proven, light plug-ins share one process; new, heavy and once crashed ones each run alone. One that crashes turns grey and is loaded again. ARA plug-ins too, one process for each kind.",
      "now": "Every system: kept apart, no added delay. ARA plug-ins (Melodyne) too.",
      "goal": "A broken plug-in never stops the music.",
      "next": "Try the ARA way with Melodyne itself.",
