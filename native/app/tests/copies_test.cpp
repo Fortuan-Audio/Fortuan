@@ -432,6 +432,9 @@ int main(int argc, char** argv) {
     f.name = "Diva ~ \"2\"; %"; f.color = 0xff123456; f.dials = {{"p12", "Cut|off", "%", 0, 100, 40, false}, {"cut", "Cutoff", "Hz", 20, 20000, 3000, true}}; f.versions = {"Version 2", "Söft"};
     const std::string t = dev::copyType(f);
     check(dev::readCopyType(t, g) && g.name == f.name && g.color == f.color && g.dials.size() == 2 && g.dials[0].label == "Cut|off" && g.dials[1].log && g.versions == f.versions, "a copy's type says all of it");
+    f.off = 4.2;
+    check(dev::readCopyType(dev::copyType(f), g) && std::fabs(g.off - 4.2) < .01 && g.versions == f.versions && dev::kindText(g).find("alike, about 4 dB off") != std::string::npos, "and how close it is: " + dev::kindText(g));
+    f.off = -1;
     const dev::DeviceDef* d = dev::Catalog::get().inst(t);
     check(d && d->name == f.name && d->param("p12") && d->param("cpv2") && d->param("cpcut") && !d->offered, "and the catalog knows it as a device");
     // the pad between the versions: its dot and the versions' dials say the same thing, for any number of sounds
@@ -686,6 +689,40 @@ int main(int argc, char** argv) {
       }
     }
 
+    {  // a song that moves two dials: the places it goes to are recorded, in no more runs
+      S.editTracks({0}, "Sound", [&](Value& t) { Value c; fm::json::read("[{\"id\":\"cb\",\"name\":\"Bass\",\"start\":0,\"len\":8,\"off\":0,\"notes\":[{\"s\":0,\"l\":1.8,\"p\":36,\"v\":0.8},{\"s\":2,\"l\":1.8,\"p\":43,\"v\":0.8},{\"s\":4,\"l\":1.8,\"p\":36,\"v\":0.8}]}]", c, err); t = fm::objWith(t, fm::key("clips"), c); });
+      song::Pt lo, hi;
+      lo.b = 0; lo.v = .35; hi.b = 8; hi.v = .9;
+      S.pauto["i:tb:cut"] = {lo, hi};
+      std::swap(lo.v, hi.v);
+      S.pauto["i:tb:pos"] = {lo, hi};
+      a.app->arrangement()->edited(true);
+      a.settle(.3);
+      copies::Plan p = copies::planFor(S, 0, false);
+      const auto used = copies::usedPlaces(S, 0, p.dials);
+      check(used.size() == 16 && p.dials.size() == 4 && std::fabs(used.front()[0] - used.back()[0]) > .4, "where its lanes take the dials: " + std::to_string(used.size()) + " places");
+      const size_t even = copies::runsOf(p).size();
+      p.used = used;
+      check(copies::runsOf(p).size() == even && copies::sizeOf(p).kept == copies::sizeOf(copies::planFor(S, 0, false)).kept, "no more recordings than before: " + std::to_string(even));
+      const files::Pcm want = heard(a);
+      std::string why = "?";
+      copies::make(*a.app, p, [](double, double) {}, [&](std::string e) { why = e; });
+      check(a.until([&] { return !copies::busy(); }, 200) && why.empty() && S.isCopy(0), "the copy is made " + why);
+      if (S.isCopy(0)) {
+        dev::CopyFace face;
+        check(dev::readCopyType(std::string(S.trackValue(0).get("inst").get("preset").str()), face) && face.off > 0 && face.off < 15, "it knows how close it is: " + dev::kindText(face));
+        a.settle(.5);
+        a.png("5b-close.png");
+        const double e = apart(want, heard(a), true);
+        check(e < 4, "the moving dials sound as the instrument's: " + n2(e) + " dB apart");
+        S.undo();
+      }
+      S.pauto.erase("i:tb:cut"); S.pauto.erase("i:tb:pos");
+      S.undo();
+      a.app->arrangement()->edited(true);
+      a.settle(.3);
+    }
+
     // a second sound of its own, and the pad between the two
     copies::open(*a.app, 0);
     a.settle(.3);
@@ -758,6 +795,40 @@ int main(int argc, char** argv) {
     leave();
     check(went == 4, "a song without copies leaves without a question");
     check(O.undo() && O.hasSpare(0), "undo brings the copy back");
+    {  // the rehearsal: what plays is the song as a computer without plug-ins plays it, and the song stays as it is
+      using Away = song::Song::Away;
+      const size_t steps = O.history().undoSteps().size();
+      fm::ObjBuilder q, fx, mfx;
+      q.set(fm::key("name"), Value::str("Far Verb")); q.set(fm::key("key"), Value::str("kverb")); q.set(fm::key("path"), Value::str("/none/Far.vst3")); q.set(fm::key("uid"), Value::str("CD34"));
+      const Value verb = q.build();
+      fx.set(fm::key("id"), Value::str("g2")); fx.set(fm::key("type"), Value::str("vst3")); fx.set(fm::key("on"), Value::boolean(true)); fx.set(fm::key("p"), verb);
+      O.editTracks({0}, "Effect", [&](Value& t) { t = fm::objWith(t, fm::key("fx"), fm::makeArr({t.get("fx").at(0), fx.build()})); });
+      O.editTracks({0}, "Lane", [&](Value&) {});
+      const std::string all = fm::json::toText(O.value()), plays = O.sceneJsonLive(48000, out);
+      auto how = [&] { std::string s; for (const auto& l : O.withoutPlugs()) s += l.plug + (l.fx.empty() ? "" : "*") + "=" + std::to_string((int)l.how) + " "; return s; };
+      check(how() == "Omnisphere=" + std::to_string((int)Away::Copy) + " Far Verb*=" + std::to_string((int)Away::Left) + " ", "the copy plays, the effect is left out: " + how());
+      auto held = std::make_shared<int>(0);
+      O.bare = held;
+      const std::string bare = O.sceneJsonLive(48000, out);
+      check(plays.find("/none/Omnisphere.vst3") != std::string::npos && bare.find("vst3") == std::string::npos && bare.find("Far Verb") == std::string::npos, "no plug-in is in what plays");
+      check(bare.find("pcopy") != std::string::npos && bare.find("\"p1\":80") != std::string::npos, "its copy is, with the dial where the plug-in stands");
+      check(O.sceneJson(48000, out).find("/none/Omnisphere.vst3") != std::string::npos, "an export still has the plug-in");
+      song::Song::Standby st;
+      st.sig = "x"; st.last = "g2"; st.fx = 2;
+      files::Pcm tone;
+      tone.sr = 48000;
+      tone.L.assign(4800, .1f); tone.R = tone.L;
+      st.flac = files::encodeFlac(tone, 16);
+      O.putStandby("tb", st);
+      check(how().find("=" + std::to_string((int)Away::Recording)) != std::string::npos && how().find("=" + std::to_string((int)Away::Left)) == std::string::npos, "with a recording of the track, that plays for both: " + how());
+      check(O.sceneJsonLive(48000, out).find("\"missing\":true") != std::string::npos, "and the engine is told so");
+      check(O.sceneJson(48000, out).find("\"rec\"") == std::string::npos, "an export does not play it");
+      held.reset();
+      check(O.sceneJsonLive(48000, out) == plays && fm::json::toText(O.value()) == all, "let go, everything plays as before, and the song was never changed");
+      O.setViewValue("standby", fm::emptyObj(), false);
+      while (O.history().undoSteps().size() > steps && O.undo()) {}
+      check(O.hasSpare(0) && how().find("Far Verb") == std::string::npos, "(back)");
+    }
     // a computer without the plug-in, and back
     here = false;
     check(copies::stepIn(*a.app, true).find("Omnisphere is not on this computer") == 0 && O.spareIn(0) && std::fabs(O.trackValue(0).get("inst").get("p1").num() - 80) < .01, "where it is missing the copy steps in, dials as they were left");
@@ -773,6 +844,11 @@ int main(int argc, char** argv) {
     a.settle(.4);
     a.png("9-all.png");
     check(rest::findSheet("plug-copies") != nullptr, "the window for all plug-ins opens");
+    check(a.find("Silent") && a.pick("Hear song without plug-ins") && !O.bare.expired(), "it says a plug-in without a copy is silent, and lets one hear it");
+    a.png("10-rehearsal.png");
+    rest::findSheet("plug-copies")->close();
+    a.settle(.3);
+    check(O.bare.expired(), "closing it ends that");
     song::Song::plugPlace = place;
   }
   std::printf("%d checks, %d failed\n", gChecks, gFails);

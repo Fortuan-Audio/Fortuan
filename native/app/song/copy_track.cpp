@@ -136,15 +136,19 @@ void Song::noteSpare(const std::string& id, const std::string& type, const Value
 }
 bool Song::spareOld(int ti) const { return hasSpare(ti) && fm::scene::truthy(fFile.view.get("spares").get(tracks[(size_t)ti].id).get("old")); }
 
-bool Song::useSpare(int ti) {
-  if (!hasSpare(ti)) return false;
+Value Song::spareInst(int ti) const {
+  if (!hasSpare(ti)) return {};
   const Value I = trackValue(ti).get("inst"), at = fFile.view.get("spares").get(tracks[(size_t)ti].id).get("at");
   Value c = I.get("spare");
   dev::CopyFace f;
-  if (!dev::readCopyType(std::string(c.get("preset").str()), f)) return false;
+  if (!dev::readCopyType(std::string(c.get("preset").str()), f)) return {};
   for (const dev::CopyDial& d : f.dials) if (const Value v = at.get(d.k); v.isNum()) c = fm::objWith(c, fm::key(d.k), N(d.lo + (d.hi - d.lo) * std::clamp(v.num(), 0., 1.)));
   c = with(with(c, "orig", fm::objWithout(I, fm::key("spare"))), "stands", at.isObj() ? at : fm::emptyObj());
-  return editTracks({ti}, "Copy plays for missing plug-in", [&](Value& t) { t = with(t, "inst", c); });
+  return c;
+}
+bool Song::useSpare(int ti) {
+  const Value c = spareInst(ti);
+  return c.isObj() && editTracks({ti}, "Copy plays for missing plug-in", [&](Value& t) { t = with(t, "inst", c); });
 }
 bool Song::spareIn(int ti) const { return isCopy(ti) && trackValue(ti).get("inst").get("stands").isObj(); }
 bool Song::plugHere(int ti) const {

@@ -6,9 +6,11 @@
 //   fortuan_native_standby_test --out DIR --plugins FOLDER     (FOLDER: al-strict-synth; exit 0 = every check passed)
 //   fortuan_native_standby_test --out DIR --again              (then, another start of the app: the plug-in is gone)
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -134,6 +136,30 @@ int main(int argc, char** argv) {
     r.until(1.5, nullptr);
     check(r.top > 0.01f, "the plug-in itself plays (" + std::to_string(r.top) + ")");
     r.app->arrangement()->togglePlay();
+    {  // the rehearsal: as the other computer will play it
+      const std::string was = fm::json::toText(S->value());
+      auto loaded = [&] { r.until(.3, nullptr); return r.until(10, [&] { return !r.app->arrangement()->engine().loading(); }); };
+      auto loud = [&] { r.app->arrangement()->play(0); r.until(.4, nullptr); r.until(1, nullptr); const float t = r.top; r.app->arrangement()->togglePlay(); r.until(.3, nullptr); return t; };
+      auto keep = std::make_shared<int>(0);
+      S->bare = keep;
+      S->readStandby();
+      r.app->arrangement()->sendAgain();
+      loaded();
+      const float rec = loud();
+      check(rec > 0.01f, "without the plug-in its recording plays (" + std::to_string(rec) + ")");
+      const fm::Value held = S->viewValue("standby");
+      S->setViewValue("standby", fm::emptyObj(), false);
+      r.app->arrangement()->sendAgain();
+      loaded();
+      const float none = loud();
+      check(none < 0.0005f, "without a recording it is silent (" + std::to_string(none) + ")");
+      S->setViewValue("standby", held, false);
+      keep.reset();
+      r.app->arrangement()->sendAgain();
+      loaded();
+      const float back = loud();
+      check(std::fabs(back - rec) < rec * .5f + .02f && back > 0.01f && fm::json::toText(S->value()) == was, "after it the plug-in plays again, and the song is as it was (" + std::to_string(back) + ")");
+    }
     S->setTrackValue(0, "vol", 0.5, false);
     r.app->arrangement()->edited(true);
     r.app->standby()->look();

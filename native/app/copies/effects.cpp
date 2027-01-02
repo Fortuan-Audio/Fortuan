@@ -344,6 +344,7 @@ void place(AppCore& app, const W& w, fm::ObjBuilder c) {
   f.fx = true;
   f.name = w->p.name;
   f.color = w->p.color;
+  if (!w->p.takes) f.off = std::max(0., -w->off);
   fm::ObjBuilder P;
   for (const Dial& d : w->p.dials) { f.dials.push_back(d.d); P.set(fm::key(d.d.k), Value::num(d.d.def)); }
   P.set(fm::key("fc"), c.build());
@@ -570,6 +571,7 @@ std::shared_ptr<FxWork> make(AppCore& app, FxPlan p, std::function<void(std::str
   Song* S = rest::songOf(app);
   const int ti = S ? S->trackIndex(w->p.track) : -1, i = ti < 0 ? -1 : S->fxAt(ti, w->p.fx);
   if (i < 0 || !part::claim(true)) { w->ended = true; w->end(i < 0 ? "the effect is gone" : "another copy is being made"); return w; }
+  part::endRehearsal(app);
   const Value T = S->trackValue(ti);
   w->stands = T.get("fx").at((size_t)i);
   w->inst = T.get("inst");

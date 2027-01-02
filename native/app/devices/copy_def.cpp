@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 #include "devices/copy_def.h"
 
+#include <cmath>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -56,7 +57,19 @@ std::string copyType(const CopyFace& f) {
   }
   s += "~";
   for (size_t i = 0; i < f.versions.size(); ++i) s += (i ? ";" : "") + safe(f.versions[i]);
+  if (f.off >= 0) s += "~" + num(std::round(f.off * 10) / 10);  // (an older Fortuan does not read this far)
   return s;
+}
+
+std::string closeText(bool fx, double off) {
+  if (off < 0) return "";
+  return fx ? off >= 35 ? "close" : off >= 18 ? "alike" : "rough" : off < 3.5 ? "close" : off < 7 ? "alike" : "rough";
+}
+std::string kindText(const CopyFace& f) {
+  const std::string c = closeText(f.fx, f.off), n = std::to_string((int)std::lround(f.off));
+  if (f.fx) return c.empty() ? "Copy of an effect. These dials still turn" : "Learned copy, " + c + ": its error lies " + n + " dB under sound";
+  if (f.dials.empty()) return f.versions.empty() ? "Recorded: plays back as recorded" : "Recorded: plays and blends its versions";
+  return "As recorded: same sound. Dials turned: " + (c.empty() ? "blended between recordings" : c + ", about " + n + " dB off");
 }
 
 bool readCopyType(const std::string& t, CopyFace& f) {
@@ -79,6 +92,7 @@ bool readCopyType(const std::string& t, CopyFace& f) {
     }
   if (p.size() > 3 && !p[3].empty())
     for (const std::string& v : split(p[3], ';')) if (f.versions.size() < 4) f.versions.push_back(plain(v));
+  if (p.size() > 4 && !p[4].empty()) f.off = std::atof(p[4].c_str());
   return true;
 }
 
@@ -94,7 +108,7 @@ const DeviceDef* copyDef(const std::string& t) {
   d->type = t;
   d->name = f.name;
   d->group = "Copies";
-  d->desc = "A recorded copy: these dials still turn";
+  d->desc = kindText(f);
   d->inst = !f.fx;
   d->offered = false;
   d->color = f.color;
@@ -108,7 +122,8 @@ const DeviceDef* copyDef(const std::string& t) {
   tab.name = "Main";
   if (!f.dials.empty()) {
     Section s;
-    s.name = f.name;
+    const std::string close = closeText(f.fx, f.off);
+    s.name = f.name + (close.empty() ? "" : " · copy, " + close);
     for (const CopyDial& c : f.dials) { par(c.k.c_str(), c.label.c_str(), c.unit.c_str(), c.lo, c.hi, c.def, c.log, f.fx ? "Learned in steps, blended between" : "Recorded in steps, blended between"); s.params.push_back(c.k); }
     tab.sections.push_back(s);
   }

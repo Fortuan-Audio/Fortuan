@@ -618,7 +618,7 @@
      "kind": "work",
      "icon": "rec",
      "name": "Keep dials",
-     "sub": "copies of instruments, effects",
+     "sub": "copies for missing plug-ins, and a rehearsal",
      "code": [
       "native/app/copies"
      ]

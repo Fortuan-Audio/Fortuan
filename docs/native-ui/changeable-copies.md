@@ -32,6 +32,30 @@ and for a producer who does not have the plug-in.
   as the plug-in's did. Back where the plug-in is, it takes over with the dials as they were turned on the copy.
 - An old copy does not step in where the song holds a recording of the track (plugins.md, "Recordings that stand in").
 
+### Rehearsal (song/bare.cpp)
+
+In the same window **Hear song without plug-ins** plays the song as a computer without any plug-in plays it, until it is pressed again or the
+window closes. Each row says what is heard in a plug-in's place, and a line on top counts them:
+
+| Row | What plays |
+| --- | --- |
+| Copy, close / alike / rough | its copy, dials turn |
+| Older copy | a copy made before the plug-in was turned at another dial |
+| Recording, no dials | the track's own recording (plugins.md, "Recordings that stand in") |
+| Silent | an instrument with neither |
+| Left out | an effect with neither: the sound goes past it. Always so for plug-ins on the Master |
+
+`Song::withoutPlugs` is that list and `Song::bareSong` makes it: a song value only the live scene and its lanes are built from. The song, its
+file, undo and exports never see it. While it is on the plug-ins are not loaded; what was turned in them is read first, as with Freeze.
+
+### How close
+
+A copy says what kind it is: in its dials' heading, in its tip and in the window's rows. For an instrument the number is told from the map
+(`pcopy::turnedOff`): each place with several dials moved is left out once and worked out from the others, so it needs no recording more. Under
+3.5 dB "close", under 7 "alike", else "rough". Against the real thing (`pcopy_check table`, all four dials at random places): told 4.7, 6.0, 6.0;
+measured 5.1, 6.4, 7.6 (Analog, Wavetable, FM). With its dials as recorded it is the recording. For a learned effect: how far its error
+lies under the sound, 35 dB "close", 18 "alike". Copies made before 1.882 have no number.
+
 ### To somebody else
 
 `copies/leave.cpp`: before a song goes out (Work Together, offers) with copies of plug-ins in it, Fortuan asks once for each plug-in:
@@ -79,6 +103,10 @@ to make, a reverb 16 s. In the song: 0.1 to 5 MB, for versions the track's lengt
    and up to sixteen places with several dials moved at once.
 2. `Song::copyScene` makes a scene with only that instrument and those notes; 421Thalamus renders it beside everything else (four at a
    time for our own instruments, one for a plug-in, whose dials are held by lanes that stand still).
+   Where the song's lanes move the dials, twelve of those sixteen places are the ones the song goes to (`usedPlaces`, `pcopy::farthest`: every
+   half beat of every clip, each pick the one furthest from what is recorded). No more runs than before. Two dials moved at once, mean
+   difference there: Analog 2.55 to 1.15 dB, Wavetable 5.31 to 3.37, FM 5.46 to 2.75; at random places 6.86 before, 6.81 after. Modulators
+   and clip envelopes are not looked at.
 3. `instruments/pcopy_map.h` measures each note: 32 bands, 40 moments, in dB. That map is kept for every run. Audio is kept for the base
    and the ends of each dial (Small) or for every run (Full).
 4. `instruments/pcopy.cpp` (`pcopy`) plays the nearest kept run and bends its bands to what the map says for the dials' place

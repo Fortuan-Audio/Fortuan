@@ -98,6 +98,7 @@ void Standby::wake(double t) {
   if (fRunning || !fPending || !on() || A->playing() || A->recording()) return;  // Stop calls look()
   if (t < fQuietAt) return clock(fQuietAt - t);
   if (A->engine().loading() || pendingBounces()) return clock(1);
+  if (const Song* s = songOf(fApp); s && !s->bare.expired()) return clock(5);  // a rehearsal: the plug-ins are not loaded
   if (step()) return;
   fPending = false;
   Song* s = songOf(fApp);

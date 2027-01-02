@@ -137,17 +137,20 @@ void Song::followFxSpare(int ti, const std::string& fx, const std::map<std::stri
   noteSpare(tracks[(size_t)ti].id + "/" + fx, std::string(S.get("type").str()), S.get("at"), now);
 }
 bool Song::fxSpareOld(int ti, const std::string& fx) const { return hasFxSpare(ti, fx) && fm::scene::truthy(fFile.view.get("spares").get(tracks[(size_t)ti].id + "/" + fx).get("old")); }
-bool Song::useFxSpare(int ti, const std::string& fx) {
-  if (!hasFxSpare(ti, fx) || tracks[(size_t)ti].frozen) return false;
+Value Song::spareFx(int ti, const std::string& fx) const {
+  if (!hasFxSpare(ti, fx) || tracks[(size_t)ti].frozen) return {};
+  const Value f = trackValue(ti).get("fx").at((size_t)fxAt(ti, fx));
   const Value at = fFile.view.get("spares").get(tracks[(size_t)ti].id + "/" + fx).get("at");
   dev::CopyFace c;
-  if (!dev::readCopyType(std::string(trackValue(ti).get("fx").at((size_t)fxAt(ti, fx)).get("spare").get("type").str()), c)) return false;
-  return editFx(ti, fx, "Copy plays for missing plug-in", [&](const Value& f) {
-    const Value S = f.get("spare"), o = fm::objWithout(f, fm::key("spare"));
-    Value p = S.get("p");
-    for (const dev::CopyDial& d : c.dials) if (const Value v = at.get(d.k); v.isNum()) p = fm::objWith(p, fm::key(d.k), N(d.lo + (d.hi - d.lo) * std::clamp(v.num(), 0., 1.)));
-    return with(with(with(with(with(o, "type", S.get("type")), "p", p), "orig", o), "at", S.get("at")), "stands", at.isObj() ? at : fm::emptyObj());
-  });
+  const Value S = f.get("spare"), o = fm::objWithout(f, fm::key("spare"));
+  if (!dev::readCopyType(std::string(S.get("type").str()), c)) return {};
+  Value p = S.get("p");
+  for (const dev::CopyDial& d : c.dials) if (const Value v = at.get(d.k); v.isNum()) p = fm::objWith(p, fm::key(d.k), N(d.lo + (d.hi - d.lo) * std::clamp(v.num(), 0., 1.)));
+  return with(with(with(with(with(o, "type", S.get("type")), "p", p), "orig", o), "at", S.get("at")), "stands", at.isObj() ? at : fm::emptyObj());
+}
+bool Song::useFxSpare(int ti, const std::string& fx) {
+  const Value c = spareFx(ti, fx);
+  return c.isObj() && editFx(ti, fx, "Copy plays for missing plug-in", [&](const Value&) { return c; });
 }
 bool Song::fxSpareIn(int ti, const std::string& fx) const { return isFxCopy(ti, fx) && trackValue(ti).get("fx").at((size_t)fxAt(ti, fx)).get("stands").isObj(); }
 Value Song::fxPlug(int ti, const std::string& fx) const {

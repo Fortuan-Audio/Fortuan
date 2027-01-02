@@ -54,8 +54,9 @@ struct Plan {
   bool full = false;
   bool whole = false;        // to be played anywhere: the whole keyboard
   int detail = kStandard;    // of kDetails, for the whole keyboard
+  std::vector<std::vector<double>> used;  // where the song's lanes take these dials together, and the touch there: recorded first (make() fills it in)
 };
-struct Run { std::vector<double> at; double vel = .8; int version = 0; bool keeps = true; };  // version 0 = the sound as it is
+struct Run { std::vector<double> at; double vel = .8; int version = 0; bool keeps = true, together = false; };  // together: several dials moved, or a place of the song  // version 0 = the sound as it is
 std::vector<Run> runsOf(const Plan& p);
 struct Size { double bytes = 0; int runs = 0, kept = 0; double seconds = 0; };  // seconds: of sound that is recorded
 Size sizeOf(const Plan& p);
@@ -67,6 +68,7 @@ std::vector<Dial> dialsOf(const song::Song& s, int track);
 bool canCopy(const song::Song& s, int track, std::string* why = nullptr);  // it has an instrument that plays notes
 bool hasNotes(const song::Song& s, int track);                              // notes to record; without them only the whole keyboard
 Plan planFor(const song::Song& s, int track, bool full, bool whole = false);  // with its first dials chosen
+std::vector<std::vector<double>> usedPlaces(const song::Song& s, int track, const std::vector<Dial>& dials);  // empty: no lane moves them
 std::vector<int> notesOf(const song::Song& s, int track, bool whole, int detail = kStandard);
 
 // records it. step(done 0..1, seconds left or -1); end("") = the track is frozen, else what went wrong, "stopped" after stop()
@@ -124,6 +126,7 @@ void turnBack(AppCore& app, const std::string& plug, const std::vector<std::pair
 
 namespace part {  // shared by both
 bool claim(bool on);  // one copy at a time
+void endRehearsal(AppCore& app);  // the plug-ins have to play for a recording
 void plugState(AppCore& app, const std::string& plug, const std::string& state);
 std::vector<Dial> dialsOfDevice(const song::Song& s, int track, const fm::Value& device, const std::string& fx);  // fx "": the instrument
 }  // namespace part

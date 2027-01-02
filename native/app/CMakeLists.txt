@@ -209,7 +209,7 @@ add_library(fn_core STATIC
   devices/plug_down.cpp
   devices/plug_face.cpp
   plugins/ara_host.cpp
-  devices/copy_def.cpp song/copy_track.cpp copies/copies.cpp copies/window.cpp  # Freeze that keeps dials
+  devices/copy_def.cpp song/copy_track.cpp song/bare.cpp copies/copies.cpp copies/window.cpp  # Freeze that keeps dials
   plugins/os_ways.cpp plugins/os_bag.cpp rest/take_window.cpp  # plug-ins and songs taken along to Fortuan OS
   bench/b1.cpp
   bench/heat.cpp

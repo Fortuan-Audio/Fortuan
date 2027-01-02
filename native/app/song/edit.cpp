@@ -1651,7 +1651,7 @@ bool Song::roomRuled(const std::string& pid) const {
 // knob without a lane that rules goes with "b", its own value: the engine moves it around that, also for live keys while the
 // song stands. held: a knob in the hand while its lane is written (Touch / Latch): it follows the hand, not the lane.
 std::string Song::autoListJson(const AutoArgs& a) const {
-  const Value T = value().get("tracks"), PO = value().get("pautoOff");
+  const Value T = (a.live && !bare.expired() ? bareSong(value()) : value()).get("tracks"), PO = value().get("pautoOff");
   const bool room = fm::scene::spaceOn(value());  // the Stage's room
   auto kept = [&](int ti) { return a.only.empty() || std::count(a.only.begin(), a.only.end(), tracks[ti].id) > 0; };
   bool solo = false;

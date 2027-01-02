@@ -1546,6 +1546,7 @@ Value Song::sceneLive(double sr, const std::string& audioDir) const {
       xs.push_back(chainEar.off.count(std::string(F.at(k).get("id").str())) ? fm::objWith(F.at(k), fm::key("on"), Value::boolean(false)) : F.at(k));
     now = fm::objWith(now, fm::key("mfx"), fm::makeArr(std::move(xs)));
   }
+  if (!bare.expired()) now = bareSong(now);
   Value sc = listenInScene(sceneFrom(playSides ? now : withoutSides(now), sr, audioDir, playOnly || !playClips.empty() ? &playClips : nullptr));
   if (ear && chainEar.gain != 1 && sc.get("master").isNum()) sc = fm::objWith(sc, fm::key("master"), Value::num(sc.get("master").num() * chainEar.gain));
   if (fair.empty() && even.empty() && mpeTracks.empty()) return sc;
@@ -2063,7 +2064,7 @@ Value Song::sceneFrom(const Value& from, double sr, const std::string& audioDir,
     }
     sc = fm::objWith(sc, fm::key("nodes"), fm::makeArr(std::move(out)));
   }
-  if (!over && !part) sc = standbyInScene(sc, fm::scene::truthy(from.get("noStandby")));
+  if (!over && !part) sc = standbyInScene(sc, fm::scene::truthy(from.get("noStandby")), from.get("bare"));
   if (!part && !fm::scene::truthy(from.get("noStandby"))) sc = finishedInScene(sc, from, [&](const std::string& id) { return played(id) != nullptr; });
   if (const SigMap m = sigsOf(song); !m.flat()) {  // the time signatures, for the plug-ins (engine/core/bars.h)
     std::vector<Value> all;

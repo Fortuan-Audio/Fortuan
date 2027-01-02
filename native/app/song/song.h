@@ -1148,6 +1148,8 @@ class Song {
   bool keepSpare(int track, const fm::Value& copy, const std::map<std::string, double>& at);
   bool dropSpare(int track);
   void followSpare(int track, const std::map<std::string, double>& now);
+  fm::Value spareInst(int track) const;  // the copy as an instrument, its dials as the plug-in's stand; null = none
+  fm::Value spareFx(int track, const std::string& fx) const;
   bool useSpare(int track);             // the plug-in is not here: the copy plays in its place, until the plug-in is back
   bool spareIn(int track) const;        // it does
   bool plugHere(int track) const;       // the plug-in this track's copy was made of is on this computer
@@ -1286,6 +1288,13 @@ class Song {
   // It counts while the window that asked (`held`) is there, so nothing stays left out after it.
   struct ChainEar { std::set<std::string> off; double gain = 1; std::weak_ptr<void> held; };
   ChainEar chainEar;
+  // Rehearsal (song/bare.cpp, the window Copies for missing plug-ins): what plays is this song as a computer without any plug-in
+  // plays it: copies, recordings, silence. Only what you hear, while the window that asked is there.
+  std::weak_ptr<void> bare;
+  enum class Away { Copy, OldCopy, Recording, Silent, Left };  // Left: an effect that is left out, the sound goes past it
+  struct Lost { int track = -1; std::string fx, plug; Away how = Away::Silent; double off = -1; };  // track -1: the Master; fx "": the instrument; off: how far its copy is from it, dB (of an effect: how far its error lies under the sound), -1 = not known
+  std::vector<Lost> withoutPlugs() const;      // every plug-in that is on, and what is heard in its place where it is missing
+  fm::Value bareSong(const fm::Value& song) const;
   // The channel panel's "=": the versions A and B of a track's devices as loud as the track without them, so Dry, A and B
   // are judged by their sound. Only what you hear, like a fair compare. db: what each version is turned by, measured while it
   // plays (AppCore::evenStep); b, dry: which one is on, as the song has it.
@@ -1478,7 +1487,7 @@ class Song {
   void openPlugs(bool tidy);
   void settlePlugs(fm::Tx& tx);
   fm::Value plugsInScene(const fm::Value& scene) const;
-  fm::Value standbyInScene(const fm::Value& scene, bool recording) const;
+  fm::Value standbyInScene(const fm::Value& scene, bool recording, const fm::Value& bareOf = {}) const;  // bareOf: bareSong's tracks that play their recording
   std::string standbyBytes(const std::string& track) const;
   std::vector<std::string> standbyDropped() const;
   void sealForSave(fm::pf::SaveInfo& info) const;

@@ -1,3 +1,5 @@
+v1.882 [new Plug-ins] Hear song without plug-ins. Copies for missing plug-ins, in the File menu, plays your song as a computer without them would.
+v1.882 [better Plug-ins] Copies follow your song. They record the dial positions your song uses first, and say how close they are.
 v1.882 [new Tracks] Song structure. Right-click a section to add the next part; borders show how well parts fit; the places list scores the order.
 v1.882 [new Look] 3D look. Buttons, dials and faders stand out, fields lie deeper. It starts off: Settings, General, 3D look.
 v1.881 [new Live] Sing a written melody. Without a take, Sing it once learns the melody of another track, and Correct leads you along it.

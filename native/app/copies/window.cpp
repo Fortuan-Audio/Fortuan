@@ -354,6 +354,12 @@ class CarrySheet : public Sheet {
     body->gap(8);
     body->add<Label>("A copy goes along with the song and plays where its plug-in is missing. Its main dials still turn. Back here, the plug-in plays again with the dials as they were left.", 3, Label::Mut);
     body->add<Label>("Before sharing song, check plug-in licence allows recordings.", 2, Label::Mut);
+    View* h = body->add<View>();
+    h->row().alignItems(1).gap(8);
+    fHear = h->add<ui::FaceButton>(ui::FaceButton::Choice, "", "Hear song without plug-ins", [this] { hear(!hearing()); });
+    fHear->tip = "Plays song as a computer without any plug-in plays it. Only what you hear: song and exports stay as they are";
+    fSum = h->add<Label>("", 2, Label::Mut);
+    fSum->grow().shrink(1);
     fRows = body->add<View>();
     fRows->gap(4);
     View* act = body->add<View>();
@@ -364,14 +370,61 @@ class CarrySheet : public Sheet {
     follow(fA);
     show();
   }
-  ~CarrySheet() override { *fAlive = false; }  // (what is being recorded goes on, the next ones do not)
+  ~CarrySheet() override {  // (what is being recorded goes on, the next ones do not)
+    *fAlive = false;
+    if (fA.ui().root()) hear(false);
+  }
   std::string describe() const override { return "Copies window"; }
 
  private:
+  // the song it was switched on for, and only while that song is there: a closed tab takes its song along
+  song::Song* heard() const {
+    song::Song* S = rest::songOf(fA);
+    return S && fToken && S->bare.lock() == fToken ? S : nullptr;
+  }
+  bool hearing() const { return heard() != nullptr; }
+  void hear(bool on) {
+    song::Song* S = rest::songOf(fA);
+    if (on == hearing() || !fA.arrangement()) { if (!on) fToken.reset(); return; }
+    if (on) {
+      follow(fA);
+      fToken = std::make_shared<int>(0);
+      S->bare = fToken;
+      S->readStandby();  // the recordings, as sound files
+    } else fToken.reset();
+    fA.arrangement()->sendAgain();
+    if (*fAlive) show();
+  }
+  // what is heard in a plug-in's place, in the words of its row
+  static std::string heardAs(const song::Song::Lost& l) {
+    using Away = song::Song::Away;
+    const std::string close = dev::closeText(!l.fx.empty(), l.off);
+    switch (l.how) {
+      case Away::Copy: return close.empty() ? "Copy" : "Copy, " + close;
+      case Away::OldCopy: return "Older copy";
+      case Away::Recording: return "Recording, no dials";
+      case Away::Silent: return "Silent";
+      case Away::Left: return "Left out";
+    }
+    return "";
+  }
   void show() {
     song::Song* S = rest::songOf(fA);
     fRows->clearChildren();
     fTodo.clear();
+    const std::vector<song::Song::Lost> lost = S ? S->withoutPlugs() : std::vector<song::Song::Lost>{};
+    const auto asHeard = [&](int track, const std::string& fx) {
+      for (const auto& l : lost) if (l.track == track && l.fx == fx) return heardAs(l);
+      return std::string();
+    };
+    int n[5] = {};
+    for (const auto& l : lost) ++n[(int)l.how];
+    std::string sum;
+    const char* const words[5] = {"copy", "older copy", "recording", "silent", "left out"};
+    for (int i = 0; i < 5; ++i) if (n[i]) sum += (sum.empty() ? "Without plug-ins: " : ", ") + std::to_string(n[i]) + " " + (n[i] == 1 || i > 2 ? words[i] : i == 2 ? "recordings" : i ? "older copies" : "copies");
+    fSum->setText(sum);
+    fHear->setOn(hearing());
+    fHear->setEnabled(!lost.empty() && !busyNow());
     double bytes = 0;
     int all = 0;
     for (int i = 0; S && i < (int)S->tracks.size(); ++i) {
@@ -395,7 +448,7 @@ class CarrySheet : public Sheet {
         }
       }
       if (busyNow() && !fTodo.empty() && fTodo.back() == fNow) is = "Recording…";
-      r->add<Label>(is, 2, Label::Mut)->oneLine();
+      said(r, is, asHeard(i, ""));
       if (has && !busyNow()) r->add<ui::Button>("Remove", [this, id = S->tracks[(size_t)i].id] { if (song::Song* s = rest::songOf(fA)) if (s->dropSpare(s->trackIndex(id))) fA.arrangement()->edited(true); show(); });
     }
     for (int i = 0; S && i < (int)S->tracks.size(); ++i)
@@ -420,17 +473,31 @@ class CarrySheet : public Sheet {
           }
         }
         if (busyNow() && id == fNow) is = "Learning…";
-        r->add<Label>(is, 2, Label::Mut)->oneLine();
+        said(r, is, asHeard(i, x.id));
         if (has && !busyNow()) r->add<ui::Button>("Remove", [this, id = S->tracks[(size_t)i].id, fx = x.id] { if (song::Song* s = rest::songOf(fA)) if (s->dropFxSpare(s->trackIndex(id), fx)) fA.arrangement()->edited(true); show(); });
       }
+    for (const auto& l : lost) {
+      if (l.track >= 0) continue;
+      ++all;
+      View* r = fRows->add<View>();
+      r->row().alignItems(1).gap(8);
+      r->add<Label>("Master · " + l.plug, 2, Label::Ink)->oneLine().grow().shrink(1);
+      said(r, "", heardAs(l));
+    }
     if (!all) fRows->add<Label>("No track has a plug-in", 2, Label::Mut);
     fGo->setText(busyNow() ? "Stop" : fTodo.size() > 1 ? "Record " + std::to_string(fTodo.size()) + " copies" : "Record copy");
     fGo->setEnabled(busyNow() || !fTodo.empty());
     if (!busyNow()) fSay->setText(fTodo.empty() ? "" : "About " + sizeText(bytes));
     relayout();
   }
+  static void said(View* r, const std::string& is, const std::string& heard) {
+    const bool same = is == "Has copy" || is == "Plays its copy" || is.empty();  // then what is heard says it
+    if (!same || heard.empty()) r->add<Label>(is, 2, Label::Mut)->oneLine();
+    if (!heard.empty()) r->add<Label>(heard, 2, Label::Ink, 600)->oneLine();
+  }
   void go() {
     if (fWork) { fStop = true; stop(fA, fWork); return; }
+    if (!fFx) hear(false);  // the plug-ins have to play for it
     if (fFx) { fStop = true; stop(fA, fFx); return; }
     fStop = false;
     fDid.clear();
@@ -491,7 +558,9 @@ class CarrySheet : public Sheet {
   bool fStop = false;
   View* fRows;
   Label* fSay;
-  ui::FaceButton* fGo;
+  ui::FaceButton *fGo, *fHear;
+  Label* fSum;
+  std::shared_ptr<int> fToken;  // held while the song is heard without plug-ins
 };
 constexpr const char* kAll = "plug-copies";
 }  // namespace

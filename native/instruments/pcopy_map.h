@@ -172,5 +172,43 @@ private:
     std::vector<Own> own_;
 };
 
+// The places a song goes to first: of all `used` ones, at most `most`, each as far as can be from what is recorded (`have`) and from
+// each other, until every one of them lies within `within` of a recording
+inline std::vector<std::vector<double>> farthest(const std::vector<std::vector<double>>& have, const std::vector<std::vector<double>>& used, int most, double within) {
+    std::vector<std::vector<double>> out;
+    auto gap = [](const std::vector<double>& a, const std::vector<double>& b) { double s = 0; for (size_t i = 0; i < std::min(a.size(), b.size()); i++) s += (a[i] - b[i]) * (a[i] - b[i]); return std::sqrt(s); };
+    std::vector<double> d(used.size(), 1e9);
+    for (size_t i = 0; i < used.size(); i++) for (auto& h : have) d[i] = std::min(d[i], gap(used[i], h));
+    while ((int)out.size() < most) {
+        size_t at = 0;
+        for (size_t i = 1; i < used.size(); i++) if (d[i] > d[at]) at = i;
+        if (used.empty() || d[at] <= within) break;
+        out.push_back(used[at]);
+        for (size_t i = 0; i < used.size(); i++) d[i] = std::min(d[i], gap(used[i], out.back()));
+    }
+    return out;
+}
+
+// How far a copy is from its instrument with its dials turned, told from its own map: each run of `ask` is left out once and worked
+// out from the others. The mean difference of the bands that can be heard, dB; -1: nothing to ask. places: as for Weights
+inline double turnedOff(const float* map, int roots, const std::vector<double>& places, int ax, int nv, const std::vector<int>& ask) {
+    const int all = std::max(1, ax), runs = (int)places.size() / all;
+    double s = 0; long n = 0;
+    std::vector<float> w((size_t)std::max(1, runs)), y((size_t)kCell);
+    for (int out : ask) {
+        if (out < 0 || out >= runs || runs < 3) continue;
+        std::vector<double> rest = places; rest.erase(rest.begin() + out * all, rest.begin() + (out + 1) * all);
+        Weights W; W.init(rest, all, nv); W.at(&places[(size_t)out * all], w.data());
+        for (int r = 0; r < roots; r++) {
+            const float* x = map + ((size_t)out * roots + (size_t)r) * kCell;
+            std::fill(y.begin(), y.end(), 0.f);
+            for (int q = 0, k = 0; q < runs; q++) { if (q == out) continue; const float g = w[(size_t)k++]; if (std::fabs(g) < 1e-5f) continue; const float* c = map + ((size_t)q * roots + (size_t)r) * kCell; for (int i = 0; i < kCell; i++) y[(size_t)i] += c[i] * g; }
+            const double top = *std::max_element(x, x + kCell) / kMapScale - 60;
+            for (int i = 0; i < kCell; i++) { const double u = std::max(x[i] / kMapScale, top), v = std::max(y[(size_t)i] / kMapScale, top); if (u > top || v > top) { s += std::fabs(u - v); n++; } }
+        }
+    }
+    return n ? s / (double)n : -1;
+}
+
 }  // namespace pcopy
 }  // namespace al

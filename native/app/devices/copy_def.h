@@ -23,7 +23,10 @@ struct CopyFace {
   SkColor color = 0xff8a93a6;  // colour: its instrument's, kept in the song
   std::vector<CopyDial> dials;
   std::vector<std::string> versions;  // beside the first
+  double off = -1;  // of an instrument: how far it is from it with its dials turned, dB; of an effect: how far its error lies under the sound. -1 = not known
 };
+std::string closeText(bool fx, double off);       // "close", "alike", "rough"; "" = not known
+std::string kindText(const CopyFace& f);          // what kind of copy it is and how close, for people
 bool isCopy(std::string_view type);  // "pcopy~..."
 bool isFxCopy(std::string_view type);  // "fcopy~..."
 std::string copyType(const CopyFace& f);

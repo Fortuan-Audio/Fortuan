@@ -160,7 +160,7 @@ void Song::readStandby() {
   for (uint32_t i = 0; i < V.obj()->size(); ++i) {
     const std::string id = fm::keyText(V.obj()->keyAt(i));
     const int ti = trackIndex(id);
-    if (ti < 0 || fStandWav.count(id) || !(standbyAll || plugsMissing(ti))) continue;
+    if (ti < 0 || fStandWav.count(id) || !(standbyAll || !bare.expired() || plugsMissing(ti))) continue;
     const std::string bytes = standbyBytes(id);
     if (bytes.empty()) continue;
     Audio a;
@@ -176,7 +176,7 @@ void Song::readStandby() {
   }
 }
 
-Value Song::standbyInScene(const Value& sc, bool recording) const {
+Value Song::standbyInScene(const Value& sc, bool recording, const Value& bareOf) const {
   const Value V = fFile.view.get("standby"), N = sc.get("nodes");
   if (!V.isObj() || fStandWav.empty()) return sc;
   std::vector<Value> nodes;
@@ -188,7 +188,7 @@ Value Song::standbyInScene(const Value& sc, bool recording) const {
     const Value s = V.get(id);
     const int ti = w == fStandWav.end() ? -1 : trackIndex(id);
     const bool clips = n.get("clips").size() > 0 || n.get("aclips").size() > 0;
-    if (ti >= 0 && s.isObj() && clips && !standbyPlugs(ti).empty() && ((standbyAll && !recording) || plugsMissing(ti))) {
+    if (ti >= 0 && s.isObj() && clips && !standbyPlugs(ti).empty() && ((standbyAll && !recording) || plugsMissing(ti) || fm::scene::truthy(bareOf.get(id)))) {
       const Value F = n.get("fx");
       size_t holds = std::min((size_t)std::max(0.0, s.get("n").num()), F.size());
       const std::string last = text(s.get("last"));
@@ -197,6 +197,7 @@ Value Song::standbyInScene(const Value& sc, bool recording) const {
       r.set(fm::key("f"), Value::str(fAudioDir + "/" + w->second));
       r.set(fm::key("g"), Value::num(s.get("g").isNum() ? s.get("g").num() : 1));
       r.set(fm::key("n"), Value::num((double)holds));
+      if (fm::scene::truthy(bareOf.get(id))) r.set(fm::key("missing"), Value::boolean(true));  // a rehearsal: the plug-in is here, and not in this scene
       n = fm::objWith(n, fm::key("rec"), r.build());
       any = true;
     }
