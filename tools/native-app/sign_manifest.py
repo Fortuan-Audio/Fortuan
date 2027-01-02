@@ -10,7 +10,8 @@ because installed copies would refuse the list."""
 import base64, json, os, subprocess, sys, tempfile
 from pathlib import Path
 
-PUBLIC = Path(__file__).resolve().parents[2] / 'native/app/res/update-key.txt'
+# UPDATE_KEY_FILE: the tests name another file, so they need no real key
+PUBLIC = Path(os.environ.get('UPDATE_KEY_FILE') or Path(__file__).resolve().parents[2] / 'native/app/res/update-key.txt')
 BLOCKS = {'': 'mac-arm64', 'macx64': 'mac-x64', 'win': 'win-x64', 'linux': 'linux-x64'}
 DER = bytes.fromhex('302e020100300506032b657004220420')  # a raw Ed25519 seed as openssl reads it
 

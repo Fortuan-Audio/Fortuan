@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """publish_system.py against releases that are dictionaries in memory."""
+import os
+os.environ['UPDATE_KEY_FILE'] = os.devnull  # unsealed, whatever this copy of the repository holds
+os.environ.pop('UPDATE_SIGNING_KEY', None)
 import json, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from publish_system import LISTS, OLDER, args, manifest_name, publish

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """python3 tools/native-app/test_sign_mirror.py: our seal on the lists, and the copy on GitLab."""
+import os
+os.environ['UPDATE_KEY_FILE'] = os.devnull  # unsealed, whatever this copy of the repository holds
+os.environ.pop('UPDATE_SIGNING_KEY', None)
 import base64, json, subprocess, tempfile, unittest, zipfile
 from pathlib import Path
 
