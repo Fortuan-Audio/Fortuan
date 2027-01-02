@@ -150,7 +150,7 @@ static void applyLiveTo(BusGraph* g, const Eng::LiveEv& e, int64_t now, int off 
 }
 // Steady timing (Ilja's pick S15): what is played sounds a fixed moment after it was played, at its own sample, so its spacing stays as
 // it was played. The moment is one buffer (or a quantum, when that is longer), at most 8 ms: no later than a note that came at the
-// worst time before. What was given a time (an arpeggiator, a strum) sounds at that sample.
+// worst time before, but half a buffer later than the average one: so only where the player asked for it (E.evenKeys). What was given a time (an arpeggiator, a strum) sounds at that sample.
 static int64_t steadyHold(int frames, int Q, double rate) {
     const int hold = frames % Q == 0 || Q % std::max(1, frames) == 0 ? std::max(frames, Q) : frames + Q;
     return (int64_t)(std::min(hold / rate, 0.008) * 1e9);
@@ -190,7 +190,7 @@ static void applyLive(BusGraph* g, int frames) {
     uint64_t r = E.lvR.load(std::memory_order_relaxed); const uint64_t w = E.lvW.load(std::memory_order_acquire);
     bool lost = E.lvLost.exchange(false, std::memory_order_acq_rel);
     if (r == w && !lost) return;
-    const int64_t hold = steadyHold(frames, g ? g->quantum : frames, rate);
+    const int64_t hold = E.evenKeys.load(std::memory_order_relaxed) ? steadyHold(frames, g ? g->quantum : frames, rate) : 0;
     for (; r < w; r++) {
         Eng::LiveEv e = E.liveQ[r % Eng::LIVEN];
         if (e.kind == LV_PANIC) { dropLater(e); applyLiveTo(g, e, now); continue; }
@@ -237,7 +237,10 @@ using QuantumLiveEvent = Eng::QuantumLiveEvent;
 static bool cancelsAttack(const QuantumLiveEvent& strike, const QuantumLiveEvent& release) {
     const auto& a = strike.event;
     const auto& b = release.event;
-    if (strike.node != release.node || a.player != b.player) return false;
+    if (strike.node != release.node) return false;
+    // a panic ends what was struck before it, whoever struck it: strikes are applied after everything else, so it would stay
+    if (b.kind == LV_PANIC) return strike.node != -2 || std::strcmp(a.id, b.id) == 0;
+    if (a.player != b.player) return false;
     if (strike.node == -2) return b.kind == LV_OFF && a.a == b.a && std::strcmp(a.id, b.id) == 0;
     if (a.kind == LV_MON) return b.kind == LV_MOFF && (a.a >> 8) == (b.a >> 8);
     return b.kind == LV_OFF && a.a == b.a && a.channel == b.channel;
@@ -261,7 +264,15 @@ static void applyLiveGroup(BusGraph* g, QuantumLiveEvent* first, QuantumLiveEven
         if (item.node == -2) applyPush(g, item.event, off);
         else applyLiveOne(g, item.node, item.event, now, off, position, true);
     };
-    for (auto* it = first; it != end; ++it) if (!liveAttackEvent(it->event)) apply(*it);
+    // A finger's bend, pressure or slide that came after its own strike waits until that note is there
+    auto afterStrike = [&](const QuantumLiveEvent* it) {
+        const auto& e = it->event;
+        if (e.kind != LV_MBEND && e.kind != LV_MPRESS && e.kind != LV_MSLIDE) return false;
+        const int ch = (e.a >> 8) & 15;
+        return std::any_of(first, const_cast<QuantumLiveEvent*>(it), [&](const auto& s) {
+            return s.event.kind == LV_MON && s.node == it->node && s.event.player == e.player && ((s.event.a >> 8) & 15) == ch; });
+    };
+    for (auto* it = first; it != end; ++it) if (!liveAttackEvent(it->event) && !afterStrike(it)) apply(*it);
 
     // Preview the raw strikes of every leader before mapping any track's attacks.
     // The preview has no sounding owners and never enters a MIDI or instrument queue.
@@ -298,6 +309,7 @@ static void applyLiveGroup(BusGraph* g, QuantumLiveEvent* first, QuantumLiveEven
         if (n.leaderPreviewReady) g->recogniseMagnet(n.leaderPreview, n.leaderBeforeGroup, off);
     }
     for (auto* it = first; it != end; ++it) if (it->node >= 0 && liveAttackEvent(it->event) && !it->cancelled) apply(*it);
+    for (auto* it = first; it != end; ++it) if (afterStrike(it)) apply(*it);
     for (auto* it = first; it != end; ++it) if (it->node >= 0) {
         auto& n = g->nodes[it->node];
         if (n.magnetLeader && n.leaderSample == off) {

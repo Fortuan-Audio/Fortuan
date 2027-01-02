@@ -39,6 +39,8 @@ fetch() { # name, checksum, address when it is not on the release's own page
 
 mac() {
   name="Fortuan Native.app"
+  # a release may carry the Mac build of an earlier version along: say the version of the file itself
+  case $MAC_URL in */Fortuan-Native-*-build*) VERSION=${MAC_URL##*/Fortuan-Native-}; VERSION=${VERSION%%-build*} ;; esac
   fetch Fortuan-Native-mac-universal.zip "$SUM_MAC" "$MAC_URL"
   ditto -x -k "$W/Fortuan-Native-mac-universal.zip" "$W/new"
   codesign --verify --deep --strict "$W/new/$name" || stop "The download is damaged. Nothing was changed."

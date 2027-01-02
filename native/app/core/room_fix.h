@@ -130,6 +130,7 @@ class RoomFix {
   RoomPlace* mine() { return fNow >= 0 ? &fPlaces[(size_t)fNow] : nullptr; }
   void refit(RoomPlace& p) const;
   std::string line(const RoomPlace& p) const;
+  void seat(const RoomPlace* p, const std::string& line);
   bool differs(const RoomPlace& p) const;
   void set(bool keep = true);             // a setting changed
   void changed();

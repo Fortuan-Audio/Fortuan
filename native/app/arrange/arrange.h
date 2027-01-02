@@ -48,6 +48,7 @@
 #include "arrange/snap.h"
 #include "song/live_log.h"
 #include "song/live_play.h"
+#include "song/play_goes.h"
 #include "song/arrange_range.h"
 #include "song/engine.h"
 #include "song/hands.h"
@@ -62,6 +63,7 @@ namespace fn::ui {
 
 struct HearOne;
 struct ScrubSound;
+struct StandStill;
 class ArrangeScreen;
 class FloatHolder;
 class NoteMarks;
@@ -577,6 +579,7 @@ class ArrangeScreen : public View, public ClipsHost {
   std::function<void(float)> onWebVolume;
   bool webOpen = false;
   void webShows(bool runs, bool open, bool allowed, float volume);  // the slider stands there while it runs
+  std::function<bool()> onCarryVersions;        // Keep Going Into Drop: the ways to choose from (false: none to show)
   std::function<void()> onSamples;                       // the Browser button: the devices dock's browser
   void soundChanged(bool reload);
   // sections.cpp / section_mixes.cpp
@@ -637,6 +640,10 @@ class ArrangeScreen : public View, public ClipsHost {
   void scrubTo(double beat);
   void scrubEnd();
   const ScrubSound& scrubbing() const { return *fScrub; }
+  // stand still: the chord under the playhead goes on sounding, and every edit or move of the playhead is heard in it at once
+  void standStill(bool on);
+  const StandStill& standing() const { return *fStill; }
+  std::function<void(std::function<std::function<void()>()>)> offThread;   // work on a job's thread; what it returns runs here. Unset: at once
   bool zoomKey = false, zoomOnce = false;             // the next press draws a box to zoom to: the key is held, or once from the menu
   void zoomToBox(const SkRect& r);                    // in the timeline
   bool boxShown() const;                              // the view is still the one a box made
@@ -1469,6 +1476,7 @@ class ArrangeScreen : public View, public ClipsHost {
   std::function<bool(const std::vector<std::string>& ids, int phase, SkPoint win, bool copy)> onCarryOut;
   song::Launcher& launcher() { return fLaunch; }
   song::LivePlay& livePlay() { return fPartPlay; }    // Live: the parts of the song (song/live_play.h)
+  song::PlayGoes& playGoes() { return fPlayGoes; }    // Live follows what you play (song/play_goes.h)
   std::function<void()> onParts;                      // which part plays, waits or is held changed
   struct LiveNext {                                    // the next song of the set list, as the row of parts shows it
     std::string name, words;                           // name "" = there is none
@@ -1621,6 +1629,9 @@ class ArrangeScreen : public View, public ClipsHost {
  private:
   std::unique_ptr<HearOne> fHear;
   std::unique_ptr<ScrubSound> fScrub;
+  std::unique_ptr<StandStill> fStill;
+  void stillMake(double now);
+  bool stillTick(double now);
   void hearLoaded();
   double hearBeat(double b, bool playing);
   void placeHead(double b);
@@ -1738,6 +1749,7 @@ class ArrangeScreen : public View, public ClipsHost {
   void historySeen();
   song::Launcher fLaunch;
   song::LivePlay fPartPlay;
+  song::PlayGoes fPlayGoes;                           // Live follows what you play
   LiveRow* fLiveRow = nullptr;
   LiveCell* fLiveCell = nullptr;
   HoldCol* fHoldCol = nullptr;

@@ -297,6 +297,104 @@ void otherPrograms() {
 }
 
 // a Studio One song with a recording, an effect channel and a send, written here: the public one holds a single note
+// FL Studio: the parts of a project made here byte by byte, as FL 21 lays them out
+void flStudio(const std::string& dir) {
+  std::string ev;
+  auto num = [&](int id, uint32_t v, int n) { ev += (char)id; for (int i = 0; i < n; ++i) ev += (char)(v >> (8 * i)); };
+  auto blob = [&](int id, const std::string& b) {
+    ev += (char)id;
+    size_t n = b.size();
+    do { ev += (char)((n & 127) | (n > 127 ? 128 : 0)); n >>= 7; } while (n);
+    ev += b;
+  };
+  auto le = [](uint64_t v, int n) { std::string o; for (int i = 0; i < n; ++i) o += (char)(v >> (8 * i)); return o; };
+  auto real = [&](double v) { uint64_t u; std::memcpy(&u, &v, 8); return le(u, 8); };
+  auto text = [](const std::string& t) { std::string o; for (char c : t) { o += c; o += '\0'; } return o + std::string(2, '\0'); };
+  blob(199, std::string("21.0.3") + '\0');
+  num(156, 120000, 4);
+  // the automation channel 1 turns the VST3's second parameter and the bus's level
+  auto link = [&](int from, int param, int dest) { blob(227, le(0, 2) + le(from, 2) + le(0, 4) + le(param, 2) + le(dest, 2) + le(8, 4) + le(469, 4)); };
+  link(1, 0x8001, 0);
+  link(2, 0x1fc0, 0x2000 + (2 << 6));
+  // channel 0: a wrapped VST3 with settings, into insert 1
+  num(64, 0, 2);
+  num(21, 2, 1);
+  num(22, 1, 1);
+  blob(201, text("Fruity Wrapper"));
+  auto record = [&](int id, const std::string& v) { return le(id, 4) + le(v.size(), 8) + v; };
+  std::string state = le(1, 4) + le(1, 4) + le(0x40, 8) + le(1, 4) + std::string(60, '\0');
+  state += record(3, "SOUND") + record(2, "WINDOW") + record(4, le(2, 4) + le(111, 4) + le(222, 4));
+  const std::string guid("XTSVsfsXserum\0\0\0", 16);
+  blob(213, le(10, 4) + record(52, guid) + record(53, state) + record(54, "Serum"));
+  // two automation channels: from 0 up to 1 over four beats
+  for (int a : {1, 2}) {
+    num(64, a, 2);
+    num(21, 5, 1);
+    blob(219, le(0, 4) + le(12800, 4) + le(0, 4));
+    std::string env = le(1, 4) + le(64, 4) + std::string(1, '\0') + le(4, 4) + le(3, 4) + le(2, 4);
+    env += real(0) + real(0) + le(0, 8) + real(4) + real(1) + le(0, 8);
+    blob(234, env);
+  }
+  num(65, 1, 2);
+  std::string note(24, '\0');
+  note[8] = 96;
+  note[12] = 60;
+  note[21] = 100;
+  blob(224, note);
+  // the playlist: the pattern and both automation clips, from beat 4, 4 beats long
+  num(99, 0, 2);
+  std::string pl;
+  for (int index : {20481, 1, 2}) {
+    std::string item = le(384, 4) + le(20480, 2) + le(index, 2) + le(384, 4) + le(498, 2) + std::string(10, '\0') + le(0xffffffffu, 4) + le(0xffffffffu, 4);
+    pl += item + std::string(60 - item.size(), '\0');
+  }
+  blob(233, pl);
+  // mixer: the Master, insert 1 (goes to insert 2), insert 2 (a bus with an EQ)
+  auto insert = [&](const std::string& name, int to, bool eq) {
+    blob(236, "");
+    blob(204, text(name));
+    if (eq) {
+      blob(201, text("Fruity Parametric EQ 2"));
+      std::string st = le(8, 4);
+      for (int i = 0; i < 36; ++i) st += le(i == 2 ? 600 : i == 9 ? 32768 : i == 23 ? 6 : i == 16 ? 25412 : 0, 4);
+      blob(213, st);
+      num(98, 0, 2);
+    }
+    std::string route(3, '\0');
+    if (to >= 0) route[to] = 1;
+    blob(235, route);
+    num(147, 0, 4);
+  };
+  insert("Master", -1, false);
+  insert("Synth", 2, false);
+  insert("Bus", 0, true);
+  std::string d = "FLhd";
+  d.append("\x06\0\0\0\0\0\x03\0\x60\0", 10);
+  d += "FLdt" + le(ev.size(), 4) + ev;
+  const fs::path f = fs::u8path(dir) / "made.flp";
+  std::ofstream(f, std::ios::binary) << d;
+  imports::Project p;
+  std::string err;
+  const bool ok = imports::readFlStudio(f.string(), p, err);
+  check(ok && p.tracks.size() == 2 && p.tracks[0].kind == imports::FTrack::Group && p.tracks[0].name == "Bus" && p.tracks[1].parent == 0,
+        "FL Studio: an insert that goes to another is a track in that bus's group " + err);
+  if (!ok || p.tracks.size() != 2) return;
+  const imports::FTrack &bus = p.tracks[0], &synth = p.tracks[1];
+  const imports::FDevice* vst = synth.devices.empty() ? nullptr : &synth.devices[0];
+  check(vst && vst->plugFormat == "vst3" && vst->plugId == "56535458" "66735873" "736572756D000000" && vst->plugState == "SOUND" && vst->plugControl == "WINDOW",
+        "FL Studio: a VST3 has its class id in the usual order and its settings: " + (vst ? vst->plugId : std::string()));
+  const auto knob = vst && !synth.autos.empty() ? vst->knob.find(synth.autos[0].target) : std::map<std::string, std::string>::const_iterator();
+  check(vst && synth.autos.size() == 1 && knob != vst->knob.end() && knob->second == "p222",
+        "FL Studio: automation of a plug-in's second knob reaches that parameter's id");
+  check(synth.autos.size() == 1 && synth.autos[0].pts.size() >= 2 && synth.autos[0].pts.front().b == 4 && synth.autos[0].pts.back().b == 8 &&
+            synth.autos[0].pts.front().v == 0 && synth.autos[0].pts.back().v == 1,
+        "FL Studio: an automation clip's curve lies where the clip lies");
+  check(bus.autos.size() == 1 && bus.autos[0].target == "vol" && bus.autos[0].pts.back().v > 1.8, "FL Studio: mixer level automation reaches the bus");
+  check(bus.devices.size() == 1 && bus.devices[0].value("Band.2/Level") == 6 && bus.devices[0].value("Band.2/Type") == 6, "FL Studio: the EQ's bands are read");
+  imports::Built b;
+  check(imports::build(p, b, err) && b.report.autos >= 1, "FL Studio: a song is made with the bus's automation lane (the plug-in is not installed here) " + err);
+}
+
 void studioOneAudio(const std::string& dir) {
   const fs::path at = fs::u8path(dir) / "s1";
   std::error_code ec;
@@ -597,6 +695,37 @@ void liveEffects() {
   if (all) check(nearly(out[6].value.get("p").get("dry").num(), 30, 1e-6), "Echo turns the dry sound down");
 }
 
+// Live's older devices and its own synths: each finds one of ours, and a synth's octave moves the notes
+void liveOlderAndSynths() {
+  const auto dev = [](const char* kind, std::initializer_list<std::pair<const char*, double>> values) {
+    imports::FDevice d;
+    d.kind = std::string("ableton:") + kind;
+    d.name = kind;
+    for (auto& v : values) d.num[v.first] = v.second;
+    return d;
+  };
+  std::vector<imports::Made> out;
+  imports::Report rep;
+  imports::translateChain({dev("MidiPitcher", {{"Pitch", -12}})}, false, out, rep);
+  check(out.size() == 1 && out[0].noteFx && out[0].shift == -12, "Live's Pitch moves the notes");
+  out.clear();
+  imports::translateChain({dev("AutoFilter", {{"Cutoff", 69}}), dev("Overdrive", {}), dev("Hybrid", {}), dev("ChannelEq", {})}, false, out, rep);
+  const char* types[] = {"afilt", "drive", "hall", "eq"};
+  bool all = out.size() == 4 && rep.left.empty();
+  for (size_t i = 0; all && i < out.size(); ++i) all = out[i].value.get("type").str() == types[i];
+  check(all, "Live's older Auto Filter and three more effects become ours");
+  if (all) check(nearly(out[0].value.get("p").get("freq").num(), 440, 0.5), "its frequency counts in semitones");
+  const std::pair<const char*, const char*> synths[] = {{"Drift", "wtab"}, {"InstrumentVector", "wtab"}, {"UltraAnalog", "wtab"}, {"InstrumentMeld", "wtab"}, {"Operator", "fm6"}};
+  for (auto& [theirs, ours] : synths) {
+    out.clear();
+    auto d = dev(theirs, {{"Globals/Transpose", 12}});
+    d.instrument = true;
+    imports::translateChain({d}, true, out, rep);
+    check(out.size() == 1 && out[0].inst && out[0].value.get("preset").str() == ours, std::string(theirs) + " plays " + ours);
+  }
+  check(out.size() == 1 && out[0].shift == 12, "Operator's octave moves the notes");
+}
+
 void measured() {
   check(nearly(al::FadeS(0.5, 0.0).at(0.5f), 0.1651, 2e-4) && nearly(al::FadeS(-0.9, 0.8).at(0.25f), 0.869, 3e-4), "a fade of Live, moved and bent");
   al::PanLaw law;
@@ -730,10 +859,12 @@ int main(int argc, char** argv) {
   fs::create_directories(out);
   const int r = ownSet(out) + bitwigProject() + reaperProject() + otherProjects();
   otherPrograms();
+  flStudio(out);
   studioOneAudio(out);
   damagedFiles(out);
   measured();
   liveEffects();
+  liveOlderAndSynths();
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return r || gFails ? 1 : 0;
 }

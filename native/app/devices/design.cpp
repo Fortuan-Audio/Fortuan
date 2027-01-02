@@ -425,7 +425,7 @@ const Line kLines[] = {
      "Pattern > Pattern: c:md / c:kf / spd! + ns* len* | Levels: l1 l2 l3 l4 / l5 l6 l7 l8 | Feel: shp= sm= sw= | Chance: rl= rt= seed= | ~Output: mix*"
      " || Sound > Sound: c:wv / c:oc / c:rtg | Colour: tone! + det* / sub* | Envelope: att ^ rel vs | Phaser: pha phr phf | 3D: spr* / dep"},
     {"rmat", true,
-     "Object > Shape: c:shape / modes= | Material: mat! / inh + damp* / bright | Ring: bloom / mute | Ratios: free1= free2= free3= free4= + free5= free6= free7= free8="
+     "Object > Shape: c:shape / modes= | Material: mat! / inh + damp* / bright | Ring: bloom / mute | Free ratios: free1= free2= free3= free4= + free5= free6= free7= free8="
      " || Play > Exciter: c:exc / c:mode / hard* noise bpres bspd | Where: strike= pick= pwid= | Voice: voices= glide= tune= fine= | Pitch: c:ksrc / c:knote / c:ksrcT | ~Output: lv* / mix"},
     {"fila", true,
      "String > Model: c:body / c:len | String: loss! / nonlin + bright* / stiff | Sympathetic: c:syset / symp* | Body: c:bodyr"

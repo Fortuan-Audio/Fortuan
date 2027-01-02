@@ -426,6 +426,7 @@ void SoundPage::setLive() {
   };
   live("audio.buffer").hint = [this] { return bufferText(); };
   live("audio.upsample").hint = [this] { askNow(); return upsampleText(); };
+  live("audio.direct").works = [this] { return direct().state == 3; };
   live("audio.keepRate").hint = [this] { return rateText(); };
   live("audio.deviceVolume").hint = [this] { return volumeText(); };
   live("audio.volumeFull").button = [this] {
@@ -449,6 +450,8 @@ void SoundPage::changed(const std::string& id) {
   auto& p = fFrame.prefs;
   song::Engine& e = fArr.engine();
   if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.keepRate" || id == "audio.upsample") fLoose = false;
+  if (fRecord > 0 && (id == "audio.output" || id == "audio.sampleRate" || id == "audio.direct" || id == "audio.directHow" || id == "audio.use" || id == "audio.upsample")) recordOver();
+  if (id == "audio.direct") movedDirect();
   useChanged(id);
   if (id == "audio.output" || id == "audio.outPair" || id == "audio.input") stopHowl("Audio route changed");
   if (id == "audio.howlCut" && (fHowlOn || fHowlStarting)) {
@@ -1173,10 +1176,19 @@ void SoundPage::askNow(std::function<void()> then) {
 
 // ---- straight to the DAC
 
+// On and Off are the whole choice (Roast Room, 2 Jan 2027). "on" and "mixed" from before: On, for any device
+void SoundPage::movedDirect() {
+  auto& p = fFrame.prefs;
+  const std::string s = p.text("audio.direct");
+  if (s != "on" && s != "mixed") return;
+  p.set("audio.directHow", frame::Json(s == "on" ? "any" : "mixed"));
+  p.set("audio.direct", frame::Json("auto"));
+}
+
 int SoundPage::wantedDirect() const {
-  const std::string s = fFrame.prefs.text("audio.direct");
-  if (s == "off" || fFrame.prefs.text("audio.output").empty()) return 0;
-  if (s != "auto") return s == "mixed" ? 2 : 1;
+  if (fFrame.prefs.text("audio.direct") == "off" || fFrame.prefs.text("audio.output").empty()) return 0;
+  const std::string how = fFrame.prefs.text("audio.directHow");
+  if (how != "dac") return how == "mixed" ? 2 : 1;
   const Device* d = device(outputNow(), true);
   if (!d || interfaceMode()) return 0;
   const DeviceKind k = deviceKind(d->name, d->transport, d->ins, d->outs, known());
@@ -1189,18 +1201,21 @@ SoundPage::Direct SoundPage::direct() const {
   if (!fNow.open) { r.line = "Nothing plays: no output is open"; return r; }
   const std::string dot = " \xC2\xB7 ";
   const int bits = std::atoi(fNow.wire.c_str());
+  const bool record = fRecord > 0 && std::fabs(fNow.rate - fRecord) < 0.5;  // its own rate, or a whole number of times that
   const std::string what = fNow.device + (bits > 0 ? dot + std::to_string(bits) + " bit" + (has(fNow.wire, {"float"}) ? " float" : "") : "") +
-                           dot + num((fNow.ups > 1 ? fNow.cardRate : fNow.rate) / 1000) + " kHz";
+                           dot + num((fNow.ups > 1 ? fNow.cardRate : fNow.rate) / 1000) + " kHz" +
+                           (!record ? "" : fNow.ups > 1 ? ", " + std::to_string(fNow.ups) + " \xC3\x97 the record" : ", as the record");
   if (!fNow.flows) { r.line = "No sound is taken" + dot + what; r.why = "The device is open but asks for no sound"; return r; }
   const Device* d = device(fNow.uid, true);
   const bool own = d && isAsio(d->transport);
-  if (fNow.unmixed && (fNow.alone || own)) { r.state = 3; r.line = "Direct" + dot + what + dot + "nothing else mixed in"; return r; }
+  if (fNow.unmixed && (fNow.alone || own)) { r.state = 3; r.line = "Direct" + dot + what + dot + "nothing else mixed in"; r.why = "Nothing stands between Fortuan and it"; return r; }
   if (fNow.alone) { r.state = 2; r.line = "Only Fortuan" + dot + what + dot + "system converts"; }
   else { r.state = 1; r.line = "Shared" + dot + what + dot + "other programs can mix in"; }
   if (fNow.asked && !fNow.why.empty()) r.why = "Not direct: " + fNow.why;
   else if (wantedDirect() > 0) r.why = "Opening it for Fortuan alone";
-  else if (r.state == 1) r.why = fFrame.prefs.text("audio.output").empty() ? "Choose your DAC as output device: the system default is always shared"
-                               : fFrame.prefs.text("audio.direct") == "off" ? "Straight to DAC is off" : "Automatic keeps this one shared, because it is no DAC. On takes it for Fortuan alone";
+  else if (r.state == 2) r.why = "Other programs are silent on it";
+  else r.why = fFrame.prefs.text("audio.output").empty() ? "Choose your DAC as output device: the system default is always shared"
+                               : fFrame.prefs.text("audio.direct") == "off" ? "Straight to DAC is off" : "Kept shared, because it is no DAC: other programs are heard too";
   return r;
 }
 
@@ -1245,9 +1260,10 @@ std::vector<ui::MenuItem> SoundPage::outputMenu() {
   on.sub = cur.empty() ? "Choose a device above first" : "Only Fortuan plays on it";
   on.disabled = cur.empty();
   on.onOff = true;
-  const bool now = wantedDirect() > 0;
+  const bool now = fFrame.prefs.text("audio.direct") != "off";
+  if (now && !cur.empty() && wantedDirect() == 0) on.sub = "Not on this one: it is no DAC";
   on.checked = now;
-  on.run = [this, now] { fFrame.prefs.set("audio.direct", frame::Json(now ? "off" : "on")); };
+  on.run = [this, now] { fFrame.prefs.set("audio.direct", frame::Json(now ? "off" : "auto")); };
   items.push_back(std::move(on));
   return items;
 }
@@ -1255,7 +1271,8 @@ std::vector<ui::MenuItem> SoundPage::outputMenu() {
 void SoundPage::takeOutput(double rate, std::function<void(float*, float*, int)> source, std::function<void(double, const Direct&)> done, std::function<void()> ended) {
   if (fArr.playing()) fArr.stop();
   if (fHeld) fArr.engine().playPull([](float* l, float* r, int n) { std::fill(l, l + n, 0.0f); std::fill(r, r + n, 0.0f); });  // the source before was made for the old rate
-  if (!fHeld) { fPullBack = fNow.open ? fNow.rate : 0; fPullUid = outputNow(); }
+  if (fRecord > 0) { fRecord = fRecordFrom = 0; fRecordSounds = nullptr; fArr.engine().previewStop(); fArr.engine().holdPreviews(false); }  // what it ran at before is known
+  else if (!fHeld) { fPullBack = fNow.open ? fNow.rate : 0; fPullUid = outputNow(); }
   fHeld = true;
   fPullEnded = std::move(ended);
   const Device* d = device(outputNow(), true);
@@ -1285,7 +1302,10 @@ void SoundPage::giveOutput() {
   fHeld = false;
   fPullEnded = nullptr;
   fArr.engine().playPull(nullptr);
-  if (fPullRate <= 0) return;
+  if (fPullRate > 0) rateBack();
+}
+
+void SoundPage::rateBack() {
   // "follow the device" leaves the card at the rate it has, and that is the test's now: first the one it had before
   fPullRate = fPullBack;
   const bool back = fPullBack > 0 && wantedRateOwn() <= 0 && outputNow() == fPullUid;
@@ -1295,7 +1315,64 @@ void SoundPage::giveOutput() {
   askNow();
 }
 
+struct SoundPage::RecordWatch : ui::View {
+  explicit RecordWatch(SoundPage& p) : page(p) { setHidden(true); }
+  void wake(double t) override {
+    SoundPage& s = page;
+    if (s.fRecord <= 0) return;
+    if (s.fRecordFrom > 0) {
+      if (t < s.fRecordFrom) return wakeAt(s.fRecordFrom);
+      s.fRecordFrom = 0;
+      s.fArr.engine().holdPreviews(false);
+    }
+    if (s.fRecordSounds && s.fRecordSounds()) s.fRecordQuiet = t;
+    else if (t - s.fRecordQuiet > 5) return s.recordOver();  // the next record of the same rate comes without a gap until then
+    wakeAt(t + 1);
+  }
+  SoundPage& page;
+};
+
+bool SoundPage::recordRate(double rate, std::function<bool()> sounds) {
+  const Device* d = device(outputNow(), true);
+  const bool can = !fHeld && rate > 0 && d && d->rateSettable && std::any_of(d->rates.begin(), d->rates.end(), [rate](double r) { return std::fabs(r - rate) < 0.5; }) &&
+                   wantedDirect() > 0 && direct().state >= 2 && wantedRateOwn() <= 0 && !fLoose &&
+                   !fArr.playing() && !(taking && taking()) && !fArr.livePlay().on();
+  if (!can) { recordOver(); return false; }
+  const double was = fRecord > 0 ? fRecord : fNow.rate;
+  if (fRecord <= 0) { fPullBack = fNow.rate; fPullUid = outputNow(); }
+  fRecord = fPullRate = rate;
+  fRecordSounds = std::move(sounds);
+  fRecordQuiet = fUi.now();
+  if (!fRecordWatch) fRecordWatch = fUi.root()->add<RecordWatch>(*this);
+  fRecordWatch->wakeAt(fUi.now() + 1);
+  if (std::fabs(was - rate) < 0.5) return true;
+  fArr.engine().holdPreviews(true);
+  fOpen(false);
+  fRecordFrom = 0;
+  askNow([this, mine = ++fPull] {
+    if (mine != fPull) return;
+    fRecordFrom = fUi.now() + 0.5;  // many DACs are silent for a moment after another rate: the first notes are not lost in it
+    fRecordWatch->wakeAt(fRecordFrom);
+  });
+  return true;
+}
+
+void SoundPage::recordOver() {
+  if (fRecord <= 0) return;
+  const bool moved = std::fabs(fRecord - fPullBack) > 0.5;
+  fRecord = 0;
+  fRecordSounds = nullptr;
+  fRecordFrom = 0;
+  ++fPull;
+  fArr.engine().holdPreviews(false);
+  if (!moved) { fPullRate = 0; return; }
+  fRateSoon = fPullBack;
+  rateBack();
+  askNow([this] { fRateSoon = 0; });
+}
+
 void SoundPage::endPull() {
+  recordOver();
   if (!fHeld) return;
   auto ended = std::move(fPullEnded);
   giveOutput();
@@ -1503,7 +1580,7 @@ double SoundPage::wantedRateOwn() const { return fLoose ? 0 : std::atof(fFrame.p
 
 int SoundPage::wantedUpsample() const {
   const std::string s = fFrame.prefs.text("audio.upsample");
-  return fLoose || fUpPaused || fPullRate > 0 ? 0 : s == "max" ? -1 : std::atoi(s.c_str());
+  return fLoose || fUpPaused || (fPullRate > 0 && fRecord <= 0) ? 0 : s == "max" ? -1 : std::atoi(s.c_str());
 }
 
 std::string SoundPage::upsampleText() const {

@@ -205,6 +205,52 @@ int main() {
       check(after.offered * 100 >= before.offered * 98 && after.different * 100 >= before.different * 95, "and hardly a pad or a difference is lost for it");
     }
   }
+  {  // the drop moves: only the clip's end changes, with the clip's own hits, never louder
+    for (const Clip& c : {lead(), kit()}) {
+      bool head = true, own = true, quiet = true;
+      int offered[2] = {0, 0};
+      for (bool live : {false, true}) {
+        Steer s;
+        s.live = live;
+        const Bank b = drops(c, same(c), s);
+        for (int row = 0; row < kSteps; ++row)
+          for (int m = 0; m < kGrowers; ++m) {
+            const Child& v = b.at(m, row);
+            if (!v.ok) continue;
+            ++offered[live];
+            check(m < kDropMoves && (!live || row < kLiveDropRows), "the moves fill four columns, Live three rows");
+            const double sizes[kSteps] = {1, 2, 4, 6, 8, 12, 16};
+            const double from = c.len - sizes[row];
+            for (auto& x : v.notes) {
+              bool pitch = false, there = false;
+              for (auto& a : c.notes) {
+                pitch |= a.p == x.p;
+                quiet &= x.v <= 1.f;
+                there |= a.p == x.p && std::fabs(a.s - x.s) < 1e-3 && std::fabs(a.v - x.v) < 1e-3;
+              }
+              own &= pitch;
+              if (x.s < from - 1e-3) head &= there;
+              if ((DropMove)m == DropMove::Returns) head &= x.s < from - 1e-3;
+            }
+            head &= tidyNotes(c, v);
+          }
+      }
+      check(head, "what comes before the move stays, Returns is silent after it");
+      check(own && quiet, "no new pitch, nothing louder");
+      check(offered[0] > offered[1] && offered[1] >= 6, "Build reaches further than Live");
+      float top = 0;
+      const Child echo = drop(c, DropMove::Echo, 2, true);
+      for (auto& x : echo.notes)
+        if (x.s >= 7 - 1e-3) top = std::max(top, x.v);
+      check(echo.ok && top < .5f, "the echo has faded by the last beat");
+    }
+    Clip sec = kit();
+    sec.ends = {{4, true}};
+    const Child r = drop(sec, DropMove::Returns, 0, true);
+    bool gap = true, after = false;
+    for (auto& x : r.notes) gap &= x.s < 3 - 1e-3 || x.s >= 4 - 1e-3, after |= x.s >= 4;
+    check(r.ok && gap && after, "a section end inside the clip is where the move leads");
+  }
   std::printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

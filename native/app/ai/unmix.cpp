@@ -17,6 +17,10 @@
 #include <set>
 #include <thread>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 #include "ai/child.h"
 #include "ai/limits.h"
 #include "core/ui/resources.h"
@@ -47,7 +51,7 @@ bool writeAll(const fs::path& p, const std::string& d) {  // whole or not at all
   fs::rename(part, p, ec);
   return !ec;
 }
-bool wants(const std::vector<bool>& keep, int part) { return keep.empty() || (part < (int)keep.size() && keep[(size_t)part]); }
+bool wants(const std::vector<bool>& keep, int part) { return keep.empty() ? !isMore(part) : (part < (int)keep.size() && keep[(size_t)part]); }
 
 // the wind model's weights: 699 half-precision tensors, the first 451 are the shared part, the others its last layer
 constexpr int kWindShared = 451, kWindAll = 699;
@@ -72,34 +76,58 @@ int stemOf(const StemModel& m, int part) {  // where a model has this part
 }
 }  // namespace
 
-std::vector<UnmixStep> unmixPlan(const std::vector<bool>& keep, int quality, bool hornsFirst) {
-  std::vector<UnmixStep> v;
-  const std::vector<int> all{kVocals, kDrums, kBass, kGuitar, kPiano};
-  std::vector<int> band;
-  for (int p : all) if (wants(keep, p)) band.push_back(p);
-  const std::string six = quality > 0 ? "sw6" : "n6";
-  auto horns = [&] { v.push_back({"wind", {kHorns}, quality > 0 ? .5 : .75}); };
-  auto theBand = [&] {
-    if (band.empty()) return;
-    v.push_back({six, band});
-    if (quality > 1 && band[0] == kVocals) v.push_back({"vox", {kVocals}, .75, true});
-  };
-  if (!wants(keep, kHorns)) theBand();
-  else if (hornsFirst) { horns(); theBand(); }
-  else {
-    v.push_back({six, all});
-    horns();
-    if (quality > 1) theBand();  // again, now that the horns are gone
+std::vector<int> unmixOrder(const std::vector<int>& order) {
+  std::vector<int> o, all;
+  for (int p : order) if (p >= 0 && p < kUnmixParts && p != kOther && !isKit(p) && std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p);
+  for (int p = 0; p < kUnmixParts; ++p)  // the enum is the usual order
+    if (p != kOther && !isKit(p) && std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p);
+  for (int p : o) {
+    all.push_back(p);
+    if (p == kDrums) all.insert(all.end(), {kKick, kSnare, kToms});
   }
-  return v;
+  all.push_back(kOther);
+  return all;
 }
 
-std::vector<int> unmixOrder(int quality, bool hornsFirst) {
-  std::vector<int> o;
-  for (auto& s : unmixPlan({}, quality, hornsFirst))
-    for (int p : s.parts) if (std::find(o.begin(), o.end(), p) == o.end()) o.push_back(p);
-  o.push_back(kOther);
-  return o;
+std::vector<UnmixStep> unmixPlan(const std::vector<bool>& keep, int quality, const std::vector<int>& order) {
+  std::vector<UnmixStep> v;
+  const std::vector<int> all{kVocals, kDrums, kBass, kGuitar, kPiano};
+  const std::string six = quality > 0 ? "sw6" : "n6";
+  const double step = quality > 0 ? .5 : .75;
+  auto more = [&](const std::vector<int>& parts, const std::vector<int>& minus) { v.push_back({"wind", parts, minus, -1, step}); };
+  auto band = [&](const std::vector<int>& parts, const std::vector<int>& minus) {
+    if (parts.empty()) return;
+    if (quality < 2) { v.push_back({six, parts, minus}); return; }
+    std::vector<int> front, back;  // High: Stem Fission knows vocals, drums and bass only
+    for (int p : parts) (p <= kBass ? front : back).push_back(p);
+    if (!front.empty()) v.push_back({"fis", front, minus});
+    if (!back.empty()) v.push_back({six, back, minus});
+  };
+  std::vector<int> want, kit;
+  for (int p : {kKick, kSnare, kToms}) if (wants(keep, p)) kit.push_back(p);
+  for (int p : unmixOrder(order)) if (p != kOther && !isKit(p) && (wants(keep, p) || (p == kDrums && !kit.empty()))) want.push_back(p);
+  auto ofBand = [](int p) { return p <= kPiano; };
+  if (std::is_sorted(want.begin(), want.end())) {
+    const std::vector<int> mine(want.begin(), std::find_if_not(want.begin(), want.end(), ofBand)), others(want.begin() + (long)mine.size(), want.end());
+    if (others.empty()) band(mine, {});
+    else {
+      v.push_back({six, all, {}});
+      more(others, all);
+      if (quality > 1) band(mine, others);  // again, now that the others are gone
+    }
+  } else {
+    std::vector<int> run, gone;
+    for (size_t i = 0; i < want.size(); ++i) {
+      run.push_back(want[i]);
+      if (i + 1 < want.size() && want[i + 1] > want[i] && ofBand(want[i + 1]) == ofBand(want[i])) continue;
+      if (ofBand(run[0])) band(run, gone);
+      else more(run, gone);
+      gone.insert(gone.end(), run.begin(), run.end());
+      run.clear();
+    }
+  }
+  if (!kit.empty()) v.push_back({"wind", kit, {}, kDrums, step});
+  return v;
 }
 
 std::vector<const StemModel*> modelsFor(const SplitWant& w) {
@@ -107,35 +135,68 @@ std::vector<const StemModel*> modelsFor(const SplitWant& w) {
   const StemModel* m = stemModel(w.key);
   if (!m || m->family == 0) return v;
   if (w.key != "um") return {m};
-  for (auto& s : unmixPlan(w.keep, w.quality, w.hornsFirst))
-    if (auto* q = stemModel(s.model); std::find(v.begin(), v.end(), q) == v.end()) v.push_back(q);
+  static const std::pair<int, const char*> inst[] = {{kHorns, "wind"}, {kKick, "kick"}, {kSnare, "snare"}, {kToms, "toms"}, {kStrings, "strings"}, {kSynth, "synth"}};
+  auto add = [&](const std::string& key) { if (auto* q = stemModel(key); std::find(v.begin(), v.end(), q) == v.end()) v.push_back(q); };
+  for (auto& s : unmixPlan(w.keep, w.quality, w.order)) {
+    if (s.model != "wind") add(s.model);
+    else for (auto& [p, key] : inst) if (std::find(s.parts.begin(), s.parts.end(), p) != s.parts.end()) add(key);
+  }
+  return v;
+}
+
+namespace { fs::path trunkOf(const fs::path& dir) { return dir.parent_path() / "wind"; } }  // what all instruments share
+
+std::vector<std::pair<std::string, std::string>> modelPaths(const ModelStore& store, const std::vector<const StemModel*>& models) {
+  std::vector<std::pair<std::string, std::string>> v;
+  for (auto* m : models) {
+    const fs::path file = P(store.pathOf(m->file));
+    v.push_back({m->key, U(m->wind || m->fission ? file.parent_path() : file)});
+    if (m->wind && std::none_of(v.begin(), v.end(), [](auto& q) { return q.first == "trunk"; })) v.push_back({"trunk", U(trunkOf(file.parent_path()))});
+  }
   return v;
 }
 
 bool haveModel(const ModelStore& store, const StemModel& m) {
-  if (!m.wind) return m.family == 0 || store.installed(m.file);
+  if (!m.wind) return m.family == 0 || (store.installed(m.file) && (m.file2.url.empty() || store.installed(m.file2)));
   const fs::path dir = P(store.pathOf(m.file)).parent_path();
   std::error_code ec;
-  for (const char* f : kWindFiles) if (!fs::is_regular_file(dir / f, ec)) return false;
-  return fs::file_size(dir / kWindFiles[0], ec) == kWindSharedBytes && fs::file_size(dir / kWindFiles[1], ec) == kWindHeadBytes;
+  const fs::path file[4] = {trunkOf(dir) / kWindFiles[0], dir / kWindFiles[1], trunkOf(dir) / kWindFiles[2], dir / kWindFiles[3]};
+  for (auto& f : file) if (!fs::is_regular_file(f, ec)) return false;
+  return fs::file_size(file[0], ec) == kWindSharedBytes && fs::file_size(file[1], ec) == kWindHeadBytes;
 }
 
-bool unpackWind(const std::string& ckpt, const std::string& dir, std::string& err) {
+bool unpackWind(const std::string& ckpt, const std::string& name, const std::string& dir, std::string& err) {
   std::string trunk, head, bin[2];
   if (!unzipped("ai/bsr53-trunk.onnx.gz", trunk) || !unzipped("ai/bsr53-head.onnx.gz", head)) { err = "the Sax & Brass graphs are damaged"; return false; }
   {
     const std::string arc = readAll(P(ckpt));
     std::string one;
     for (int i = 0; i < kWindAll; ++i) {
-      if (!extractMember(arc, "bs_mega_53stem_wind_mvsep/data/" + std::to_string(i), one, err)) return false;
+      if (!extractMember(arc, "bs_mega_53stem_" + name + "_mvsep/data/" + std::to_string(i), one, err)) return false;
       bin[i >= kWindShared] += one;
     }
   }
-  if (bin[0].size() != kWindSharedBytes || bin[1].size() != kWindHeadBytes) { err = "the Sax & Brass model has an unexpected size"; return false; }
+  if (bin[0].size() != kWindSharedBytes || bin[1].size() != kWindHeadBytes) { err = "the model for " + name + " has an unexpected size"; return false; }
   const std::string* all[4] = {&bin[0], &bin[1], &trunk, &head};
-  for (int i = 0; i < 4; ++i) if (!writeAll(P(dir) / kWindFiles[i], *all[i])) { err = "could not write the Sax & Brass model"; return false; }
   std::error_code ec;
+  const fs::path own = P(dir), shared = trunkOf(own);
+  fs::create_directories(shared, ec);
+  for (int i = 0; i < 4; ++i) {
+    const fs::path p = (i % 2 ? own : shared) / kWindFiles[i];
+    if (!(i % 2) && fs::is_regular_file(p, ec) && fs::file_size(p, ec) == all[i]->size()) continue;  // another instrument brought it
+    if (!writeAll(p, *all[i])) { err = "could not write the model to disk"; return false; }
+  }
   fs::remove(P(ckpt), ec);
+  return true;
+}
+
+bool layFission(const std::string& dir, std::string& err) {
+  for (const char* n : {"encoder", "separator"}) {
+    std::string g;
+    if (!unzipped(("ai/fission-" + std::string(n) + ".onnx.gz").c_str(), g)) { err = "the graphs of Stem Fission are damaged"; return false; }
+    const fs::path p = P(dir) / (std::string(n) + ".onnx");
+    if (readAll(p) != g && !writeAll(p, g)) { err = "could not write to disk"; return false; }
+  }
   return true;
 }
 
@@ -144,15 +205,16 @@ bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::v
   // one model over `a`: only one is in memory at a time
   auto run = [&](const StemModel& m, const Audio& a, const std::vector<bool>& keep, std::vector<Audio>& o, double step,
                  const std::function<void(double)>& p) {
-    const ModelRun r = open(m, err);
+    const ModelRun r = open(m, keep, err);
     if (!r) return false;
+    if (m.fission) return StemSplitter::fission(m, r, a, keep, o, p, cancel, err);
     return m.family == 1 ? StemSplitter::demucs(m, r, a, keep, o, p, cancel, err) : StemSplitter::roformer(m, r, a, keep, o, p, cancel, err, step);
   };
   const StemModel* top = stemModel(w.key);
   if (!top) { err = "unknown model " + w.key; return false; }
   if (w.key != "um") return run(*top, in, w.keep, out, .75, [&](double f) { say(0, 1, f); });
 
-  const auto plan = unmixPlan(w.keep, w.quality, w.hornsFirst);
+  const auto plan = unmixPlan(w.keep, w.quality, w.order);
   out.assign(kUnmixParts, Audio{});
   auto add = [](Audio& to, const Audio& a, float by) {
     for (size_t c = 0; c < 2; ++c) for (size_t j = 0; j < a.ch[c].size(); ++j) to.ch[c][j] += by * a.ch[c][j];
@@ -162,21 +224,16 @@ bool runSplit(const SplitWant& w, const Audio& in, const ModelOpen& open, std::v
     const StemModel& m = *stemModel(s.model);
     std::vector<bool> keep(m.stems.size(), false);
     for (int p : s.parts) keep[(size_t)stemOf(m, p)] = true;
-    Audio rest = in;  // the horns' model hears the song without the band, the band's models hear it without the horns
-    for (int p = 0; p < kOther; ++p)
-      if ((p == kHorns) != (s.parts[0] == kHorns) && !out[(size_t)p].ch.empty()) add(rest, out[(size_t)p], -1);
+    Audio rest = s.from < 0 ? in : out[(size_t)s.from];
+    for (int p : s.minus) add(rest, out[(size_t)p], -1);
     std::vector<Audio> o;
     if (!run(m, rest, keep, o, s.step, [&](double f) { say((int)k, (int)plan.size(), f); })) return false;
     for (int p : s.parts) {
-      Audio& a = o[(size_t)stemOf(m, p)];
-      Audio& to = out[(size_t)p];
-      if (s.mean && !to.ch.empty()) {
-        for (auto& c : to.ch) for (float& x : c) x *= .5f;
-        add(to, a, .5f);
-      } else to = std::move(a);
+      out[(size_t)p] = std::move(o[(size_t)stemOf(m, p)]);
+      if (s.from >= 0) add(out[(size_t)s.from], out[(size_t)p], -1);
     }
   }
-  for (int p = 0; p < kOther; ++p) if (!wants(w.keep, p)) out[(size_t)p] = Audio{};  // taken for the horns' sake: back into Other
+  for (int p = 0; p < kUnmixParts; ++p) if (!wants(w.keep, p)) out[(size_t)p] = Audio{};  // taken for the others' sake: back into Other
   return true;
 }
 
@@ -199,10 +256,11 @@ bool runSplitApart(const std::string& program, const std::string& folder, const 
   const uint64_t ram = physicalMemory();
   if (tooMuch(0, freeMemory(), ram)) { err = "too little free memory. Close other programs first"; return false; }
 
-  Json j = Json::object(), keep = Json::array(), models = Json::object();
+  Json j = Json::object(), keep = Json::array(), order = Json::array(), models = Json::object();
   for (bool k : w.keep) keep.push(k);
+  for (int p : w.order) order.push(p);
   for (auto& [k, p] : f.models) models.set(k, p);
-  j.set("key", w.key).set("keep", keep).set("quality", w.quality).set("hornsFirst", w.hornsFirst).set("runtime", f.runtime).set("models", models);
+  j.set("key", w.key).set("keep", keep).set("quality", w.quality).set("order", order).set("runtime", f.runtime).set("models", models);
   if (!writeAll(dir / "work.json", j.dump()) || !writeWav(U(dir / "in.wav"), in, err)) { if (err.empty()) err = "could not write to disk"; return false; }
 
   std::mutex m;
@@ -243,6 +301,10 @@ bool runSplitApart(const std::string& program, const std::string& folder, const 
 namespace {
 int splitWork(const std::string& folder) {
   const fs::path dir = P(folder);
+#if defined(__GLIBC__)
+  mallopt(M_MMAP_THRESHOLD, 256 << 10);  // what a model lets go of goes back to the computer at once (2 GB instead of 7)
+  mallopt(M_TRIM_THRESHOLD, 256 << 10);
+#endif
   std::thread([] {  // the app has gone: so does this
     char b[64];
     while (std::cin.read(b, sizeof b)) {}
@@ -257,7 +319,7 @@ int splitWork(const std::string& folder) {
   SplitWant w;
   w.key = j.get("key");
   w.quality = (int)j.getNum("quality");
-  if (auto* h = j.find("hornsFirst")) w.hornsFirst = h->boolean();
+  if (auto* o = j.find("order")) for (auto& p : o->a) w.order.push_back((int)p.num());
   if (auto* k = j.find("keep")) for (auto& b : k->a) w.keep.push_back(b.boolean());
   const Json* models = j.find("models");
   if (!stemModel(w.key) || !models) return fail("the split's order is damaged");
@@ -270,19 +332,46 @@ int splitWork(const std::string& folder) {
   if (const char* t = std::getenv("FN_SPLIT_THREADS")) threads = std::max(1, std::atoi(t));  // measuring
 
   std::unique_ptr<OnnxSession> a, b;
-  const ModelOpen open = [&](const StemModel& m, std::string& e) -> ModelRun {
+  std::vector<std::unique_ptr<OnnxSession>> heads;  // one for each instrument that is asked for
+  const ModelOpen open = [&](const StemModel& m, const std::vector<bool>& keep, std::string& e) -> ModelRun {
     const std::string path = models->get(m.key);
     a.reset();
     b.reset();
-    a = OnnxRuntime::loaded()->open(m.wind ? path + "/trunk.onnx" : path, threads, e, true);
-    if (a && m.wind) b = OnnxRuntime::loaded()->open(path + "/head.onnx", threads, e, true);
-    if (!a || (m.wind && !b)) return {};
+    heads.clear();
+    a = OnnxRuntime::loaded()->open(m.wind ? models->get("trunk") + "/trunk.onnx" : m.fission ? path + "/encoder.onnx" : path, threads, e, true);
+    if (!a) return {};
+    if (m.wind) {
+      static const char* const name[] = {"wind", "kick", "snare", "toms", "strings", "synth"};  // as the model's stems
+      for (size_t i = 0; i < 6; ++i) {
+        if (i >= keep.size() || !keep[i]) continue;
+        heads.push_back(OnnxRuntime::loaded()->open(models->get(name[i]) + "/head.onnx", threads, e, true));
+        if (!heads.back()) return {};
+      }
+    }
+    if (m.fission) {
+      b = OnnxRuntime::loaded()->open(path + "/separator.onnx", threads, e, true);
+      if (!b) return {};
+      return [&](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string& e) {
+        Tensor one;  // the graphs keep their sizes open with it, or the library holds on to gigabytes (make_fission_graphs.py)
+        one.shape = {1};
+        one.ints = {1};
+        std::vector<Tensor> heard;  // 80 MB for 8 seconds
+        return a->run({{"mel", x[1].second}, {"one", &one}}, {"features"}, heard, e) &&
+               b->run({{"spec", x[0].second}, {"features", &heard[0]}, {"one", &one}}, {"masks"}, o, e);
+      };
+    }
     if (m.wind)
       return [&](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string& e) {
         Tensor spec = *x[0].second;
         spec.shape = {spec.shape[1], spec.shape[2]};
-        std::vector<Tensor> mid;
-        return a->run({{"spec", &spec}}, {"x"}, mid, e) && b->run({{"x", &mid[0]}}, {"mask"}, o, e);
+        std::vector<Tensor> mid, one;
+        if (!a->run({{"spec", &spec}}, {"x"}, mid, e)) return false;
+        o.clear();
+        for (auto& h : heads) {
+          if (!h->run({{"x", &mid[0]}}, {"mask"}, one, e)) return false;
+          o.push_back(std::move(one[0]));
+        }
+        return true;
       };
     return [&, &m = m](const std::vector<std::pair<std::string, const Tensor*>>& x, std::vector<Tensor>& o, std::string& e) {
       if (!m.kara && m.family != 1) return a->run(x, {"out_spec_real", "out_spec_imag"}, o, e);

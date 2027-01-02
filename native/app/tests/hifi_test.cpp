@@ -28,6 +28,8 @@
 #include "include/encode/SkPngEncoder.h"
 #include "platform/fontmgr.h"
 #include "rest/filter_test.h"
+#include "rest/references.h"
+#include "samples/library.h"
 #include "song/engine.h"
 
 namespace fs = std::filesystem;
@@ -239,6 +241,31 @@ int main(int argc, char** argv) {
   A->edited(true);
   r.run(1);
   check(std::any_of(S->tracks.begin(), S->tracks.end(), [](const auto& t) { return !t.clips.empty(); }), "a song with a tone " + err);
+
+  // ---- a reference at its own rate while the song stands
+  {
+    const std::string was = P.text("audio.profile"), wav = out + "/ref96.wav";
+    P.set("audio.profile", Json("gryphon"));
+    check(r.until(6, [&] { SP->look(); return SP->direct().state == 3; }), "a DAC, straight: " + SP->directLine());
+    const double home = card();
+    std::vector<float> a(96000 * 8);
+    for (size_t i = 0; i < a.size(); ++i) a[i] = (float)(0.3 * std::sin(i * 0.01));
+    check(smp::writeWav(wav, a, a, 96000), "a file at 96 kHz");
+    fm::ObjBuilder ref;
+    ref.set(fm::key("path"), fm::Value::str(wav));
+    ref.set(fm::key("name"), fm::Value::str("Ref"));
+    ref.set(fm::key("lufs"), fm::Value::num(-14));
+    S->setSongKey("refs", fm::makeArr({ref.build()}));
+    rest::refSelect(*r.app, 0);
+    check(r.until(5, [&] { return std::fabs(card() - 96000) < 1; }), "the reference plays: the DAC runs at its rate  " + std::to_string(card()));
+    check(r.until(3, [&] { SP->look(); return SP->directLine().find("as the record") != std::string::npos; }), "and the line says so: " + SP->directLine());
+    A->play(0);
+    check(r.until(5, [&] { return std::fabs(card() - home) < 1; }), "the song starts: back to its rate");
+    A->stop();
+    rest::refSelect(*r.app, -1);
+    P.set("audio.profile", Json(was));
+    r.run(1);
+  }
 
   // ---- two filters blind
   r.app->frame().cmds.run("audio.filterTest");

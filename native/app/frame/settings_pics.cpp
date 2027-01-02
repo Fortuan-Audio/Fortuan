@@ -357,10 +357,11 @@ const std::map<std::string, Entry>& table() {
       {"layout.mapSide=right", {"Right", [](const P& p) { dock(p, 3); }}},
       {"look.tempoOrbit", {"Tempo orbit", [](const P& p) { p.ring(0, 0, 11, p.lo, 1.1f); p.ring(0, 0, 5.5f, p.lo, 1.1f); p.dot(0, 0, 1.6f, p.hi); p.dot(3.9f, -3.9f, 2, p.acc); p.dot(-9.5f, 5.5f, 2.4f, p.unit); }}},
       // ------------------------------------------------------------------------------------------------ Audio
-      {"audio.direct=auto", {"Automatic", [](const P& p) { p.num("Auto"); }}},
-      {"audio.direct=on", {"On", [](const P& p) { p.dot(-15, 0, 4.5f, p.acc); p.arrow(-8, 0, 6, 0, p.ok, 2.8f); p.ring(14, 0, 6, p.hi); }}},
-      {"audio.direct=mixed", {"System's numbers", [](const P& p) { p.dot(-17, 0, 4, p.acc); p.arrow(-11, 0, -4, 0, p.lo, 2.4f); p.box(-2, -5, 7, 10, p.lo, 2); p.arrow(6, 0, 11, 0, p.lo, 2.4f); p.ring(18, 0, 5, p.hi); }}},
+      {"audio.direct=auto", {"On", [](const P& p) { p.dot(-15, 0, 4.5f, p.acc); p.arrow(-8, 0, 6, 0, p.ok, 2.8f); p.ring(14, 0, 6, p.hi); }}},
+      {"audio.directHow=mixed", {"System's numbers", [](const P& p) { p.dot(-17, 0, 4, p.acc); p.arrow(-11, 0, -4, 0, p.lo, 2.4f); p.box(-2, -5, 7, 10, p.lo, 2); p.arrow(6, 0, 11, 0, p.lo, 2.4f); p.ring(18, 0, 5, p.hi); }}},
       {"audio.direct=off", {"Off", [](const P& p) { p.dot(-15, -6, 4, p.acc); p.dot(-15, 6, 4, p.lo); p.arrow(-8, 0, 6, 0, p.lo, 2.8f); p.ring(14, 0, 6, p.hi); }}},
+      {"audio.directHow=dac", {"DACs", [](const P& p) { p.ring(0, 0, 10, p.hi); p.dot(0, 0, 3, p.acc); }}},
+      {"audio.directHow=any", {"Any device", [](const P& p) { for (int i = -1; i < 2; ++i) p.ring(i * 12.f, 0, 5, i ? p.lo : p.hi); }}},
       {"audio.directIs", {"", [](const P& p) { p.dot(-14, 0, 4, p.acc); p.arrow(-8, 0, 2, 0, p.ok, 2.4f); p.check(12, 0, 6, p.ok); }}},
       {"audio.inputChannels=1+2", {"Stereo 1 + 2", [](const P& p) { for (int i = 0; i < 2; ++i) { p.dot(-8 + i * 16, 0, 7, p.acc); p.text(i ? "2" : "1", -8 + i * 16, 3.5f, 9.5f, p.t.onAccent, true); } }}},
       {"audio.inputChannels=1", {"Input 1", [](const P& p) { p.dot(-8, 0, 7, p.acc); p.text("1", -8, 3.5f, 9.5f, p.t.onAccent, true); p.ring(8, 0, 6.3f, p.lo); p.text("2", 8, 3.5f, 9.5f, p.lo); }}},
@@ -394,6 +395,7 @@ const std::map<std::string, Entry>& table() {
       {"audio.buffer=4096", {"", [](const P& p) { p.num("4096", "samples"); }}},
       {"audio.buffer=8192", {"", [](const P& p) { p.num("8192", "samples"); }}},
       {"audio.guard", {"Output guard", [](const P& p) { p.speaker(-12, 0, 13, p.hi); p.arrow(2, -9, 14, 9, p.org, 2.4f); }}},
+      {"audio.evenKeys", {"Even timing", [](const P& p) { for (int i = -1; i < 2; ++i) { p.dot(i * 11.f, -4, 3, p.acc); p.line(i * 11.f, 1, i * 11.f, 8, p.hi); } }}},
       {"audio.lowMonitor", {"Reduced latency", [](const P& p) { p.mic(-14, 0, 9, p.hi); p.arrow(-7, -3, 3, -3, p.acc, 2.4f); p.arrow(-7, 3, 3, 3, p.acc, 2.4f); p.phones(13, 1, 6.5f, p.hi); }}},
       {"audio.skipSlow", {"Skip slow effects", [](const P& p) { p.mic(-14, 0, 9, p.hi); p.box(-3, -5, 9, 10, p.acc); p.arrow(-8, -9, 10, -9, p.hi, 2.0f); p.phones(13, 1, 6.5f, p.hi); }}},
       {"audio.checkDevice", {"Check output", [](const P& p) { p.speaker(-14, 0, 16, p.hi); p.check(9, 0, 6, p.ok); }}},
@@ -500,6 +502,7 @@ const std::map<std::string, Entry>& table() {
       {"arrange.followMode=edge", {"Push at edge", [](const P& p) { follow(p, 0.9f, 4); }}},
       {"arrange.followResume", {"Follow again", [](const P& p) { p.clock(-9, 0, 8, p.lo); p.text("3", -9, 12.5f, 7, p.lo); p.playhead(12, -11, 11, p.hi); p.arrow(1, 0, 9, 0, p.acc, 2.6f); }}},
       {"live.zoom", {"Zoom to part", [](const P& p) { p.box(-20, -4, 7, 8, p.lo); p.box(-11, -9, 22, 18, p.org, 2); p.box(13, -4, 7, 8, p.lo); }}},
+      {"live.playGoes", {"Follow what I play", [](const P& p) { p.box(-20, -6, 11, 12, p.lo); p.box(9, -6, 11, 12, p.org, 2); for (int i = 0; i < 3; ++i) p.dot(-18.f + i * 3.5f, 3.f - i * 3, 1.5f, p.hi); p.arrow(-6, 0, 6, 0, p.acc, 2.6f); }}},
       {"live.lowLatency", {"Low latency", [](const P& p) { for (int i = 0; i < 3; ++i) p.box(-19 + i * 8, -5, 6, 10, i == 1 ? p.org : p.lo); p.poly({{13, -9}, {8, 1}, {12, 1}, {10, 9}, {17, -2}, {13, -2}, {15, -9}}, p.acc, 1, true, true); }}},
       {"head.cross", {"Crossfeed", [](const P& p) { p.arc(0, 2, 14, 180, 180, p.hi); p.box(-17, 1, 7, 12, p.acc); p.box(10, 1, 7, 12, p.acc); p.arrow(-7, 4, 7, 4, p.ok, 2.4f); p.arrow(7, 10, -7, 10, p.ok, 2.4f); }}},
       {"head.on", {"Headphone correction", [](const P& p) { p.arc(0, 2, 14, 180, 180, p.hi); p.box(-17, 1, 7, 12, p.acc); p.box(10, 1, 7, 12, p.acc); }}},
@@ -753,7 +756,6 @@ const std::map<std::string, Entry>& table() {
       {"help.showFolder", {"Settings folder", [](const P& p) { p.folder(-13, -8, 26, 18); p.ring(0, 2.5f, 3.4f, p.t.bg, 1.6f); }}},
       {"help.resetAll", {"Reset every setting…", [](const P& p) { p.turn(0, 0, 9, p.rec, 1.8f); }}},
       {"help.whatsNew", {"What is new", [](const P& p) { for (int i = 0; i < 4; ++i) { const float a = i * 0.7854f; p.line(-std::cos(a) * (i % 2 ? 5 : 10), -std::sin(a) * (i % 2 ? 5 : 10), std::cos(a) * (i % 2 ? 5 : 10), std::sin(a) * (i % 2 ? 5 : 10), p.unit, 1.6f); } p.dot(13, -8, 1.6f, p.unit); }}},
-      {"view.cpu", {"CPU box", [](const P& p) { p.box(-8, -8, 16, 16, p.face, 2.5f); p.box(-4, -4, 8, 8, p.acc, 1.5f); for (int i = 0; i < 3; ++i) for (float s : {-1.f, 1.f}) { p.line(-5 + i * 5, s * 8, -5 + i * 5, s * 11.5f, p.lo, 1.3f); p.line(s * 8, -5 + i * 5, s * 11.5f, -5 + i * 5, p.lo, 1.3f); } }}},
       // ------------------------------------------------------------------------------------------------ rows whose sign once was
       // only the one of their kind (an arrow for every button, a gauge for every bar): a picture says which row it is (25 Dec 2026)
       {"help.checkUpdates", {"", [](const P& p) { p.arrow(0, -10, 0, 3, p.acc, 4, 1.8f); p.poly({{-10, 3}, {-10, 9}, {10, 9}, {10, 3}}, p.hi, 1.6f); }}},
@@ -846,8 +848,7 @@ const std::map<std::string, Entry>& table() {
       {"export.fileName", {"", [](const P& p) { p.text("A", -7, 6, 15, p.hi, true); p.line(4, -8, 4, 8, p.acc, 1.7f); p.line(1.5f, -8, 6.5f, -8, p.acc, 1.5f); p.line(1.5f, 8, 6.5f, 8, p.acc, 1.5f); }}},
       {"file.export", {"", [](const P& p) { p.sheet(-13, -10, 16, 20); p.arrow(-3, 0, 15, 0, p.acc, 4, 1.8f); }}},
       {"file.exportStemsOnly", {"", [](const P& p) { static const SkColor a[3] = {kTrack, kOrange, kGreen}; for (int i = 0; i < 3; ++i) p.box(-15, -9 + i * 7, 14, 4.6f, p.dim(a[i], 1), 1.5f); p.arrow(3, 0, 16, 0, p.acc, 4, 1.8f); }}},
-      {"view.performance", {"", [](const P& p) { p.sheet(-9, -11, 18, 22); p.poly({{-6, 5}, {-2, 0}, {1, 3}, {6, -4}}, p.ok, 1.6f); }}},
-      {"help.benchmark", {"", [](const P& p) { p.arc(0, 4, 11, 180, 180, p.lo, 2.4f); p.line(0, 4, 6, -3, p.acc, 2); p.dot(0, 4, 2, p.hi); }}},
+      {"view.performance", {"", [](const P& p) { p.arc(0, 4, 11, 180, 180, p.lo, 2.4f); p.line(0, 4, 6, -3, p.acc, 2); p.dot(0, 4, 2, p.hi); }}},
       {"arrange.zoomSpeed", {"", [](const P& p) { p.magnifier(-7, -2, 6.5f, p.hi); for (int i = 0; i < 3; ++i) p.line(8, -6 + i * 5, 17 - i * 2, -6 + i * 5, p.acc, 1.5f); }}},
       {"arrange.snap", {"", [](const P& p) { for (int i = 0; i < 4; ++i) p.line(-15 + i * 10, -10, -15 + i * 10, 10, i == 1 ? p.acc : p.lo, 1.4f); p.box(-5, -4, 17, 8, p.trk, 1.5f); }}},
       {"rec.early", {"", [](const P& p) { p.wave(-17, 2, 0, 6, 2, p.lo); p.dot(10, 0, 5.5f, p.rec); }}},
@@ -884,6 +885,7 @@ const std::map<std::string, Entry>& table() {
 const std::map<std::string, std::string>& briefs() {
   static const std::map<std::string, std::string> m = {
       {"layout.mapSide", "Place of Map"},
+      {"trouble.auto", "Send performance reports"},
       {"general.dailyRunCount", "Count anonymously"},
       {"look.dayTheme", "By day"},
       {"look.nightTheme", "By night"},

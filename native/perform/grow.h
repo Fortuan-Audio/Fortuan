@@ -76,6 +76,15 @@ struct Bank {
   std::array<Child, kGrowers * kSteps> cell;  // by step * kGrowers + grower
   const Child& at(int grower, int step) const { return cell[(size_t)(step * kGrowers + grower)]; }
 };
+// The drop moves (the ones "Keep going into drop" offers, song/carry.h, here on one clip): they change only the end of the clip, or
+// what leads to the first section end inside it. Each row up reaches further back; Live keeps to a bar at most. Nothing new is
+// played: they repeat, thin or silence the clip's own hits, never louder
+enum class DropMove : uint8_t { Echo, Returns, Thinner, GoesOn };
+constexpr int kDropMoves = 4, kLiveDropRows = 3;
+const char* name(DropMove m);
+Child drop(const Clip& c, DropMove m, int row, bool live);
+Bank drops(const Clip& origin, const Child& from, const Steer& s);  // columns 0..3 by DropMove, the others empty
+
 // `origin` is the clip as it first was, `from` what the bank grows out of (the same, or a variation of it). In Live the origin
 // is what safety is measured against.
 Bank bank(const Clip& origin, const Child& from, const Steer& s, const std::vector<Other>& others, uint32_t seed);

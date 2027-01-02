@@ -111,13 +111,16 @@ class Spacer : public Box {
 };
 }  // namespace
 
-ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::make_unique<HearOne>()), fScrub(std::make_unique<ScrubSound>()), fEngine(std::move(engine)) {
+ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::make_unique<HearOne>()), fScrub(std::make_unique<ScrubSound>()), fStill(std::make_unique<StandStill>()), fEngine(std::move(engine)) {
   noteMarks = std::make_shared<NoteMarks>(this);
   fEngine->onSound = [this] { fSoundAsked = true; if (fShelfB) fShelfB->sounds(); wake(); };
   grow();
   buildTopBar();  // task WLP: the page's tab bar (frame_bars.cpp)
   buildTopSlot();
-  noteTap = [this](const std::string& t, int p, float v, bool on, double beat, int) { return fSlotRec.note(t, p, v, on, beat); };
+  noteTap = [this](const std::string& t, int p, float v, bool on, double beat, int) {
+    if (on) fPlayGoes.heard(fPartPlay, p, beat);
+    return fSlotRec.note(t, p, v, on, beat);
+  };
   // ---- body: headers | ruler + timeline
   analysers.top = add<View>();  // docked analysers: nothing there until one is
   filmBar = add<View>();  // the steps from a film to its music (video/steps.h)
@@ -899,6 +902,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
   if (fSong) { fSong->hearClip.clear(); fSong->listenTo.reset(); }
   *fHear = HearOne();
   *fScrub = ScrubSound();
+  standStill(false);
   boxBack.on = false;
   chop = {};
   chopN = 0;
@@ -939,6 +943,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
     fPartPlay.adopt(fSong.get(), now->part, now->number);
     liveLog.started(fPartPlay.partStart());
   } else fPartPlay.bind(fSong.get(), fEngine.get());
+  fPlayGoes.songChanged();
   fPartPlay.start = [this](double b) { play(b); };
   fPartPlay.stop = [this] { stop(); };
   fPartPlay.reload = [this] { reloadEngine(); };
@@ -1062,6 +1067,7 @@ void ArrangeScreen::songChanged(bool reload) {
   for (ArrOverview* o : fOverviews) o->drop();
   for (ArrMapPanel* m : fMaps) m->songEdited();
   fPartPlay.refresh();
+  fPlayGoes.songChanged();
   fLaunch.refresh(!reload);               // launched tracks go on with their clips, edited or not
   fClipsV->refresh();
   fLive->refresh();
@@ -1426,6 +1432,7 @@ void ArrangeScreen::pressStop() {
 }
 void ArrangeScreen::play(double beat) {
   if (!fSong) return;
+  standStill(false);
   crash::step("play");
   if (std::exchange(fPlayEnd, -1) >= 0) restLoop(false);
   const bool was = playing();
@@ -1499,6 +1506,7 @@ void ArrangeScreen::pressPlay() {
 }
 void ArrangeScreen::stop() {
   crash::step("stop");
+  standStill(false);
   if (!playing()) fEngine->hush();  // Stop again ends every tail and held note (Ilja 14 Dec 2026)
   fEngine->stop();
   finishAutoTrim();
@@ -1529,6 +1537,7 @@ void ArrangeScreen::stopPress() {
   const auto t = std::chrono::steady_clock::now();
   const bool fast = t - fStopAt < std::chrono::milliseconds(320);
   fStopAt = t;
+  standStill(false);
   if (playing()) { pressStop(); return; }
   fEngine->stop();  // pressed while stopped: ends every sound that still rings
   if (fast) home();
@@ -1826,7 +1835,7 @@ bool ArrangeScreen::tick(double now) {
   if (fMixPush) mixFollows();
   if (fSong && (pl || fWasPlaying)) {
     double b = fEngine->beat(now);
-    if (pl) { fPartPlay.update(); roundsMoved(); liveLog.follow(*fSong, fPartPlay, fSong->dragging()); } else if (fPartPlay.transport && !fStarting) { fPartPlay.transport = false; fPartPlay.stopped(); }
+    if (pl) { fPartPlay.update(); fPlayGoes.look(*fSong, fPartPlay, fEngine->bpm() / 60); roundsMoved(); liveLog.follow(*fSong, fPartPlay, fSong->dragging()); } else if (fPartPlay.transport && !fStarting) { fPartPlay.transport = false; fPartPlay.stopped(); }
     if (!pl) b = fBeat;  // stopped: the playhead stays where it was heard last
     else if (fFresh) {   // the engine's first answers after Play can still be the place where it stopped before
       if (fFreshAt < 0) fFreshAt = now;
@@ -2021,7 +2030,7 @@ bool ArrangeScreen::tick(double now) {
   const bool hands = (!fPartTurns.empty() || !fKnobTurns.empty()) && stepPartTurns(now), turning = (!fTurns.empty() && stepTurns(now)) | handsStep() || hands;
   if (pl != fWasPlaying) phKick();  // the song started or ended by itself: the playhead's look follows
   fWasPlaying = pl;
-  const bool quick = quickTick(now);
+  const bool quick = quickTick(now) | stillTick(now);
   bool meterTail = false;
   for (auto& e : fMeters) if (e.l > 0 || e.r > 0) meterTail = true;
   if (fSoundAsked) { fSoundAsked = false; fListenUntil = now + 0.6; }  // task MWV: a key was played: wait for its first level

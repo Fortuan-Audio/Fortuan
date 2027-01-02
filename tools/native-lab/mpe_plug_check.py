@@ -89,8 +89,11 @@ def way(name, plug, mpe, expr):
         ok(len({r["ch"] for r in ons}) == 12 and all(any(r["k"] == "cc" and r["ch"] == o["ch"] and r["num"] == 129 and close_((r["v"] * 2 - 1) * 48, (o["p"] - 40) / 10, .01) for r in R) for o in ons), "live: each has its own bend")
         ok(all(any(r["k"] == "cc" and r["ch"] == o["ch"] and r["num"] == 128 and close_(r["v"], .5, .01) for r in R) for o in ons), "live: each has its own pressure")
     else: ok(all(r["ch"] == 0 for r in ons) and any(r["k"] == "cc" and r["num"] == 128 and close_(r["v"], .5, .01) for r in R), "live: one channel, the firmest pressure")
-    fresh(); say("on", 3, 60, .8); time.sleep(.05); tell(cmd="live", n="a", t="panic"); say("on", 4, 62, .8); say("off", 4, 62); time.sleep(.1); R = lines()
+    fresh(); say("on", 3, 60, .8); time.sleep(.05); tell(cmd="live", n="a", t="panic"); say("on", 4, 62, .8); time.sleep(.05); say("off", 4, 62); time.sleep(.1); R = lines()
     ok(len([r for r in R if r["k"] == "on"]) == len([r for r in R if r["k"] == "off"]) == 2, "live: panic ends a finger", R)
+    # a strike and the panic right behind it, in the same block of sound: nothing stays held
+    fresh(); say("on", 5, 64, .8); tell(cmd="live", n="a", t="panic"); time.sleep(.1); R = lines()
+    ok(len([r for r in R if r["k"] == "on"]) == len([r for r in R if r["k"] == "off"]), "live: a panic right after a strike leaves nothing held", R)
     E.cmd(cmd="quit"); time.sleep(.1)
 
 way("VST3, note expression", "AL Strict Synth", None, True)

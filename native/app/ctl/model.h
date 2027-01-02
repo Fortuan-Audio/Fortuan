@@ -193,6 +193,7 @@ class Model {
   virtual double edgeBeat() { return beat(); }  // where the engine is, a little ahead of the ear: for notes and clips sent to it
   virtual void setBeat(double b) {}     // move the song position
   virtual double bpm() = 0;             // the song's first tempo, what the tempo knobs turn
+  virtual float swingShare() { return 0; }  // the song's swing: how much of a step every 2nd one waits (0..0.5)
   virtual double tempoNow() { return bpm(); }  // the tempo at the song position
   struct BarPos { int bar = 0; double start = 0, len = 4, beat = 1; };  // 0-based; the bar's first beat and length, one count of it
   virtual BarPos barAt(double b) { const int k = (int)std::floor(b / 4 + 1e-9); return {k, k * 4.0, 4, 1}; }

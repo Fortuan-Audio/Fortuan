@@ -36,6 +36,9 @@ struct Body {
   float cx, cy, W, H, x0;
   explicit Body(SkSize z) : cx(z.width() / 2), cy(z.height() / 2 - 4), W(z.width() * .78f), H(z.height() * .5f), x0(cx - W / 2) {}
 };
+// The shape Free: each of its eight ratios is a line across the bar, dragged along it (0.5 at the left end, 16 at the right)
+float ratioX(const Body& B, double r) { return B.x0 + B.W * (float)(std::log(clampd(r, .5, 16) / .5) / std::log(32.)); }
+const char* const kRatioKeys[8] = {"free1", "free2", "free3", "free4", "free5", "free6", "free7", "free8"};
 void matterPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   V v{a.d, a.s};
   paper(c, z);
@@ -82,6 +85,11 @@ void matterPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
       for (int i = 0; k > 1 && i < k; ++i) line(c, B.cx, B.cy, B.cx + R * (float)std::cos(i * kPi / k), B.cy + R * (float)std::sin(i * kPi / k), p);
     }
   }
+  if (s == "Free")
+    for (int k = 0; k < 8; ++k) {
+      const float x = ratioX(B, v(kRatioKeys[k], k + 1));
+      line(c, x, B.cy - 22, x, B.cy + 22, stroke(withAlpha(kInk, .75f), 1.4f));
+    }
   const float bloom = (float)v("bloom") / 100;
   if (bloom > .04f)
     for (int i = 0; i < 8; ++i) c->drawCircle(B.x0 + B.W * (i + .5f) / 8, z.height() - 24 - bloom * 5, 2 + bloom * 1.5f, fill(withAlpha(kOr, .15f + .3f * bloom)));
@@ -127,6 +135,14 @@ void matterHandles(const DeviceDef& d, const DeviceState& s, SkSize z, const Pic
   V v{d, s};
   const Body B(z);
   const double st = v("strike", 36), pk = v("pick", 50), tn = v("tune");
+  if (v.text("shape", "Bar") == "Free")
+    for (int k = 0; k < 8; ++k) {
+      const std::string key = kRatioKeys[k];
+      const double r = v(kRatioKeys[k], k + 1);
+      o.push_back(handle(key, ratioX(B, r), B.cy + (k % 2 ? 16.f : -16.f), SK_ColorWHITE, "Ratio " + std::to_string(k + 1) + ": " + fmt("%.2f", r), {key},
+                         [key, B](DeviceState& s, SkPoint p, SkPoint) { s.v[key] = std::round(.5 * std::pow(32., clampd((p.x() - B.x0) / B.W, 0, 1)) * 100) / 100; }));
+      o.back().reach = 6;
+    }
   o.push_back(handle("strike", B.x0 + B.W * (float)st / 100, B.cy - B.H * .6f, kHi, "Strike at " + pct(st), {"strike"}, slide("strike", st, 100 / B.W, 0, 100)));
   o.push_back(handle("pick", B.x0 + B.W * (float)pk / 100, B.cy + B.H * .6f, kOr, "Pick-up at " + pct(pk), {"pick"}, slide("pick", pk, 100 / B.W, 0, 100)));
   o.push_back(handle("tune", std::min(z.width() - 8, B.cx + B.W / 2 + 10), B.cy, SK_ColorWHITE, fmt("Pitch %+.1f st", tn), {"tune"},

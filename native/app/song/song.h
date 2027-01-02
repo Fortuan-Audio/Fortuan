@@ -1078,7 +1078,7 @@ class Song {
   std::string addMidiClip(int track, double start, double len, const char* label = "Add MIDI clip");
   // ---- the chord lane (stage 10): S.chords [{b,l,r,q}] in song beats, r = root pitch class, q = maj min dim aug sus2
   // sus4 maj7 min7 dom7 (the page's FTC.Q ids). One transaction per write.
-  struct LaneChord { double b = 0, l = 4; int r = 0; std::string q = "maj"; };
+  struct LaneChord { double b = 0, l = 4; int r = 0; std::string q = "maj"; bool u = false; };  // u: found by listening, not sure
   std::vector<LaneChord> chords() const;
   bool setChords(std::vector<LaneChord> cs, const char* label = "Edit chord lane");
   // stage 10b: generic edits of one track / clip value (one undo step; f returns false = nothing changed). Keys the typed
@@ -1227,6 +1227,7 @@ class Song {
   bool anySolo() const;
   bool clearSolos();  // every solo off, one undo step; false = nothing was soloed
   void setBpm(double bpm, bool live = false);  // live = part of one drag (endGesture() ends the undo step)
+  void setSwing(double percent);  // the song's swing, 50 (straight) .. 75 (scene::songSwing)
   void setLoop(bool on, double a, double b, bool live = false);
   // ---- the Mixer (stage 8). track = -1 means the master where it makes sense (fx). Each change rebuilds the typed copy.
   void setTrackNum(int track, const char* key, double v);       // "vol" | "pan"

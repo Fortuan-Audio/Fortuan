@@ -73,11 +73,15 @@ each device came, or check the result **by ear against the other program**. Thos
 - **VST3 plug-ins**: the same plug-in is loaded with the state Live saved, when it is installed here.
 - Effects: EQ Eight, EQ Three, Compressor, Glue Compressor, Limiter, Gate, Utility, Reverb, Delay, Echo, Saturator, Redux,
   Auto Filter, Chorus-Ensemble, Phaser-Flanger, Drum Buss, Multiband Dynamics (how close: "How a rule is matched by ear").
+  Also the older Auto Filter, Overdrive, Roar, Hybrid Reverb (a hall, not its recorded room) and Channel EQ; not measured.
+- Live's synths play the nearest of ours, with wave, filter, envelope and octave: Drift, Wavetable, Analog and Meld the
+  Wavetable, Operator the FM6. Not measured; the report says "Plays another sound".
+- The Pitch MIDI effect moves the notes.
 - Racks: an Instrument or Effect Rack plays its first chain; a Drum Rack becomes a kit of 16 pads with its samples.
 
 ### Not carried yet (the report says so each time)
 
-Clip envelopes, note chance, MPE, take lanes, VST2 plug-ins without a VST3 of the same maker installed, parallel rack chains, effects inside Drum Rack pads, Live's synths as their own sound, sidechain
+Clip envelopes, note chance, MPE, take lanes, VST2 plug-ins without a VST3 of the same maker installed, parallel rack chains, effects inside Drum Rack pads, Live's synths as their own sound, other MIDI effects, sidechain
 routing, input routing, Max for Live devices.
 
 ## Bitwig Studio (30 Dec 2026)
@@ -121,11 +125,14 @@ A panned mono recording sits a little differently (Logic's mono pan law is not a
 ## FL Studio, Studio One, Pro Tools (31 Dec 2026)
 
 File > Import > FL Studio Project…, Studio One Song… and Pro Tools Session…; a drop on the window and the Files tab too.
-Tested on small public projects (`native/app/tests/data/imports`), **not yet on a song of real size, and nothing compared by ear**.
+Tested on small public projects (`native/app/tests/data/imports`) and, for FL Studio, on 192 full-size projects by Misumi Yuko
+(github.com/MisumiYuko/MY-FL-Projects, CC BY 4.0, not kept here): all open. **Nothing compared by ear.**
+
+To send an FL Studio song: File > Export > Zipped loop package (unzip it here), and File > Export > Wave file to compare with.
 
 | | Carried | Not carried |
 | --- | --- | --- |
-| FL Studio `.flp` (`flp_read.cpp`) | a track for each channel that plays, pattern notes, audio clips, samplers with their sample, mixer inserts (level, pan, effects as plug-ins), markers, tempo; patterns without a playlist become scenes | automation clips, tempo changes, sends, plug-in settings (FL wraps them), FL's own instruments and effects |
+| FL Studio `.flp` (`flp_read.cpp`), FL 9 to 26 | a track for each channel that plays, pattern notes, audio clips, samplers with their sample, mixer inserts and buses (level, pan, effects), Parametric EQ 2, plug-ins with their settings (VST3, CLAP, Audio Unit; a VST2 whose VST3 is installed), markers, tempo and tempo automation, automation of channel and mixer level and pan and of VST3 knobs; patterns without a playlist become scenes | send buses and send levels, effect mix and on/off automation, channel pitch, EQ band sweeps, automation in FL's other own devices and in VST2 or CLAP knobs, event automation inside patterns, FL's own instruments and other effects |
 | Studio One `.song` (`s1_read.cpp`) | tracks, folders, notes, pedal and controllers, audio events, level, pan, sends, buses, effect channels, VST3 with settings, tempo, markers | automation, fades and gain of events, pattern parts, other takes, its own devices |
 | Pro Tools `.ptx .ptf .pts` (`ptx_read.cpp`, libptformat) | audio regions at their places, MIDI notes | tempo (120), levels, pan, fades, automation, plug-ins |
 
@@ -257,9 +264,8 @@ Level: Fortuan minus Live. Spectrum: mean difference over thirds of an octave. B
 
 1. **Listening tests per device** (above). The only way to earn the word "closest".
 2. **More rules**, by how often devices appear in real sets: Auto Pan, Overdrive, Simple Delay.
-3. **Live's synths**: Operator to FM6, Wavetable and Analog to Fortuan's nearest synths, with oscillators, filter and
-   envelopes carried. Until a rule exists, an option to **render the track in Ableton** is not possible from here, so
-   the stand-in stays honest in the report.
+3. **Live's synths by ear**: compare each stand-in with Live's own export, then its LFOs and second oscillator. Electric,
+   Tension and Collision have no rule yet.
 4. **Clip envelopes** (Fortuan has them).
 5. **A "missing sounds" step**: point at a folder once, every lost sound is found there by name.
 6. **Plug-in knob automation** from an `.als` (from a `.dawproject` it is there).

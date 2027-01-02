@@ -6,6 +6,7 @@
 //   fortuan_native_play_test --dials <song>   (a dial while the song is made anew)
 //   fortuan_native_play_test --reductions   (what the gain reduction bars read, one effect after the other)
 //   fortuan_native_play_test --pads <song, or new>  (new: the empty song the app starts with; Shapeshift: a loop from the pads through the real engine, also out of its rest)
+//   fortuan_native_play_test --starts <song, or new>  (the start of --pads only: loads, wakes and plays, no tempo check)
 //   fortuan_native_play_test --ara <folder with an ARA VST3>        (task ARA: the app's ARA host with the real engine;
 //                            then --ara-again <folder>: the saved song in a new run)
 //   fortuan_native_play_test --plugins <folder with VST3 bundles>   (task NUI13: scan, load one, its parameters/presets)
@@ -39,6 +40,9 @@
 #include "plugins/ara_host.h"
 #include "plugins/plugins.h"
 #include "devices/plug_face.h"
+#include "../engine/core/mod_watch.h"
+#include "json.h"
+#include "song/hands.h"
 #include "song/knobs.h"
 #include "song/song.h"
 
@@ -868,7 +872,7 @@ int stopCheck(const std::string& path) {
 
 // a loop played from the pads: the way from a hit to the sound card's callback, with the engine asleep before it. FN_PAD_SONG = a
 // loop's folder; without it one of sixteen notes at 120.
-int padsCheck(const std::string& path) {
+int padsCheck(const std::string& path, bool startOnly = false) {
   using Clock = std::chrono::steady_clock;
   using namespace fn::perform;
   auto ms = [](double x) { std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(x)); };
@@ -913,6 +917,13 @@ int padsCheck(const std::string& path) {
   d->play(true);
   const double woke = comes();
   need(woke < 120, "Play sounds after " + std::to_string((int)woke) + " ms, out of the rest");
+  if (startOnly) {   // --starts: it loads, wakes and goes on playing. For a shared build machine, too slow to judge the tempo
+    const double b = d->beat();
+    for (int i = 0; i < 50; ++i) { d->tick(); ms(10); }
+    need(d->beat() > b, "and it goes on playing");
+    d->play(false);
+    return all ? 0 : 1;
+  }
   // learn: one pad on every beat
   const double fpb = 60. / loop->song.bpm;
   auto along = [&](double beats, double& late, int& sent) {
@@ -947,6 +958,23 @@ int padsCheck(const std::string& path) {
   got = along(8, late, sent);
   int plays = 0;
   for (auto& h : got) plays += h.slice >= 0;
+  {  // "Your playing" that listens to the pads: hits move it while its track is worked out (the song plays), and it is calm again after them
+    const std::string key = "t:" + s.tracks[0].id + ":vol";
+    need(s.editTrack(0, "Your playing", [&](fm::Value& t) { fm::Value m; std::string bad; fm::json::read(R"([{"id":"hp","type":"hands","p":{"sm":30,"amt":1,"pads":true},"routes":[{"pid":")" + key + R"(","d":0.5}]}])", m, bad); t = fm::objWith(t, fm::key("mods"), m); return true; }), "a track has Your playing");
+    e->setAuto(s.autoListJson());
+    ms(100);
+    e->play(0);
+    ms(400);
+    const auto w = al::modWatch(fn::song::handsWatch(key, "hp"), true);
+    const double calm = w->v[5].load();
+    for (int i = 0; i < 12; ++i) { d->hit(60, 1, now()); ms(60); }
+    const double wild = w->v[5].load(), high = w->v[2].load(), rest = w->v[6].load();
+    need(calm < .02 && wild > .2 && high > .9 && rest < 300, "Your playing hears the pads (" + std::to_string(calm) + " to " + std::to_string(wild) + ", " + std::to_string((int)rest) + " ms ago)");
+    ms(6000);
+    need(w->v[5].load() < wild / 3, "and their end (" + std::to_string(w->v[5].load()) + ")");
+    e->stop();
+    d->heard();
+  }
   need(plays == sent, "Perform: every pad plays its part (" + std::to_string(plays) + " of " + std::to_string(sent) + "), the slowest after " + std::to_string((int)late) + " ms");
   d->play(false);
   ms(200);
@@ -1020,6 +1048,7 @@ int main(int argc, char** argv) {
   if (argc > 2 && std::string(argv[1]) == "--plugins") return pluginsCheck(argv[0], argv[2]);
   if (argc > 1 && std::string(argv[1]) == "--reductions") return reductionsCheck();
   if (argc > 2 && std::string(argv[1]) == "--pads") return padsCheck(argv[2]);
+  if (argc > 2 && std::string(argv[1]) == "--starts") return padsCheck(argv[2], true);
   if (argc > 2 && std::string(argv[1]) == "--stop") return stopCheck(argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--dials") return dialCheck(argv[2]);
   if (argc < 2) { std::fprintf(stderr, "usage: fortuan_native_play_test <song> [seconds]\n"); return 2; }
