@@ -48,6 +48,9 @@
 #include "song/song.h"
 #include "pf421.h"
 #include "zip.h"
+#if defined(FN_ENGINE)
+#include "tests/export_alias_test.h"
+#endif
 
 namespace fs = std::filesystem;
 using namespace fn;
@@ -1691,6 +1694,7 @@ int main(int argc, char** argv) {
   if (engine) {
     song::useThalamus();
     auto e = song::makeEngine();
+    fn::tests::checkExportAliasing(*e, out + "/export-aliasing", check);
     song::Song s;
     std::string err;
     s.open(songPath, err);
