@@ -1,0 +1,659 @@
+[
+ {
+  "id": "kept-picture",
+  "name": "Slide a kept picture",
+  "for": "Something big moves as one piece (scrolling, following) and is drawn again in every frame.",
+  "trick": "Keep the finished picture and slide it. Draw only the strip that comes into view, what stands still on the screen, and what changed.",
+  "why": "Moving finished pixels costs a copy; drawing them again costs every clip, line and text once more.",
+  "needs": [
+   "the content moves as one piece, by whole screen pixels",
+   "what stands still on the screen can be listed",
+   "a change knows which area it touched"
+  ],
+  "not_when": [
+   "the scale changes (zooming): a stretched picture blurs",
+   "most of the view changes in each step (a turning 3D camera, meters while playing)",
+   "the place already keeps its picture"
+  ],
+  "already": [
+   "native/app/arrange/map_song.cpp",
+   "native/app/arrange/song_overview.cpp",
+   "native/app/arrange/float_glass.h",
+   "native/app/mixer/stage.h"
+  ],
+  "own": "The limits belong to the place that measured them (80 MB, a whole redraw above 70 % changed): measure your own. Keep the old way behind a switch, as ArrTimeline::slides does.",
+  "proof": [
+   {
+    "where": "3D page (browser, no graphics chip)",
+    "number": "30 scroll steps 4,871 -> 243 ms; alone: 150 ms with, 3,854 without",
+    "when": "2027-01-02"
+   },
+   {
+    "where": "arrangement, native/app/arrange/timeline_slide.cpp",
+    "number": "a scrolled frame 18.4 -> 11.2 ms sent to the chip, following 15.6 -> 9.9 (Linux, heavy song)",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "half pixels: round the place first, lay everything out from that one number",
+   "stale pictures: every change marks its area",
+   "a name cut by an edge: lay it out at full width, then crop",
+   "a picture store that is too small is slower than none: one fixed limit, count misses",
+   "the chosen track, playhead and meters lie on top, never inside the picture"
+  ],
+  "check": "Scroll away and back and make small edits; compare with a whole redraw at rest: 0 pixels differ (fortuan_native_slide_test).",
+  "adapt": [
+   "What moves as one piece here, and in which directions?",
+   "What stands still on the screen while it moves (names, keys, headers)?",
+   "How does a change tell the picture which area is old?",
+   "How much memory is one picture at the largest window, and what is the limit?",
+   "Which cases draw as always (something in the hand, recording)?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/pianoroll/*.cpp",
+    "native/app/clips/*.cpp",
+    "native/app/mixer/*.cpp",
+    "native/app/arrange/*.cpp",
+    "native/app/frame/time_machine.cpp",
+    "native/app/vocal/*.cpp"
+   ],
+   "code": "::scroll\\(const ScrollEvent"
+  },
+  "tried": [
+   {
+    "where": "3D page",
+    "result": "better",
+    "note": "tiles; the biggest of all its fixes"
+   },
+   {
+    "where": "native/app/arrange/ (timeline_slide.cpp)",
+    "result": "better",
+    "note": "one picture used round, not tiles (PR 2343)"
+   },
+   {
+    "where": "zooming, stretched picture",
+    "result": "worse",
+    "note": "blurs the song, saves about 1 ms: left out. Reopen only with a sharp redraw under 1 frame"
+   },
+   {
+    "where": "web app, follow as one moving layer (7 Dec 2026)",
+    "result": "worse",
+    "note": "page work 310 -> 505 ms a frame in the cloud, without a graphics chip. The conditions are gone: the native app won with the same idea"
+   },
+   {
+    "where": "native/app/arrange/ track headers and floating devices",
+    "result": "open",
+    "note": "thread 'Make scrolling and zooming lighter' is on it"
+   },
+   {
+    "where": "native/app/pianoroll/",
+    "result": "open",
+    "note": "PrCanvas::scrollView redraws the whole editor on each step; keys and ruler stand still"
+   },
+   {
+    "where": "native/app/clips/",
+    "result": "open",
+    "note": "ClipsCanvas::scroll redraws the whole grid"
+   },
+   {
+    "where": "native/app/mixer/",
+    "result": "open",
+    "note": "focus view and channel row; meters must stay on top"
+   },
+   {
+    "where": "native/app/video/film_row.cpp",
+    "result": "open",
+    "note": "the song does not slide while the film row shows (canSlide refuses); Grok's candidate, not measured"
+   }
+  ]
+ },
+ {
+  "id": "join-small-redraws",
+  "name": "Join small redraws",
+  "for": "Many small areas are drawn again in one frame.",
+  "trick": "Two areas become one when the joined area is little more than the two together (1.3 to 1.6 times).",
+  "why": "Every redraw has a fixed cost of its own (clip, set-up, a pass through the tree), whatever its size.",
+  "needs": [
+   "the fixed cost is known or measured here"
+  ],
+  "proof": [
+   {
+    "where": "3D page",
+    "number": "many small redraws did not help; joined under about 1.6 times the sum did",
+    "when": "2027-01-02"
+   },
+   {
+    "where": "native/app/arrange/timeline_slide.cpp put()",
+    "number": "used at 1.3 times, part of PR 2343",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "two far corners joined draw the whole middle: keep the limit"
+  ],
+  "check": "Count areas and drawn pixels per frame before and after; same picture.",
+  "adapt": [
+   "What does one more redraw cost here, apart from its pixels?",
+   "Which limit gives the least time on this drawing (try 1.3 and 1.6)?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/core/ui/view.cpp",
+    "native/app/arrange/float_glass.cpp",
+    "native/app/core/ui/glass_windows.cpp"
+   ],
+   "code": "fDirty|stale"
+  },
+  "tried": [
+   {
+    "where": "3D page",
+    "result": "better",
+    "note": ""
+   },
+   {
+    "where": "native/app/arrange/timeline_slide.cpp",
+    "result": "better",
+    "note": ""
+   },
+   {
+    "where": "native/app/core/ui/view.cpp",
+    "result": "open",
+    "note": "it joins areas that touch or stand in one row; the 1.3 rule by area is not tried there"
+   }
+  ]
+ },
+ {
+  "id": "store-with-a-limit",
+  "name": "A picture store has one limit and counts misses",
+  "for": "Anything that keeps finished pictures, sounds or results to use again.",
+  "trick": "One fixed limit in bytes, a count of misses, and few new entries per frame. Keep a thing only from its second or third use.",
+  "why": "A store over its limit throws away and makes again in every frame, which is slower than no store (JUCE's 8 MB texture limit; Flutter keeps a picture from its third use).",
+  "needs": [
+   "the size of one entry is known"
+  ],
+  "not_when": [
+   "the stored result can go stale without anybody noticing: first make every change mark it"
+  ],
+  "proof": [
+   {
+    "where": "research for the 3D page (JUCE forum, Flutter raster cache)",
+    "number": "no number of our own yet",
+    "when": "2027-01-02"
+   },
+   {
+    "where": "native/app/arrange/timeline_slide.cpp",
+    "number": "80 MB limit, 24 MB used on a 4K window",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "a limit per store adds up: say the sum",
+   "tests with two windows on one store look slow"
+  ],
+  "check": "Misses per second at rest are 0; memory stays under the limit at the largest window.",
+  "adapt": [
+   "How big is one entry at the largest size?",
+   "What is thrown away first?",
+   "Where is the miss count shown (performance report)?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/**/*.cpp"
+   ],
+   "code": "makeSurface\\(|SkSurfaces::Raster\\(|makeImageSnapshot\\("
+  },
+  "tried": [
+   {
+    "where": "native/app/arrange/timeline_slide.cpp",
+    "result": "better",
+    "note": "limit kMost"
+   },
+   {
+    "where": "native/app/mixer/pic_view.cpp",
+    "result": "open",
+    "note": "not looked at"
+   },
+   {
+    "where": "native/app/arrange/float_glass.cpp",
+    "result": "open",
+    "note": "not looked at"
+   }
+  ]
+ },
+ {
+  "id": "whole-letters",
+  "name": "Cut a name by letters, never by bytes",
+  "for": "A name or text is shortened to a length.",
+  "trick": "utf8::cut and utf8::pop (native/app/core/safe_text.h). Never substr(0, n) or resize(n) on a name.",
+  "why": "A letter can be several bytes. Half a letter is broken text; Skia on the Mac ended the app on it (1.821, 22 Dec 2026).",
+  "needs": [],
+  "proof": [
+   {
+    "where": "track names, PR 1149",
+    "number": "Mac closed on opening a song -> opens",
+    "when": "2026-12-22"
+   },
+   {
+    "where": "sweep of the whole app",
+    "number": "5 more places cut a name at a byte count -> 0",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "Linux and Windows do not show it: only a check finds it"
+  ],
+  "check": "tools/lessons/match.py --check fails on a new place; fortuan_native_names_test draws a song full of special names.",
+  "adapt": [
+   "Is this a name a person typed or a file gave us? Then cut it with utf8::cut.",
+   "A fixed code of plain letters (an id) may be cut by bytes: add the file to 'except' with the reason."
+  ],
+  "never": {
+   "paths": [
+    "native/**/*.cpp",
+    "native/**/*.h",
+    "native/**/*.inc",
+    "native/**/*.mm"
+   ],
+   "pattern": "[Nn]ame\\w*\\.(substr\\(\\s*0\\s*,\\s*\\d+\\s*\\)|resize\\(\\s*\\d+\\s*\\))",
+   "except": {
+    "native/app/together/folder.cpp": "a person's id: ten plain letters in a file name"
+   },
+   "say": "cuts a name at a byte count, which can leave half a letter: use utf8::cut (core/safe_text.h)"
+  },
+  "tried": [
+   {
+    "where": "native/app/arrange/ track names",
+    "result": "better",
+    "note": "PR 1149"
+   },
+   {
+    "where": "native/app/ tuning, model, computer, place, Grid dial and song pad names",
+    "result": "better",
+    "note": "found by the sweep, 2 Jan 2027"
+   }
+  ]
+ },
+ {
+  "id": "measure-where-it-is-noticed",
+  "name": "Measure where the person notices it",
+  "for": "Any check of delay or speed.",
+  "trick": "Wait for what is heard or seen (the engine's published heard frame, the frame sent to the chip), not for the command that asked for it.",
+  "why": "playing() and beat() move before any sound; painting ends before the chip has the frame. A check on the command passes while the person still waits.",
+  "needs": [
+   "the last stage publishes when it is done"
+  ],
+  "proof": [
+   {
+    "where": "sound: delay checks",
+    "number": "thal::position().heardFrame; playhead and meters wait for the ear (PR 1963)",
+    "when": "2026-12-31"
+   },
+   {
+    "where": "drawing: slide test",
+    "number": "painting 4.3 -> 3.3 ms but sending 18.4 -> 11.2 ms: the second number is the one felt",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "an idle app draws no frame: ask for a whole picture",
+   "a view that sleeps misses edits"
+  ],
+  "check": "The test's clock starts at the person's action and stops at the last stage's own report.",
+  "adapt": [
+   "What is the last stage before the ear or the eye here?",
+   "Does it say when it is done? If not, that is the first thing to build."
+  ],
+  "fits": {
+   "paths": [
+    "native/app/tests/*_test.cpp",
+    "native/app/bench/*.cpp"
+   ],
+   "code": "playing\\(\\)[^\\n]*(wait|until|settle)|wait[^\\n]*playing\\(\\)"
+  },
+  "tried": [
+   {
+    "where": "native/engine delay checks",
+    "result": "better",
+    "note": ""
+   },
+   {
+    "where": "native/app/tests/slide_test.cpp",
+    "result": "better",
+    "note": "--gpu 1"
+   }
+  ]
+ },
+ {
+  "id": "old-and-new-in-turns",
+  "name": "Measure old and new in turns",
+  "for": "Any before and after number on a shared machine.",
+  "trick": "Run old, new, old, new, and compare the middles. Switch each fix off alone to know what it is worth.",
+  "why": "One machine differs by up to 24 % between runs. Several fixes together hide which one helped.",
+  "needs": [
+   "old and new can run side by side (a switch)"
+  ],
+  "proof": [
+   {
+    "where": "3D page, speed-gate.py and ablate.js",
+    "number": "noise up to 24 %; worth per fix: tiles 150 / 3,854, no live 3D while moving 277 / 8,119",
+    "when": "2027-01-02"
+   },
+   {
+    "where": "web app glass tests (7 Dec 2026)",
+    "number": "a 'gain' of 26.8 -> 20.5 ms was noise on the second run",
+    "when": "2026-12-07"
+   }
+  ],
+  "traps": [
+   "a switch left in the code is a setting nobody asked for: keep it for tests only"
+  ],
+  "check": "The number is given as old / new from turns, with the machine's name.",
+  "adapt": [
+   "Where is the switch for the old way?",
+   "How many turns until the middles stop moving?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/bench/*.cpp",
+    "native/app/tests/bench_test.cpp",
+    "native/app/tests/fluid_test.cpp",
+    "native/app/tests/energy_test.cpp",
+    "tools/perf/**/*.py"
+   ]
+  },
+  "tried": [
+   {
+    "where": "3D page",
+    "result": "better",
+    "note": ""
+   },
+   {
+    "where": "native/app/tests/slide_test.cpp",
+    "result": "better",
+    "note": "ArrTimeline::slides = false is the old way"
+   }
+  ]
+ },
+ {
+  "id": "due-when-changed",
+  "name": "Work is due when what it looks at changed",
+  "for": "Anything that repeats on a clock: a check, a redraw, a scheduled task.",
+  "trick": "Ask first, cheaply, whether the input changed. Only then do the work. Lengthen the pause while nothing is found.",
+  "why": "Most turns of a clock find nothing new, and each still costs the whole job.",
+  "needs": [
+   "a cheap way to see a change (a commit, a count, a time)"
+  ],
+  "not_when": [
+   "the thing watched can change without leaving a trace the cheap look can see"
+  ],
+  "proof": [
+   {
+    "where": "drawing: dirty areas of the view tree",
+    "number": "the app draws nothing at rest",
+    "when": "2026-12-21"
+   },
+   {
+    "where": "checks: tools/release-watch/conductor.py",
+    "number": "five checks, no clock of their own; pause doubles while passing",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "a thing that went quiet looks the same as a thing with no change: also notice silence"
+  ],
+  "check": "With no change in the input, the cost of a turn is near zero.",
+  "adapt": [
+   "What is the input here, and what is the cheapest sign that it changed?",
+   "Who notices when the job itself stopped running?"
+  ],
+  "fits": {
+   "paths": [
+    "tools/release-watch/*.py",
+    ".gitlab-ci.yml",
+    "tools/bugs/*.mjs"
+   ],
+   "code": "schedule|cron|every \\d+"
+  },
+  "tried": [
+   {
+    "where": "native/app/core/ui",
+    "result": "better",
+    "note": "dirty areas"
+   },
+   {
+    "where": "tools/release-watch/conductor.py",
+    "result": "better",
+    "note": ""
+   },
+   {
+    "where": "scheduled tasks that wake a large thread (about $2 a quiet wake)",
+    "result": "open",
+    "note": "a script asks first; the thread wakes only on a change"
+   }
+  ]
+ },
+ {
+  "id": "late-shows-the-last-good",
+  "name": "Late work shows the last good result",
+  "for": "Anything with a deadline every few milliseconds: a block of sound, a frame.",
+  "trick": "When the new result is not ready in time, give the last good one (or a prepared stand-in) and finish the new one for the next turn.",
+  "why": "A late result is heard or seen as a gap; an old one for one turn is not.",
+  "needs": [
+   "a last good result is kept",
+   "the work can finish after its deadline without harm"
+  ],
+  "not_when": [
+   "an old result shown as new would mislead (a late frame is not a lost block of sound: Grok rates the drawing move a likely false match)"
+  ],
+  "proof": [
+   {
+    "where": "sound: Dropout shield (native/engine)",
+    "number": "12 ms stops: 0 overloads with, 7 without",
+    "when": "2026-12-31"
+   }
+  ],
+  "traps": [
+   "an old result shown too long is a freeze: count the turns and say it"
+  ],
+  "check": "Hold the work for longer than a turn on purpose: no gap, and the count of stand-ins is reported.",
+  "adapt": [
+   "What is the last good result here (a kept picture)?",
+   "What may never be old (the playhead, a meter that clips)?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/core/ui/view.cpp",
+    "native/app/platform/**/*.cpp",
+    "native/app/platform/**/*.mm"
+   ],
+   "code": "drawFrame|paintAll|present"
+  },
+  "tried": [
+   {
+    "where": "native/engine",
+    "result": "better",
+    "note": "Dropout shield"
+   },
+   {
+    "where": "native/app drawing (a frame shield)",
+    "result": "open",
+    "note": "a far move, a guess: sound -> drawing. Not tried"
+   }
+  ]
+ },
+ {
+  "id": "one-ahead",
+  "name": "Prepare one step ahead, in the direction of travel",
+  "for": "Work whose next need can be guessed: the next strip of a scroll, the next bars of a song.",
+  "trick": "Make the next piece before it is needed, in small parts while there is time.",
+  "why": "The peak moves out of the frame or block that has the least time.",
+  "needs": [
+   "the direction is known",
+   "spare time exists between peaks"
+  ],
+  "not_when": [
+   "the work ahead competes with the work due now"
+  ],
+  "proof": [
+   {
+    "where": "sound: render ahead (native/engine)",
+    "number": "built for heavy tracks; its number was not read for this card",
+    "when": "2026-12-22"
+   },
+   {
+    "where": "3D page: one tile ahead",
+    "number": "about 6 % more work in total, the hiccup at a new tile gone",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "it costs more in total: only where the peak hurts",
+   "a wrong guess must cost nothing but the waste"
+  ],
+  "check": "The slowest frame or block of a long run, before and after; the total may rise a little.",
+  "adapt": [
+   "What is the next piece here, and how sure is the guess?",
+   "When is there spare time to make it?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/arrange/timeline_slide.cpp",
+    "native/app/pianoroll/*.cpp",
+    "native/app/clips/*.cpp"
+   ],
+   "code": "::scroll\\(const ScrollEvent|slid\\(\\)"
+  },
+  "tried": [
+   {
+    "where": "native/engine",
+    "result": "better",
+    "note": "render ahead"
+   },
+   {
+    "where": "3D page",
+    "result": "better",
+    "note": ""
+   },
+   {
+    "where": "native/app/arrange/timeline_slide.cpp",
+    "result": "open",
+    "note": "the strip is drawn when it arrives; the slowest scrolled frame is not measured yet"
+   }
+  ]
+ },
+ {
+  "id": "line-as-triangles",
+  "name": "Draw a long line as a band of triangles",
+  "for": "A curve through many points is drawn again in every frame while sound runs.",
+  "trick": "Draw the line as one band of triangles with soft edges (ui::polyline), and the shape under it with ui::areaUnder, not as a stroked path.",
+  "why": "A stroked path with soft edges is turned into an outline and then a mask on the UI thread in every frame; triangles go to the chip as they are.",
+  "needs": [
+   "the line is a run of points from left to right",
+   "its look (width, ends, joins, gaps) can be matched"
+  ],
+  "not_when": [
+   "the line is drawn once and kept",
+   "round ends and joins are part of the look and the band cannot match them"
+  ],
+  "proof": [
+   {
+    "where": "spectrum curves, native/app/arrange/polyline.h",
+    "number": "4.8 -> 0.4 ms a frame (GPU backend, Linux, 577 points)",
+    "when": "2026-12-24"
+   },
+   {
+    "where": "Pro EQ's picture, native/app/devices/eq.cpp",
+    "number": "4.7 -> 0.5 ms a frame",
+    "when": "2026-12-24"
+   }
+  ],
+  "traps": [
+   "gaps in the line: one band per piece",
+   "a thicker or brighter piece is its own band"
+  ],
+  "check": "The bench test compares the band with the path it stands for (native/app/tests/bench_test.cpp); compare the pictures too.",
+  "adapt": [
+   "How many points does the line have in the largest view?",
+   "Where does the line break, and does each piece keep its colour and width?",
+   "Does something click on the line, and does that still find it?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/vocal/*.cpp",
+    "native/app/pianoroll/*.cpp",
+    "native/app/spectral/*.cpp",
+    "native/app/clips/*.cpp"
+   ],
+   "code": "for \\([^)]*:[^)]*\\) \\{[\\s\\S]{0,900}?\\.lineTo\\("
+  },
+  "tried": [
+   {
+    "where": "native/app/arrange/ (spectrum, Map)",
+    "result": "better",
+    "note": "4.8 -> 0.4 ms"
+   },
+   {
+    "where": "native/app/devices/eq.cpp",
+    "result": "better",
+    "note": "4.7 -> 0.5 ms"
+   },
+   {
+    "where": "native/app/vocal/roll.cpp",
+    "result": "open",
+    "note": "the sung and hand-drawn pitch lines are stroked paths with round ends (paintPitch); Astra's candidate, not measured"
+   }
+  ]
+ },
+ {
+  "id": "planted-mistake",
+  "name": "Plant a mistake to test the check",
+  "for": "A check compares two results and says 'the same'. Nobody knows what it cannot see.",
+  "trick": "In every run, feed the check one known small mistake. If it is not noticed, the check reports itself as blind.",
+  "why": "A check that always passes and a check that cannot see look the same from outside.",
+  "needs": [
+   "a small, known mistake can be made cheaply",
+   "the check's answer for it can be read by a script"
+  ],
+  "not_when": [
+   "the check is exact by construction (a byte compare of the same file)"
+  ],
+  "proof": [
+   {
+    "where": "tools/release-watch/songs.py",
+    "number": "a track turned down by 0.2 dB must be noticed in every run, or the job fails with THE CHECK IS BLIND",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "one planted mistake proves one kind of sight: plant the kinds that matter (level, pitch, timing, a thing too many)"
+  ],
+  "check": "Take the planted mistake out of the check's sight on purpose once: the run must fail.",
+  "adapt": [
+   "What is the smallest mistake that would matter to a person here?",
+   "Which kinds of mistake are there (too much, too little, in the wrong place, at the wrong time)?",
+   "What does the check compare, and is that what a person would notice?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/ai/own_model.cpp",
+    "native/app/tests/ai_test.cpp",
+    "tools/release-watch/*.py",
+    "tools/checks/*.py"
+   ],
+   "code": "ownRight|def compare|seals\\("
+  },
+  "tried": [
+   {
+    "where": "tools/release-watch/songs.py",
+    "result": "better",
+    "note": "0.2 dB canary"
+   },
+   {
+    "where": "native/app/ai/own_model.cpp",
+    "result": "open",
+    "note": "the AI's own exam compares two summaries of the song (ownRight); Astra suspects it cannot see a wrong pitch or a note too many. Not confirmed: plant them and see"
+   }
+  ]
+ }
+]

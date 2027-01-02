@@ -1,9 +1,10 @@
 // The website's sign-in, account page and community.
 import test, { beforeEach } from 'node:test'; import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { mkdtempSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import worker from '../src/worker.js';
 import { open } from '../src/sqlite.js';
 import { folder } from '../src/files.js';
+import { TEXT } from '../src/privacy.js';
 
 let env, mails;
 const FETCH = async (url, init) => {
@@ -158,6 +159,13 @@ test('artist page: everyone sees it unless members only or hidden; the forum sta
   assert.equal(other.visible, null);
   const sid = (await env.DB.prepare('SELECT id FROM accounts WHERE email = ?').bind('s@x.co').first()).id;
   assert.equal((await nobody('/community/artist/' + sid)).status, 303);
+});
+
+test('privacy page says what PRIVACY.md says about accounts', async () => {
+  const md = readFileSync(new URL('../../PRIVACY.md', import.meta.url), 'utf8').replace(/\r/g, '');
+  const section = md.slice(md.indexOf('## Fortuan Account'), md.indexOf('## Feedback')).split('\n\n').slice(1).map(p => p.trim()).filter(Boolean);
+  assert.deepEqual(TEXT, section);
+  assert.match(await text(browser()('/privacy')), /mailto:hello@fortuan421\.com/);
 });
 
 test('community: the app uses the same community with its own key', async () => {

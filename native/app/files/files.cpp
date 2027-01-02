@@ -92,6 +92,7 @@ ExportSettings ExportSettings::fromPrefs(const frame::Prefs& p) {
   e.lufs = choiceNum(p, "export.loudness", 0);
   e.normPeak = choiceNum(p, "export.normalize", 1);
   e.limiter = p.get("export.truePeak").boolean(true);
+  e.twoMasters = p.text("export.preset") == "both";
   e.ceiling = choiceNum(p, "export.ceiling", -1);
   e.dither = p.text("export.dither");
   if (e.dither.empty()) e.dither = "tpdf";
@@ -122,6 +123,7 @@ Values presetValues(const frame::Prefs& p, const std::string& preset) {
   if (preset == "streaming") return {{"export.format", "wav"}, {"export.bitDepth", "24"}, {"export.rate", "44100"}, {"export.loudness", "-14"}, {"export.truePeak", true}, {"export.ceiling", "-1"}};
   if (preset == "apple") return {{"export.format", "wav"}, {"export.bitDepth", "24"}, {"export.rate", "48000"}, {"export.loudness", "-16"}, {"export.truePeak", true}, {"export.ceiling", "-1"}};
   if (preset == "club") return {{"export.format", "wav"}, {"export.bitDepth", "24"}, {"export.rate", "48000"}, {"export.loudness", "-9"}, {"export.truePeak", true}, {"export.ceiling", "-0.5"}};
+  if (preset == "both") return presetValues(p, "club");  // the Streaming one comes from its own preset (Exporter)
   if (preset == "cd") return {{"export.format", "wav"}, {"export.bitDepth", "16"}, {"export.rate", "44100"}, {"export.dither", "shaped"}, {"export.truePeak", true}, {"export.ceiling", "-1"}};
   if (preset == "archive") return {{"export.format", "wav"}, {"export.bitDepth", "32"}, {"export.rate", "project"}, {"export.loudness", "off"}, {"export.normalize", "off"}, {"export.truePeak", false}};
   if (preset.rfind(kOwn, 0) == 0) {
@@ -317,7 +319,16 @@ bool Exporter::start(const ExportSettings& es, const std::string& outPath, doubl
   fOk = false;
   fCancel = false;
   const std::string main = withExt(outPath, es.format);
-  if (es.mix || !es.stems) fJobs.push_back({"the song", main, {}});
+  // two masters: the names the save window never asked about, so a file that is there stays and this one gets a version number
+  auto master = [&](const char* which) {
+    const fs::path p = fs::u8path(main);
+    const auto u = (p.parent_path() / p.stem()).u8string();
+    const std::string path = withExt(std::string(u.begin(), u.end()) + " " + which + formatExt(es.format), es.format);
+    std::error_code ec;
+    return fs::exists(fs::u8path(path), ec) ? nextVersion(path) : path;
+  };
+  fStreaming = es.twoMasters && (es.mix || !es.stems) ? master("Streaming") : std::string();
+  if (es.mix || !es.stems) fJobs.push_back({"the song", es.twoMasters ? master("Club") : main, {}});
   const size_t first = fJobs.size();
   if (es.stems) {
     fs::path base(main);
@@ -388,7 +399,7 @@ bool Exporter::start(const ExportSettings& es, const std::string& outPath, doubl
   std::error_code ec;
   fs::create_directories(fWork, ec);
   fAt = 0;
-  next();
+  if (ready && !ready()) fState = Waiting; else next();
   return true;
 }
 
@@ -486,8 +497,11 @@ void Exporter::bounced(bool ok, const std::string& res) {
   std::vector<imports::Level> levels;
   for (const Job& j : js) levels.push_back(es.level && es.preFader && !j.only.empty() && !j.ret ? imports::levelOf(fSong, j.only[0]) : imports::Level());
   const double allow = heldByMaster(fSong, fES.ceiling) ? .15 : 0;
+  // the Streaming master of two: -14 LUFS under -1 dBTP at 44.1 kHz, as the Streaming preset
+  const std::string streaming = fStreaming;
+  const double allowS = heldByMaster(fSong, -1) ? .15 : 0;
   const double played = es.renderRate();
-  fWorker = std::thread([this, js, es, srcs, seed, allow, levels, played] {
+  fWorker = std::thread([this, js, es, srcs, seed, allow, allowS, streaming, levels, played] {
     // one file: read, finished and written; "" = done, else what went wrong
     auto write = [&](size_t k) -> std::string {
       const Job& j = js[k];
@@ -514,6 +528,8 @@ void Exporter::bounced(bool ok, const std::string& res) {
       }
       if (ok) {
         imports::applyLevel(levels[k], pcm);
+        Pcm other;
+        if (mainFile && !streaming.empty()) other = pcm;
         PostOpts po;
         // the loudness target and normalise act on the song only: stems keep their share of the mix
         po.lufsTarget = mainFile ? es.lufs : 0;
@@ -542,10 +558,42 @@ void Exporter::bounced(bool ok, const std::string& res) {
           char b[160];
           std::snprintf(b, sizeof b, "%.1f LUFS, true peak %.1f dBTP", r.after.integrated, r.after.truePeak);
           fWorkErr = b;
+          if (!streaming.empty()) fWorkErr = "Club: " + fWorkErr;
           if (played > es.rate) {
             std::snprintf(b, sizeof b, ", rendered inside at %g kHz", played / 1000);
             fWorkErr += b;
           }
+        }
+        if (ok && mainFile && !streaming.empty()) {  // the second master, from the same render
+          if (std::lround(other.sr) != 44100) {
+            al::dsp::HqPreset preset = al::dsp::HqPreset::reference;
+            al::dsp::hqPresetById(es.filter, preset);
+            al::dsp::HqConverter conv((int)std::lround(other.sr), 44100, preset);
+            const size_t m = conv.frames(other.frames());
+            for (std::vector<float>* v : {&other.L, &other.R}) {
+              if (v->empty()) continue;
+              std::vector<float> down(m);
+              if (!conv.convert(v->data(), v->size(), 1, down.data(), 1, [this](double) { return !fCancel.load(); })) return std::string("cancelled");
+              v->swap(down);
+            }
+            other.sr = 44100;
+          }
+          po.lufsTarget = -14;
+          po.ceiling = -1;
+          po.allow = allowS;
+          po.limiter = true;
+          const PostReport r = postProcess(other, po);
+          wo.shape = shapeFor(es.dither, es.format, es.bits);
+          ok = writeAudio(streaming, other, wo, err);
+          if (!ok) return streaming + ": " + (err.empty() ? "it did not work" : err);
+          if (es.report) {
+            const std::string t = reportText("Fortuan export report", r, fs::path(streaming).filename().string());
+            FILE* f = std::fopen((fs::path(streaming).replace_extension("").string() + " report.txt").c_str(), "wb");
+            if (f) { std::fwrite(t.data(), 1, t.size(), f); std::fclose(f); }
+          }
+          char b[160];
+          std::snprintf(b, sizeof b, "\nStreaming: %.1f LUFS, true peak %.1f dBTP", r.after.integrated, r.after.truePeak);
+          fWorkErr += b;
         }
       }
       return ok ? "" : j.out + ": " + (err.empty() ? "it did not work" : err);
@@ -611,12 +659,14 @@ bool BounceWave::read() {
 
 void Exporter::poll() {
   fEngine.poll();  // the engine's answers (the bounce) come through its poll
+  if (fState == Waiting && (fCancel || ready())) next();
   if (fState == Processing && fWorkDone.load()) {
     fWorker.join();
     fState = Idle;
     if (!fWorkOk) { finish(false, "Could not write " + fWorkErr); return; }
     for (size_t k = 0; k < fN; ++k) fWritten.push_back(fJobs[fAt + k].out);
     if (fJobs[fAt].only.empty()) fSummary = fWorkErr;
+    if (fJobs[fAt].only.empty() && !fStreaming.empty()) fWritten.push_back(fStreaming);
     fAt += fN;
     fN = 1;
     next();
@@ -644,6 +694,7 @@ double Exporter::progress() const {
 
 std::string Exporter::status() const {
   if (!busy()) return fSummary;
+  if (fState == Waiting) return "Finishing clipsâ¦";
   char b[200];
   const Job& j = fJobs[std::min(fAt, fJobs.size() - 1)];
   const char* what = fState == Bouncing ? "Rendering" : "Writing";
@@ -945,6 +996,7 @@ class ExportPanel : public Box {
     big->row().gap(8);
     fBig = {big->add<BigChoice>(fr.prefs, "streaming", "Streaming", "Spotify, YouTube: -14 LUFS"),
             big->add<BigChoice>(fr.prefs, "club", "Club", "Loud and full: -9 LUFS"),
+            big->add<BigChoice>(fr.prefs, "both", "Both", "Club and Streaming files"),
             big->add<BigChoice>(fr.prefs, "archive", "Archive", "Exactly as mixed, 32 bit")};
     auto* sv = add<ScrollView>();
     sv->height(330);
@@ -1237,6 +1289,7 @@ void FileServices::openExport(bool stems, bool only) {
   const std::string work = s.audioDir().empty() ? (fs::temp_directory_path() / "fortuan-export").string() : fs::path(s.audioDir()).parent_path().string();
   if (!fExp || fExp->busy() == false) fExp = std::make_unique<Exporter>(s, fArr->engine(), work);
   Exporter* ex = fExp.get();
+  ex->ready = [a = fArr] { return a->clipsReady(); };
   auto settings = [this, only] {
     ExportSettings es = ExportSettings::fromPrefs(fFrame.prefs);
     if (only) { es.stems = true; es.mix = false; }
@@ -1321,6 +1374,7 @@ void FileServices::quickExport(bool stems) {
     if (fArr->playing()) fArr->stop();
     fExp = std::make_unique<Exporter>(*fArr->song(), fArr->engine(), work);
     Exporter* ex = fExp.get();
+    ex->ready = [a = fArr] { return a->clipsReady(); };
     ex->onDone = [this, ex, note = exportNote ? exportNote() : std::string()] {
     fWin.notify(ex->summary() + (ex->ok() && !note.empty() ? ". " + note : ""), !ex->ok() ? 3 : note.empty() ? 1 : 2);
   };
@@ -1354,6 +1408,7 @@ void FileServices::renderTracks(const TrackRender& how, std::function<void(const
   fTracksDir = dir;
   fExp = std::make_unique<Exporter>(*fArr->song(), fArr->engine(), dir);
   Exporter* ex = fExp.get();
+  ex->ready = [a = fArr] { return a->clipsReady(); };
   ex->onDone = [this, ex, dir, done] {
     if (!ex->ok()) fWin.notify(ex->summary(), 3);
     done(ex->ok() ? ex->stems() : std::vector<Exporter::Stem>());

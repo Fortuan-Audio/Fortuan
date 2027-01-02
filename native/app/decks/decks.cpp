@@ -173,10 +173,10 @@ Decks::Decks(frame::AppFrame& fr, ui::Window& w, Actions::App a, std::unique_ptr
 }
 
 Decks::~Decks() {
-  if (fSys) fSys->changed = nullptr;
   fFr.prefs.unobserve(fObs);
   if (decksOf() == this) decksOf() = nullptr;
   fDevs.clear();  // each gets its own picture back
+  fSys.reset();   // its thread may be telling of a plug right now: it ends before what it tells
 }
 
 void Decks::later(double due) {
@@ -195,6 +195,7 @@ void Decks::tick() {
       d->ringDue = now + every[std::min(7, std::abs(d->ring)) - 1];
       const Model& m = *d->model;
       for (int i = 0; i < (int)m.controls.size(); ++i) if (m.controls[(size_t)i].part == Part::Ring) fActs.turn(layout(m).at(d->page, i), d->ring < 0 ? -1 : 1);
+      if (const double t = fActs.settle()) fSettle = t;  // after the ring is back the turn ends, as a dial's does
       soon();
     }
   if (fSettle && now >= fSettle - 1e-6) { fSettle = fActs.settle(); soon(); }
@@ -210,13 +211,19 @@ void Decks::again(double after) {
 void Decks::timeUp() { if (fRetry && clock() >= fRetry - 0.02) fRetry = 0, look(); }
 void Decks::front() { if (fRetry) fWait = 1, fRetry = 0, look(); }
 
+void Decks::letGo(Device& d) {  // it is gone with keys down: what they held is released
+  std::vector<std::string> ids;
+  std::erase_if(fHeld, [&](auto& h) { if (h.first.first != &d) return false; ids.push_back(h.second); return true; });
+  for (auto& id : ids) act(d, id, false);
+}
+
 void Decks::look() {
   const std::vector<Port> all = fSys && fFr.prefs.flag("deck.on") ? fSys->ports() : std::vector<Port>();
   bool other = false, wait = false;
   std::erase_if(fDevs, [&](auto& d) {
     const bool there = std::find(all.begin(), all.end(), d->port) != all.end();
     if (!there) {
-      std::erase_if(fHeld, [&](auto& h) { return h.first.first == d.get(); });
+      letGo(*d);
       other = true;
     }
     return !there;
@@ -289,6 +296,7 @@ void Decks::pump() {
     for (const Event& e : d.link->take()) event(d, e);
     if (d.link->gone()) {
       d.link.reset();
+      letGo(d);
       d.state = State::Busy;
       d.ring = 0;
       lost = true;

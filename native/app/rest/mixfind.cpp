@@ -202,6 +202,25 @@ const char* kindName(const std::string& k) {
   return it == n.end() ? "" : it->second;
 }
 
+// The threshold of a dynamic band that follows a track: 12 dB under how loud that track gets around `hz` (its loud tenth, after
+// its effects and before its fader, which is what a sidechain hears). The band is fully open 8 dB above the threshold.
+static double followFrom(const al::mm::Track& t, double hz) {
+  const int at = std::clamp((int)std::floor(al::mm::kBandsN * std::log(hz / al::mm::kLoHz) / std::log(al::mm::kHiHz / al::mm::kLoHz)), 0, al::mm::kBandsN - 1);
+  std::vector<double> v;
+  for (int s = 0; s < t.specs(); ++s) {
+    double e = 0;
+    for (int q = std::max(0, at - 2); q <= std::min(al::mm::kBandsN - 1, at + 2); ++q) {
+      const size_t c = (size_t)s * al::mm::kBandsN + q;
+      e += p10(t.mid[c]) + p10(t.side[c]);
+    }
+    if (e > 1e-6) v.push_back(e);
+  }
+  if (v.empty()) return -30;
+  std::sort(v.begin(), v.end());
+  const double loud = 10 * std::log10(v[(v.size() - 1) * 9 / 10]) + 3;  // a sine reads as its peak, as the band's detector counts
+  return std::round(std::clamp(loud - 12, -60.0, 0.0));
+}
+
 std::vector<Finding> findAll(const MixSnap& m, const std::vector<TrackInfo>& tracks, const std::vector<Clip0>& clipped) {
   std::vector<Finding> out;
   std::vector<int> at;  // the pass's index of each track
@@ -442,6 +461,7 @@ std::vector<Finding> findAll(const MixSnap& m, const std::vector<TrackInfo>& tra
       f.fix = Finding::Dip;
       f.hz = std::round(hz);
       f.amount = 3;
+      f.th = followFrom(m.r.tracks[at[aLow ? j : i]], hz);
       f.fixText = "Pro EQ on " + Q.name + ": 3 dB dip at " + f0(f.hz) + " Hz";
       out.push_back(std::move(f));
     }

@@ -122,6 +122,15 @@ struct RenderContext {
 // state values dnFlush would find (own numeric fields, plain number arrays up to 64 long, Float64Arrays up to 64
 // long; never Float32Arrays or longer arrays).
 struct ChainSlot;
+// yes or no, written by the thread that renders and read by others (the page's latency list): it goes along when a slot is moved
+struct SaidFlag {
+    std::atomic<bool> v{false};
+    SaidFlag() = default;
+    SaidFlag(const SaidFlag& o) : v((bool)o) {}
+    SaidFlag& operator=(const SaidFlag& o) { return *this = (bool)o; }
+    SaidFlag& operator=(bool b) { v.store(b, std::memory_order_relaxed); return *this; }
+    operator bool() const { return v.load(std::memory_order_relaxed); }
+};
 struct Processor {
     virtual ~Processor() = default;
     // The devices that stand inside this one (a Rack, Serpent), one after the other, and how many frames late the sound reaches
@@ -190,7 +199,7 @@ struct Processor {
     // played live the bus graph sets `sees` where the key is there that much earlier by itself (BusGraph::sees): the sound then
     // does not wait, and the device still opens or closes in time
     virtual int ahead() const { return 0; }
-    bool sees = false;
+    SaidFlag sees;
     // The Stage's room (dev_stage.h): how much of this device's output the room's ring gets, 0 or more; -1: not such a device.
     // Read by the bus graph for a scene input with "sp": true, from the thread that sums that input (so: an atomic behind it).
     virtual float stageSend() const { return -1.f; }

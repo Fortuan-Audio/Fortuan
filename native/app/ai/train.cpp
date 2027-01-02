@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "core/safe_text.h"
 #include "files/audio.h"
 #include "frame/json.h"
 
@@ -227,7 +228,7 @@ void CortexTrainer::start(const std::string& track) {
   ++fJob;
   fStop = std::make_shared<std::atomic<bool>>(false);
   fTrack = track;
-  fName = fLive.name.substr(0, 60);
+  fName = utf8::cut(fLive.name, 60);
   while (!fName.empty() && std::isspace((unsigned char)fName.back())) fName.pop_back();
   if (fName.empty()) fName = "My model";
   std::string slug;

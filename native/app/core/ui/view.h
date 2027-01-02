@@ -248,6 +248,7 @@ class View {
   virtual bool holdsPointer() const { return false; }  // a dial: while it is turned the pointer hides and stays in its place (Host::holdPointer)
   virtual bool dragsLayer(SkPoint local) const { return true; }  // false = a press here never moves the window (scroll bars)
   virtual void pointerAt(SkPoint win) {}         // Window::watchPointer: every move of the pointer, wherever it is
+  virtual void changed(const SkRect& win) {}     // Window::hearChanges: this part of it (window points) has to be drawn anew
   virtual void behind() {}                       // something changed in a view this one stands for (see stand)
   virtual void hoverChanged() { invalidate(); }
   virtual bool sideButtons() const { return false; }  // true: a mouse's side buttons reach it as 3, 4 ...; the others get them as the middle one
@@ -586,6 +587,8 @@ class Window {
   // the screen and nothing is copied. false = not in an overlay
   bool drawUnder(SkCanvas* c, const SkRect& r, float dy, const SkPaint& p);
   void overlayMoved(View* v);
+  // a view that keeps its own picture: changed() tells it what of it, or of what holds it, was asked to be redrawn
+  void hearChanges(View* v) { if (std::find(fHearers.begin(), fHearers.end(), v) == fHearers.end()) fHearers.push_back(v); }
   float pixelScale() const { return fScale * fTheme.zoom; }
   void dropOverlay(View* v);
   void forget(View* v);
@@ -758,6 +761,7 @@ class Window {
   double fLineAt = -1e9;
   sk_sp<SkColorFilter> fVeil;
   std::vector<View*> fOverlays;
+  std::vector<View*> fHearers;  // see hearChanges()
   std::vector<Shortcut> fShortcuts;
   DrawStats fStats;
   std::unique_ptr<Materials> fMat;

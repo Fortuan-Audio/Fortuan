@@ -1,5 +1,6 @@
 // The look of the signed-in website pages: Fortuan's flat dark. One place, so a new pick changes all of them.
 import { esc, page } from './util.js';
+import * as brands from './brands.js';
 
 // Fortuan's flat theme: grey for the tools, colour only where it says something.
 const STYLE = `:root{color-scheme:dark;--well:#0e0f10;--ground:#161618;--box:#1e1f20;--control:#292a2c;--line:#2d2e2f;--ink:#e4e4e6;--dim:#acacad;--accent:#4c8dff;--fill:#2f6fe6;--k:#acacad}
@@ -29,7 +30,7 @@ export const button = (action, label, fields = {}, kind = '') => `<form method="
 export function shell(name, body, { who = '', community = false, said = '', status = 200, script = '' } = {}) {
   const link = (to, text) => `<a href="${to}"${text === name ? ' aria-current="page"' : ''}>${text}</a>`;
   const nav = `<header><i class="logo"></i>${link('/account', 'Account')}${community ? link('/community', 'Forum') + link('/community/music', 'Music and sounds') + link('/community/send', 'Send') : ''}<a href="https://fortuan421.com">Website</a><span class="who">${esc(who)}</span></header>`;
-  const res = page(name, body, { status, style: STYLE, script, headers: HEADERS, privatePage: true, oauth: true, media: true });
+  const res = page(name, body, { status, style: STYLE + brands.STYLE + '.ways{max-width:320px}', script, headers: HEADERS, privatePage: true, oauth: true, media: true });
   // page() puts its own heading; the header goes in front of it.
   return new Response(res.body && new ReadableStream({
     async start(c) {

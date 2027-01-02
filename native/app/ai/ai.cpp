@@ -374,7 +374,7 @@ std::vector<GNote> singToNotes(const Audio& a, double bpm) {
   for (int f = 0; f < r.F;) {
     if (sm[f] < 0) { ++f; continue; }
     int g = f;
-    double vel = 0;
+    double vel = -120;  // dB
     while (g < r.F && sm[g] == sm[f]) { vel = std::max(vel, (double)r.rms[g]); ++g; }
     const double s = f * hopS, l = (g - f) * hopS;
     if (l >= .06) out.push_back({s / spb, l / spb, sm[f], std::clamp((vel + 45) / 45, .2, 1.0)});

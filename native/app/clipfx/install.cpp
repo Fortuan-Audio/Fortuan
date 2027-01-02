@@ -60,6 +60,7 @@ std::shared_ptr<ClipFx> install(frame::Registry& cmds, ui::Window& w, ui::Arrang
     F->songChanged();
     pump->animate();
   };
+  A->clipRendersPending = [F] { return F->cache().pending(); };
   A->clipMenuExtra = [F](const std::string& id, std::vector<ui::MenuItem>& items) { F->menuItems(id, items); };
   A->clipDecor = [F](SkCanvas* c, const ui::Ctx& x, const std::string& id, const SkRect& body, float x0, float ppb) { F->drawOnClip(c, x, id, body, x0, ppb); };
   A->clipDraw = [F](int phase, const std::string& id, SkPoint p, const SkRect& body, uint32_t mods, int clicks) { return F->gainGesture(phase, id, p, body, mods, clicks); };

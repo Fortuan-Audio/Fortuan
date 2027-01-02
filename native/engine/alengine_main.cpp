@@ -26,7 +26,7 @@
 // on a slow Mac); 'ping' is answered right here, by the thread that reads the lines, from atomics only (thal::pingLine), so
 // the shell's watchdog never takes a busy engine that still plays for a hung one. Every other line is queued.
 namespace rdq {
-std::mutex m; std::condition_variable cv; std::deque<std::string> q; bool eof = false;
+std::mutex& m = *new std::mutex; std::condition_variable& cv = *new std::condition_variable; std::deque<std::string>& q = *new std::deque<std::string>; bool eof = false;   // never destroyed: the reader still waits for a line when main() returns
 static void reader() {
     std::string line;
     while (std::getline(std::cin, line)) {

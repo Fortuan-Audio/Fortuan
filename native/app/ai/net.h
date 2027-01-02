@@ -82,7 +82,7 @@ class Jobs {
   int pump();                           // UI thread; returns how many ran
   bool busy() const;                    // one look under the lock: a job being picked up is never missed
   bool pending() const;
-  void cancelAll() { fCancel = true; }
+  void cancelAll();                     // what runs and what waits; work given after it runs as usual
   void wait();                          // tests: until no work is left, pumping as results arrive
 
  private:
@@ -90,10 +90,11 @@ class Jobs {
   std::vector<std::thread> fT;
   mutable std::mutex fM;
   std::condition_variable fCv;
-  std::deque<std::function<std::function<void()>(Cancel)>> fWork;
+  struct Work { std::function<std::function<void()>(Cancel)> f; std::shared_ptr<std::atomic<bool>> off; };
+  std::deque<Work> fWork;
   std::deque<std::function<void()>> fDone;
   std::atomic<int> fBusy{0};
-  std::atomic<bool> fCancel{false};
+  std::shared_ptr<std::atomic<bool>> fCancel = std::make_shared<std::atomic<bool>>(false);  // one for all work since the last cancelAll
   bool fQuit = false;
 };
 

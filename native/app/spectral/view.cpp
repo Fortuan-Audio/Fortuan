@@ -280,7 +280,7 @@ class EditorBox : public Box {
     if (fOnClose && (e.key == Key::Delete || e.key == Key::Backspace)) { if (fHasSel) apply(fDepth >= 60 ? "erase" : "att"); return true; }  // never the clip under it
     if (e.key == Key::Z && e.mods == kPrimary && fHasSel && !fCanvas->fDrag) { strokeBack(); return true; }
     if (!fOnClose && e.key == Key::Space && !e.mods) { if (playing()) stop(); else play(); return true; }
-    if (!e.mods)
+    if (!e.mods && !fCanvas->fDrag)  // a shape is finished with the tool it was begun with
       for (auto [k, t] : {std::pair{Key::R, "box"}, {Key::T, "time"}, {Key::F, "freq"}, {Key::H, "harm"}, {Key::B, "brush"}, {Key::L, "lasso"}})
         if (e.key == k) { setTool(t); return true; }
     if (e.key == Key::A && (e.mods & kPrimary)) { selectAll(); return true; }
@@ -498,6 +498,7 @@ class EditorBox : public Box {
   bool apply(const std::string& op, const std::string& to = "");
   bool doExtract();
   bool hear(bool without = false);
+  bool find();  // Find Instrument: which one sounds in the selection
   void learnNoise();
   std::vector<float> selectionPrint() const;  // empty = nothing selected, or too short
   void viewMenu();
@@ -690,12 +691,16 @@ void SpecCanvas::paint(SkCanvas* c, const Ctx& x) {
   // the bars over the picture, and what is under the pointer
   t.setColor(withAlpha(x.th.ink, .6f));
   const double px4 = (bx(fB0 + 4) - bx(fB0));
-  const int every = px4 < 24 ? 4 : 1;
+  auto starts = [](const std::string& bar) { return bar.size() > 2 && bar.compare(bar.size() - 2, 2, ".1") == 0; };
+  auto barFrom = [&](double b) { for (int k = 0; k < 32; ++k) if (starts(E.barOf(b + k))) return b + k; return b; };
+  double tick = std::ceil(fB0 - 1e-6);
+  int every = 1;
+  if (!bare && px4 < 24) { tick = barFrom(tick); every = std::max(1, (int)std::lround(barFrom(tick + 1) - tick)); }  // the bars only
   float lastText = -100;
-  if (!bare) for (double b = std::ceil(fB0 - 1e-6); b <= fB1 + 1e-6; b += every) {
+  if (!bare) for (double b = tick; b <= fB1 + 1e-6; b += every) {
     const float X = std::round(bx(b));
     const std::string bar = E.barOf(b);
-    const bool first = bar.size() > 2 && bar.compare(bar.size() - 2, 2, ".1") == 0;
+    const bool first = starts(bar);
     line(X, P.top() - (first ? 9 : 5), X + 1, P.top(), first ? .35f : .14f);
     if (first && X - lastText > 34 && X < P.right() - 170) { utf8::draw(c, bar.substr(0, bar.size() - 2), X + 3, P.top() - 11, f, t); lastText = X; }
   }
@@ -816,8 +821,7 @@ double SpecCanvas::strongest(double b, double f) const {
   for (int r = r0; r <= r1; ++r) {
     int s = 0;
     for (int k = std::max(0, x - 3); k <= std::min(pic->w - 1, x + 3); ++k) s += pic->level[(size_t)r * pic->w + k];
-    if (s > best) { best = s; from = r; }
-    if (s == best) to = r;  // rows that share a bin are equally loud: their middle
+    if (s > best) { best = s; from = to = r; } else if (s == best && to == r - 1) to = r;  // rows that share a bin are equally loud: their middle
   }
   return yh(P.top() + ((from + to) / 2.f + .5f) / pic->h * P.height());
 }
@@ -885,8 +889,8 @@ bool SpecCanvas::pointer(const PointerEvent& e, SkPoint p) {
       if (std::fabs(p.x() - fDown.x()) + std::fabs(p.y() - fDown.y()) <= 3 && !fMovedEdit) return true;
       fMovedEdit = true;
       Edit m = fFrom;
-      const double db = xb(p.x()) - xb(fDown.x()), q = yh(p.y()) / std::max(1.0, yh(fDown.y()));
-      moveShape(m, db, q);
+      const double db = xb(p.x()) - xb(fDown.x());
+      if (look().linear) shiftShape(m, db, yh(p.y()) - yh(fDown.y()), E.fSr); else moveShape(m, db, yh(p.y()) / std::max(1.0, yh(fDown.y())));
       E.setEdit(E.fSelE, m);
       invalidate();
       return true;
@@ -1173,6 +1177,7 @@ void EditorBox::pill() {
     k->onClick = [this, k] { moveMenu(k); };
   }
   b("Listen ▶", "Hear only this part", false, [this] { hear(); });
+  if (findHook()) b("Find Instrument", "Which instrument is this? Hear the best guesses, then take one out of the whole clip", false, [this] { find(); });
   if (old) {
     b(e.on ? "Switch off" : "Switch on", "", false, [this, on = e.on] { switchEdit(fSelE, !on); });
     b("Delete", "Remove this edit", false, [this] { removeEdit(fSelE); });
@@ -1180,10 +1185,10 @@ void EditorBox::pill() {
   double b0, b1, h0, h1;
   e.bounds(b0, b1, h0, h1, fSr);
   const SkRect P = fCanvas->plot();
-  const float w = (old ? 448.f : 296.f) + (many ? old && e.op == "move" ? 100.f : 78.f : 0.f);
+  const float w = (old ? 448.f : 296.f) + (findHook() ? 112.f : 0.f) + (many ? old && e.op == "move" ? 100.f : 78.f : 0.f);
   float y = std::min(fCanvas->hy(h0), P.bottom()) + 8;
   if (y + 34 > P.bottom()) y = std::max(P.top() + 2, fCanvas->hy(h1) - 40);
-  const float x = std::clamp((fCanvas->bx(b0) + fCanvas->bx(b1)) / 2 - w / 2, P.left(), P.right() - w);
+  const float x = std::clamp((fCanvas->bx(b0) + fCanvas->bx(b1)) / 2 - w / 2, P.left(), std::max(P.left(), P.right() - w));
   fPill->width(w);
   YGNodeStyleSetPosition(fPill->node(), YGEdgeLeft, x);
   YGNodeStyleSetPosition(fPill->node(), YGEdgeTop, y);
@@ -1235,7 +1240,7 @@ void EditorBox::lists() {
     amt->number = true;
     amt->setValue(mj ? (float)mj->getNum("amt", 1) : 1.f);
     amt->defaultValue = 1;
-    amt->onChange = [this, key](float v) { Json& m = child(child(fSp, "rp"), key); if (m.o.empty()) m = defaultModuleJson(key); m.set("amt", (double)v); writeSp("Repair amount", false); };
+    amt->onChange = [this, key](float v) { Json& m = child(child(fSp, "rp"), key); if (m.o.empty()) (m = defaultModuleJson(key)).set("on", false); m.set("amt", (double)v); writeSp("Repair amount", false); };
     const Json* pj = mj ? mj->find("p") : nullptr;
     for (auto& pd : md.params) {
       View* pair = r->add<View>();
@@ -1247,7 +1252,7 @@ void EditorBox::lists() {
       std::string pk = pd.key;
       nf->onChange = [this, key, pk](double x) {
         Json& m = child(child(fSp, "rp"), key);
-        if (m.o.empty()) m = defaultModuleJson(key);
+        if (m.o.empty()) (m = defaultModuleJson(key)).set("on", false);  // only its switch turns it on
         child(m, "p").set(pk, x);
         writeSp("Repair setting", false);
       };
@@ -1387,6 +1392,7 @@ bool EditorBox::doExtract() {
 
 bool EditorBox::hear(bool without) {
   if (!has()) return false;
+  stop();  // the play head would run on over another sound
   withSound([this, without, e = cur()](const Chans& x) mutable {
     if (!without) { fM.preview(renderSelection(x, fSr, fSpb, e, fftSizeOf(fSp)), fSr); return; }
     Chans a = x;
@@ -1397,6 +1403,27 @@ bool EditorBox::hear(bool without) {
     for (auto& c : a) c = std::vector<float>(c.begin() + s0, c.begin() + s1);
     fM.preview(a, fSr);
   });
+  return true;
+}
+
+bool EditorBox::find() {
+  if (!has() || !findHook() || !fSrc.raw) return false;
+  FindAsk q;
+  q.clip = fId;
+  q.sr = fSrc.sr;
+  q.sound = fSrc.raw;
+  const Layers L = layers();
+  if (!L.empty()) {  // in the chosen layer, else in what no other part explains
+    int i = L.find(fLayer);
+    for (size_t k = 0; i < 0 && k < L.v.size(); ++k) if (L.v[k].name == "Other") i = (int)k;
+    if (i < 0) { window()->notify("Click a layer first: instrument is taken out of it", 2); return false; }
+    q.layer = L.v[(size_t)i].key;
+    q.layerName = L.v[(size_t)i].name;
+    q.sound = fM.layerSound(fId)(L.v[(size_t)i].buf);
+    if (!q.sound) { window()->notify("Sound of " + q.layerName + " is missing", 2); return false; }
+  }
+  fSrc.map.raw(cur()).bounds(q.t0, q.t1, q.f0, q.f1, fSr);
+  findHook()(q);
   return true;
 }
 
@@ -1500,6 +1527,8 @@ SkPoint editorAt(SpectralEditor* e, double beat, double hz) {
 void editorSongChanged(SpectralModel* m) { if (gEditor && &gEditor->fM == m) gEditor->songChanged(); }
 std::function<void(const std::string&)>& notesHook() { static std::function<void(const std::string&)> f; return f; }
 std::function<void(const std::string&)>& unmixHook() { static std::function<void(const std::string&)> f; return f; }
+std::function<void(const FindAsk&)>& findHook() { static std::function<void(const FindAsk&)> f; return f; }
+bool editorFind(SpectralEditor* e) { return e && e->find(); }
 bool SpectralModel::clipSource(const std::string& id, ClipSource& out) {
   auto x = std::make_shared<Chans>();
   if (!clipAudio(id, *x, out.sr, out.spb)) return false;
@@ -1538,6 +1567,11 @@ void registerCommands(frame::Registry& r, Window& w, std::function<SpectralModel
   h.run = [] { if (gEditor) gEditor->apply("heal"); };
   h.enabled = sel;
   r.add(h);
+  frame::CommandDef i;
+  i.id = "audio.spectralFind"; i.title = "Spectral: find instrument in selection"; i.group = "Audio"; i.keywords = "which instrument unmix solo isolate recognise";
+  i.run = [] { if (gEditor) gEditor->find(); };
+  i.enabled = [sel] { return findHook() && sel(); };
+  r.add(i);
 }
 
 bool& noteRuler() { static bool on = false; return on; }

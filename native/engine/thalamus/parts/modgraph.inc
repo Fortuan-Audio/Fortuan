@@ -274,7 +274,7 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
         ModGraph::SrcSt& st = S->ss[i];
         if (M.type == ModGraph::PRESS) { ModGraph::pressStep(M, st, M.node >= 0 && M.node < N ? g->nodes[M.node].livePress : 0, 1000.0 * g->quantum / g->sr); ModGraph::stepped(M, st, 1000.0 * g->quantum / g->sr); continue; }
         if (M.type == ModGraph::HANDS && M.pads) {   // the pads that play a song: only live, they are no part of an export
-            hands::Ear& e = *M.ear; const double dt = 1000.0 * g->quantum / g->sr; auto* pads = fsec >= 0 ? gLiveSource.load(std::memory_order_acquire) : nullptr;
+            hands::Ear& e = *M.ear; const double dt = 1000.0 * g->quantum / g->sr; auto* pads = fsec >= 0 && !S->offline ? gLiveSource.load(std::memory_order_acquire) : nullptr;
             if (pads) {
                 const auto p = pads->played(); const uint32_t was = st.ons.load(std::memory_order_relaxed);
                 if (was != 0xFFFFFFFFu) for (uint32_t k = std::min<uint32_t>(p.hits - was, 16); k > 0; k--) e.note(p.vel, 24 + 84.0 * p.high);
@@ -418,7 +418,7 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
         auto padsKept = [&](double base, double beat) {
             ModTape* to = nullptr; double by = 0; bool moves = false;
             for (auto& R : L.routes) if (auto& M = S->src[(size_t)R.src]; M.pads) { by += M.gave * R.d; moves = moves || M.ear->awake > 0; if (!to && M.watch) to = M.watch->tape.load(std::memory_order_acquire); }
-            if (to && playing) to->step(beat, std::max(0.0, std::min(1.0, base + by)), std::max(0.0, std::min(1.0, base)), moves);
+            if (to && playing && !S->offline) to->step(beat, std::max(0.0, std::min(1.0, base + by)), std::max(0.0, std::min(1.0, base)), moves);
         };
         if (L.ctl) {   // a control: its value at the middle and at the end, for the targets it drives (they read the one of their own moment)
             const double bm = laneOn ? ModGraph::laneAt(L, bMid, pass) : rest, be = laneOn ? ModGraph::laneAt(L, bEnd, pass) : rest;
