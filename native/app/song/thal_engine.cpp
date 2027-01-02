@@ -228,6 +228,8 @@ class ThalEngine : public Engine {
   void playScrub(Samples L, Samples R, double rate, double from) override { thal::scrubSound(std::move(L), std::move(R), rate, from); }
   void moveScrub(double sec) override { thal::scrubTo(sec); }
   void endScrub() override { thal::scrubStop(); }
+  void playHold(std::vector<float> L, std::vector<float> R, double rate) override { thal::holdSound(std::move(L), std::move(R), rate); }
+  void endHold() override { thal::holdStop(); }
   void padSong(std::shared_ptr<perform::Deck> d) override {
     struct Source : thal::LiveSource {
       std::shared_ptr<perform::Deck> d;
@@ -327,6 +329,7 @@ class ThalEngine : public Engine {
         q += ",\"next\":{\"id\":" + std::to_string(n.id);
         if (n.stop) q += ",\"stop\":1"; else beats(n.a, n.b);
         if (n.now) q += ",\"now\":1";
+        if (n.mid) q += ",\"mid\":1";
         if (n.pass) num("pass", n.pass);
         if (n.glide > 0) num("glide", map.line(n.a + n.glide) - map.line(n.a));
         q += ",\"at\":[";
@@ -881,7 +884,7 @@ class ThalEngine : public Engine {
             (j.autoList.empty() ? std::string() : ",\"auto\":\"" + esc(lineAuto(j.autoList, fMap)) + "\"") +
             (j.seed >= 0 ? ",\"seed\":" + std::to_string(j.seed) : std::string()) +
             (more.empty() ? std::string() : ",\"more\":\"" + esc(more + "]") + "\"") +
-            (j.background ? ",\"bg\":true}" : "}"),
+            (j.background ? j.soon ? ",\"bg\":true,\"soon\":true}" : ",\"bg\":true}" : "}"),
         [files, done = std::move(done)](bool ok, std::string res) {
           for (auto& f : files) std::remove(f.c_str());
           done(ok, std::move(res));

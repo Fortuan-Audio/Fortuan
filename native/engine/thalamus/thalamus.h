@@ -209,6 +209,9 @@ void previewHold(bool on);
 void scrubSound(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<const std::vector<float>> R, double rate, double from);
 void scrubTo(double sec);
 void scrubStop();
+// Stand still (mix/pv_hold.h): a loop goes on sounding until holdStop(); another one may come meanwhile, they cross in 40 ms.
+void holdSound(std::vector<float> L, std::vector<float> R, double rate);
+void holdStop();
 // Something of the app's own that sounds beside the song, past every meter: the Push live performer (perform/deck.h). mix() adds to l and
 // r on the device's thread: no lock, no memory. ns: steady clock, now. It stays until the program ends; null = none.
 struct LiveSource {

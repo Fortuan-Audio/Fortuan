@@ -11,6 +11,7 @@
 #include "../dsp/al_base64.h"
 #include "arrange/arrange.h"
 #include "core/app_core.h"
+#include "core/blind_spots.h"
 #include "core/phone_mic.h"
 #include "core/sound_page.h"
 #include "frame/frame.h"
@@ -243,6 +244,24 @@ void RoomFix::compare(bool without) {
   changed();
 }
 
+// what is heard at the first spot with this line in the sound (core/blind_spots.h)
+void RoomFix::seat(const RoomPlace* p, const std::string& line) {
+  std::shared_ptr<const blind::Map> m;
+  if (const al::room::Spot s = p ? p->spot(0) : al::room::Spot(); s.ok()) {
+    std::vector<std::vector<al::room::Bell>> bells;
+    if (line.size() > 1 && line[0] == ',') {
+      const Json j = Json::parse(Json::parse("{" + line.substr(1) + "}").get("sides"));
+      for (const Json& q : j.a) {
+        bells.emplace_back();
+        if (const Json* b = q.find("bells")) for (const Json& x : b->a) if (x.a.size() == 3) bells.back().push_back({x.a[0].num(), x.a[1].num(), x.a[2].num()});
+      }
+    }
+    m = std::make_shared<const blind::Map>(blind::map(s, bells));
+    if (!m->ok()) m = nullptr;
+  }
+  blind::here() = m;
+}
+
 void RoomFix::send(bool again) {
   std::string l = kNone;
   const RoomPlace* p = place();
@@ -252,6 +271,7 @@ void RoomFix::send(bool again) {
     if (draft || (on() && !p->applied.empty())) l = draft ? line(*p) : p->applied;
     if (l != kNone && fCompare) l = ",\"sides\":\"[{}]\",\"trim\":" + num(std::clamp(draft ? p->fit.loud * p->amount : p->loud, -24.0, 0.0), 2);
   }
+  seat(p && (p->output.empty() || p->output == out) ? p : nullptr, l);
   if (l == fSent && !again) return;
   if (l == kNone && fSent.empty()) return;  // it never had one
   fSent = l;

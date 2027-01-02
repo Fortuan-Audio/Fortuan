@@ -82,6 +82,7 @@ struct LiveSet {
     bool now = false, stop = false;   // at once; no part, everything rests
     int pass = 0;                     // not before the end of this round (then `at` is empty)
     double glide = 0;
+    bool mid = false;                 // a lies inside the part: it comes in there, notes held there start; later rounds are whole
     bool operator==(const Next&) const = default;
   } next;
   struct Hold { std::string track; double a = 0, b = 0; bool operator==(const Hold&) const = default; };
@@ -498,6 +499,14 @@ class Engine {
   virtual void playScrub(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<const std::vector<float>> R, double rate, double from) { (void)L; (void)R; (void)rate; (void)from; }
   virtual void moveScrub(double sec) { (void)sec; }
   virtual void endScrub() {}
+  // stand still: one moment goes on sounding (dsp/al_hold.h); another may take over while it sounds
+  void holdSound(std::vector<float> L, std::vector<float> R, double rate) { ++holds; holding = true; if (keepHold) heldNow = L; playHold(std::move(L), std::move(R), rate); }
+  void holdStop() { if (holding) endHold(); holding = false; }
+  int holds = 0;
+  bool holding = false, keepHold = false;   // keepHold: tests look at the sound
+  std::vector<float> heldNow;
+  virtual void playHold(std::vector<float> L, std::vector<float> R, double rate) { (void)L; (void)R; (void)rate; }
+  virtual void endHold() {}
   virtual void padSong(std::shared_ptr<perform::Deck> d) { (void)d; }  // a song played from the pads sounds beside this one
   // the reference track (rest/references.cpp): from `at` seconds, past the meters and before the listening modes; L null = stop.
   // referenceLevel: true = the reference is heard and the mix runs on unheard
@@ -573,7 +582,7 @@ class Engine {
   // background: a picture made while the song stands; refused while it plays, and cancelled by play, a reload or an export
   // more: other stems of the same stretch, rendered side by side with this one (each on a core of its own)
   struct BounceMore { std::string scene, out, autoList; };
-  struct BounceJob { std::string scene, out, autoList; std::vector<BounceMore> more; double from = 0, to = 0, tail = 0, rate = 48000; bool background = false; long long seed = -1; bool masterOnly = false; };  // seed: Song::exportSeed(), -1 = other random numbers every time
+  struct BounceJob { std::string scene, out, autoList; std::vector<BounceMore> more; double from = 0, to = 0, tail = 0, rate = 48000; bool background = false, soon = false; long long seed = -1; bool masterOnly = false; };  // seed: Song::exportSeed(), -1 = other random numbers every time
   // task W1-E (Mix check): what a measuring pass writes instead of a sound (`measure` in place of `out`): every track's level,
   // loudness and spectrum (dsp/al_mixmeasure.h). It is a render that steps aside: it does not start while something plays
   // (the answer has "busy") and gives up ("cancelled") as soon as somebody plays, records, exports or changes the song.

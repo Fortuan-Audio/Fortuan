@@ -5,6 +5,7 @@
 //   fortuan_native_update_test --out DIR                    this program plays both the old and the new app
 //   fortuan_native_update_test --out DIR --net              the real download code (Mac, Windows)
 //   fortuan_native_update_test --out DIR --package ZIP      the zip a build publishes takes the place of an older copy
+#include <map>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -131,7 +132,7 @@ void testDownloadServer(const fs::path& out) {
     auto u = updater();
     u.check();
     u.download(true);
-    URLs expected{feed, server + path};
+    URLs expected{feed, "github", server + path};
     if (bytes != "good") expected.push_back(base + path);
     check(requests == expected && u.state() == Updater::Ready && u.going() && u.manifest().url == base + path,
           "Server first, retry only on failure or wrong bytes: " + bytes);
@@ -140,7 +141,7 @@ void testDownloadServer(const fs::path& out) {
   auto bad = updater();
   bad.check();
   bad.download();
-  check(bad.state() == Updater::Failed && requests.size() == 3, "The fallback must pass the same checksum");
+  check(bad.state() == Updater::Failed && requests.size() == 4, "The fallback must pass the same checksum");
   githubBytes = bytes = "good";
   for (const auto& body : {std::string(), std::string("{"), std::string("{}"), old.dump()}) {
     primary = body;
@@ -169,6 +170,66 @@ void testDownloadServer(const fs::path& out) {
     expected.push_back(server + "fortuan-1.9-build7/mac.zip");
     check(requests == expected && u.state() == Updater::Ready && u.reverting(), "Older list fallback and tagged download");
   }
+}
+
+// Several places for one release: one behind, one dead, one that cannot hand over the file; and our seal on the lists.
+void testSources(const fs::path& out) {
+  const std::string gh = "https://github.com/Fortuan421/Fortuan/releases/download/t/", lab = "https://gitlab.com/api/v4/projects/90964595/packages/generic/f/";
+  auto list = [&](const char* version, int build, const std::string& url) {
+    return Json::object().set("version", version).set("build", build).set("url", url).set("size", 4).set("sha256", sha256Hex("good"));
+  };
+  std::map<std::string, std::string> pages;
+  std::vector<std::string> requests;
+  std::string works = "";
+  UpdateIO io;
+  io.fetch = [&](const std::string& url, auto done) { done(!pages[url].empty(), pages[url]); };
+  io.download = [&](const std::string& url, const std::string& dest, auto, UpdateIO::Done done) {
+    requests.push_back(url);
+    if (url.rfind(works, 0) == 0) put(fs::u8path(dest), "good");
+    done(url.rfind(works, 0) == 0, "");
+  };
+  auto updater = [&](const std::string& key = {}) {
+    requests.clear();
+    Updater u("2.0", "mac-arm64", U(out), io);
+    u.setOrigin("https://github.com/Fortuan421/");
+    u.addOrigin("https://gitlab.com/api/v4/projects/90964595/packages/generic/");
+    u.setKey(key);
+    u.setFeeds({"server", "github", "gitlab"});
+    return u;
+  };
+  pages = {{"server", list("2.1", 8, gh + "old.zip").dump()}, {"github", list("2.2", 9, gh + "new.zip").dump()}, {"gitlab", list("2.1", 8, lab + "old.zip").dump()}};
+  auto behind = updater();
+  behind.check();
+  check(behind.manifest().version == "2.2", "A source that is behind does not hide a newer one");
+  pages = {{"server", ""}, {"github", ""}, {"gitlab", list("2.2", 9, lab + "new.zip").dump()}};
+  auto dead = updater();
+  works = lab;
+  dead.check();
+  dead.download();
+  check(dead.state() == Updater::Ready, "Two dead sources: the third brings the update");
+  pages["github"] = list("2.2", 9, gh + "new.zip").dump();
+  auto other = updater();
+  other.check();
+  other.download();
+  check(requests == std::vector<std::string>{gh + "new.zip", lab + "new.zip"} && other.state() == Updater::Ready, "A file that does not come is fetched elsewhere");
+
+  // signed by tools/native-app/sign_manifest.py with the test seed 0..31
+  const std::string key = "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=";
+  Json sealed = Json::object().set("version", "2.1").set("build", 8).set("url", "https://github.com/Audio-lab-DAW/x/releases/download/t/a.zip").set("size", 4);
+  std::string ab;
+  for (int i = 0; i < 32; ++i) ab += "ab";
+  sealed.set("sha256", ab).set("sig", "wUeUBFGFqlhZ0Reg4eTGxpx4cQrn8t4y/P3epiRhOVR0JaB63ekKBnFItfHZSWAxir908NZqmT1b0bDel68UBA==");
+  check(signedBy(key, Manifest::parse(sealed, "mac-arm64"), "mac-arm64"), "The publisher's signature is accepted");
+  check(!signedBy(key, Manifest::parse(sealed, "mac-arm64"), "win-x64"), "Not for another platform");
+  for (const char* field : {"version", "url", "sha256"}) {
+    Json forged = sealed;
+    forged.set(field, std::string(field) == "version" ? std::string("9.9") : std::string(field) == "url" ? gh + "evil.zip" : std::string(64, 'c'));
+    check(!signedBy(key, Manifest::parse(forged, "mac-arm64"), "mac-arm64"), std::string("A changed list is refused: ") + field);
+  }
+  pages = {{"server", list("9.9", 99, gh + "evil.zip").dump()}, {"github", ""}, {"gitlab", ""}};
+  auto unsigned_ = updater(key);
+  unsigned_.check();
+  check(unsigned_.state() != Updater::Available, "With our key, an unsigned list offers nothing");
 }
 
 // The steps the app takes, from the manifest on: the "server" is a folder.
@@ -295,6 +356,7 @@ int main(int argc, char** argv) {
   }
 
   testDownloadServer(out / "server");
+  testSources(out / "server");
 
   // ---- the new version = this program in a folder named like the app's
   const fs::path pkg = out / "build" / "Fortuan Native";

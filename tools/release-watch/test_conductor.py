@@ -50,6 +50,25 @@ class Conductor(unittest.TestCase):
         self.assertEqual(c.unnamed('fortuan-1.878-build2040', ['symbols-1.878-2039-mac-arm64.txt.gz']), [])
         self.assertEqual(len(c.unnamed('fortuan-1.878-build2040', ['symbols-1.877-2034-mac-arm64.txt.gz'])), 1)
 
+    def test_no_check_starts_from_an_old_copy(self):
+        old, asked = c.call, []
+
+        def fake(url, body=None, method=None):
+            asked.append((url, method))
+            if url.endswith('/commits/main'):
+                return {'sha': 'new'}
+            if '/refs?' in url:
+                return [{'name': 'main'}] if len(asked) > 4 else [{'name': 'other'}]
+            return None
+        c.call = fake
+        try:
+            self.assertTrue(c.sync(wait=lambda s: None))
+            self.assertTrue(any(u.endswith('/mirror/pull') and m == 'POST' for u, m in asked))
+            asked.clear()
+            self.assertFalse(c.sync(wait=lambda s: None, tries=2))
+        finally:
+            c.call = old
+
     def test_tight_usage_keeps_only_the_protecting_ones(self):
         self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests', 'reports'])
 

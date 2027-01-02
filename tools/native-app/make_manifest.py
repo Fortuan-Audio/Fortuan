@@ -36,8 +36,8 @@ def main():
         sys.exit('give --mac, --win or --linux')
     if not re.fullmatch(r'\d+(\.\d+)+', a.version):
         sys.exit(f'not a version: {a.version!r}')
-    if not a.base.startswith('https://github.com/'):
-        sys.exit('the app only takes downloads from https://github.com/')
+    if not a.base.startswith(('https://github.com/', 'https://gitlab.com/api/v4/projects/90964595/packages/generic/')):
+        sys.exit('the app only takes downloads from our GitHub and GitLab')
     with open(a.notes, encoding='utf-8') as f:
         notes = [l.strip() for l in f if re.match(r'v\d+(\.\d+)+ ', l)][:40]  # newest first; the app shows those newer than itself
     m = {'version': a.version, 'build': int(a.build), 'notes': '\n'.join(map(plain, notes)), 'changes': '\n'.join(notes)}

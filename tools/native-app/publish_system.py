@@ -9,6 +9,8 @@ writes the system's own list (fortuan-native-manifest-<system>.json) on the rele
 app looks first (native/app/frame/updater.cpp). A list is never replaced by an older build's."""
 import argparse, json, os, shutil, subprocess, sys, tempfile
 
+import sign_manifest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 OLDER, LISTS = 'older-versions', 'update-lists'
 ZIP = {'mac': 'mac-universal.zip', 'win': 'windows-x64.zip', 'linux': 'linux-x64.AppImage'}  # the file each system's app updates from
@@ -73,6 +75,7 @@ def publish(gh, a, folder):
     subprocess.run([sys.executable, os.path.join(HERE, 'make_manifest.py'), '--version', a.version, '--build', str(a.build),
                     '--base', f'https://github.com/{a.link_repo}/releases/download/{OLDER}', f'--{a.system}', zipped,
                     '--notes', a.notes, '--out', out], check=True)
+    sign_manifest.sign_file(out)
     with open(out, encoding='utf-8') as f:
         m = json.load(f)
     block = m if a.system == 'mac' else m[a.system]

@@ -34,6 +34,8 @@ own-system:
     - python3 tools/own-system/test/start_test.py out/fortuan-system.img shots --drivers --deb --only start,power
     - mv out/fortuan-system.img out/Fortuan-OS-MacBook.img
     - xz -T0 -2 out/Fortuan-OS-MacBook.img
+    # GitLab first, so the image is offered even when GitHub refuses it
+    - python3 tools/own-system/to_gitlab.py out "$TAG" "$VERSION" || echo 'The GitLab copy failed; GitHub goes on.'
     - GH_TOKEN="$RELEASE_GITHUB_TOKEN" python3 tools/own-system/release.py put out "$TAG"
     - GH_TOKEN="$RELEASE_GITHUB_TOKEN" python3 tools/native-app/release_page.py --repo Fortuan421/Fortuan || echo "the page's text stays as it was"
   artifacts:
