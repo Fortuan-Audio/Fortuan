@@ -83,6 +83,7 @@ class AppFrame {
   std::function<void(const Template&)> newProject;
   std::function<bool()> noSong;                                 // the last song tab was closed: nothing is behind the start screen
   std::function<bool()> seeSetupOnce;                           // an app already in use: the setup, once; true = it opened
+  std::function<void()> warmUp;                                 // a start with nothing else to show: the tutorial's warm-up, when due (lessons/habits.h)
   std::function<bool()> firstSetup;                             // the first start: true = the setup opened, so nothing else does
   std::function<void()> freshSong;                              // the app opens with nothing to bring back
   std::function<void()> playStartSound;                         // the sound at start-up, once per launch (frame/start_sound.h)

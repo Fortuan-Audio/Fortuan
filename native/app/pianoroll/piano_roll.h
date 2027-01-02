@@ -245,6 +245,7 @@ class PianoRoll : public View {
   pr::Sing* sing() const;                    // the open window's ear (tests), null when closed
   pr::SingOpts singOpts;
   std::function<std::string()> micInput;     // the input device picked in the settings
+  std::function<bool()> micTaken;            // someone else reads the microphone now
   enum Win { WFeel, WChance, WSlide, WSing, WMoves, kWins };
   // Arpeggiate, Shuffle, Speed up / slow down, Flam (moves_window.cpp): one window at a time; again closes it, or shuffles
   // again. what: MoveEdit::What

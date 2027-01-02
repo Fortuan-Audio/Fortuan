@@ -547,6 +547,7 @@
       "native/app/ai/team.cpp",
       "native/app/ai/screens.cpp",
       "native/app/ai/chat_parts.cpp",
+      "native/app/ai/speech.cpp",
       "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],

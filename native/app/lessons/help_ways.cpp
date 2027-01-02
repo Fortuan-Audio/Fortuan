@@ -22,7 +22,7 @@ const char* wayName(int way) {
   return N[way >= 0 && way < kWays ? way : 0];
 }
 
-const Explain* explainOf(const Runner& R) {
+const Explain* explainFor(const std::string& check) {
   static const Explain E[] = {
     {"playing", "Play song", "▶ button with ring", "Click it once, or press Space", "Song starts and playhead moves",
      "Track: one row, one instrument. Play: starts song. Playhead: line showing where song is."},
@@ -93,10 +93,10 @@ const Explain* explainOf(const Runner& R) {
     {"se.write", "Make your file", "Export button in window", "Click it, choose a folder", "Your file plays in any player",
      "WAV, MP3: kinds of sound file."},
   };
-  if (!R.les || !roundOf(R.les->id)) return nullptr;
-  for (auto& e : E) if (std::string(e.check) == R.step().check) return &e;
+  for (auto& e : E) if (std::string(e.check) == check) return &e;
   return nullptr;
 }
+const Explain* explainOf(const Runner& R) { return R.les && roundOf(R.les->id) ? explainFor(R.step().check) : nullptr; }
 
 void beforeAlone(Runner& R) {
   const std::string c = R.step().check;
@@ -140,10 +140,16 @@ std::string chatAnswer(const std::string& question) {
   Runner* R = runner();
   const Explain* e = running() && !R->ended ? explainOf(*R) : nullptr;
   if (!e) return "";
-  const std::string q = lower(question);
-  if (q == lower(kQuestions[0])) return std::string(e->goal) + ": " + e->act + ". You hear: " + e->hear + ".";
-  if (q == lower(kQuestions[1])) return std::string(e->find) + ". Still lost > Can't find it shows a map.";
-  if (q == lower(kQuestions[2])) return e->words;
+  // letters alone count: a spoken question comes with its own commas and marks
+  const auto letters = [](const std::string& t) {
+    std::string o;
+    for (char c : lower(t)) if (c >= 'a' && c <= 'z') o += c;
+    return o;
+  };
+  const std::string q = letters(question);
+  if (q == letters(kQuestions[0])) return std::string(e->goal) + ": " + e->act + ". You hear: " + e->hear + ".";
+  if (q == letters(kQuestions[1])) return std::string(e->find) + ". Still lost > Can't find it shows a map.";
+  if (q == letters(kQuestions[2])) return e->words;
   return "";
 }
 std::string chatContext() {

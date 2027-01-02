@@ -357,6 +357,7 @@ void AppFrame::showStartup() {
     else if (!*reopened && (prefs.flag("general.startScreen") || (noSong && noSong())) && !fSafe) cmds.run("file.start");
     fStarting = false;
     if (started) started();
+    if (!fSafe && warmUp) warmUp();
     showNews(true);
     checkUpdatesQuietly();
     if (sendWaiting) sendWaiting();
