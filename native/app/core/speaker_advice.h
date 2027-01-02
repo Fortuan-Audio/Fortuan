@@ -44,7 +44,13 @@ inline const Kind& kind(const std::string& id) {
 enum Job { Left, Right, Both, BackLeft, BackRight, Bass, Alone };  // Both: left and right together; Alone: only tracks that are sent to it
 struct Spot { double x = 0, y = 0, z = 1.2; };
 struct Speaker { std::string kind = "monitor"; Job job = Left; Spot at; double turn = 0; bool stays = false; };  // turn: degrees from straight into the room, above 0 towards the right wall
-struct Room { double w = 4, d = 4.5, h = 2.5; Spot seat{2, 2, 1.2}; bool seatStays = false; std::vector<Speaker> speakers; };
+struct Room { double w = 4, d = 4.5, h = 2.5; Spot seat{2, 2, 1.2}; bool seatStays = false; std::vector<Speaker> speakers; double wide = 0, deep = 0; };  // wide, deep: the audience, its middle is the seat; 0 = you alone
+// where people sit: the seat, and with an audience four more, well inside its edges
+inline std::vector<Spot> ears(const Room& r) {
+  std::vector<Spot> v = {r.seat};
+  if (r.wide > 0 || r.deep > 0) for (double x : {-0.35, 0.35}) for (double y : {-0.35, 0.35}) v.push_back({r.seat.x + x * r.wide, r.seat.y + y * r.deep, r.seat.z});
+  return v;
+}
 
 inline double apart(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); }
 // where it stands as you see it: 0 = straight ahead, above 0 to your right, 180 behind you
@@ -94,13 +100,16 @@ inline void hear(const Room& r, const Speaker& s, std::complex<double>* out) {
   }
 }
 using Heard = std::vector<std::complex<double>>;  // kTones for each speaker
-inline Heard hearAll(const Room& r) {
-  Heard h(r.speakers.size() * kTones);
-  for (size_t i = 0; i < r.speakers.size(); ++i) hear(r, r.speakers[i], &h[i * kTones]);
+inline Heard hearAll(const Room& r) {  // one place after the other (ears())
+  const auto at = ears(r);
+  const size_t one = r.speakers.size() * kTones;
+  Heard h(one * at.size());
+  Room q = r;
+  for (size_t k = 0; k < at.size(); ++k) { q.seat = at[k]; for (size_t i = 0; i < r.speakers.size(); ++i) hear(q, r.speakers[i], &h[k * one + i * kTones]); }
   return h;
 }
 // how uneven the bass is at the seat, dB (0 = a straight line)
-inline double uneven(const Room& r, const Heard& h) {
+inline double unevenAt(const Room& r, const std::complex<double>* h) {
   if (std::none_of(r.speakers.begin(), r.speakers.end(), [](const Speaker& s) { return s.job != Alone && kind(s.kind).least == 0; })) return 0;
   double low = 1e9;
   for (const Speaker& s : r.speakers) if (s.job != Alone && kind(s.kind).least == 0) low = std::min(low, kind(s.kind).low);
@@ -127,6 +136,28 @@ inline double uneven(const Room& r, const Heard& h) {
   for (int i = from; i < kTones; ++i) e += (s[i] - mean) * (s[i] - mean) / toneHz(i);
   return std::sqrt(e / all);
 }
+// at every place people sit, the same mean for all
+inline double uneven(const Room& r, const Heard& h) {
+  const size_t one = r.speakers.size() * kTones, n = one ? h.size() / one : 0;
+  double all = 0;
+  for (size_t k = 0; k < n; ++k) { const double v = unevenAt(r, &h[k * one]); all += v * v; }
+  return n ? std::sqrt(all / (double)n) : 0;
+}
+// the front row against the last one: how much louder, dB. Straight from the speakers, the room's own sound evens it out a little
+inline double rows(const Room& r, double* front = nullptr) {
+  double v[2] = {0, 0};
+  for (int k = 0; k < 2; ++k) {
+    for (const Speaker& s : r.speakers) if (s.job != Alone && s.job != Bass && s.kind != "sub") {
+      const double way = std::max(0.3, apart(s.at, {std::clamp(s.at.x, r.seat.x - r.wide / 2, r.seat.x + r.wide / 2), r.seat.y + (k ? r.deep / 2 : -r.deep / 2), r.seat.z}));
+      v[k] += 1 / (way * way);
+    }
+    v[k] = v[k] > 0 ? 10 * std::log10(v[k]) : 0;
+  }
+  if (front) *front = v[0];
+  return v[0] - v[1];
+}
+// the one of the audience nearest to a speaker, metres
+inline double nearestEar(const Room& r, const Speaker& s) { return apart(s.at, {std::clamp(s.at.x, r.seat.x - r.wide / 2, r.seat.x + r.wide / 2), std::clamp(s.at.y, r.seat.y - r.deep / 2, r.seat.y + r.deep / 2), r.seat.z}); }
 // what else counts, in the same dB: the triangle, the same way from left and right, room behind panels, the seat off the walls
 inline double shape(const Room& r) {
   double bad = 0;
@@ -180,7 +211,7 @@ inline bool fits(const Room& r) {
   for (const Speaker& s : r.speakers) if (!in(s.at, 0.14)) return false;
   for (size_t i = 0; i < r.speakers.size(); ++i)
     for (size_t k = i + 1; k < r.speakers.size(); ++k) if (!together(r.speakers[i], r.speakers[k]) && std::hypot(r.speakers[i].at.x - r.speakers[k].at.x, r.speakers[i].at.y - r.speakers[k].at.y) < 0.25) return false;
-  return in(r.seat, 0.3);
+  return r.seat.x - r.wide / 2 >= 0.3 - 1e-9 && r.seat.x + r.wide / 2 <= r.w - 0.3 + 1e-9 && r.seat.y - r.deep / 2 >= 0.3 - 1e-9 && r.seat.y + r.deep / 2 <= r.d - 0.3 + 1e-9;
 }
 // skip: moves the person said no to
 inline Move best(const Room& r, const std::vector<Move>& skip = {}) {
@@ -204,15 +235,18 @@ inline Move best(const Room& r, const std::vector<Move>& skip = {}) {
     const Room t = moved(r, m);
     if (!fits(t) || !wanted(m)) return;
     Heard h = now;
-    for (size_t i = 0; i < t.speakers.size(); ++i)
-      if (m.what == Move::Seat || (m.what == Move::One && (int)i == m.speaker) || (m.what == Move::Pair && ((int)i == l || (int)i == q))) hear(t, t.speakers[i], &h[i * kTones]);
+    const auto at = ears(t);
+    Room here = t;
+    for (size_t k = 0; k < at.size(); ++k) for (size_t i = 0; i < t.speakers.size(); ++i)
+      if (m.what == Move::Seat || (m.what == Move::One && (int)i == m.speaker) || (m.what == Move::Pair && ((int)i == l || (int)i == q))) { here.seat = at[k]; hear(here, t.speakers[i], &h[(k * t.speakers.size() + i) * kTones]); }
     m.before = was;
     m.after = uneven(t, h);
     const double way = std::hypot(m.dx, m.dy);
     m.gain = bad - m.after - shape(t) - 0.3 * way - (m.what == Move::Pair ? 0.1 : 0);  // the shorter way, one thing rather than two, when it is nearly as good
     if (m.gain > std::max(0.35, top.gain)) top = m;
   };
-  for (double by : {0.1, 0.2, 0.3, 0.45, 0.6})
+  const bool crowd = r.wide > 0 || r.deep > 0;  // five places to listen from: fewer steps, so that a drag never waits for it
+  for (double by : crowd ? std::vector<double>{0.25, 0.5} : std::vector<double>{0.1, 0.2, 0.3, 0.45, 0.6})
     for (int way = 0; way < 4; ++way) {
       Move m;
       m.dx = way == 0 ? by : way == 1 ? -by : 0;

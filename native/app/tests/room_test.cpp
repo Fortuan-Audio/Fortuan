@@ -552,6 +552,20 @@ int main(int argc, char** argv) {
       check(got.find("[[80,-3,2],[300,-1.5,4]]") != std::string::npos, "the engine has the curve: " + got);
     }
     a.png("speakers-6-curve.png");
+    // an audience: kept in the room, and how loud it is for who stands nearest
+    {
+      const place::Room was = s.setup().room;
+      const double alone = s.loudest(0);
+      s.edit([](SpeakerSetup& k) { k.room.w = 9; k.room.d = 12; k.room.wide = 20; k.room.deep = 7; k.room.seat = {1, 11, 1.6}; });
+      const place::Room& r = s.setup().room;
+      check(r.wide <= 8.41 && r.seat.x - r.wide / 2 > 0.29 && r.seat.y + r.deep / 2 < 11.71, "an audience stays inside the walls");
+      const auto said = s.notes();
+      check(std::any_of(said.begin(), said.end(), [](const std::string& n) { return n.find("Front row gets about") == 0; }), "the front row gets more, and it says so");
+      a.settle(0.2);
+      a.png("speakers-8-audience.png");
+      s.edit([&](SpeakerSetup& k) { k.room = was; });
+      check(std::fabs(s.loudest(0) - alone) < 0.01, "and alone again");
+    }
     // one driver alone: it gets its part, and never an output that plays the whole song when speakers are off
     {
       const SpeakerSetup was = s.setup();

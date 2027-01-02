@@ -74,6 +74,9 @@ speakers". Menu Transport > Live, the Live menu, Settings > Audio, command `audi
   the bass back (35 to 260 Hz), together with the triangle, equal distances and the air panels need behind them. It is an **estimate from
   the map**, and the window says so: furniture, doors and soft walls are not in it. Room correction measures. Moving comes before
   correcting: an EQ cannot fill a hole that a wall makes.
+- **Audience**: how wide and deep it stands, around the seat. The bass is then worked out at five places instead of one, how loud it can
+  get is told for whoever stands nearest to a speaker, and it says when the front row gets over 6 dB more than the last one. All of it
+  is an estimate from the map; people themselves take up highs, which only a microphone during the show can tell (listening-mic.md).
 - **Line them up** is `speakerline`. Subwoofers rest meanwhile (the sweep starts at 60 Hz) and get their delay from the map.
 - It says: a cable that may be reversed, a speaker that sounds more than 25 cm further than on the map, left and right of different
   kinds or on two cards, one output used twice.

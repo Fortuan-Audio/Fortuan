@@ -127,6 +127,12 @@ class MapView : public ui::View {
     if (m && !pulling) ghosts(c, t, r, to, m);
     if (pulling && fGhost.speakers.size() == r.speakers.size()) for (size_t i = 0; i < r.speakers.size(); ++i) if (fGhostMove.what != place::Move::Turn && place::apart(fWas.speakers[i].at, fGhost.speakers[i].at) > 0.01) box(c, fGhost.speakers[i], dashed(withAlpha(t.ok, 0.9f), 1.4f));
     if (!pulling) fWas = r, fGhost = to, fGhostMove = m;
+    if (r.wide > 0 || r.deep > 0) {  // the audience around it
+      const float w = std::max(6.f, (float)r.wide * k), h = std::max(6.f, (float)r.deep * k);
+      const SkRect q = SkRect::MakeXYWH(seat.x() - w / 2, seat.y() - h / 2, w, h);
+      c->drawRRect(SkRRect::MakeRectXY(q, round, round), fillP(withAlpha(t.ink, 0.07f)));
+      c->drawRRect(SkRRect::MakeRectXY(q, round, round), stroke(withAlpha(t.ink, 0.3f), 1));
+    }
     // the seat: a head and its shoulders, looking at the front wall
     const bool sits = pulling && fDrag != Seat;
     const SkColor person = withAlpha(pulling && fDrag == Seat && nearby(r.seat, fGhost.seat, fGhostMove.what == place::Move::Seat) ? t.ok : t.ink, sits ? 0.45f : 1);
@@ -330,6 +336,8 @@ class SpeakerSheet : public rest::Sheet {
     fWide = number(top, "Width", "Left wall to right wall", 1.5, 60, "m", 2, 0.05, 78, room(&place::Room::w));
     fDeep = number(top, "Depth", "Front wall to back wall", 1.5, 60, "m", 2, 0.05, 78, room(&place::Room::d));
     fHigh = number(top, "Height", "Floor to ceiling", 1.8, 30, "m", 2, 0.05, 78, room(&place::Room::h));
+    fWideA = number(top, "Audience", "How wide your audience stands, around the seat. 0 = you alone", 0, 59, "m", 1, 0.5, 66, room(&place::Room::wide));
+    fDeepA = number(top, "x", "First row to last row", 0, 59, "m", 1, 0.5, 66, room(&place::Room::deep));
     fSits = top->add<Face>(Face::Tick, "", "Seat stays", [this] { fS.edit([](SpeakerSetup& s) { s.room.seatStays = !s.room.seatStays; }); });
     fSits->tip = "Never suggests to move your seat";
     top->add<ui::View>()->grow();
@@ -418,7 +426,7 @@ class SpeakerSheet : public rest::Sheet {
     fNow = fMap->chosen = std::clamp(fMap->chosen, 0, std::max(0, n - 1));
     const auto put = [](ui::NumberField* f, double v, double nearest) { if (!f->editing() && std::fabs(f->value() - v) > nearest) f->setValue(v); };
     fName->setText(cut(s.name));
-    put(fWide, r.w, 0.004); put(fDeep, r.d, 0.004); put(fHigh, r.h, 0.004); put(fLevel, s.level, 0.04);
+    put(fWide, r.w, 0.004); put(fDeep, r.d, 0.004); put(fHigh, r.h, 0.004); put(fWideA, r.wide, 0.04); put(fDeepA, r.deep, 0.04); put(fLevel, s.level, 0.04);
     fSits->setOn(r.seatStays);
     fOn->setOn(fS.on());
     fOn->setEnabled(n > 0 && !busy);
@@ -429,7 +437,7 @@ class SpeakerSheet : public rest::Sheet {
     fGone->setHidden(!n);
     for (ui::FaceButton* b : {fAdd, fGone, fName, fTitle, fKind, fJob, fOut, fStays, fSits}) b->setEnabled(!busy);
     fAdd->setEnabled(!busy && n < SpeakerSet::kMost);
-    for (ui::NumberField* f : {fWide, fDeep, fHigh, fLevel, fWatts, fAmp, fSens, fUp, fTurn, fFrom, fUpto, fTrim}) f->setEnabled(!busy);
+    for (ui::NumberField* f : {fWide, fDeep, fHigh, fWideA, fDeepA, fLevel, fWatts, fAmp, fSens, fUp, fTurn, fFrom, fUpto, fTrim}) f->setEnabled(!busy);
     if (n) {
       const SpeakerSetup::One& o = s.speakers[(size_t)fNow];
       const place::Speaker& p = r.speakers[(size_t)fNow];
@@ -440,14 +448,15 @@ class SpeakerSheet : public rest::Sheet {
       fStays->setOn(p.stays);
       put(fWatts, o.watts, 0.4); put(fAmp, o.amp, 0.4); put(fSens, o.sens, 0.4); put(fUp, p.at.z, 0.004); put(fTurn, p.turn, 0.4); put(fFrom, o.from, 0.4); put(fUpto, o.upto, 0.4); put(fTrim, o.trim, 0.04);
       const double top = fS.loudest(fNow);
-      std::string w = top > 0 ? say("Up to about %.0f dB at your seat, worked out from these numbers", top) : "With watts and sensitivity: how loud it can get at your seat";
+      const bool crowd = r.wide > 0 || r.deep > 0;
+      std::string w = top > 0 ? say(crowd ? "Up to about %.0f dB for who stands nearest, worked out from these numbers" : "Up to about %.0f dB at your seat, worked out from these numbers", top) : "With watts and sensitivity: how loud it can get at your seat";
       if (o.later > 0 || o.trim < 0) w += say("\nLined up: %.1f ms later", o.later) + say(", %.1f dB", o.trim);
       if (const std::string t = fS.sentTo(fNow); !t.empty()) w += "\nAlone here: " + t;
       set(fLoud, w);
     }
     const place::Move m = fS.advice();
     set(fMove, !n ? "" : m ? fS.advised() : "No better place found within 60 cm");
-    set(fWhy, !n ? "" : m.what == place::Move::Turn ? "Its highs go past you now. From your map, not measured" : m ? say("Bass at your seat: %.1f dB uneven now, ", m.before) + say("about %.1f dB then. Estimated from your map, not measured", m.after) : "Estimated from your map. Measure with Room Correction to be sure");
+    set(fWhy, !n ? "" : m.what == place::Move::Turn ? "Its highs go past you now. From your map, not measured" : m ? say(r.wide > 0 || r.deep > 0 ? "Bass for your audience: %.1f dB uneven now, " : "Bass at your seat: %.1f dB uneven now, ", m.before) + say("about %.1f dB then. Estimated from your map, not measured", m.after) : "Estimated from your map. Measure with Room Correction to be sure");
     fUndo->setHidden(!fS.canUndo());
     fOther->setHidden(!m);
     fDone->setHidden(!m);
@@ -544,7 +553,7 @@ class SpeakerSheet : public rest::Sheet {
   ui::View* fOne = nullptr;
   ui::FaceButton *fName = nullptr, *fSits = nullptr, *fOn = nullptr, *fAdd = nullptr, *fFind = nullptr, *fGone = nullptr, *fTitle = nullptr, *fKind = nullptr, *fJob = nullptr, *fOut = nullptr, *fStays = nullptr,
       *fUndo = nullptr, *fOther = nullptr, *fDone = nullptr, *fLine = nullptr, *fStop = nullptr, *fMeasure = nullptr, *fCurves = nullptr;
-  ui::NumberField *fWide = nullptr, *fDeep = nullptr, *fHigh = nullptr, *fLevel = nullptr, *fWatts = nullptr, *fAmp = nullptr, *fSens = nullptr, *fUp = nullptr, *fTurn = nullptr, *fFrom = nullptr, *fUpto = nullptr, *fTrim = nullptr;
+  ui::NumberField *fWide = nullptr, *fDeep = nullptr, *fHigh = nullptr, *fLevel = nullptr, *fWatts = nullptr, *fAmp = nullptr, *fSens = nullptr, *fUp = nullptr, *fTurn = nullptr, *fFrom = nullptr, *fUpto = nullptr, *fTrim = nullptr, *fWideA = nullptr, *fDeepA = nullptr;
   ui::Label *fLoud = nullptr, *fMove = nullptr, *fWhy = nullptr, *fSay = nullptr;
   int fNow = 0, fCount = -1;
 };

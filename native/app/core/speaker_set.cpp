@@ -73,6 +73,8 @@ void SpeakerSet::load() {
         s.level = within(q, "level", SpeakerSetup::kSafe, -60, 0);
         s.room.w = within(q, "w", 4, 1.5, 60);
         s.room.d = within(q, "d", 4.5, 1.5, 60);
+        s.room.wide = within(q, "wide", 0, 0, 59);
+        s.room.deep = within(q, "deep", 0, 0, 59);
         s.room.h = within(q, "h", 2.5, 1.8, 30);
         s.room.seat = {within(q, "seatX", s.room.w / 2, 0, s.room.w), within(q, "seatY", s.room.d / 2, 0, s.room.d), within(q, "seatZ", 1.2, 0, 30)};
         s.room.seatStays = yes(q, "seatStays");
@@ -131,7 +133,7 @@ void SpeakerSet::save() const {
       S.push(std::move(k));
     }
     Json q = Json::object();
-    q.set("curves", s.curves).set("name", s.name).set("output", s.output).set("level", s.level).set("w", s.room.w).set("d", s.room.d).set("h", s.room.h);
+    q.set("curves", s.curves).set("name", s.name).set("output", s.output).set("level", s.level).set("w", s.room.w).set("d", s.room.d).set("h", s.room.h).set("wide", s.room.wide).set("deep", s.room.deep);
     q.set("seatX", s.room.seat.x).set("seatY", s.room.seat.y).set("seatZ", s.room.seat.z).set("seatStays", s.room.seatStays).set("speakers", std::move(S));
     L.push(std::move(q));
   }
@@ -270,9 +272,12 @@ void SpeakerSet::edit(const std::function<void(SpeakerSetup&)>& f, bool keep) {
     if (o.upto > 0) o.upto = std::max(o.upto, std::max(30.0, o.from * 1.2));
   }
   const auto in = [&](place::Spot& p, double edge) { p.x = std::clamp(p.x, edge, r.w - edge); p.y = std::clamp(p.y, edge, r.d - edge); };
-  in(r.seat, 0.3);
+  r.wide = std::clamp(r.wide, 0.0, r.w - 0.6);
+  r.deep = std::clamp(r.deep, 0.0, r.d - 0.6);
+  r.seat.x = std::clamp(r.seat.x, 0.3 + r.wide / 2, r.w - 0.3 - r.wide / 2);
+  r.seat.y = std::clamp(r.seat.y, 0.3 + r.deep / 2, r.d - 0.3 - r.deep / 2);
   const bool sat = place::apart(was.seat, r.seat) > 1e-6;
-  bool other = was.w != r.w || was.d != r.d || was.h != r.h;  // no move: nothing to take back
+  bool other = was.wide != r.wide || was.deep != r.deep || was.w != r.w || was.d != r.d || was.h != r.h;  // no move: nothing to take back
   bool same = was.speakers.size() == r.speakers.size() && place::apart(was.seat, r.seat) < 1e-6 && was.w == r.w && was.d == r.d && was.h == r.h;
   for (size_t i = 0; i < r.speakers.size(); ++i) {
     in(r.speakers[i].at, 0.14);
@@ -323,7 +328,7 @@ double SpeakerSet::loudest(int i) const {
   const SpeakerSetup::One& o = setup().speakers[(size_t)i];
   if (o.sens <= 0 || o.watts <= 0) return 0;
   const double power = o.amp > 0 ? o.amp : o.watts;  // full scale drives the amplifier as far as it goes
-  return place::loudest(o.sens, power, place::apart(setup().room.speakers[(size_t)i].at, setup().room.seat), limit() + o.trim);
+  return place::loudest(o.sens, power, place::nearestEar(setup().room, setup().room.speakers[(size_t)i]), limit() + o.trim);
 }
 const std::string& SpeakerSet::error(const std::string& id) const {
   static const std::string none, risk = "Without speakers this output plays low notes, too. Give it output 3 or higher";
@@ -640,7 +645,8 @@ std::vector<std::string> SpeakerSet::notes() const {
   }
   if (!odd.empty()) v.push_back(odd);
   for (size_t i = 0; i < s.speakers.size(); ++i) if (const auto& o = s.speakers[i]; !bass(s, i) && !o.heard && o.later > 0) { v.push_back("Something moved since they were lined up. Line them up again"); break; }
-  for (size_t i = 0; i < s.speakers.size(); ++i) if (const double db = loudest((int)i); db > 100) { v.push_back(title((int)i) + " can reach about " + num(db, 0) + " dB at your seat. That harms ears in minutes"); break; }
+  for (size_t i = 0; i < s.speakers.size(); ++i) if (const double db = loudest((int)i); db > 100) { v.push_back(title((int)i) + " can reach about " + num(db, 0) + (r.wide > 0 || r.deep > 0 ? " dB for who stands nearest. That harms ears in minutes" : " dB at your seat. That harms ears in minutes")); break; }
+  if (const double by = place::rows(r); r.deep > 0 && by > 6) v.push_back("Front row gets about " + num(by, 0) + " dB more than the last. Raise speakers, or add a pair further back and line them up");
   if (!curvesWhy().empty()) v.push_back(curvesWhy());
   for (const SpeakerSetup::One& o : s.speakers) if (o.stale && s.curves) { v.push_back("Something moved since the curves were measured. Measure them again"); break; }
   if (limit() < s.level - 0.05) v.push_back("Held at " + num(limit(), 0) + " dB: an amplifier is stronger than its speaker");

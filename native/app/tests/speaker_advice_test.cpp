@@ -110,6 +110,24 @@ int main() {
     check(all, "its drivers move together, once");
     for (const Kind& k : kinds()) if (k.driver && std::string(k.id) == "tweeter") check(k.least >= 1000 && k.from >= k.least, "a tweeter never starts without its lower end", k.from);
   }
+  {  // an audience: every place counts, the front row is the loudest
+    Room r = pair(8, 12);
+    r.seat = {4, 6, 1.6};
+    check(ears(r).size() == 1 && std::fabs(rows(r)) < 1e-9, "you alone: one place, no rows");
+    r.wide = 5, r.deep = 7;
+    const double by = rows(r);
+    check(ears(r).size() == 5 && by > 5 && by < 14, "the front row gets more than the last one", by);
+    Room high = r;
+    for (Speaker& s : high.speakers) s.at.z = 4;
+    check(rows(high) < by - 2, "speakers hung higher even that out", rows(high), by);
+    check(nearestEar(r, r.speakers[0]) < apart(r.speakers[0].at, r.seat), "who stands nearest counts for how loud it may get", nearestEar(r, r.speakers[0]));
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 6; ++i) { Speaker s = r.speakers[(size_t)(i % 2)]; s.at.y = 2 + i; r.speakers.push_back(s); }
+    for (Speaker& s : r.speakers) s.turn = aimed(r, s.at);
+    const Move m = best(r);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    check(ms < 1500, "eight speakers and an audience: worked out in time, ms", ms, m.what);
+  }
   check(!best(Room()), "no speakers, no advice");
   std::printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
