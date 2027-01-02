@@ -77,6 +77,8 @@ jobs:
           build-asan/aldevicecheck > out/device-asan.txt || { tail -40 out/device-asan.txt; exit 1; }
           build/alnotefxcheck > out/notefx.txt || { cat out/notefx.txt; exit 1; }; tail -2 out/notefx.txt   # Arpeggiator, MIDI Toolkit, Bouncy Notes, a sidechain before the fader
           build-asan/alnotefxcheck > out/notefx-asan.txt || { cat out/notefx-asan.txt; exit 1; }
+          build/alauxcheck > out/aux.txt || { cat out/aux.txt; exit 1; }; tail -1 out/aux.txt
+          build-asan/alauxcheck > out/aux-asan.txt || { cat out/aux-asan.txt; exit 1; }
           build/alstagecheck > out/stage.txt || { cat out/stage.txt; exit 1; }; tail -1 out/stage.txt   # the Stage's room: ring times, loudness, no clicks, the bus graph (docs/stage-space.md)
           build-asan/alstagecheck > out/stage-asan.txt || { cat out/stage-asan.txt; exit 1; }
           build/alringcheck > out/ring.txt || { cat out/ring.txt; exit 1; }; tail -1 out/ring.txt   # the reverbs' ring and the Space reverb on it: loudness, ring times, freeze, no clicks, any block size (docs/reverb-ring.md)

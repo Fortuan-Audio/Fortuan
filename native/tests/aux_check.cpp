@@ -113,12 +113,32 @@ int main() {
     {
         BusGraph g, h, k;
         const bool ld = load(head + "{\"id\":\"A\",\"in\":\"a.wav\",\"fx\":[{\"type\":\"nbauxtest\",\"id\":\"77\",\"p\":{}}]},{\"id\":\"B\",\"in\":\"b.wav\"}],"
-            "\"inputs\":{\"B\":[{\"from\":\"A\",\"dev\":\"77\"}],\"@master\":[{\"from\":\"A\"},{\"from\":\"B\"}]}}", g, err, fr);
+            "\"inputs\":{\"B\":[{\"from\":\"A\",\"dev\":\"77\",\"send\":1}],\"@master\":[{\"from\":\"A\"},{\"from\":\"B\"}]}}", g, err, fr);
         const bool lh = load(head + "{\"id\":\"B\",\"in\":\"b.wav\"}],\"inputs\":{\"@master\":[{\"from\":\"B\"}]}}", h, err, fr);
         const bool lk = load(head + "{\"id\":\"H\",\"in\":\"half.wav\"}],\"inputs\":{\"@master\":[{\"from\":\"H\"}]}}", k, err, fr);
         bool good = ld && lh && lk; double worst = 0;
         if (good) { const auto a = run(g, 9600, 1), b = run(h, 9600, 0), c = run(k, 9600, 0); for (size_t i = 0; i < a.size(); i++) worst = std::max(worst, (double)std::fabs(a[i] - (b[i] + c[i]))); }
         ok(good && worst < 1e-6, "a track with its own source hears its source plus the second output it takes");
+        if (good) {
+            BusConn& send = g.nodes[1].in[0];
+            send.level = 0.25f;
+            const int Q = g.quantum;
+            std::vector<float> L(Q), R(Q);
+            g.renderQuantum(9600, L.data(), R.data());
+            h.renderQuantum(9600, L.data(), R.data());
+            const auto& aux = g.nodes[0].aux[0];
+            const auto& dry = h.nodes[0];
+            const auto& mix = g.nodes[1];
+            float error = 0;
+            for (int i = 0; i < Q; i++) {
+                const float level = 1.f - 0.75f * (float)(i + 1) / Q;
+                error = std::max(error, std::fabs(mix.oL[i] - (dry.oL[i] + aux.L[i] * level)));
+                error = std::max(error, std::fabs(mix.oR[i] - (dry.oR[i] + aux.R[i] * level)));
+            }
+            ok(error < 1e-6f, "a second-output send into a source track glides from its last level");
+            ok(send.end[0][1] == aux.L.back() * 0.25f && send.end[1][1] == aux.R.back() * 0.25f,
+                "a second-output send into a source track keeps its last contribution");
+        }
     }
     // 7. two buffers: the taker live pulls its source live; the source live makes the taker live; the master keeps a source live
     {

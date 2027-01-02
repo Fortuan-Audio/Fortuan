@@ -682,6 +682,43 @@ static void harmonySceneEdits() {
           "Live undo clears Chord-shaped repeats in a reused Rack delay");
 }
 
+static void monitorSceneSwap() {
+    constexpr int Q = 128;
+    auto old = std::make_shared<BusGraph>();
+    BusGraph next;
+    std::vector<float> input(Q, 0.5f), L(Q), R(Q);
+    for (BusGraph* g : {old.get(), &next}) {
+        g->quantum = Q;
+        g->nodes.resize(1);
+        g->nodes[0].id = "monitor";
+        std::string err;
+        if (!g->prepare(err)) { check(false, "monitor scene prepares", err); return; }
+        g->monIn = input.data();
+        g->monCh = g->monStride = 1;
+    }
+    BusNode& before = old->nodes[0];
+    before.monAdd = before.monOn = true;
+    old->renderQuantum(0, L.data(), R.data());
+
+    std::vector<StPlan> plan;
+    std::vector<int> master;
+    if (!stPlan(old.get(), &next, plan, master, false, {}) || plan.size() != 1) {
+        check(false, "monitor track is matched across the scene edit");
+        RenderContext::bars() = nullptr;
+        return;
+    }
+    std::vector<Eng::ParMsg> messages;
+    stCarry(old.get(), &next, plan, master, Q, old, SC_EDIT, {}, messages);
+
+    BusNode& after = next.nodes[0];
+    after.monAdd = after.monOn = true;
+    after.monGain = 0.25f;
+    next.renderQuantum(Q, L.data(), R.data());
+    check(after.oL.front() == 0.5f * (1.f - 0.75f / Q) && after.oL.back() == 0.125f && after.oR == after.oL,
+          "additive monitoring glides from its last gain across a scene edit");
+    RenderContext::bars() = nullptr;
+}
+
 int main(int argc, char** argv) {
     dir = argc > 1 ? argv[1] : "."; std::filesystem::create_directories(dir);
     thal::setSink([](const std::string&) {}, [] {});
@@ -691,6 +728,7 @@ int main(int argc, char** argv) {
     harmonyDevices();
     harmonyRetunes();
     harmonySceneEdits();
+    monitorSceneSwap();
     const std::vector<Tr> two = {{"a", .5, {{"x", 0}}}, {"b", 0}};
     take(scene(two), ++stamp, 1, false, true);
     // The scene load keeps the running playhead. Start at the note-on for the level checks.

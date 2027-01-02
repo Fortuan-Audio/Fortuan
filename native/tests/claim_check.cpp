@@ -16,6 +16,7 @@
 #include "../model/pf421.h"
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 
@@ -151,6 +152,73 @@ static void releaseKept() {
     ok(h.on == 0, "all notes off gets through a full note queue");
 }
 
+static void lowRoute() {
+    struct LookAhead : midi::Pass {
+        using midi::Pass::Pass;
+        int lookAhead() const override { return 384; }
+    };
+    registerCoreDevices();
+    deviceRegistry()["claimlook"] = [](RenderContext& ctx) { return std::make_unique<LookAhead>(ctx); };
+
+    BusGraph g;
+    g.nodes.resize(2);
+    g.nodes[0].hasSrc = true;
+    g.nodes[0].delay = 256;
+    g.nodes[1].chain = std::make_unique<Chain>(g.ctx);
+    std::string err;
+    if (!g.nodes[1].chain->add("claimlook", JValue(), err)) { ok(false, err); return; }
+    BusConn toGroup, toMaster, groupOut;
+    toGroup.from = toMaster.from = 0;
+    toGroup.send = true;
+    groupOut.from = 1;
+    g.nodes[1].in.push_back(std::move(toGroup));
+    g.masterIn.push_back(std::move(toMaster));
+    g.masterIn.push_back(std::move(groupOut));
+    if (!g.prepare(err)) { ok(false, err); return; }
+    ok(g.lowSkip(0) == 640, "reduced latency skips the track delay and the dry route delay, excluding sends");
+    g.nodes[1].in[0].send = false;
+    g.relatency();
+    ok(g.lowSkip(0) == 256, "delay replanning picks the shortest dry route");
+
+    // Keep the queried tracks identical and add unrelated routing. CPU time avoids counting a descheduled CI job.
+    auto measure = [](int tracks) {
+        BusGraph graph;
+        graph.nodes.resize(tracks);
+        for (int i = 8; i < tracks; i++) {
+            BusConn route;
+            route.from = 7;
+            graph.nodes[i].in.assign(8, route);
+        }
+        graph.planDelays();
+        volatile int total = 0;
+        const auto start = std::clock();
+        for (int i = 0; i < 8192; i++) total += graph.lowSkip(i % 7);
+        return std::clock() - start;
+    };
+    const auto small = measure(8);
+    const auto large = measure(512);
+    ok(large < 12 * small + CLOCKS_PER_SEC / 500, "reduced latency lookup does not scale with unrelated routing");
+}
+
+static void monitorGain() {
+    BusGraph g;
+    g.quantum = 128;
+    g.nodes.resize(1);
+    std::string err;
+    if (!g.prepare(err)) { ok(false, err); return; }
+    BusNode& n = g.nodes[0];
+    n.monOn = n.monAdd = true;
+    std::vector<float> input(g.quantum, 0.5f), L(g.quantum), R(g.quantum);
+    g.monIn = input.data();
+    g.monCh = g.monStride = 1;
+    g.renderQuantum(0, L.data(), R.data());
+    ok(n.oL.back() == 0.5f, "additive monitoring reaches its initial gain");
+    n.monGain = 0.25f;
+    g.renderQuantum(g.quantum, L.data(), R.data());
+    ok(n.oL.front() == 0.5f * (1.f - 0.75f / g.quantum) && n.oL.back() == 0.125f && n.oR == n.oL,
+        "additive monitoring glides from its last gain to its new gain");
+}
+
 static void takeNames() {
     const std::string stem = dir + "/take-1-bass";
     ok(freshWav(stem) == stem + ".wav", "a free name is used as it is");
@@ -209,7 +277,8 @@ static void retroTwoThreads() {
 int main(int argc, char** argv) {
     dir = (std::filesystem::temp_directory_path() / ("alclaim-" + std::to_string((long)time(nullptr)) + (argc > 1 ? argv[1] : ""))).string();
     std::filesystem::create_directories(dir);
-    const std::pair<const char*, void (*)()> all[] = {{"zip", zipFarPart}, {"lost", lostTrackKept}, {"wavfmt", wavHugeFormat}, {"listen", listenShort}, {"canvas", canvasHits},
+    const std::pair<const char*, void (*)()> all[] = {{"lowroute", lowRoute}, {"mongain", monitorGain},
+        {"zip", zipFarPart}, {"lost", lostTrackKept}, {"wavfmt", wavHugeFormat}, {"listen", listenShort}, {"canvas", canvasHits},
         {"roomfade", roomGoneMidFade}, {"roomphase", roomShortPhase}, {"rack", rackStaleMacros}, {"nan", adaaNotANumber}, {"release", releaseKept}, {"takes", takeNames}, {"sidechain", rackSidechainEdit},
         {"wide", wideLongDelay}, {"wavrate", wavNoRate}, {"bells", bellsNoRoom}, {"bend", bendTooClose}, {"follow", followerSamePath}, {"retro", retroTwoThreads}};
     for (auto& t : all) {

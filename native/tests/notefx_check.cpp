@@ -752,6 +752,28 @@ int main() {
     magnetLearning();
     const std::string chord = N(60, 0, 1) + "," + N(64, 0, 1) + "," + N(67, 0, 1), chords = N(60, 0, 2) + "," + N(64, 0, 2) + "," + N(67, 0, 2) + "," + N(57, 2, 2) + "," + N(60, 2, 2);
 
+    {
+        auto g = load(fx("arp", "\"rate\":\"1/4\""), N(60, 0, 4));
+        if (!g->nodes.empty() && g->nodes[0].noteBus) {
+            BusNode& n = g->nodes[0];
+            g->tmW = {0, 1, 2};
+            g->tmB = {0, 1, 2.5};
+            g->tmT = {90, 90, 150};
+            const long from = 2 * (long)FPB;
+            const long to = (long)FPB;
+            g->songAt(from);
+            const double bpm = g->ctx.bpm, beat0 = g->ctx.beat0;
+            g->partSeam(n, from, 0, to, true, 1);
+            ok(g->ctx.tempoMapped() && g->ctx.bpm == bpm && g->ctx.beat0 == beat0 && g->ctx.currentFrame == from,
+                "note effects warming at a part seam preserve the caller's tempo and frame");
+            g->placeNode(n, (size_t)to);
+            ok(g->ctx.tempoMapped() && g->ctx.bpm == bpm && g->ctx.beat0 == beat0,
+                "placing a track with note effects preserves the render tempo");
+            g->ctx.tempoOff();
+            RenderContext::bars() = nullptr;
+        } else ok(false, "tempo test scene has a track with note effects");
+    }
+
     // ---- Arpeggiator
     expect("arp up 1/16", ons(run(fx("arp", "\"style\":\"up\",\"rate\":\"1/16\""), chord, 2)), "60@0.000 64@0.250 67@0.500 60@0.750");
     expect("arp down 1/8", ons(run(fx("arp", "\"style\":\"down\",\"rate\":\"1/8\",\"oct\":2"), N(60, 0, 2) + "," + N(64, 0, 2), 3)), "76@0.000 72@0.500 64@1.000 60@1.500");
