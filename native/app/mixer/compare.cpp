@@ -622,7 +622,7 @@ void MixerPanel::doSwitch(int to) {
   const Value other = ab.get("other").isObj() ? ab.get("other") : now;  // the first time, B starts as a copy of A
   Value next = abWith(abWith(ab, "cur", Value::num(to)), "other", now);
   S->label(fBlind ? "Switch mix" : to ? "Mix B" : "Mix A");
-  S->recallMix(other.get("tracks"), other.get("master"), true, true, true, false, false, "mxab", next);
+  S->recallMix(other.get("tracks"), other.get("master"), true, true, true, true, false, false, "mxab", next);
   fMixSince = -1;  // the loudness looks back three seconds: this mix is measured once only it is in there
   fHistBusy = true;  // a switch is listening, not a move: no line (roast r11-history)
   commit(true);
@@ -956,7 +956,7 @@ void MixerPanel::historyGo(int i) {
   const Value d = fHist[i].mix;
   fHistBusy = true;  // going back is not a new line
   S->label("Mixer history");
-  S->recallMix(d.get("tracks"), d.get("master"), true, true, true, true, true);
+  S->recallMix(d.get("tracks"), d.get("master"), true, true, true, true, true, true);
   fHistAt = i;
   fHistBase = Value();
   commit(true);

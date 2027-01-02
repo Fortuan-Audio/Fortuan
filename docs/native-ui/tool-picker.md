@@ -10,9 +10,16 @@ so you don't have to travel your mouse that far". Code: `native/app/picker/`. Te
 - **The middle once more**, while it stays open: the tool before this one. The middle says so: "Back to Pencil". Only where the picker holds a tool.
 - **It follows the place**: pickers made for the notes or the Mixer (`Place`) win there over the one for everywhere, on the same button.
 - **Several pickers**, each with its own button or key, shape (half circle, circle, compass, fan, two rings, honeycomb, grid, column, row),
-  labels, look and size. It comes with Tools, Notes and Mixer (all three the middle button), Mix and edit, and My buttons (no button yet).
+  labels, look and size. It comes with Tools, Notes, Mixer and Device (all four the middle button), Mix and edit, and My buttons (no button yet).
 - **Solo, Mute, Record arm** open the tracks as a list in their own colours, in the order of the song. A slide with the left button over the
   boxes switches several. Volume, tempo, any dial: a slot that is slid up and down.
+- **Steps** (2 Jan 2027, Ilja: "any macro, basically"): one slot does up to 12 things in their order, a dial put at a value too. All of it is one
+  undo step. A step that can do nothing now is passed over; after a question on the screen or another song the rest is not done. Kept in the
+  slot's id (`steps:`, a line each), so nothing else of the format changed. Called Steps because a macro here is a macro dial or a macro key.
+- **Solo, Mute, Record arm "Under pointer"** (how `here`): the track the picker was opened over, at once. Resting on the slot still opens the
+  list; over no track it is the list. The Mixer's picker comes with it.
+- **Over a device** its first 8 dials stand around the pointer, in the order macro dials and the Push have them (`dial:1` ...; `Place::Device`).
+  The value is a bar along the slot's edge in the colour of its kind; pull the slot up or down: the others fade and the number stands in the middle. A device in a window of its own has no ring yet.
 - **Tool Bar** is what the older way is called: the tool buttons in the bar, with left, right and added mouse tools
   (arrangement.md, "More mouse tools"). It works as before, beside the picker. Ilja, 28 Dec 2026: "we will have toolbar as standards, and then you
   can turn on logic style or click tools". The setting `arrange.toolWay` (`ArrangeScreen::setToolWay`, `tools.cpp`): empty = Tool Bar; `logic` = one
@@ -27,6 +34,10 @@ so you don't have to travel your mouse that far". Code: `native/app/picker/`. Te
   every picker, and for the chosen one its button (press it on the field), shape, names, look, size and when it shows.
 - **Edit slots** (command `picker.edit`, or let go on an empty slot; `picker/edit.cpp`): the picker stays where it opens. Drag a slot onto another
   one: they change places. Drag it out: gone. The tray beside it is dragged or clicked into a slot. Every step has an undo until it closes.
+- **Steps** beside Map: what the slot does is the first step. While that slot is chosen its steps stand beside it, and the tray, Any command and Map add
+  to them. Drag a step by its number, drag its value sideways, or press the target to take the dial's value of now. A click on a step's way changes it (Toggle, On, Off; selected track, under the pointer, all). What opens a list can't be a step.
+- **Watch me** in the step list: edit mode goes, the app works as always, and each thing done becomes a step (`picker/watch.h`): a command, a tool, Mute, Solo and
+  Record arm of a track, a dial with where it was put. Stop brings edit mode back. Moving clips and notes is not watched: that belongs to one place of one song.
 - **Map**: a cable from the slot to the pointer. What it can take lights up with its name; a click takes it and does not press it. Then two or
   three small drawings ask how it should work, where there is more than one way. A click elsewhere leaves the first.
 
@@ -56,6 +67,7 @@ A new choice: a value at the end of its enum, a line in its list (`model.cpp`), 
 | `control_at.h` | which control is under a point, and pressing it later |
 | `layer.h` | `Board`: one picker laid out and drawn (also the pictures in the settings); `Layer`: it moving |
 | `picker.h` | `System`: the gesture. `AppCore` hands it every press, move, scroll and key first |
+| `watch.h` | `Watch`: what is done in the app becomes steps |
 | `edit.h` | `Editor`: edit mode, the tray, the cable, the question |
 
 ## What the cable finds (`controlAt`)

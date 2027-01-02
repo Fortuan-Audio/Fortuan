@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/performed_clock.h"
 #include "perform/adapt.h"
 #include "perform/macros.h"
 #include "perform/stage.h"
@@ -34,6 +35,8 @@ class Rate {
  public:
   void make(double from);   // app's thread: takes memory
   void clear();
+  // Source frames already made beyond the next output sample, at the same filter centre used in run().
+  double ahead() const { return fHave - (TAPS / 2 - 1) - fPos; }
   // `more(l, r, n)` fills n frames of the loop's rate
   template <class F> void run(float* l, float* r, int n, double to, F&& more);
 
@@ -100,6 +103,7 @@ class Deck {
 
   // ---- the sound thread
   bool active() const { return fWant.load(std::memory_order_relaxed) || fRuns.load(std::memory_order_relaxed); }
+  al::PerformedClock beginBlock(double rate, int64_t ns);  // first output sample of the upcoming mix()
   void mix(float* l, float* r, int frames, double rate, int64_t ns);  // adds; ns: now, or 0
   // how it is played: hits that were played so far, how hard the newest was and its row (0 the lowest .. 1). Any thread
   uint32_t played(float& vel, float& high) const {
@@ -112,6 +116,7 @@ class Deck {
  private:
   struct Turn { std::shared_ptr<const Loop> loop; std::unique_ptr<Set> set; std::unique_ptr<Rate> rate; std::shared_ptr<const Bias> bias; bool fresh = false; };  // fresh: from the first beat
   void give(bool fresh);
+  bool prepareBlock();
   void make(float* l, float* r, int n);
   template <class T, int N> struct Ring {
     std::array<T, N> v{};
@@ -155,6 +160,8 @@ class Deck {
   Stage fStage;
   Macros fMacros;
   int fApart = -1;      // the part the effects work on now
+  bool fPrepared = false, fBlockWant = false;  // beginBlock and mix run on the same thread
+  al::SteadyTempo fTempo;  // what effects go by
   float fGain = 0;
   int fHomed = 0;
   uint32_t fStart = 0;

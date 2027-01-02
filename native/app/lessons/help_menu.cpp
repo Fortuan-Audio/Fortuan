@@ -9,6 +9,7 @@
 #include "core/ui/win_tab.h"
 #include "feedback/feedback.h"
 #include "include/core/SkPathBuilder.h"
+#include "lessons/coming.h"
 #include "lessons/habits.h"
 #include "lessons/path.h"
 #include "lessons/report.h"
@@ -405,6 +406,7 @@ class ListWin : public Box {
     AppCore* self = &app;
     if (warmUpDue(a)) L->add<HelpLine>("Warm-up", "30 s", [this, self] { later([self] { startWarmUp(*self); }); }, HelpLine::Open);
     L->add<HelpLine>("Words I've met", std::to_string(wordsMet(a).size()), [this, self] { later([self] { openWords(*self); }); });
+    L->add<HelpLine>("From another program", "one page", [this, self] { later([self] { openComing(*self); }); }, HelpLine::Open);
     View* how = L->add<View>();
     how->row().gap(4).alignItems(1).wrap().padding(2, 8);
     how->add<Label>("Pause after", 2, Label::Lab);

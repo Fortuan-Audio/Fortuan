@@ -85,10 +85,17 @@ Look& look() { static Look l; return l; }
 // one worker for the pictures, so a long recording never holds up the window
 ai::Jobs& jobs() { static ai::Jobs j(1); return j; }
 
-// what the worker makes of a clip: levels per column and row (0..255), the wave, what Repair found
+// what the worker makes of a clip: how loud each column and row is, the wave, what Repair found
 struct Picture {
   int w = 0, h = 0;
-  std::vector<uint8_t> level;
+  std::vector<float> db;       // measured once; the quietest level drawn only changes `level`
+  std::vector<uint8_t> level;  // 0..255 between the quietest level (floorDb) and 0 dB: what is coloured and picked from
+  double floorDb = 0;
+  void measure(double floor) {
+    floorDb = floor;
+    level.resize(db.size());
+    for (size_t i = 0; i < db.size(); ++i) level[i] = (uint8_t)std::lround(255 * std::clamp(1 - db[i] / floor, 0.0, 1.0));
+  }
   std::vector<uint8_t> who;  // layers: which one is the loudest there (255 = none sounds)
   std::vector<std::pair<float, float>> wave;
   RepairInfo info;
@@ -175,7 +182,7 @@ std::shared_ptr<Picture> drawPicture(const PictureAsk& q, ai::Jobs::Cancel cance
   const Spectrogram S = spectrogram(a, q.sr, n, (int)std::max<int64_t>(n / 8, (hi - lo) / 2400 + 1), lo, hi);
   if (S.frames > 0) {
     out->w = S.frames; out->h = rows;
-    out->level.resize((size_t)S.frames * rows);
+    out->db.resize((size_t)S.frames * rows);
     const double ny = q.sr / 2;
     for (int r = 0; r < rows; ++r) {
       auto f = [&](int y) { const double u = 1.0 - (double)y / rows; return q.linear ? ny * u : kF0 * std::pow(ny / kF0, u); };
@@ -183,10 +190,10 @@ std::shared_ptr<Picture> drawPicture(const PictureAsk& q, ai::Jobs::Cancel cance
       for (int x = 0; x < S.frames; ++x) {
         float m = 0;
         for (int k = k0; k <= k1; ++k) m = std::max(m, S.at(x, k));
-        const double db = 10 * std::log10(std::max(1e-12f, m));
-        out->level[(size_t)r * S.frames + x] = (uint8_t)std::lround(255 * std::clamp(1 - db / q.floorDb, 0.0, 1.0));
+        out->db[(size_t)r * S.frames + x] = (float)(10 * std::log10(std::max(1e-12f, m)));
       }
     }
+    out->measure(q.floorDb);
   }
   whoSounds(q, *out, cancel);
   if (cancel) return nullptr;
@@ -502,6 +509,7 @@ class EditorBox : public Box {
   void learnNoise();
   std::vector<float> selectionPrint() const;  // empty = nothing selected, or too short
   void viewMenu();
+  void quietest(double db);
   void detailMenu();
   void refreshButtons() {
     for (Button* b : fSelBtns) b->setEnabled(has());
@@ -537,6 +545,7 @@ class EditorBox : public Box {
   int fSelE = -1;  // the selected edit
   std::string fTool = "box";
   double fDepth = 40, fLastMs = 0;
+  int fDrawn = 0;  // pictures worked out from the sound
   SpecCanvas* fCanvas = nullptr;
   WinTab* fTab = nullptr;
   Label *fSelLabel = nullptr, *fStatus = nullptr;
@@ -1075,6 +1084,7 @@ void EditorBox::load() {
 void EditorBox::render() {
   if (fBusy) { fAgain = true; return; }
   fBusy = true;
+  ++fDrawn;
   fStatus->setText("drawing…");
   const PictureAsk q = ask();
   jobs().run([this, q](ai::Jobs::Cancel cancel) -> std::function<void()> {
@@ -1100,6 +1110,7 @@ void EditorBox::take(std::shared_ptr<Picture> p) {
 void EditorBox::colour() {
   const auto& p = fCanvas->pic;
   if (!p || p->w < 1) return;
+  if (p->floorDb != look().floorDb) p->measure(look().floorDb);  // chosen after the picture was asked for
   const auto lut = heatTable(fM.color(fId));
   std::vector<std::vector<SkColor>> own;  // with layers each sound has the colour of its own
   if (!p->who.empty()) for (const Layer& l : layers().v) own.push_back(layerTable(l.color));
@@ -1132,13 +1143,19 @@ void EditorBox::songChanged() {
   soon();
 }
 
+// only the colours: how loud each place is was measured with the picture
+void EditorBox::quietest(double db) {
+  look().floorDb = db;
+  colour();
+}
+
 void EditorBox::viewMenu() {
   std::vector<ui::MenuItem> m;
   auto item = [&](const std::string& n, bool on, std::function<void()> run) { ui::MenuItem i; i.label = n; i.check = true; i.checked = on; i.run = std::move(run); m.push_back(std::move(i)); };
   item("Log frequency", !look().linear, [this] { look().linear = false; fWantRender = true; soon(); });
   item("Linear frequency", look().linear, [this] { look().linear = true; fWantRender = true; soon(); });
   m.push_back({"-"});
-  for (double d : {-60., -80., -100., -120.}) item(fmt("Quietest level \u2212%.0f dB", -d), look().floorDb == d, [this, d] { look().floorDb = d; fWantRender = true; soon(); });
+  for (double d : {-60., -80., -100., -120.}) item(fmt("Quietest level \u2212%.0f dB", -d), look().floorDb == d, [this, d] { quietest(d); });
   const SkRect r = fSpecBtn->winRect();
   openMenu(*window(), std::move(m), {r.right() + 6, r.bottom() + 2});
 }
@@ -1517,6 +1534,8 @@ void editorZoom(SpectralEditor* e, double b0, double b1) { if (e) e->fCanvas->se
 double editorHead(SpectralEditor* e) { return e ? e->head() : 0; }
 bool editorPlaying(SpectralEditor* e) { return e && e->playing(); }
 double editorLastMs(SpectralEditor* e) { return e ? e->fLastMs : 0; }
+int editorDrawn(SpectralEditor* e) { return e ? e->fDrawn : 0; }
+void editorQuietest(SpectralEditor* e, double db) { if (e) e->quietest(db); }
 ui::View* editorCanvas(SpectralEditor* e) { return e ? e->fCanvas : nullptr; }
 void editorFlush(SpectralEditor* e) { if (e) { e->flush(); jobs().wait(); e->flush(); } }
 SkPoint editorAt(SpectralEditor* e, double beat, double hz) {

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
@@ -119,6 +120,27 @@ int main() {
         bool good = ld && lh && lk; double worst = 0;
         if (good) { const auto a = run(g, 9600, 1), b = run(h, 9600, 0), c = run(k, 9600, 0); for (size_t i = 0; i < a.size(); i++) worst = std::max(worst, (double)std::fabs(a[i] - (b[i] + c[i]))); }
         ok(good && worst < 1e-6, "a track with its own source hears its source plus the second output it takes");
+    }
+    // 6b. Voice Effects sings the keys held on another track (2 Jan 2027): the singer is the sine of a.wav's kind at A3, the keys
+    // track holds C4 E4 G4 from 0.25 s to 0.6 s, its own sound turned down to nothing, or the track muted
+    {
+        { Wav w; w.sr = 48000; w.ch = 2; w.data.resize(96000); for (int i = 0; i < 48000; i++) { double x = 0; for (int h = 1; h < 12; h++) x += std::sin(2 * M_PI * 220 * h * i / 48000.) / h; w.data[i * 2] = w.data[i * 2 + 1] = (float)(.15 * x); } wavWrite(dir + "/sing.wav", w); }
+        auto at = [](const std::vector<float>& x, double f, int a, int b) { double c = 0, s = 0; for (int i = a; i < b; i++) { const double w = .5 - .5 * std::cos(2 * M_PI * (i - a) / (b - a)); c += w * x[(size_t)i] * std::cos(2 * M_PI * f * i / 48000); s += w * x[(size_t)i] * std::sin(2 * M_PI * f * i / 48000); } return 4 * std::hypot(c, s) / (b - a); };
+        auto scene = [&](const char* keys, const char* fx, const char* order) {
+            const std::string K = std::string("{\"id\":\"K\",\"kind\":\"inst\",") + keys + ",\"pan\":0,\"inst\":{\"preset\":\"acid\"},\"clips\":[{\"s\":0.5,\"l\":0.7,\"off\":0,\"notes\":[{\"s\":0,\"l\":0.7,\"p\":60,\"v\":0.9},{\"s\":0,\"l\":0.7,\"p\":64,\"v\":0.9},{\"s\":0,\"l\":0.7,\"p\":67,\"v\":0.9}]}]}";
+            const std::string V = std::string("{\"id\":\"V\",\"in\":\"sing.wav\",\"fx\":[{\"type\":\"voice\",\"id\":\"9\",\"p\":{\"live\":true,\"wd\":0,\"ksrcT\":\"K\",") + fx + "}}]}";
+            return "{\"sr\":48000,\"quantum\":128,\"bpm\":120,\"frames\":48000,\"nodes\":[" + (order[0] == 'K' ? K + "," + V : V + "," + K) + "],\"inputs\":{\"@master\":[{\"from\":\"K\"},{\"from\":\"V\"}]}}";
+        };
+        for (const char* order : {"KV", "VK"}) for (const char* keys : {"\"vol\":0", "\"vol\":0.5,\"mute\":true"}) {
+            BusGraph g; const bool ld = load(scene(keys, "\"harm\":\"played\"", order), g, err, fr); if (!ld) printf("     %s\n", err.c_str());
+            if (!ld) { ok(false, "the scene with played voices loads"); continue; }
+            const auto x = run(g, N, order[0] == 'K' ? 1 : 0);
+            const double before = at(x, 329.63, 2000, 11000), held = at(x, 329.63, 16000, 28000), after = at(x, 329.63, 38000, 47000);
+            ok(held > .01 && before < held / 20 && after < held / 20, (std::string("Voice Effects sings the keys of another track, ") + (!std::strstr(keys, "mute") ? "its sound down, " : "muted, ") + order).c_str());
+            if (!(held > .01)) printf("     kin %zu own %g  ", g.nodes[order[0] == 'K' ? 1 : 0].kinSlots.size(), at(x, 220, 16000, 28000)), printf("     %g %g %g\n", before, held, after);
+            uint8_t want[2] = {0, 1}, live[2] = {0, 0}; g.liveClosure(want, live); ok(live[0] && live[1], "  the singer and the keys on one path, the one or the other live"); want[0] = 1; want[1] = 0; live[0] = live[1] = 0; g.liveClosure(want, live); ok(live[0] && live[1], "  and the other way round");
+        }
+        { BusGraph g; const bool ld = load(scene("\"vol\":0", "\"harm\":\"uni\"", "KV"), g, err, fr); ok(ld && at(run(g, N, 1), 329.63, 16000, 28000) < 1e-3, "a choir that does not follow the keys hears nothing of them"); }
     }
     // 7. two buffers: the taker live pulls its source live; the source live makes the taker live; the master keeps a source live
     {

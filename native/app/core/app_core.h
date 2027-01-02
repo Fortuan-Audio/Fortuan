@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <ctime>
 #include <vector>
 
 #include "ctl/playable.h"
@@ -69,9 +70,13 @@ class DeskSystem;
 class RoomFix;
 class HeadFix;
 class SoundCards;
+class SpeakerSet;
 namespace clipfx { class ClipFx; class ClipDock; }
 
 class SetList;
+
+// what Save a Copy suggests: the song, date and time (local), ".421"
+std::string copyFileName(const std::string& song, std::time_t at);
 
 namespace visuals { class Wall; }
 class AppCore {
@@ -175,6 +180,8 @@ class AppCore {
   RoomFix& room() { return *fRoom; }           // room correction
   SoundCards& cards() { return *fCards; }      // several sound cards at once
   SoundCards* cardsIf() { return fCards.get(); }
+  SpeakerSet& speakers() { return *fSpeakers; }  // your speakers, where they stand and what each plays
+  SpeakerSet* speakersIf() { return fSpeakers.get(); }
   RoomFix* roomIf() { return fRoom.get(); }    // null while the app closes
   HeadFix& head() { return *fHead; }           // headphone correction
   HeadFix* headIf() { return fHead.get(); }
@@ -653,6 +660,7 @@ class AppCore {
   rest::DetailRun* fDetail = nullptr;    // renders the Detail devices of the song
   rest::AutoFreeze* fFreeze = nullptr;  // Settings > Performance: freeze heavy tracks in the background (a view of the window)
   std::unique_ptr<SoundCards> fCards;  // several sound cards (core/sound_cards.cpp)
+  std::unique_ptr<SpeakerSet> fSpeakers;  // your speakers (core/speaker_set.cpp)
   std::unique_ptr<RoomFix> fRoom;     // room correction (core/room_fix.cpp)
   std::unique_ptr<HeadFix> fHead;
   std::unique_ptr<SoundPage> fSound;  // Settings > Audio (core/sound_page.cpp); last: destroyed first

@@ -520,6 +520,12 @@ Ilja asked for the old web app's look back around the arrangement. `arrange/fram
   - **Overlays, nothing is painted again** (`paintOverlay`): the part played so far (`playedRect()`: the whole height at 30 % in the open row,
     the line brighter in the strip), a hairline at both ends of the section under the pointer or in the hand through all tracks
     (`lit()`, `ArrTimeline::sectionLine`), a white line 2 points wide where a dragged block lands (`dropLine`), the playhead. No shade over the tracks.
+- **Song structure** (`song/structure.{h,cpp}`, 2 Jan 2027, Ilja's Structure Builder picks): a section's name says what part it
+  is ("Riser build", "Full drop 2", also "Verse" or "Chorus"), so the file format is unchanged. A section's menu has Add Next (the
+  six best fits, then every part by kind) and Change To; an empty place has Song Shape (five whole shapes behind the last section,
+  names only, the music stays). In the open row a coloured border between touching sections says how they fit (green, grey, amber,
+  red) and the pointer says why. The places list ends with a score out of 100 and up to three hints. Checks:
+  `fortuan_native_structure_test`, and `fortuan_native_arrtime_test` for the menus.
 - **Markers**: `S.markers` = [{id, name, b, color}], flags above the sections; the open row grows only when there are some. Closed: small
   triangles over the strip, the name under the pointer. They hang over the ruler's foot (a negative margin) and take no room; between them
   the ruler is pressed (`hitSelf`). Click = go there, drag = move, double-click = rename, open or closed.

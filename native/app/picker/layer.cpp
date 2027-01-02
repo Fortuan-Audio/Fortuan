@@ -209,6 +209,47 @@ SkRect Board::beside(int i, SkSize z, float gap, const SkRect& without) const {
   return r;
 }
 
+// Along the outer edge of a slot, `at` from 0 to 1, `length` points long: its steps, or how far its dial is turned
+void Board::rim(SkCanvas* c, const Ctx& x, int which, const Pose& pose, const std::function<SkPoint(float)>& at, float length) const {
+  const Style& S = style();
+  const ui::Theme& th = x.th;
+  const Face& f = faces[(size_t)which];
+  const float k = L.scale;
+  auto run = [&](float a, float b, float w, SkColor col) {
+    SkPathBuilder p;
+    p.moveTo(at(a));
+    for (int i = 1; i <= 12; ++i) p.lineTo(at(a + (b - a) * (float)i / 12));
+    SkPaint q = lineP(col, w * k);
+    q.setAntiAlias(true);
+    c->drawPath(p.detach(), q);
+  };
+  auto mark = [&](int i) { return pose.ran != which || i >= pose.lit ? th.lab : pose.done && i < (int)pose.done->size() && !(*pose.done)[(size_t)i] ? ui::kindColor(th, ui::ValueKind::Level) : th.accent; };
+  if (f.steps > 0) {
+    const int n = std::min(f.steps, S.mostDots);
+    const float step = S.dots * k / length, from = 0.5f - step * (float)(n - 1) / 2;
+    for (int i = 0; i < n; ++i) {
+      const SkPoint p = at(from + step * (float)i);
+      c->drawRect(SkRect::MakeXYWH(p.x() - S.dot * k / 2, p.y() - S.dot * k / 2, S.dot * k, S.dot * k), fillP(mark(i)));
+    }
+    if (f.steps > n) run(from + step * ((float)n - 0.4f), from + step * ((float)n + 0.6f), 1, mark(n));
+  }
+  if (!f.bar || f.level < 0) return;
+  const float lo = 0.1f, hi = 0.9f, v = lo + (hi - lo) * f.level, from = f.middle ? 0.5f : lo;
+  run(lo, hi, S.bar, th.well);
+  if (std::fabs(v - from) > 0.004f) run(from, v, S.bar, f.of == ui::ValueKind::None ? th.accent : ui::kindColor(th, f.of));
+  if (pose.held != which) return;
+  auto across = [&](float t, float in, float out, SkColor col) {  // a short line over the bar
+    const SkPoint a = at(t), b = at(t + 0.01f);
+    SkPoint n{b.y() - a.y(), a.x() - b.x()};
+    if (!n.normalize()) return;
+    SkPaint q = lineP(col, std::max(1.f, k));
+    q.setAntiAlias(true);
+    c->drawLine(a + n * (in * k), a + n * (out * k), q);
+  };
+  for (int i = 0; i < f.ticks; ++i) across(lo + (hi - lo) * (float)i / (float)std::max(1, f.ticks - 1), -5, -2.5f, th.lab);
+  across(v, -4, 4, 0xffffffff);
+}
+
 void Board::slot(SkCanvas* c, const Ctx& x, int i, const Pose& pose, float heat) const {
   const Style& S = style();
   const ui::Theme& th = x.th;
@@ -260,6 +301,10 @@ void Board::slot(SkCanvas* c, const Ctx& x, int i, const Pose& pose, float heat)
     const float r0 = std::max(4.f, s.r0 * way + up), r1 = s.r1 * way + up + (how == Pointing::Lift ? S.band * k * heat : 0);
     shape(wedgePath(L.mid, r0, r1, dir - half, dir + half));
     if (band > 0) c->drawPath(wedgePath(L.mid, r1 - S.band, r1, dir - half, dir + half), fillP(withAlpha(th.accent, band)));
+    if (f.steps > 0 || f.bar) {
+      const float R = r1 - S.inside * k;
+      rim(c, x, i, pose, [&](float t) { return along(L.mid, dir - half + 2 * half * t, R); }, R * 2 * half / 57.29578f);
+    }
   } else if (L.hex > 0) {
     const SkPath cell = hexPath(at, (L.hex - (wedged() ? 0.f : 1.5f)) * z);
     shape(cell);
@@ -284,6 +329,12 @@ void Board::slot(SkCanvas* c, const Ctx& x, int i, const Pose& pose, float heat)
                        : (unit.y() > 0 ? SkRect::MakeLTRB(r.left(), r.bottom() - w, r.right(), r.bottom()) : SkRect::MakeLTRB(r.left(), r.top(), r.right(), r.top() + w)),
                   fillP(withAlpha(th.accent, band)));
     }
+  }
+  if (!L.wedges && (f.steps > 0 || f.bar)) {  // along its foot
+    SkAutoCanvasRestore in(c, true);
+    c->scale(1 / L.scale, 1 / L.scale);
+    const float w = r.width() * L.scale * (L.hex > 0 ? 0.6f : 1.f), y = (r.bottom() - S.inside * 0.7f) * L.scale;
+    rim(c, x, i, pose, [&](float t) { return SkPoint{-w / 2 + w * t, y}; }, w);
   }
   // on a solid blue slot everything is white; on a lighter one it stays what it is
   const SkColor over = how == Pointing::Fill ? th.onAccent : th.ink;
@@ -329,6 +380,7 @@ void Board::slot(SkCanvas* c, const Ctx& x, int i, const Pose& pose, float heat)
       name(t, -widthOf(x.text, t, S.text) / 2, picture ? top + S.icon + 2 + S.text * 0.9f : S.text * 0.36f, picture ? ink : blend(f.dim ? th.dis : th.ink, lit, heat));
     }
   }
+  if (f.automated) c->drawCircle(words || picture ? r.left() + 4 : 0, r.top() + 4, 2.2f, fillP(ui::familyColor(th, ui::Family::Danger)));
   if (!pose.marks) return;
   // the marks: a lamp = on, a corner = opens more, two arrows = pulled up and down. In a wedge they stand at its content
   const SkRect m = L.wedges ? r.makeOutset(3, 3) : L.hex > 0 ? r.makeOutset(0, 1) : r;
@@ -336,7 +388,7 @@ void Board::slot(SkCanvas* c, const Ctx& x, int i, const Pose& pose, float heat)
   const SkColor sign = blend(th.mut, lit, heat);
   const float e = S.mark, cx = m.right() - 4, cy = m.bottom() - 4;
   if (kinds[(size_t)i] == Kind::More || kinds[(size_t)i] == Kind::Other) tri(c, {cx, cy - e}, {cx, cy}, {cx - e, cy}, sign);
-  if (kinds[(size_t)i] == Kind::Slide) {
+  if (kinds[(size_t)i] == Kind::Slide && !f.bar) {
     const float mx = cx - 2.5f, my = column ? 0 : m.top() + 10;
     tri(c, {mx - 3, my - 1}, {mx, my - 4.5f}, {mx + 3, my - 1}, sign);
     tri(c, {mx - 3, my + 1}, {mx, my + 4.5f}, {mx + 3, my + 1}, sign);
@@ -398,6 +450,13 @@ void Board::hub(SkCanvas* c, const Ctx& x, float open) const {
   c->drawLine(L.mid.x() - 4, L.mid.y() + 4, L.mid.x() + 4, L.mid.y() - 4, q);
 }
 
+void Board::ground(SkCanvas* c, const Ctx& x, float open) const {
+  if (!L.wedges || L.open || std::none_of(faces.begin(), faces.end(), [](const Face& f) { return f.bar; })) return;
+  float r = 0;
+  for (const Spot& s : L.spots) r = std::max(r, s.r1);
+  c->drawCircle(L.mid, r * (0.6f + 0.4f * std::min(1.f, open)) + 3, fillP(withAlpha(x.th.well, 0.94f)));
+}
+
 void Board::paint(SkCanvas* c, const Ctx& x, const Pose& pose) const {
   const auto heat = [&](int i) { return pose.heat ? (*pose.heat)[(size_t)i] : i == pose.hover ? 1.f : 0.f; };
   if (p.look == Look::Plate && pose.only < 0) plate(c, x, pose.open);
@@ -448,6 +507,29 @@ void Board::tag(SkCanvas* c, const Ctx& x, int i) const {
   at += widthOf(x.text, name, S.tagText);
   if (!f.value.empty()) { textAt(c, x, f.value, at + 7, y, S.tagText, withAlpha(x.th.tipInk, 0.66f)); at += 7 + widthOf(x.text, f.value, S.tagText); }
   if (!f.key.empty()) textAt(c, x, f.key, at + 9, y, S.tagText, withAlpha(x.th.tipInk, 0.5f));
+}
+
+Draw stepsPicture(std::vector<Draw> pics) {
+  return [pics = std::move(pics)](SkCanvas* c, const SkRect& r, SkColor col) {
+    const float k = pics.size() > 1 ? r.width() * 0.6f : r.width();
+    pics[0](c, SkRect::MakeXYWH(r.left(), r.top(), k, k), col);
+    if (pics.size() > 1) pics[1](c, SkRect::MakeXYWH(r.right() - k, r.bottom() - k, k, k), col);
+  };
+}
+
+Draw dialPicture(float level) {
+  return [level](SkCanvas* c, const SkRect& r, SkColor col) {
+    const float w = r.width() * 0.14f;
+    const SkRect o = r.makeInset(w / 2 + 1, w / 2 + 1);
+    SkPaint p = lineP(withAlpha(col, 0.3f), w);
+    p.setAntiAlias(true);
+    c->drawArc(o, 135, 270, false, p);
+    if (level < 0) return;
+    p.setColor(col);
+    if (level > 0.002f) c->drawArc(o, 135, 270 * level, false, p);
+    const SkPoint mid{r.centerX(), r.centerY()};
+    c->drawLine(along(mid, -135 + 270 * level, o.width() * 0.12f), along(mid, -135 + 270 * level, o.width() * 0.36f), p);
+  };
 }
 
 void drawShape(SkCanvas* c, const SkRect& r, Shape s, bool joined, SkColor col) {
@@ -741,6 +823,50 @@ void Layer::fitTo(SkSize s) {
   height(s.height());
 }
 
+void Layer::over(const SkRect& row, SkColor col, const std::string& name) {
+  const Style& S = style();
+  fOverRow = row;
+  fOverCol = col;
+  // in the middle where it is too long: both ends of a name tell it apart
+  const TextKit& T = window()->text();
+  const float room = S.underMost - 18;
+  fOverName = name;
+  for (size_t cut = name.size() / 2, l = cut, r = cut; widthOf(T, fOverName, S.tagText) > room && l > 1;) {
+    if (l > name.size() - r) --l; else ++r;
+    while (l > 1 && ((unsigned char)name[l] & 0xc0) == 0x80) --l;
+    while (r < name.size() && ((unsigned char)name[r] & 0xc0) == 0x80) ++r;
+    fOverName = name.substr(0, l) + "…" + name.substr(r);
+  }
+  const float w = std::ceil(widthOf(T, fOverName, S.tagText)) + 18;
+  const SkRect b = fB.L.bounds();
+  fUnder = SkRect::MakeEmpty();
+  // under the picker, under the name of the pointed slot; over it at the foot of the window
+  for (const float y : {fB.L.open ? std::max(b.bottom(), fB.L.mid.y() + S.below + S.tagH / 2) + S.tagGap : b.bottom() + S.tagGap, b.top() - S.tagGap - S.under}) {
+    const SkRect r = SkRect::MakeXYWH(std::round(std::clamp(fB.L.mid.x() - w / 2, 4.f, std::max(4.f, fRoom.width() - 4 - w))), std::round(y), w, S.under);
+    if (r.top() >= 4 && r.bottom() <= fRoom.height() - 4) { fUnder = r; break; }
+  }
+  invalidate(all());
+}
+void Layer::paintOver(SkCanvas* c, const Ctx& x) const {
+  const Style& S = style();
+  const SkColor col = x.th.clipCol(fOverCol);
+  if (!fOverRow.isEmpty()) line(c, box(fOverRow, 0), col);
+  if (fUnder.isEmpty()) return;
+  c->drawRRect(box(fUnder, ui::ctlCorner(1)), fillP(x.th.panel | 0xff000000));
+  line(c, box(fUnder, ui::ctlCorner(1)), x.th.tipEdge);
+  c->drawRect(SkRect::MakeXYWH(fUnder.left(), fUnder.top(), S.mark3, fUnder.height()), fillP(col));
+  textAt(c, x, fOverName, fUnder.left() + 10, fUnder.centerY() + S.tagText * 0.36f, S.tagText, x.th.ink);
+}
+void Layer::ran(std::vector<bool> done, const std::string& failed) {
+  if (!fLeaving || fChosen < 0 || done.empty() || ui::standing() || ui::Tween::instant) return;
+  fRan = std::move(done);
+  fFailed = failed;
+  fRanAt = -1;
+  fLit = 0;
+  invalidate(all());
+  wakeUp();
+}
+
 void Layer::wakeUp() { fMoves = true; animate(); }
 
 SkRect Layer::all() const {
@@ -750,6 +876,9 @@ SkRect Layer::all() const {
   if (fHover >= 0) r.join(fB.tagRect(fHover).makeOutset(2, 2));
   if (fListOn) r.join(fBox.r.makeOutset(18, 6));
   if (fSlide >= 0) r.join(slideArea());
+  if (!fUnder.isEmpty()) r.join(fUnder.makeOutset(2, 2));
+  if (!fOverRow.isEmpty()) r.join(fOverRow.makeOutset(1, 1));
+  if (!fFailed.empty()) r.join(SkRect::MakeXYWH(fB.L.mid.x() - 90, fB.L.mid.y() - 20, 180, 60));
   if (fLeaving && fChosen >= 0) r.join(SkRect::MakeXYWH(fTo.x() - 60, fTo.y() - 40, 120, 80));
   return r;
 }
@@ -831,6 +960,7 @@ void Layer::renew() {
   for (int i = 0; i < (int)fB.L.spots.size(); ++i) invalidate(fB.area(i));
   if (fHover >= 0) invalidate(fB.tagRect(fHover).makeOutset(2, 2));
   if (fSlide >= 0) invalidate(slideArea());
+  if (fSlide >= 0 && fB.faces[(size_t)fSlide].bar) invalidate(SkRect::MakeXYWH(fB.L.mid.x() - 50, fB.L.mid.y() - 14, 100, 28));  // its number
 }
 
 SkRect Layer::slideArea() const {
@@ -841,10 +971,11 @@ SkRect Layer::slideArea() const {
   return SkRect::MakeXYWH(l ? from.left() - S.listGap - S.slideW : from.right() + S.listGap, y, S.slideW, S.slideH);
 }
 void Layer::slide(int slot, bool on) {
-  if (fSlide >= 0) invalidate(slideArea());
+  if (fSlide >= 0) invalidate(fB.faces[(size_t)fSlide].bar ? all() : slideArea());
   fSlide = on ? slot : -1;
   if (fSlide < 0) return;
   point(slot);
+  if (fB.faces[(size_t)slot].bar) { fSecond = spring(style().second); fSecond.aim(1); invalidate(all()); wakeUp(); }
   invalidate(slideArea());
 }
 void Layer::paintSlide(SkCanvas* c, const Ctx& x) const {
@@ -887,7 +1018,7 @@ bool Layer::tick(double now) {
     for (size_t i = 0; i < fEach.size(); ++i) { fEach[i].aim(1); fEach[i].end(); fEachNow[i] = 1; }
   }
   bool on = false;
-  const bool o = fOpen.step(now), s = fListOn && fSecond.step(now);
+  const bool o = fOpen.step(now), s = (fListOn || fSlide >= 0) && fSecond.step(now);
   on = o || s;
   if (!fEach.empty() && fBegan < 0) fBegan = now;
   for (size_t i = 0; i < fEach.size(); ++i) {
@@ -912,6 +1043,17 @@ bool Layer::tick(double now) {
     }
     fRunAt = now;
     on |= fRun != 0;
+  }
+  if (fLeaving && !fRan.empty()) {  // first its steps, one mark after the other
+    if (fRanAt < 0) fRanAt = now;
+    const int lit = std::min((int)fRan.size(), 1 + (int)((now - fRanAt) / style().each));
+    if (lit != fLit) { fLit = lit; invalidate(all()); }
+    if (now - fRanAt < style().each * (double)fRan.size() + (fFailed.empty() ? 0 : style().missed)) return fMoves = true;
+    invalidate(all());
+    fRan.clear();
+    fFailed.clear();
+    fGone = {};
+    fGone.aim(1, style().pick);
   }
   if (fLeaving) {
     const bool g = !ui::Tween::instant && !ui::standing() && fGone.step(now);
@@ -942,6 +1084,20 @@ void Layer::paint(SkCanvas* c, const Ctx& x) {
   pose.hover = fHover;
   pose.heat = &fHeatNow;
   if (!fEach.empty()) pose.each = &fEachNow;
+  if (fLeaving && !fRan.empty()) {
+    pose.ran = fChosen;
+    pose.lit = fLit;
+    pose.done = &fRan;
+    fB.paint(c, x, pose);
+    if (!fFailed.empty()) {
+      const std::string s = fitted(x.text, fFailed, S.tagText, 160);
+      const float w = std::ceil(widthOf(x.text, s, S.tagText)) + 2 * S.tagPad;
+      const SkRect r = SkRect::MakeXYWH(std::round(fB.L.mid.x() - w / 2), std::round(fB.L.mid.y() + (fB.L.open ? S.below : 0) - S.tagH / 2), w, S.tagH);
+      c->drawRRect(box(r, ui::ctlCorner(2)), fillP(x.th.tip | 0xff000000));
+      textAt(c, x, s, r.left() + S.tagPad, r.centerY() + S.tagText * 0.36f, S.tagText, ui::kindColor(x.th, ui::ValueKind::Level));
+    }
+    return;
+  }
   if (fLeaving) {
     const float g = std::clamp(fGone.at(x.now), 0.f, 1.f), rest = std::clamp(1 - g * (float)(S.pick / S.others), 0.f, 1.f);
     pose.but = fChosen;
@@ -962,18 +1118,28 @@ void Layer::paint(SkCanvas* c, const Ctx& x) {
     });
     return;
   }
-  const float second = fListOn ? std::clamp(fSecond.at, 0.f, 1.f) : 0;
+  if (fOverCol && !fOverName.empty()) faded(shown, b, [&] { paintOver(c, x); });
+  faded(shown, b, [&] { fB.ground(c, x, open); });
+  const float second = fListOn || fSlide >= 0 ? std::clamp(fSecond.at, 0.f, 1.f) : 0;
   if (fListOn || fSlide >= 0) {
     const int mine = fListOn ? fBox.slot : fSlide;
+    const bool dial = !fListOn && fB.faces[(size_t)mine].bar;
     pose.but = mine;
-    faded(shown * (1 - (1 - S.aside) * (fListOn ? second : 1)), b, [&] { fB.paint(c, x, pose); });
+    if (dial) pose.held = mine;
+    faded(shown * (1 - (1 - (dial ? S.faded : S.aside)) * (fListOn || dial ? second : 1)), b, [&] { fB.paint(c, x, pose); });
     pose.but = -1;
     pose.only = mine;
     faded(shown, b, [&] { fB.paint(c, x, pose); });
   } else {
     faded(shown, b, [&] { fB.paint(c, x, pose); if (fHover >= 0) fB.tag(c, x, fHover); else fB.paintRest(c, x); });
   }
-  if (fSlide >= 0) paintSlide(c, x);
+  if (fSlide >= 0 && !fB.faces[(size_t)fSlide].bar) paintSlide(c, x);
+  else if (fSlide >= 0) {  // its number in the middle
+    const Face& f = fB.faces[(size_t)fSlide];
+    const std::string s = fitted(x.text, f.value, S.numberText, 90);
+    const float w = widthOf(x.text, s, S.numberText);
+    textAt(c, x, s, std::round(fB.L.mid.x() - w / 2), fB.L.mid.y() + S.numberText * 0.36f, S.numberText, f.of == ui::ValueKind::None ? x.th.ink : ui::kindColor(x.th, f.of), false, true);
+  }
   if (fListOn)
     faded(second, fBox.r.makeOutset(18, 4), [&] {
       SkAutoCanvasRestore back(c, true);

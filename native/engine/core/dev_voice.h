@@ -37,6 +37,7 @@
 #include "../../dsp/al_dsp.h"
 #include "device.h"
 #include "note_sense.h"
+#include "part_follow.h"
 
 namespace al {
 namespace vox {
@@ -267,20 +268,29 @@ struct Voice : Processor {
     // the knobs
     std::string rg = "n", ch = "none"; double corr = 0, spd = 0, tune = 0; int key = 0; std::vector<int> sc, hsc; bool keep = true, idw = true;
     bool one = false; double note = 48;   // One note: every voiced sound is sung on this note, whatever the key says
-    // Sing it once: the notes of a learned take (song beat, length, note). While the song plays, the correction goes to the
-    // learned note of that moment, in the octave nearest to the singer, in place of the nearest note of the scale.
+    // Sing it once: the notes of a learned take (song beat, length, note). The correction goes to the learned note that is meant,
+    // in the octave nearest to the singer, in place of the nearest note of the scale: by the song's beat while it plays (early or
+    // late, the singer stays on their own note), and by the voice alone while it stands (part_follow.h)
     struct Learned { double b, l; int m; };
-    std::vector<Learned> part; const RenderContext* ctx = nullptr; double blockBeat = 0, beatsPerFrame = 0; int64_t blockStart = 0;
+    std::vector<Learned> part; uint64_t partSum = 0; PartFollow follow; const RenderContext* ctx = nullptr; double blockBeat = 0, beatsPerFrame = 0; int64_t blockStart = 0;
     // Learns your notes: while somebody sings into the track, the order of their notes is learned (note_sense.h), and a note sung
     // between two others goes to the likely one. What plays from the song is never learned from: it takes what the song kept
     // ("mem"), so an export sounds as playback does.
     std::shared_ptr<NoteSense> live; NoteSense kept; NoteBelief belief; NoteJudge judge; double nearTg = 0; bool trusts = false; int heardAs = 0; bool sense = false, keptAny = false; std::string keptText;
     int noteIs = -1, noteWas = -1; double noteMs = 0, noteOff = 0, gapMs = 0;   // the note being sung, the one before it, how long and how clean it is
+    // Notes you play: the choir sings the keys that are held on another track (Notes from), one voice each, with the singer's own
+    // vibrato as far as Correct leaves it. An octave further away than a voice can go comes an octave nearer. The consonants
+    // stay with the singer: one mouth. And the scale "Notes you play" tunes the singer to those keys; none held, nothing is pulled
+    static constexpr int HANDS = 7;   // lanes 1 to 7
+    bool hands = false, tuned = false, plainLead = false; double lead = 1, harmony = 1, kSpr = 0, kDet = 0, kFsp = 0, kWd = .8, gR = 0, av = 0;
+    int kn[12], ko[12]; std::vector<float> md;   // each lane's key and its octave; how far each mark swings round the note that is sung
+    HeldKeys keysIn, keysNow; std::vector<int> ksc;   // as they arrive, and as the voices hear them (with the sound, D late)
+    struct KeyEv { int64_t at; HeldKeys h; } kev[64]; int kevN = 0;
     double amt = 1;   // New voice: how much of the character (its throat; the octave from half way)
     Smoother mixS, pitS, fmS, wvS;
     bool first = true;
     explicit Voice(RenderContext& c) : sr(c.sampleRate) {
-        ctx = &c; part.reserve(4096); keptText.reserve(NoteSense::N + 1);
+        ctx = &c; part.reserve(4096); follow.reserve(4096); keptText.reserve(NoteSense::N + 1);
         int64_t sz = 1; while (sz < sr * .36) sz <<= 1; SZ = sz; XM = sz - 1; quiet = sz;
         X.assign(sz, 0); SS.assign(sz, 0); DL.assign(sz, 0); DR.assign(sz, 0);
         dec.init(sr); int64_t ysz = 1; while (ysz < sz / dec.q + 8) ysz <<= 1; Y.assign(ysz, 0); YM = ysz - 1;
@@ -289,9 +299,10 @@ struct Voice : Processor {
         MK.pos.assign(4096, 0); MK.T.assign(4096, 0); mv.assign(4096, 0); mm.assign(4096, 0); ms.assign(4096, 0); mt.assign(4096, 0);
         E.assign(sz, 0); EL.assign(sz, 0); lpc.init(sr);
         dsp::Biquad::lowpass(.22 * sr, .5412, sr).coefs(ea); dsp::Biquad::lowpass(.22 * sr, 1.3066, sr).coefs(eb);
+        std::fill(kn, kn + 12, -1); std::fill(ko, ko + 12, 0); md.assign(4096, 0); ksc.reserve(12);
         Tc = sr / 150; std::fill(hist, hist + 48, 0.0);
         for (Smoother* s : {&mixS, &pitS, &fmS}) s->setTime(8, sr);
-        wvS.setTime(10, sr); gC = tauCoef(.01, sr);
+        wvS.setTime(10, sr); gC = tauCoef(.01, sr); gR = tauCoef(.07, sr);
         (void)tabs();
         const size_t most = (size_t)std::ceil(dec.sd / 65) + 4; dd.reserve(most); rr.reserve(most); sc.reserve(12); hsc.reserve(12); NL.reserve(12);
     }
@@ -304,9 +315,10 @@ struct Voice : Processor {
     }
     // and does it need the voice's shape held apart from its pitch? (else the plain, cheaper way)
     static bool envOf(const Params& p) {
-        if (p.orStr("ch", "none") != "none" || p.orNum("fm", 0) != 0 || std::fabs(p.orNum("pitch", 0)) > 2) return true;
+        if (p.orStr("harm", "uni") == "played" || p.orStr("ch", "none") != "none" || p.orNum("fm", 0) != 0 || std::fabs(p.orNum("pitch", 0)) > 2) return true;
         return std::lround(p.orNum("nv", 1)) > 1 && p.orStr("harm", "uni") != "uni";
     }
+    bool wantsKeys() const override { return true; }
     int lookAhead() const override { return (int)(fastOf(p) ? fastLatOf(sr) : latOf(sr, p.orStr("rg", "n"))); }
     void set(const JValue& np) override { Processor::set(np); configure(); }
     // the knobs; also at the first block (the graph gives a device its first settings with init(), which only stores them)
@@ -329,6 +341,7 @@ struct Voice : Processor {
         { const int h = SC[si].k < 12 ? si : 1; hsc.assign(SC[h].s, SC[h].s + SC[h].k); }
         const JValue& kp = p.at("keep"); keep = !(kp.t == JValue::Bool && !kp.b) && !(kp.t == JValue::String && kp.s == "false");
         ch = p.orStr("ch", "none");
+        hands = p.orStr("harm", "uni") == "played"; tuned = sn == "played";
         amt = clampd(p.nnNum("amt", 100), 0, 100) / 100;
         readPart(p.at("part"));
         sense = Params::truthy(p.at("sense"));
@@ -341,7 +354,7 @@ struct Voice : Processor {
         const double mix = clampd(p.nnNum("mix", 100), 0, 100) / 100;
         // the voices: lead, choir, doubler
         NL.clear();
-        const int nv = std::max(1, std::min(8, (int)std::lround(p.orNum("nv", 1))));
+        const int nv = hands ? 1 : std::max(1, std::min(8, (int)std::lround(p.orNum("nv", 1))));
         const double det = p.orNum("det", 0), spr = p.orNum("spr", 0) / 1000 * sr, wd = p.nnNum("wd", 80) / 100, fsp = p.orNum("fsp", 0);
         static const struct { const char* n; int h[3][2]; int k; } HV[] = {
             {"uni", {{0, 0}}, 1}, {"oct", {{0, 0}, {0, 12}, {0, -12}}, 3}, {"low", {{0, 0}, {0, -12}}, 2}, {"third", {{0, 0}, {2, 0}}, 2},
@@ -355,6 +368,11 @@ struct Voice : Processor {
             Q.hs = hh[0]; Q.ho = hh[1]; Q.g = 1 / std::sqrt((double)nv); Q.lf = .11 + .07 * k; Q.lp = k * 1.7; Q.la = nv > 1 ? det * .25 + 2 : 0;
             NL.push_back(Q);
         }
+        if (hands) {
+            const double b = clampd(p.nnNum("plev", 50), 0, 100) / 100;   // half way both are full; below, the voices go; above, the singer
+            lead = b <= .5 ? 1 : std::cos((b - .5) * kPi); harmony = b >= .5 ? 1 : std::sin(b * kPi); if (b >= 1) lead = 0;
+            kSpr = spr; kDet = det; kFsp = fsp; kWd = wd; NL[0].g = lead;
+        }
         const double db = clampd(p.orNum("dbl", 0), 0, 100) / 100;
         if (db > 0) {
             Lane a; a.dv = (int64_t)std::lround(.011 * sr); a.det = -7; a.pan = -.8 * std::max(.3, wd); a.g = db * .8; a.lf = .17; a.lp = .5; a.la = 3; a.tight = (int)std::lround(.0015 * sr); NL.push_back(a);
@@ -362,7 +380,8 @@ struct Voice : Processor {
             const double nz = 1 / std::sqrt(1 + 2 * std::pow(db * .8, 2)); for (Lane& q : NL) q.g *= nz;
         }
         for (Lane& q : NL) { const double pa = (q.pan + 1) * kPi / 4; q.cs = std::cos(pa) * std::sqrt(2.0); q.sn = std::sin(pa) * std::sqrt(2.0); }
-        idw = !one && !(corr > 0) && !pitch && !fm && !(ch != "none") && nv == 1 && !(db > 0);
+        idw = !one && !(corr > 0) && !pitch && !fm && !(ch != "none") && nv == 1 && !(db > 0) && !hands;
+        plainLead = hands && !one && !(corr > 0) && !pitch && !fm && ch == "none";   // the singer alone, untouched
         // each lane's level glides (10 ms): a voice added or taken away fades, the others move to their new share
         // and so does its place
         for (Lane& q : L) { q.g = 0; q.on = false; }
@@ -370,29 +389,55 @@ struct Voice : Processor {
             Lane& q = L[k < nv ? k : 8 + k - nv]; const double gv = q.gv, l = q.l, r = q.r;
             q = NL[(size_t)k]; q.on = true; q.gv = first ? q.g : gv; q.l = gv > 0 ? l : q.cs; q.r = gv > 0 ? r : q.sn;
         }
+        if (hands) voices(); else std::fill(kn, kn + 12, -1);
         if (first) { mixS.snap(mix); pitS.snap(pitch); fmS.snap(fm); wvS.snap(idw ? 0 : 1); first = false; }
         else { mixS.set(mix); pitS.set(pitch); fmS.set(fm); wvS.set(idw ? 0 : 1); }
         chr();
     }
+    // the keys that are held, each on a lane of its own: a key keeps its lane, a new one takes the quietest
+    void voices() {
+        bool used[HANDS + 1] = {false}; int count = 0;
+        for (int k = 1; k <= HANDS; k++) { if (kn[k] >= 0 && keysNow.has(kn[k])) { used[k] = true; count++; } else { L[k].on = false; L[k].g = 0; } }
+        for (int q = 0; q < 128; q++) if (keysNow.has(q)) {
+            bool sung = false; for (int k = 1; k <= HANDS; k++) sung = sung || (used[k] && kn[k] == q);
+            if (sung) continue;
+            int at = 0; for (int k = 1; k <= HANDS; k++) if (!used[k] && (!at || L[k].gv < L[at].gv)) at = k;
+            if (!at) break;   // more keys than voices
+            used[at] = true; kn[at] = q; ko[at] = 0; octave(at, mm[(MK.head - 1) & MK.M]); count++;
+        }
+        static const double PAN[HANDS + 1] = {0, -.45, .45, -.9, .9, -.2, .2, .7};
+        for (int k = 1; k <= HANDS; k++) if (used[k]) {
+            Lane& q = L[k]; const double gv = q.gv, l = q.l, r = q.r; const double u = k & 1 ? 1 : -1; q = Lane();
+            q.dv = (int64_t)std::lround(kSpr * (std::fmod(k * .618034, 1.0) * .85 + .15)); q.det = kDet * u * (k + 1) / (HANDS + 1); q.la = 3 + kDet * .25; q.lf = .11 + .07 * k; q.lp = k * 1.7;
+            q.fm = kFsp * (std::fmod(k * .381966, 1.0) * 2 - 1); q.pan = std::max(-1.0, std::min(1.0, PAN[k] * kWd)); q.g = harmony * .75 / std::sqrt((double)count); q.on = true;
+            const double pa = (q.pan + 1) * kPi / 4; q.cs = std::cos(pa) * std::sqrt(2.0); q.sn = std::sin(pa) * std::sqrt(2.0);
+            q.gv = gv; q.l = gv > 0 ? l : q.cs; q.r = gv > 0 ? r : q.sn;
+        }
+    }
+    // a key an octave further off than the voice can be moved is sung an octave nearer; it stays there until it has to move again
+    void octave(int k, double m) { if (!(m > 0)) return; while (kn[k] + 12 * ko[k] - m > 12.6) ko[k]--; while (kn[k] + 12 * ko[k] - m < -12.6) ko[k]++; }
+    void heard(const HeldKeys& h) {   // at the start of a call
+        if (h == keysIn) return;
+        keysIn = h; ksc.clear(); for (int q = 0; q < 128; q++) if (h.has(q) && !inSc(ksc, q % 12)) ksc.push_back(q % 12);
+        if (kevN == 64) { kev[63] = {kev[63].at, h}; return; }
+        kev[kevN++] = {n + (fast ? 0 : D), h};
+    }
+    bool isKey(int v) const { return hands && v >= 1 && v <= HANDS && kn[v] >= 0; }
+    void sing() { keysNow = kev[0].h; for (int i = 1; i < kevN; i++) kev[i - 1] = kev[i]; kevN--; if (hands) voices(); }
     // "beat,length,note;..." from the app; kept in the reserved room, nothing is allocated
     void readPart(const JValue& v) {
-        part.clear();
+        uint64_t sum = 1469598103934665603ull; if (v.t == JValue::String) for (const char c : v.s) sum = (sum ^ (uint8_t)c) * 1099511628211ull;
+        if (sum == partSum) return;   // another dial moved: it goes on knowing where the singer is
+        partSum = sum; part.clear(); follow.clear();
         if (v.t != JValue::String) return;
         const char* q = v.s.c_str();
         while (*q && part.size() < part.capacity()) {
             char* e; const double b = std::strtod(q, &e); if (e == q || *e != ',') return; q = e + 1;
             const double l = std::strtod(q, &e); if (e == q || *e != ',') return; q = e + 1;
             const long m = std::strtol(q, &e, 10); if (e == q) return; q = e;
-            part.push_back({b, l, (int)m});
+            follow.add(b, l, (int)m, part.empty() || b > part.back().b + part.back().l + .5); part.push_back({b, l, (int)m});   // a phrase begins after half a beat of silence
             if (*q == ';') q++;
         }
-    }
-    // the learned note at a song beat (a little early counts: singers come in ahead); -1: none there
-    int learnedAt(double beat) const {
-        auto it = std::upper_bound(part.begin(), part.end(), beat + .12, [](double x, const Learned& n) { return x < n.b; });
-        if (it == part.begin()) return -1;
-        --it;
-        return beat < it->b + it->l + .1 ? it->m : -1;
     }
     void named(const std::string& place) override {
         live = noteSense(place, true);
@@ -460,17 +505,20 @@ struct Voice : Processor {
         double s2 = 0, tg = 0;
         if (vo) {
             const double m = midiOf(sr / T); mm[i] = (float)m;
+            av = vo && mv[(h - 1) & M] ? std::max(m - .6, std::min(m + .6, av + (m - av) * (1 - std::exp(-T / sr / .18)))) : m;
+            md[i] = (float)(m - av); if (hands) for (int k = 1; k <= HANDS; k++) if (kn[k] >= 0) octave(k, m);
             if (one) { tg = note; sh = tg + tune / 100 - m; s2 = sh; }
             else if (ch == "robot") { const double mr = key + 12 * std::round(((mhz ? midiOf(mhz) : m) - key) / 12); tg = mr; sh = mr - m; s2 = sh; }
             else {
                 NoteSense* minds = !sense ? nullptr : live && RenderContext::sung() ? live.get() : keptAny ? &kept : nullptr;
-                const int lm = part.empty() || !RenderContext::rolling() ? -1 : learnedAt(blockBeat + (pos - (double)blockStart) * beatsPerFrame);
-                tg = lm >= 0 ? lm + 12 * std::round((m - lm) / 12) : minds ? likely(m, T / sr * 1000, *minds, minds == live.get()) : snap(m, key, sc, ptg, .15); ptg = tg;
-                if (sense) { const double ms2 = T / sr * 1000; const int is = lm < 0 && minds ? heardAs : (int)tg; if (is != noteIs) { noteEnds(); noteIs = is; } noteMs += ms2; noteOff += ms2 * std::fabs(m - is); gapMs = 0; } const double want = (tg + tune / 100 - m) * corr;
-                if (!mv[(h - 1) & M] || spd <= .5) sh = want; else sh += (want - sh) * (1 - std::exp(-T / sr * 1000 / spd));
+                const bool free = tuned && ksc.empty();   // tuned to the keys, and none is held
+                const int lm = tuned || part.empty() ? -1 : !RenderContext::rolling() ? follow.at(m, T / sr * 1000, 1000 / (beatsPerFrame * sr)) : follow.atBeat(blockBeat + (pos - (double)blockStart) * beatsPerFrame, 1000 / (beatsPerFrame * sr), m, T / sr * 1000);
+                tg = lm >= 0 ? lm + 12 * std::round((m - lm) / 12) : free ? m : tuned ? snap(m, 0, ksc, ptg, .15) : minds ? likely(m, T / sr * 1000, *minds, minds == live.get()) : snap(m, key, sc, ptg, .15); ptg = free ? 0 : tg;
+                if (sense) { const double ms2 = T / sr * 1000; const int is = lm < 0 && minds && !tuned ? heardAs : (int)std::lround(tg); if (is != noteIs) { noteEnds(); noteIs = is; } noteMs += ms2; noteOff += ms2 * std::fabs(m - is); gapMs = 0; } const double want = free ? 0 : (tg + tune / 100 - m) * corr;
+                if (!mv[(h - 1) & M] || (spd <= .5 && !free)) sh = want; else sh += (want - sh) * (1 - std::exp(-T / sr * 1000 / (free ? std::max(20.0, spd) : spd)));
                 s2 = sh;
             }
-        } else { mm[i] = 0; ptg = 0; if (sense) rests(T / sr * 1000); }
+        } else { mm[i] = 0; ptg = 0; if (!part.empty()) follow.rest(T / sr * 1000); if (sense) rests(T / sr * 1000); }
         ms[i] = (float)s2; mt[i] = (float)tg; MK.head = h + 1; last = pos;
     }
     // character: pitch and formant in semitones
@@ -501,6 +549,13 @@ struct Voice : Processor {
     void par(const Lane& Q, int64_t k, double& r, double& F) const {
         const int64_t j = k & MK.M; const double fmv = fmS.v;
         if (!mv[j]) { r = 1; F = std::exp2((fmv + cf + Q.fm) / 12); return; }
+        const int v = (int)(&Q - L);
+        if (isKey(v)) {   // a key's own voice: from the pitch that was sung to the key
+            const double dc = Q.det + Q.la * std::sin(kTau * Q.lf * MK.pos[j] / sr + Q.lp), x = kn[v] + 12 * ko[v] - mm[j];
+            r = std::exp2(std::max(-13.0, std::min(13.0, x + tune / 100 + md[j] * (1 - corr) + dc / 100)) / 12);
+            F = std::exp2((fmv + cf + Q.fm + .08 * std::round(x)) / 12) * (keep ? 1 : r);   // a higher voice has a slightly smaller throat: somebody else sings, not a copy
+            return;
+        }
         double hs = 0;
         if (Q.hs || Q.ho) { const double b0 = mt[j] ? (double)mt[j] : std::round(mm[j]); hs = sstep(b0, key, hsc, Q.hs) - b0 + Q.ho; }
         const double dc = Q.det + Q.la * std::sin(kTau * Q.lf * MK.pos[j] / sr + Q.lp);
@@ -509,6 +564,7 @@ struct Voice : Processor {
     }
     void process(const float* Li, const float* Ri, float* oL, float* oR, int nfr) override {
         if (first) configure();
+        if (hands || tuned) heard(keysHeld); else if (keysIn.any() || keysNow.any()) { keysIn = keysNow = {}; ksc.clear(); kevN = 0; }
         if (!part.empty()) { beatsPerFrame = ctx->bpm / 60 / sr; blockStart = n; blockBeat = ctx->beat0 + ctx->currentFrame * beatsPerFrame; }
         for (int i = 0; i < nfr; i++) {
             const double l = Li[i], r = Ri ? Ri[i] : Li[i], x = (l + r) * .5; const int64_t w = n & XM;
@@ -516,6 +572,7 @@ struct Voice : Processor {
             X[w] = (float)x; SS[w] = (float)hiss(x); DL[w] = (float)l; DR[w] = (float)r; if (x != 0) quiet = 0; else quiet++;
             const double y = dec.step(x); if (n % dec.q == 0) { Y[yn & YM] = (float)y; yn++; }
             n++;
+            while (kevN && kev[0].at < n) sing();
             if (n % hop == 0 && quiet < SZ) est();
             if (env) {
                 if (n % hop == 0) { if (quiet < SZ) lpc.analyse(X.data(), XM, n); else lpc.reset(); std::fill(wantF, wantF + 12, 0.0); }
@@ -538,10 +595,12 @@ struct Voice : Processor {
             const double T = vo ? Tc : sr * .005;
             for (int v = 0; v < 12; v++) {
                 Lane& Q = L[v]; Grains& gx = vox[v];
-                Q.gv = Q.g + (Q.gv - Q.g) * gC; if (std::fabs(Q.gv - Q.g) < 1e-9) Q.gv = Q.g;
-                if (!Q.on && Q.gv == 0) { gx.reset(); tap[v].reset(); shape[v].reset(); wantF[v] = 0; continue; }
+                const bool key = isKey(v), out = key && !Q.on;   // a key that is let go rings off a little
+                Q.gv = Q.g + (Q.gv - Q.g) * (out ? gR : gC); if (std::fabs(Q.gv - Q.g) < (out ? 1e-5 : 1e-9)) Q.gv = Q.g;
+                if (!Q.on && Q.gv == 0) { if (key) kn[v] = -1; gx.reset(); tap[v].reset(); shape[v].reset(); wantF[v] = 0; continue; }
                 Q.l = Q.cs + (Q.l - Q.cs) * gC; if (std::fabs(Q.l - Q.cs) < 1e-9) Q.l = Q.cs;
                 Q.r = Q.sn + (Q.r - Q.sn) * gC; if (std::fabs(Q.r - Q.sn) < 1e-9) Q.r = Q.sn;
+                if (!v && plainLead) { const double s = X[(n - 1 - D) & XM] * Q.gv; sL += s * Q.l; sR += s * Q.r; continue; }
                 if (fast && env) {
                     double rr2 = 1, F = 1;
                     if (voiced) par(Q, nm, rr2, F);
@@ -551,6 +610,7 @@ struct Voice : Processor {
                     if (!want[v] || std::fabs(F - wantF[v]) > .004 * F || wantF[v] == 0) { want[v] = &lpc.moved(F); wantF[v] = F; }
                     o = shape[v].step(o, *want[v], lpc.p, .02);
                     if (Q.tight) o = tighten(o, Q, n - 1 - fastLatOf(sr));
+                    if (key) o *= 1 - .85 * SS[(n - 1 - Q.dv) & XM];
                     const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r; continue;
                 }
                 if (fast) {
@@ -564,6 +624,7 @@ struct Voice : Processor {
                 if (t >= gx.due) gx.feed(t, MK, [&](int64_t k, double& rr2, double& F) { par(Q, k, rr2, F); });
                 const double ws = gx.tick(t, X.data(), XM, o); gx.norm(ws, o, .002, one);
                 if (Q.tight) o = tighten(o, Q, n - 1 - D);
+                if (key) o *= 1 - .85 * SS[(n - 1 - D - Q.dv) & XM];
                 const double s = o * Q.gv; sL += s * Q.l; sR += s * Q.r;
             }
             if (fast && env) {

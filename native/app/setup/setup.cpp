@@ -1172,6 +1172,7 @@ void Setup::end(bool tour) {
   }
   if (!early && !unasked) F.screens.asked();  // "Not sure" is an answer too
   if (tour) F.cmds.run("help.tour");
+  else if (first && !early && F.prefs.text("you.level") == "daw") F.cmds.run("help.coming");  // their door (lessons/coming.h)
 }
 
 bool Setup::key(const KeyEvent& e) {

@@ -132,7 +132,7 @@ struct Abacus : Processor {
         if (first) { read(); first = false; for (int k = 0; k < B; k++) rod[k].a = target(k); }
         while (n > kMax) { process(L, R, oL, oR, kMax); L += kMax; R += kMax; oL += kMax; oR += kMax; n -= kMax; }
         const double bpm = double(c.bpm) > 1 ? double(c.bpm) : 120, bpf = bpm / 60 / sr, at = double(c.beat0) + (winStart + winOff) * bpf;
-        const bool plays = RenderContext::rolling();
+        const bool plays = RenderContext::performedRolling();
         if (isQuick) split(quick, L, R, n); else split(even, L, R, n);
 
         // where in this call a 1/32 note starts, and what stands still or drifts meanwhile
