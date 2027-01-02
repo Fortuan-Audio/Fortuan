@@ -244,6 +244,7 @@ class ThalEngine : public Engine {
   void referenceLevel(bool on, float gain) override { Engine::referenceLevel(on, gain); thal::referenceLevel(on, gain); }
   void mixTrim(float gain) override { Engine::mixTrim(gain); thal::mixTrim(gain); }
   void stopPreviews() override { thal::previewStop(); }
+  void holdPreviews(bool on) override { thal::previewHold(on); }
   // the Stage's test sound: on the command thread (a sound's loop is made the first time it is asked for, a few milliseconds)
   void sendRoomTest(const RoomTest& t) override {
     thal::RoomTest r;

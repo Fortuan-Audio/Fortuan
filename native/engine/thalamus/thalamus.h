@@ -201,6 +201,8 @@ void referencePlay(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<
 void referenceLevel(bool on, float gain);
 void mixTrim(float gain);   // the mix's listening level (1 = as it is)
 void previewStop();          // every preview fades out
+// true: a preview or reference played from now waits for false, so it begins whole when the output has opened at another rate
+void previewHold(bool on);
 // Scrubbing (mix/pv_scrub.h): a stretch of the song's own sound, whose first sample stands at `from` seconds, is played under a
 // hand that moves over it: scrubTo says where the hand is (seconds, any thread, as often as it moves), the sound runs there
 // forwards or backwards and is silent while the hand rests. Another stretch may come while it plays; L null = none.

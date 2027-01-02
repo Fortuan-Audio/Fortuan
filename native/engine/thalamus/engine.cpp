@@ -1210,6 +1210,7 @@ void referencePlay(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<
     auto* S = new al::pv::Sound(); S->sL = std::move(L); S->sR = std::move(R); S->rate = rate; S->at = at;
     RFT.pv.play(S);
 }
+void previewHold(bool on) { PVW.hold = on; RFT.pv.hold = on; }
 void referenceLevel(bool on, float gain) { RFT.gain = std::max(0.f, std::min(16.f, gain)); RFT.on = on; }
 void mixTrim(float gain) { RFT.trim = std::max(0.f, std::min(1.f, gain)); }
 void previewStop() { std::lock_guard<std::mutex> l(gPreviewLock); PVW.stop(); }
