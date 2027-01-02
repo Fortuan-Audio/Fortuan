@@ -80,3 +80,15 @@ from loop to song, levels, save and export. The order follows what the welcome p
 line ties a term to it. Help fades: a hand shows the move the first time, a ring the second time, and from then on the
 marks wait for Help or eight quiet seconds. Arrows between explanations and "Still lost?" work in every round; "Try alone"
 in the first five.
+
+## Friend test (lessons/report.h)
+
+Each action notes on this computer how long it took, presses away from the marks, pauses over 20 seconds, "Do it for me",
+giving up and "Still lost". "Tutorial report" at the end of the Tutorials list shows the hardest steps first, with Copy.
+Teach mode (Settings, Developer) adds "Like" beside the ways of explaining and a line for the step in one's own words.
+Nothing is sent and no song, voice or chat is in it.
+
+## Asking (help_ways.cpp)
+
+"Still lost?" > "Ask a question" opens the Engineers window. It is told which step the person is on. Three questions are
+answered from the lesson itself, without any AI; anything else goes to the AI the person set up.

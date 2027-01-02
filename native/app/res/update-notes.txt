@@ -1,13 +1,24 @@
+v1.878 [new Help] Ask from a tutorial. Under Still lost, Ask a question: the chat knows which step you are on.
+v1.878 [better Playing] Keys answer sooner. 1 to 2.6 ms less wait on average. Even timing in Settings, Audio keeps the exact spacing you played.
+v1.878 [fixed Browser] One guess at key for all. Sample fit and assistant no longer name two keys under a long held note.
+v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref and close stay in view while notices come and go.
+v1.878 [fixed Speed] Fortuan rests again. In 1.877 CPU box kept it drawing while nothing moved.
 v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
-v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
 v1.878 [better Controllers] Grow follows your chords. New notes land in the chord; hold a pad to hear it only while held.
+v1.878 [new Help] Tutorial report. It lists where you got stuck, kept on your computer. Open it at the end of the Tutorials list.
+v1.878 [new Help] Teach mode. For a friend trying tutorials: mark the explanation you like and write steps in your words. Settings, Developer.
 v1.878 [better Controllers] Grow in Live moves no knobs. No plug-in can jump. Thinner variations drop the weakest beats first.
+v1.878 [better Help] More of this. It names what stands out in your marked part and offers to carry each on.
+v1.878 [better Effects] Learns you checks itself. It is used only once it helps your voice, and jumps less inside held notes.
+v1.878 [better Playing] Your playing fits soft players. Places you taught close together each keep their own knob position.
+v1.878 [better Look] One window top everywhere. Every window has the same lighter top with a small picture before its name; its own buttons stand in grey boxes.
+v1.878 [fixed Export] Own export presets keep everything. Returns, Stems, Stems by group, MIDI and FLAC are saved with them too.
+v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
 v1.877 [fixed Live] Spare computer stays silent. Editing a very long song no longer makes it start beside the main one.
 v1.877 [fixed Playing] One song key on every keyboard. Push and computer keyboard piano now set and follow key of song.
 v1.877 [better Look] Calmer top row. Undo, Redo, Time Machine stand beside song tabs; Help and Notifications keep the corner. Feedback opens from Help; menu marks show under pointer.
 v1.877 [better Effects] Tighter doubles. With Double on Voice Effects, s and t land with your voice, vowels stay wide.
-v1.877 [better Help] More of this. It names what stands out in your marked part and offers to carry each on.
 v1.877 [new Sound] Best sound or Playing live. One choice on top of Settings, Audio sets the rest for your sound card, and brings your own back.
 v1.877 [new Sound] Compare two filters blind. Your own song, equally loud. It tells you if you really hear a difference.
 v1.877 [new Sound] Listening level. Save it once under Output volume: a mark on the slider, and one click brings you back.
@@ -20,8 +31,8 @@ v1.877 [better Help] Help that fades. A hand shows a move the first time, a ring
 v1.877 [better Look] Notices. They come out under the bell at the top right; on and off share one. Only important ones use the bottom right corner.
 v1.877 [better Playing] Effects that see the band coming. A Ducker, Compressor or Gate that listens to another track no longer delays you live.
 v1.877 [better Instruments] Cicadas. A new one starts with ticks and a buzz, on your chords.
-v1.876 [new Controllers] Grow. Shift + Double puts variations of a clip on the Push pads: eight ways, seven steps each, and a Live setting that adds nothing you did not play.
 v1.877 [better Controllers] Grow hears the song. A bass line stays with the kick, drum fills land where phrases and sections end.
+v1.876 [new Controllers] Grow. Shift + Double puts variations of a clip on the Push pads: eight ways, seven steps each, and a Live setting that adds nothing you did not play.
 v1.876 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers in its Spectrum view: hide one, or move a sound to another.
 v1.876 [fixed Clips] Spectral edits. They stay on their sound after a trim or a tempo change; Extract takes only what you marked.
 v1.876 [new Sound] Look ahead. Loudness window and Map show clipped bars before you play. Waits while you play. Settings, Performance.
@@ -195,6 +206,10 @@ v1.873 [new Live] Clip dials. Four dials beside Hold for the clip that plays, ow
 v1.873 [better Sound] Cleaner recordings at another rate. A 44.1 kHz file in a 48 or 96 kHz song is converted with 25 dB less error.
 v1.873 [better Instruments] 79 more sounds. Mouth Kit, Cortex, Sing Synth, Piano and Carousel now have at least 24 each, and Mouth Kit plays the drum designers.
 v1.873 [better Effects] Melodyne crashes stay outside. ARA plug-ins run apart too, and come back with your edits.
+v1.873 [new Controllers] Keypads, game controllers, finger pads. On a Mac, a Razer keypad gets its own buttons, game controllers play drum pads, and the trackpad turns into pads.
+v1.873 [better Look] One beat counter in the bar. The dots by the bar number count; the Play button stays plain.
+v1.873 [new! Sound] Audio time code. Send it or follow it, for video, lights and other DAWs. Transport menu, Audio Time Code.
+v1.873 [new Help] Loop tutorial. Under ? > Tutorials, Loops and their keys teaches L, the next best loop and your own loop.
 v1.872 [fixed Sound] Song keeps its tempo. A speaker that changes its rate no longer makes the song race.
 v1.872 [new Clips] Edit a group's tracks together. Move, cut, slip, trim or warp one drum microphone and the others follow. Right-click the group to switch it on.
 v1.872 [new Files] Missing samples are found for you. The clip shows Find; Fortuan looks by itself, then asks which folder.
@@ -341,6 +356,25 @@ v1.872 [fixed Controllers] MIDI devices can come and go. A held pad ends when it
 v1.872 [better Mixer] Whole names in the slots. Timeless and Sidechain, not TmlsDly and SideCh. The EQ always reads Pro EQ.
 v1.872 [new Mixer] Pro EQ curve in its slot. Click its name: the slot grows and shows the real curve under it. Click again to close.
 v1.872 [new Mixer] Preset under the instrument. Click the instrument's slot: it grows and shows the preset, small and grey.
+v1.872 [better Look] Logo at the top right. The cartouche, your Settings button, now stands beside the notifications.
+v1.872 [better Look] A calmer, clearer screen. Clip names only when they add something, loop marks by section name, track number lights with its sound.
+v1.872 [better Clips] Clip menu shows what you use most. The rest is under More.
+v1.872 [better Look] Simpler Settings. Performance is one Quiet to Fast slider. Export shows only rows that count.
+v1.872 [better Notes] Chords follow the song's key. Progressions show real chords and play when pointed at.
+v1.872 [better Playing] Keyboard piano plays the nearest instrument. Showing lanes is no longer an undo step.
+v1.872 [better Browser] Sound browser starts with this song. Its recordings come first, and Map shows the song before Play.
+v1.872 [better Look] Pictures where you start. New songs, tutorials and shortcut keys; keys drawn in hints; ready sounds in their own list.
+v1.872 [better Mixer] Stage sounds move apart. Sounds standing on each other no longer hide each other.
+v1.872 [better Speed] Full speed on Windows. It no longer slows Fortuan down in the background. CLAP plug-ins may use several processor cores.
+v1.872 [new Plug-ins] Plug-in crashes stay outside. The plug-in turns grey and loads again, the song plays on.
+v1.872 [new Effects] Freeze one effect, keep its dials. A learned copy for any sound, or exact versions of the track.
+v1.872 [new Files] Copies for missing plug-ins. They play where a plug-in is missing, and your turns come back home.
+v1.872 [new Controllers] Your phone as a controller. Knobs, device window, keys and mixer. Nothing to install.
+v1.872 [new Notes] Own tunings. Edit, Tuning: maqam, makam, gamelan, moods, 432 Hz and more, or load a scale file and drag a key up or down.
+v1.872 [fixed Files] A power cut no longer loses your settings. A damaged file gives way to the last good one.
+v1.872 [new Files] Second place for song backups. Each save is also copied to a folder on another drive, in Settings > Project.
+v1.872 [better Plug-ins] A slow plug-in no longer stops the song. It is left out for a moment, everything else plays on.
+v1.872 [better Controllers] Push 1 pads light at once. The light goes out with the note, not after the screen.
 v1.871 [new Files] Open Bitwig and REAPER projects. Tracks, notes, recordings, automation and plug-ins come along.
 v1.871 [new Sound] Main device connects itself. Rank sound cards in Settings > Audio, and the next one takes over when one goes.
 v1.871 [new Look] Blue start picture. The wave draws itself inside the logo, between two real sentences in hieroglyphs.

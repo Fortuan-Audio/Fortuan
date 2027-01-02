@@ -12,13 +12,15 @@ workflow:
       variables: { SYSTEM: tests }
     - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-bugs"'
       variables: { SYSTEM: bugs }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-reports"'
+      variables: { SYSTEM: reports }
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"'
 
 variables:
   SYSTEM:
     value: all
-    options: [all, mac, windows, linux, tests, own-system, bugs, installed]
+    options: [all, mac, windows, linux, tests, own-system, bugs, installed, reports]
     description: Choose which release builds to run.
   CCACHE_DIR: $CI_PROJECT_DIR/.ccache
   CCACHE_BASEDIR: $CI_PROJECT_DIR
@@ -89,6 +91,7 @@ linux:
     - ccache --show-stats
     - echo '== test and package'
     - tools/native-app/linux/package.sh build dist
+    - 'python3 tools/native-app/make_symbols.py --plat linux-x64 --bin build/fortuan --version "$(head -n1 native/app/res/daw-version.txt | tr -d ''[:space:]'')" --build "$GITHUB_RUN_NUMBER" --out symbols || echo "No function names for crash reports of linux-x64"'
     - rc=0; dist/tree/usr/lib/fortuan/fortuan-singer || rc=$?; test "$rc" = 2
     - mkdir -p nui-out/window
     - xvfb-run -a -s "-screen 0 1600x1000x24" dist/tree/usr/bin/fortuan --selftest nui-out/gpu
@@ -102,6 +105,7 @@ linux:
       - dist/Fortuan-Native-linux-x64.deb
       - dist/Fortuan-Native-linux-x64.rpm
       - build-info.txt
+      - symbols/
       - nui-out/gpu/summary.json
       - nui-out/window/window.json
 
@@ -210,6 +214,27 @@ bugs:
     expire_in: 14 days
     paths: [found/, diff/sheet-*.png]
 
+# Crash reports people chose to send (tools/bugs/watch.mjs, no AI): what is new is left in found/, and
+# tools/release-watch/conductor.py makes the branches from it. WATCH_KEY (a hidden CI/CD variable) only reads them.
+reports:
+  allow_failure: true
+  needs: []
+  rules:
+    - if: '$SYSTEM == "reports"'
+  tags: [saas-linux-small-amd64]
+  image: node:22-slim
+  timeout: 15m
+  cache: []
+  variables:
+    WATCH_URL: https://fortuan-feedback.fortuan421.workers.dev
+  script:
+    - test -n "$WATCH_KEY"   # without it nothing is read: that is a failure, not a quiet pass
+    - node --test tools/bugs/watch.test.mjs && node tools/bugs/watch.mjs check
+    - node tools/bugs/watch.mjs reports found
+  artifacts:
+    expire_in: 14 days
+    paths: [found/]
+
 # The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.
 installed:
   stage: deploy   # it needs publish-linux, and a job may only need one of its own stage or an earlier one
@@ -256,6 +281,10 @@ mac:
     - echo '== compile'
     - bash tools/native-app/build_mac.sh "$PWD/.skia" nui-out
     - ccache --show-stats
+    - |
+      for p in arm64 x64; do
+        python3 tools/native-app/make_symbols.py --plat mac-$p --bin "nui-out/Fortuan Native.app/Contents/MacOS/Fortuan Native" --version "$(head -n1 native/app/res/daw-version.txt | tr -d '[:space:]')" --build "$GITHUB_RUN_NUMBER" --out symbols || echo "No function names for crash reports of mac-$p"
+      done
     - echo '== test and package'
     - |
       if ! "nui-out/Fortuan Native.app/Contents/MacOS/Fortuan Native" --selftest nui-out/gpu; then
@@ -273,23 +302,28 @@ mac:
     - tools/native-app/mac/make_pkg.sh Fortuan-Native-mac-universal.zip .
   artifacts:
     expire_in: 7 days
-    paths: [Fortuan-Native-mac-universal.zip, Fortuan-macOS.pkg, build-info.txt, nui-out/gpu/summary.json]
+    paths: [Fortuan-Native-mac-universal.zip, Fortuan-macOS.pkg, symbols/, build-info.txt, nui-out/gpu/summary.json]
 
 # The Microsoft Store package of the newest published release (unsigned .msix; the Store signs it). Builds nothing:
 # it packs the released Windows app. The Mac mini fetches the artifact, compares every file with the release and submits it.
 msix:
+  stage: deploy
+  needs: [{job: publish-windows, optional: true}]   # so the package is of the version this run just published
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
-    - if: $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "tests"   # a check's run packs nothing
+    - if: $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "tests" || $SYSTEM == "reports"   # a check's run packs nothing
       when: never
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger"
+      when: always   # also when a job before it failed or was cancelled: it only packs what is already released
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"
+      when: always
   script:
     - |
       $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-      $m = Invoke-RestMethod 'https://downloads.fortuan421.com/latest/fortuan-native-manifest.json'
-      if (-not $m.win) { Write-Host 'The newest release has no Windows build yet: nothing to package'; exit 0 }
+      # the Windows list: the newest released Windows app, also while a newer version is out for other systems only
+      $m = Invoke-RestMethod 'https://github.com/Fortuan421/Fortuan/releases/download/update-lists/fortuan-native-manifest-win.json'
+      if (-not $m.win) { Write-Host 'No Windows release in the list'; exit 1 }
       if ("$($m.version)" -notmatch '^[1-9][0-9]*\.[0-9]+$' -or "$($m.build)" -notmatch '^[1-9][0-9]*$') { throw 'Unexpected release' }
       if ($m.win.url -notmatch '^https://github\.com/[^/]+/[^/]+/releases/download/([^/]+/[^/]+)$') { throw 'Unexpected address' }
       try {
@@ -347,11 +381,14 @@ windows-build:
       export GITHUB_RUN_NUMBER=$((2000 + CI_PIPELINE_IID))
   script:
     - tools/win-cross/build.sh
+    - |
+      PATH="$LLVM/bin:$PATH" python3 tools/native-app/make_symbols.py --plat win-x64 --bin "build/Release/Fortuan Native.map" --version "$(head -n1 native/app/res/daw-version.txt | tr -d '[:space:]')" --build "$GITHUB_RUN_NUMBER" --out symbols || echo "No function names for crash reports of win-x64"
   artifacts:
     expire_in: 2 days
     exclude: ['build/Release/*.lib']
     paths:
       - build-info.txt
+      - symbols/
       - build/Release/
 
 windows:
@@ -402,7 +439,7 @@ windows:
   artifacts:
     when: always
     expire_in: 7 days
-    paths: [Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe, build-info.txt, nui-out/gpu/summary.json]
+    paths: [Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe, symbols/, build-info.txt, nui-out/gpu/summary.json]
 
 # Each system publishes itself the moment its build passes; none waits for another. Needs the CI/CD variable
 # RELEASE_GITHUB_TOKEN (a GitHub token with Contents read and write on Fortuan421/Fortuan). resource_group: one at a time.
@@ -425,6 +462,9 @@ windows:
         python3 tools/native-app/hand_publish.py --version "$version" --build "$build" --sha "$CI_COMMIT_SHA" \
           --notes native/app/res/update-notes.txt --publish "$@"
       }
+      names() {   # the function names that go with this build, for reading its crash reports
+        if ls symbols/*.gz > /dev/null 2>&1; then gh release upload crash-symbols symbols/*.gz --clobber -R Fortuan421/Fortuan || echo 'Function names not uploaded'; fi
+      }
 
 publish-mac:
   extends: .publish
@@ -432,7 +472,7 @@ publish-mac:
   rules:
     - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "mac")'
   script:
-    - if out mac; then echo "Mac $version is out already"; else publish --mac-zip Fortuan-Native-mac-universal.zip --mac-pkg Fortuan-macOS.pkg; fi
+    - if out mac; then echo "Mac $version is out already"; else names; publish --mac-zip Fortuan-Native-mac-universal.zip --mac-pkg Fortuan-macOS.pkg; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'
 
 publish-windows:
@@ -441,7 +481,7 @@ publish-windows:
   rules:
     - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "windows")'
   script:
-    - if out win; then echo "Windows $version is out already"; else publish --win-zip Fortuan-Native-windows-x64.zip --win-setup Fortuan-Windows-Setup.exe; fi
+    - if out win; then echo "Windows $version is out already"; else names; publish --win-zip Fortuan-Native-windows-x64.zip --win-setup Fortuan-Windows-Setup.exe; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'
 
 publish-linux:
@@ -450,5 +490,5 @@ publish-linux:
   rules:
     - if: '$RELEASE_GITHUB_TOKEN && $CI_COMMIT_BRANCH =~ /^(main|claude\/store-msix)$/ && ($SYSTEM == "all" || $SYSTEM == "linux")'
   script:
-    - if out linux; then echo "Linux $version is out already"; else publish --linux dist; fi
+    - if out linux; then echo "Linux $version is out already"; else names; publish --linux dist; fi
     - python3 tools/native-app/release_sheet.py apply || echo 'The download page text was not updated; the next run tries again.'
