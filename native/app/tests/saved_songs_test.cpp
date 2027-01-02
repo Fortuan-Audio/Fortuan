@@ -134,6 +134,7 @@ int main(int argc, char** argv) {
     fm::json::read(R"({"bpm":120,"tracks":[{"id":"rec","name":"Record","kind":"audio","clips":[]}]})", root, err);
     song::Song recording, reopened;
     check(recording.openValue(root, "Recording") && recording.save(path, err), "save before recording");
+    recording.writeAudio(out + "/recording-audio", err);  // (the app gives each song its audio folder)
     const std::string id = recording.addAudio(std::vector<float>(48000, 0.1f), {}, 48000, err);
     const std::string clip = recording.addAudioClip(0, id, 0, "Take");
     const std::string sound = recording.soundBytes(id);
@@ -204,6 +205,30 @@ int main(int argc, char** argv) {
     check(b.open(out + "/Old.421", err) && b.writeAudio(out + "/new-audio", err) == 1 && b.audio.count("b7") && b.audio.at("b7").len == 4800, "the sound is in it " + err);
     auto bytes = [](const std::string& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), {}); };
     check(!bytes(out + "/old-audio/a_b7.wav").empty() && bytes(out + "/old-audio/a_b7.wav") == bytes(out + "/new-audio/a_b7.wav"), "sample for sample");
+  }
+  {  // a sound comes back from the file as it played before: 24-bit sound bit for bit, sound over full scale not cut off, the rest as it was rounded
+    fm::Value root;
+    song::Song s, t;
+    fm::json::read(R"({"bpm":120,"tracks":[{"id":"t","kind":"audio","clips":[]}]})", root, err);
+    s.openValue(root, "Kept");
+    s.writeAudio(out + "/kept-a", err);
+    std::vector<float> grid(20000), loud(20000), fine(20000);
+    uint32_t q = 5;
+    for (size_t i = 0; i < grid.size(); ++i) {
+      q ^= q << 13; q ^= q >> 17; q ^= q << 5;
+      grid[i] = (float)((int)(q % 16000001) - 8000000) / 8388608.f;
+      loud[i] = 1.7f * std::sin(0.05f * (float)i);
+      fine[i] = 0.3f * std::sin(0.031f * (float)i);
+    }
+    const std::pair<const char*, const std::vector<float>*> all[] = {{"grid", &grid}, {"loud", &loud}, {"fine", &fine}};
+    for (auto& [id, x] : all) s.addAudioAs(id, *x, {}, 48000, err);
+    check(s.save(out + "/Kept.421", err) && t.open(out + "/Kept.421", err) && t.writeAudio(out + "/kept-b", err) == 3, "a song with three sounds opens again");
+    for (auto& [id, x] : all) {
+      files::Pcm before, after;
+      const bool read = files::readAudio(s.wavPath(id), before, err) && files::readAudio(t.wavPath(id), after, err);
+      check(read && before.L == after.L && after.L.size() == x->size(), std::string(id) + ": opened again it plays the same samples as before");
+      if (x != &fine) check(read && after.L == *x, std::string(id) + ": and they are the ones that came in");
+    }
   }
   {  // two files may use the same buffer and clip IDs for different sounds
     const std::string one = out + "/Positive.421", two = out + "/Negative.421";

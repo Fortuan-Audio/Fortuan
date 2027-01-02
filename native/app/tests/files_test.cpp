@@ -9,6 +9,11 @@
 // the linked 421Thalamus (--engine).
 #include "files/alac.h"
 #include "imports/unbuild.h"
+#ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
+#endif
+#include <map>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -466,6 +471,29 @@ int main(int argc, char** argv) {
     std::error_code ec;
     for (auto& e : fs::directory_iterator(h.dir + "/song backups", ec)) if (e.path().filename().string().rfind("Claims backup ", 0) == 0) ++backups;
     check(backups == 2, "two saves in one second keep both earlier states (" + std::to_string(backups) + " copies)");
+#ifndef _WIN32
+    {  // a disk with no room for a whole copy (here: no file may get longer than half of one), and a user who tries again and again
+      auto list = [&] {
+        std::map<std::string, std::string> m;
+        for (auto& e : fs::directory_iterator(h.dir + "/song backups", ec)) fm::pf::readFile(e.path().string(), m[e.path().filename().string()]);
+        return m;
+      };
+      app->frame().prefs.set("project.backups", frame::Json(2.0));
+      const auto was = list();
+      rlimit all{}, half{};
+      getrlimit(RLIMIT_FSIZE, &all);
+      half = all;
+      half.rlim_cur = (rlim_t)(fs::file_size(song) / 2);
+      const auto sig = std::signal(SIGXFSZ, SIG_IGN);
+      setrlimit(RLIMIT_FSIZE, &half);
+      int saved = 0;
+      for (int i = 0; i < 3; ++i) saved += A->song()->save(song, err);
+      setrlimit(RLIMIT_FSIZE, &all);
+      std::signal(SIGXFSZ, sig);
+      check(!saved && was.size() == 2 && list() == was, "a full disk: three saves fail, and both good backups are still there, whole");
+      err.clear();
+    }
+#endif
 
     // the same file with one track's piece gone
     std::ifstream in(song, std::ios::binary);
@@ -905,7 +933,7 @@ int main(int argc, char** argv) {
       check(S->addAudioClip(-1, kept[bits], 0, bits).size() > 0, std::string("a recording at ") + bits);
     }
     set("rec.bits", frame::Json("24"));
-    check(S->audio[kept["16"]].enc == "flac" && S->audio[kept["24"]].enc == "flac" && S->audio[kept["32"]].enc == "f32z", "32 float is kept as floating point");
+    check(S->audio[kept["16"]].enc == "flac" && S->audio[kept["24"]].enc == "f32z" && S->audio[kept["32"]].enc == "f32z", "32 float, and 24 bits with sound above 0 dB, are kept as floating point");
     files::Pcm live;
     check(files::readAudio(S->wavPath(kept["16"]), live, err), "the 16-bit take plays");
     bool whole = true;
@@ -919,7 +947,7 @@ int main(int argc, char** argv) {
     const files::Pcm p16 = back("16"), p24 = back("24"), p32 = back("32");
     check(p16.L == live.L && p16.R == live.R, "16 bits: what comes back is what played");
     check(p32.L == in.L && p32.R == in.R, "32 float: every bit comes back, also above 0 dB");
-    check(p24.L.size() == in.L.size() && p24.L != in.L && maxDiff(p24, files::Pcm{in.L, p24.R, in.sr}) < 3e-7, "24 bits: as before");
+    check(p24.L == in.L && p24.R == in.R, "24 bits: nothing above 0 dB is cut off");
 
     // short fades at the edges of new clips
     auto sceneOf = [&] { std::string e; fm::Value v; fm::json::read(S->sceneJson(48000, S->audioDir()), v, e); return v.get("nodes"); };

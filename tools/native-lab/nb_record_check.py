@@ -116,8 +116,8 @@ for t in tk:
     pth = t.get("path", "")
     ok = os.path.isfile(pth)
     x = wav_floats(pth) if ok else []
-    hdr = open(pth, "rb").read(44) if ok else b""
-    fmt = struct.unpack("<HHI", hdr[20:28]) if len(hdr) == 44 else None
+    hdr = open(pth, "rb").read(80) if ok else b""; at = hdr.find(b"fmt ")   # a take keeps room before it for the sizes of a file over 4 GB (common/wav64.h)
+    fmt = struct.unpack("<HHI", hdr[at + 8:at + 16]) if at > 0 else None
     check(ok and fmt == (3, 2, 48000) and len(x) == 2 * t.get("frames", -1) and t.get("frames", 0) > 30000, "take %s at beat %.3f is a stereo 32-bit float WAV with every frame" % (t.get("id"), t.get("beat", -1)), {"frames": t.get("frames"), "fmt": fmt})
     if not x: continue
     fb = 2 if t["beat"] < 4 else 5
@@ -152,9 +152,9 @@ side = [f for f in os.listdir(d2) if f.endswith(".json")]
 sj = json.load(open(os.path.join(d2, side[0]))) if side else {}
 wavp = sj.get("wav", "")
 hb = open(wavp, "rb").read() if wavp and os.path.isfile(wavp) else b""
-dl = int.from_bytes(hb[40:44], "little") if len(hb) >= 44 else -1
+at = hb.find(b"data", 0, 200); dl = int.from_bytes(hb[at + 4:at + 8], "little") if at > 0 else -1
 check(sj.get("open") is True and sj.get("name") == "Vocal" and sj.get("project") == "Check song" and sj.get("rate") == 48000, "R1: while recording the take's sidecar says open, with its track's name, the project and the rate", sj)
-check(dl > 48000 * 8 * 0.5 and abs(len(hb) - 44 - dl) <= 48000 * 8 * 1.2, "R1: while recording the WAV on disk is valid (its sizes written every second)", {"dataLen": dl, "file": len(hb)})
+check(dl > 48000 * 8 * 0.5 and abs(len(hb) - at - 8 - dl) <= 48000 * 8 * 1.2, "R1: while recording the WAV on disk is valid (its sizes written every second)", {"dataLen": dl, "file": len(hb)})
 ev = [e for e in E.evs if e.get("ev") == "rec"]
 pk = "".join(t.get("pk", "") for e in ev for t in e.get("takes", []) if t.get("id") == "v1")
 b0s = [t.get("b0") for e in ev for t in e.get("takes", []) if t.get("id") == "v1" and t.get("pk")]

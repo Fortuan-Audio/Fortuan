@@ -197,6 +197,8 @@ bool decodePart(const std::string& bytes, const Audio& a, std::vector<float>& L,
   return true;
 }
 
+}  // namespace
+
 // The other way round: the bits of each sample as the difference to the one before, sorted into planes of bytes and deflated.
 // Quickly, because it runs when a recording ends.
 std::string floatBytes(const std::vector<float>& L, const std::vector<float>& R) {
@@ -217,6 +219,17 @@ std::string floatBytes(const std::vector<float>& L, const std::vector<float>& R)
   if (!fm::zip::deflateRaw(pl, z, 1)) return "";
   for (uint32_t v : {1u, (uint32_t)ch, (uint32_t)n}) for (int b = 0; b < 4; ++b) out += (char)(v >> (8 * b));
   return out + z;
+}
+
+namespace {
+
+// does this FLAC hold these samples bit for bit (they are on the steps of its 16 or 24 bits)
+bool onGrid(const std::vector<float>& L, const std::vector<float>& R, const std::string& flac) {
+  if (flac.size() < 42) return false;
+  const int bits = ((flac[20] & 1) << 4 | ((unsigned char)flac[21] >> 4)) + 1;
+  const float k = std::ldexp(1.f, bits - 1);
+  for (const auto* c : {&L, &R}) for (const float x : *c) if (!(x >= -1 && x < 1) || std::nearbyint(x * k) != x * k) return false;
+  return true;
 }
 
 // The short fades of a track's clips (Clip::ef), in seconds. Where the clip cuts into its recording a hard edge clicks. None where
@@ -1739,21 +1752,29 @@ std::string Song::addAudioAs(const std::string& id, const std::vector<float>& L,
   std::error_code ec;
   std::filesystem::create_directories(fAudioDir, ec);
   std::string fname = "a_" + id + ".wav";
-  if (!writeWav(fAudioDir + "/" + fname, L, R, (int)std::lround(sr))) { err = "cannot write " + fname; return ""; }
-  fWav[id] = fname;
-  peaksFrom(L, R, sr, peaks[id]);
+  if (flac.empty()) flac = flacBytes(L, R, sr);
+  if (flac.empty()) { err = "the audio cannot be kept"; return ""; }
+  const bool exact = flac.compare(0, 4, "FZ01") == 0;  // floating point (floatBytes)
   Audio a;
   a.id = id;
-  const bool exact = flac.compare(0, 4, "FZ01") == 0;  // floating point (floatBytes)
   a.part = "audio/" + id + (exact ? ".f32z" : ".flac");
   a.enc = exact ? "f32z" : "flac";
+  // what plays is what is saved: a sound that the file rounds plays rounded from now on, not only after it is opened again
+  std::vector<float> l, r;
+  double rate = sr;
+  std::string e;
+  const bool rounded = !exact && !onGrid(L, R, flac) && decodePart(flac, a, l, r, rate, e) && l.size() == L.size();
+  const std::vector<float>&pL = rounded ? l : L, &pR = rounded ? r : R;
+  if (!writeWav(fAudioDir + "/" + fname, pL, pR, (int)std::lround(sr))) { err = "cannot write " + fname; return ""; }
+  fWav[id] = fname;
+  peaksFrom(pL, pR, sr, peaks[id]);
   a.sr = sr;
   a.ch = R.empty() ? 1 : 2;
   a.len = (int64_t)L.size();
   audio[id] = a;
   fm::pf::SaveInfo::Part p;
   p.name = a.part;
-  p.bytes = flac.empty() ? flacBytes(L, R, sr) : std::move(flac);
+  p.bytes = std::move(flac);
   fm::ObjBuilder o;
   o.set(fm::key("id"), Value::str(id));
   o.set(fm::key("part"), Value::str(a.part));

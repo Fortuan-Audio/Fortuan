@@ -4,7 +4,7 @@
 // The spare computer (engine/thalamus/parts/twin.inc) as two programs on one computer, over its own network. The engine is compiled in
 // and its device callback is called by hand in real time. The leader plays the song and live notes, then ends as asked; the follower
 // must make the same samples at the same places of the song, stay silent while the leader lives, and be heard after.
-//   altwincheck lead   song.json out.bin seconds stop|die|freeze
+//   altwincheck lead   song.json out.bin seconds stop|die|freeze|edit
 //   altwincheck follow -         out.bin seconds -
 //   tools/native-lab/twin_check.py runs both and judges.
 #include <csignal>
@@ -50,7 +50,9 @@ int main(int argc, char** argv) {
     sleep(2.0);   // the song and its files cross, and the spare loads it
     thal::loop(true, 0, 12); thal::play(0, 0);
     const std::string track = E.graph->nodes[0].id;
+    const std::string big = std::string(argv[2]) + ".big";   // an edit that makes the song a long one while it plays: sending it takes a while
     for (int k = 0; k < (int)(secs / 0.533); k++) {
+        if (end == "edit" && k == (int)(secs / 0.533) / 2) { const std::string e = thal::loadProject(big.c_str()); if (e.compare(0, 9, "\"ok\":true") != 0) { printf("load: %s\n", e.c_str()); _Exit(1); } }
         thal::live(track, thal::Live::On, 48 + k % 24, 0.9f); sleep(0.24);
         thal::live(track, thal::Live::Off, 48 + k % 24, 0.f); sleep(0.2933);
     }
