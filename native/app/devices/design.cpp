@@ -323,7 +323,7 @@ const Line kLines[] = {
     {"sat", false,
      "{route=bands}Low: c:m1 / d1* l1 | {route=row}First: c:m1 / d1* l1 | {route=side}One: c:m1 / d1* l1 | {route=ms}Middle: c:m1 / d1* l1 | {route=bands}Mid: c:m2 / d2* l2 | {route=row}Second: c:m2 / d2* l2 | "
      "{route=side}Two: c:m2 / d2* l2 | {route=bands}High: c:m3 / d3* l3 | {route=row}Third: c:m3 / d3* l3 | {route=side}Three: c:m3 / d3* l3 | {route=ms}Sides: c:m3 / d3* l3 | "
-     "Order: c:route | Feedback: fb* / fbn | Colour: bias tone | {route=bands}Splits: x1= x2= | ~Output: mix* / out"},
+     "Order: c:route | Feedback: fb* / fbn | Colour: bias tone | {route=bands}Splits: x1= x2= | ~Output: mix* / out / c:light"},
     {"crush", false,
      "Crush: c:shape / bits! + rate* | Dirt: drive jit dith | Filters: aa= post= | ~Output: mix* / out"},
     {"clip", false,

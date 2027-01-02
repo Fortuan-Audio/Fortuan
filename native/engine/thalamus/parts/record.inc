@@ -721,7 +721,7 @@ static std::string lineCmd(const Msg& m, bool each) {
     return "\"ok\":true,\"seconds\":" + jnum(((double)was.size() + 1) * al::follow::kSlot + .3);
 }
 static std::string cardLineCmd(const Msg& m) { return lineCmd(m, false); }
-// {"cmd":"headeq","bands":"[[type,hz,dB,q],...]","pre":-24..0}: headphone correction, both ears alike; no bands = none
+// {"cmd":"headeq","bands":"[[type,hz,dB,q],...]","pre":-24..0[,"cross":0..0.45]}: headphone correction, both ears alike, and crossfeed (RoomCross); none of them = none
 static std::string headEqCmd(const Msg& m) {
     JValue a; std::string err; al::np::RoomSet set; al::np::RoomSet::Side s;
     if (!parseJson(m.has("bands") ? m.str("bands") : "[]", a, err) || a.t != JValue::Array || a.a.size() > (size_t)al::np::RoomEq::MOST) return "\"ok\":false,\"error\":\"bands: up to 32 of [type, hz, dB, q]\"";
@@ -732,7 +732,9 @@ static std::string headEqCmd(const Msg& m) {
         s.bells.push_back({hz, db, q, (int)t});
     }
     const double pre = m.num("pre", 0); if (!(pre >= -24 && pre <= 0)) return "\"ok\":false,\"error\":\"pre is -24 to 0 dB\"";
-    if (!s.bells.empty()) set.side.push_back(s), set.trimDb = pre;
+    const double cross = m.num("cross", 0); if (!(cross >= 0 && cross <= 0.45)) return "\"ok\":false,\"error\":\"cross is 0 to 0.45\"";
+    if (!s.bells.empty() || pre < 0) set.side.push_back(s), set.trimDb = pre;
+    set.cross = cross;
     NPH.set(set, E.rate.load()); latencyFresh();
     return "\"ok\":true,\"bands\":" + std::to_string(s.bells.size());
 }

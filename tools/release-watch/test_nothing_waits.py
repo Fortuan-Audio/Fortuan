@@ -15,8 +15,8 @@ class Waits(unittest.TestCase):
     def test_a_test_build_is_not_waiting_to_be_released(self):
         # the sign-in test app (branch login-app) builds with no publish job: nobody is meant to get it
         done = {'status': 'success', 'finished_at': '2027-01-02T09:00:00Z'}
-        runs = {1: [dict(done, name='mac'), {'name': 'publish-mac', 'status': 'failed'}, dict(done, name='windows-fast'),
-                    {'name': 'publish-windows-fast', 'status': 'created'}], 2: [dict(done, name='mac')]}
+        runs = {1: [dict(done, name='mac'), {'name': 'publish-mac', 'status': 'failed'}, dict(done, name='windows'),
+                    {'name': 'publish-windows', 'status': 'created'}], 2: [dict(done, name='mac')]}
         real, n.get = n.get, lambda url: ([{'id': 1, 'iid': 8, 'ref': 'main'}, {'id': 2, 'iid': 13, 'ref': 'login-app'}]
                                           if url.endswith('per_page=10') else runs[int(url.split('/')[-2])])
         try:

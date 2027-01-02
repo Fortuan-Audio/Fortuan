@@ -124,9 +124,16 @@ void Assistant::hold(int h) {
 }
 
 std::string Assistant::brief() {
-  if (fBriefed == fHelper) return {};
-  fBriefed = fHelper;
-  return std::string("Answer as ") + team()[(size_t)fHelper].brief + "\n";
+  std::string out;
+  if (fBriefed != fHelper) {
+    fBriefed = fHelper;
+    out = std::string("Answer as ") + team()[(size_t)fHelper].brief + "\n";
+  }
+  if (const std::string now = selection ? selection() : std::string(); !now.empty() && now != fSelection) {
+    fSelection = now;
+    out += "Selected in song: " + now + ".\n";
+  }
+  return out;
 }
 
 bool Assistant::hasKey() const {
@@ -177,6 +184,9 @@ void Assistant::clear() {
   fConv.clear();
   fSystem.clear();
   fLocal.clear();
+  fCard = nullptr;
+  fBefore = {};
+  fSelection.clear();
   fHelper = fHeld;
   fBriefed = -1;
   told();
@@ -203,7 +213,7 @@ Assistant::Answer Assistant::later() {
     fWait = nullptr;
     beginChange();
     const std::string text = f();
-    if (at >= 0 && at < (int)fMsgs.size()) fMsgs[(size_t)at].text = text;
+    if (at >= 0 && at < (int)fMsgs.size()) fMsgs[(size_t)at].text = text, giveCard((size_t)at);
     if (fTools) {
       toolDone(text);
       if (stepTools() && closeTools()) request();
@@ -269,8 +279,31 @@ bool Assistant::undoLast() {
 void Assistant::beginChange() {
   // a change by hand while the AI was thinking stays its own undo step
   const size_t n = undoSteps ? undoSteps() : 0;
-  if (!fOpen || n != fAfter) fSteps = n;
+  if (!fOpen || n != fAfter) {
+    fSteps = n;
+    if (songNow) fBefore = songNow();
+  }
   fOpen = true;
+}
+
+void Assistant::giveCard(size_t at) {
+  if (fCard && at < fMsgs.size()) fMsgs[at].card = std::exchange(fCard, nullptr);
+}
+
+bool Assistant::canRevise(const Card& c) const {
+  if (fBusy || c.kind != Card::Applied || !undoSteps || undoSteps() != fAfter) return false;
+  for (auto it = fMsgs.rbegin(); it != fMsgs.rend(); ++it)
+    if (it->undoable) return it->card.get() == &c;  // only the newest change, and only while Undo can take it back
+  return false;
+}
+
+bool Assistant::revise(const Card& c, const std::function<void()>& change) {
+  if (!canRevise(c)) return false;
+  change();
+  if (undoSteps() > c.since + 1 && joinSteps) joinSteps(c.since);
+  fAfter = undoSteps();
+  told();
+  return true;
 }
 
 void Assistant::endChange() {
@@ -278,9 +311,16 @@ void Assistant::endChange() {
   size_t n = undoSteps();
   if (n > fSteps) {
     if (n > fSteps + 1 && joinSteps) joinSteps(fSteps);
-    for (auto it = fMsgs.rbegin(); it != fMsgs.rend() && it->role != "user"; ++it) it->undoable = false;
+    for (auto it = fMsgs.rbegin(); it != fMsgs.rend() && it->role != "user"; ++it) {
+      it->undoable = false;
+      if (it->card && it->card->kind == Card::Applied) it->card = nullptr;  // an earlier step of this answer
+    }
     fMsgs.back().undoable = true;
     n = undoSteps();
+    if (songNow && !fMsgs.back().card) {
+      auto card = std::make_shared<Card>();
+      if (makeApplied(*card, fBefore, songNow(), fSteps)) fMsgs.back().card = std::move(card);
+    }
   }
   fAfter = n;
 }
@@ -302,6 +342,7 @@ void Assistant::send(const std::string& text) {
       a = !fHttp ? "This build has no network, so only the built-in checks answer here. Try one of the suggestions below."
                  : "Add an API key in the assistant's settings (or pick Ollama, free on this computer) and I can do more. Until then I answer with built-in checks: try a suggestion below.";
     fMsgs.push_back({"assistant", a});
+    if (!fWait) giveCard(fMsgs.size() - 1);
     fSkill = skill;
     fAsked = text;
     if (fWait) {

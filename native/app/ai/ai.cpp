@@ -82,7 +82,15 @@ AiServices::AiServices(ui::Window& w, frame::AppFrame& f, SongBridge b, std::uni
   assistant.undoSteps = [this]() -> size_t { song::Song* s = studio->song(); return s ? s->history().undoSteps().size() : 0; };
   assistant.joinSteps = [this](size_t since) {
     song::Song* s = studio->song();
-    if (s && s->squashSince(since, "Assistant")) { studio->restamp(); if (bridge.edited) bridge.edited(); }
+    if (s && s->squashSince(since, "Engineers")) { studio->restamp(); if (bridge.edited) bridge.edited(); }
+  };
+  // an answer that changed the song gets a card that names the changes (ai/cards.h)
+  assistant.songNow = [this]() -> fm::Value { song::Song* s = studio->song(); return s ? s->store().root() : fm::Value(); };
+  assistant.selection = [this]() -> std::string {
+    song::Song* s = studio->song();
+    const int t = s && bridge.shownTrack ? bridge.shownTrack() : -1;
+    if (t < 0) return "";
+    return t >= (int)s->tracks.size() ? std::string("the Master") : "track " + s->tracks[(size_t)t].name;
   };
   assistant.answered = [this](const std::string& skill) { studio->lastSkill = skill; };
   // the listening results of earlier runs
@@ -244,7 +252,7 @@ void AiServices::registerCommands() {
     r.add(std::move(c));
   };
   add("help.connectClaude", "Connect Claude…", "Help", "claude mcp subscription plan sign in connect ai", [this] { openConnect(); });
-  add("help.assistant", "Assistant", "Help", "assistant ai chat claude ask axolotl fennec bat owl cat ibis octopus", [this] { openAssistant(); });
+  add("help.assistant", "Engineers", "Help", "engineers assistant ai chat claude ask axolotl fennec bat owl cat ibis octopus", [this] { openAssistant(); });
   add("note.generate", "Generate notes (Euclid, melody, transforms)…", "Edit", "generate euclid drums melody chords bass genre", [this] { openGenerate(); });
   add("note.sing", "Sing to notes…", "Edit", "voice hum pitch audio to midi", [this] {
     win.host().openFileDialog([this](std::vector<std::string> p) { if (!p.empty()) singToNotesFrom(p[0]); });

@@ -2633,7 +2633,7 @@ void testPages(const std::string& out) {
         if (row.id == "export.flac" || row.id == "export.mp3" || row.id == "export.stemsByGroup" || row.id == "export.returns") continue;
         if (t.id == "project" && row.kind == SettingRow::Action) continue;  // the Save and Open columns hold these (checked above)
         bool has = false;
-        for (auto& d : said) has |= d == row.label || d.rfind(row.label + ": ", 0) == 0 || (row.id == "look.theme" && d.rfind("Theme: ", 0) == 0);
+        for (auto& d : said) has |= (row.id == "audio.use" && d == "Best sound") || d == row.label || d.rfind(row.label + ": ", 0) == 0 || (row.id == "look.theme" && d.rfind("Theme: ", 0) == 0);
         if (!has) { ++missing; std::printf("     no place on its page: %s\n", row.id.c_str()); }
       }
     r.closeAll();

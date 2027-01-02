@@ -197,12 +197,14 @@
       "native/engine/core/magnet_learning.h",
       "native/engine/mix/harmony.h",
       "native/engine/mix/bus_graph.h",
+      "native/engine/thalamus/parts/clips_live.inc",
       "native/app/core/magnet_learning.h",
+      "native/app/devices/dock.cpp",
       "native/app/ctl/push1_chords.cpp",
       "native/app/files/note_rec.cpp",
       "native/app/mixer/cables.cpp"
      ],
-     "now": "Follow song chords, played pitches or recognised leader chords. Auto learns by project, track and input. Record keeps played and corrected pitches."
+     "now": "Follow song chords, played pitches or recognised leader chords. Held notes can ring, move or stop. Written harmony follows the track’s clock. Auto learns by project, track and input. Record keeps played and corrected pitches."
     },
     {
      "id": "plugins",
@@ -262,7 +264,11 @@
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
       "Upsampling to DAC, off at start",
-       "Headphone correction, by ear or lavalier mic"
+      "One choice: Best sound, Playing live, Own",
+      "Two filters compared blind",
+      "Listening level, marked on the slider",
+      "Headphone correction, by ear or lavalier mic",
+      "Crossfeed for headphones"
      ],
      "code": [
       "native/common"
@@ -436,6 +442,20 @@
      "next": "Use the same quiet render to have an export ready at once."
     },
     {
+     "id": "soundhist",
+     "kind": "work",
+     "icon": "clock",
+     "name": "Sound history",
+     "sub": "when a part changed",
+     "about": false,
+     "code": [
+      "native/app/rest/sound_history.cpp",
+      "native/app/frame/time_machine.cpp"
+     ],
+     "now": "In the Time Machine: older versions of a few bars are rendered quietly and compared. It finds the version where they began to sound as they do, and says what changed.",
+     "next": "Songs with plug-ins."
+    },
+    {
      "id": "seal",
      "kind": "work",
      "icon": "check",
@@ -480,6 +500,18 @@
      "sub": "ideas, hum to notes"
     },
     {
+     "id": "grow",
+     "kind": "work",
+     "icon": "piano",
+     "name": "Grow",
+     "sub": "variations on Push pads",
+     "code": [
+      "native/perform/grow.cpp",
+      "native/app/ctl/grow_pads.cpp",
+      "native/app/ctl/push1_grow.cpp"
+     ]
+    },
+    {
      "id": "copies",
      "kind": "work",
      "icon": "rec",
@@ -509,11 +541,13 @@
      "id": "assistant",
      "kind": "net",
      "icon": "chat",
-     "name": "Assistant",
+     "name": "Engineers",
      "sub": "the axolotl and its team",
      "code": [
       "native/app/ai/team.cpp",
       "native/app/ai/screens.cpp",
+      "native/app/ai/chat_parts.cpp",
+      "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],
      "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."

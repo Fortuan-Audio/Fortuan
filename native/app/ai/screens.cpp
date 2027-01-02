@@ -14,6 +14,7 @@
 
 #include "ai/ai.h"
 #include "ai/limits.h"
+#include "ai/chat_parts.h"
 #include "core/safe_text.h"
 #include "ai/studio.h"
 #include "ai/unmix.h"
@@ -454,7 +455,7 @@ class TeamMember : public View {
     const Helper& h = team()[(size_t)i];
     if (h.soon) tip = std::string(h.job) + ": " + h.does + " Not built yet";
     else {
-      tip = std::string(h.name) + ". " + h.does;
+      tip = std::string(h.name) + (*h.kind ? std::string(" (") + h.kind + ")" : std::string()) + ". " + h.does;
       cursor = fn::Cursor::Point;
     }
   }
@@ -518,10 +519,15 @@ class TeamMember : public View {
 // The greeting of an empty chat: plain writing on the window, no card (Ilja's design of the axolotl's chat).
 class Greeting : public View {
  public:
-  Greeting(const std::string& hi, const std::string& does) {
+  Greeting(const std::string& hi, const Helper& h) {
     padding(10, 6).gap(5);
-    add<Label>(hi, 3, Label::Custom, 700)->colorFn = [](const ui::Theme&) { return (SkColor)0xfff4f6ff; };   // colour: the assistant is the same dark panel in every theme
-    add<Label>(does, 2, Label::Custom)->colorFn = [](const ui::Theme&) { return (SkColor)0xffa9afc0; };   // colour: the assistant is the same dark panel in every theme
+    View* top = add<View>();
+    top->row().alignItems(3).gap(7);
+    top->add<Label>(hi, 3, Label::Custom, 700)->colorFn = [](const ui::Theme&) { return (SkColor)0xfff4f6ff; };   // colour: the assistant is the same dark panel in every theme
+    // which animal it is, where it has a name of its own
+    if (*h.kind) top->add<Label>(h.kind, 1, Label::Custom)->colorFn = [](const ui::Theme&) { return (SkColor)0xff7d8393; };   // colour: the same dark panel
+    add<Label>(h.fact, 1, Label::Custom)->colorFn = [](const ui::Theme&) { return (SkColor)0xff9aa0b0; };   // colour: the same dark panel
+    add<Label>(h.does, 2, Label::Custom)->colorFn = [](const ui::Theme&) { return (SkColor)0xffa9afc0; };   // colour: the same dark panel
   }
   void covers(std::vector<SkRRect>& out) const override { out.push_back(SkRRect::MakeRect(winRect())); }
   std::string describe() const override { return "greeting"; }
@@ -574,7 +580,7 @@ class ConnectView : public Panel {
 // chat on the water; what the newest answer offers; the helper's commands; the field.
 class AssistantView : public Panel {
  public:
-  explicit AssistantView(AiServices& ai) : Panel(430, "Assistant", 0xff101116), fAi(ai) {
+  explicit AssistantView(AiServices& ai) : Panel(430, "Engineers", 0xff101116), fAi(ai) {
     fAiBtn = head()->add<Button>("", [this] { openAis(); });
     fAiBtn->drop();
     fAiBtn->tip = "AI that answers. Commands work without one";
@@ -583,7 +589,7 @@ class AssistantView : public Panel {
     fClear = head()->add<Button>("Clear", [this] { fAi.assistant.clear(); });
     fClear->tip = "Empty chat. Song stays as it is";
     own = [this] {
-      ui::MenuItem set{"Assistant settings", [this] { showSettings(fSettings->hidden()); }};
+      ui::MenuItem set{"Engineers Settings", [this] { showSettings(fSettings->hidden()); }};
       set.check = true;
       set.checked = !fSettings->hidden();
       ui::MenuItem undo{undoWords(), [this] { fAi.assistant.undoLast(); }};
@@ -595,6 +601,7 @@ class AssistantView : public Panel {
     fAxo = add<AxoBehind>();  // first, so that everything else covers them
     fPic = add<AnimalBehind>();
     fPic->setHidden(true);
+    fRow = add<ContextRow>(ai, [this](const std::string& t) { sendText(t); }, [this](const std::string& t) { mention(t); });
     View* row = add<Through>();
     row->row().gap(2);
     for (int i = 0; i < (int)team().size(); ++i)
@@ -624,13 +631,22 @@ class AssistantView : public Panel {
     // everything the helper can do without an AI, by kind of work
     fCmds = in->add<Button>("Commands", [this] { openCommands(); });
     fCmds->drop();
-    fField = in->add<ui::TextField>("", "Ask or type command", 300);
+    auto* field = in->add<AskField>("", "Ask or type command", 300);
+    fField = field;
     fField->grow().shrink(1);
     fField->onEnter = [this](const std::string& t) { sendText(t); };
+    // while typing, the drawer over the field fills with what fits
+    fField->onChange = [this](const std::string& t) { fDrawer->set(picksFor(fAi, t)); };
+    field->first = [this](const KeyEvent& e) { return fDrawer->key(e); };
     fSend = in->add<Button>("Send", [this] {
       if (fAi.assistant.busy()) fAi.assistant.stop();
       else sendText(fField->value());
     });
+    fDrawer = add<Drawer>([this](const Pick& p, bool fillOnly) { take(p, fillOnly); });
+    YGNodeStyleSetPositionType(fDrawer->node(), YGPositionTypeAbsolute);
+    YGNodeStyleSetPosition(fDrawer->node(), YGEdgeLeft, 12);
+    YGNodeStyleSetPosition(fDrawer->node(), YGEdgeRight, 12);
+    YGNodeStyleSetPosition(fDrawer->node(), YGEdgeBottom, 48);  // over the field
     fAi.assistant.changed = [this] { rebuild(); };
     rebuild();
   }
@@ -639,6 +655,28 @@ class AssistantView : public Panel {
     if (fAi.assistantView == this) fAi.assistantView = nullptr;
   }
   void fill(const std::string& t) { fField->setValue(t); window()->focus(fField); }
+  // a pick of the drawer: a name goes where "@" stands, Tab puts a sentence in the field, a press sends it
+  void take(const Pick& p, bool fillOnly) {
+    const std::string typed = fField->value();
+    if (p.insert) fill(typed.substr(0, typed.rfind('@')) + p.text + " ");
+    else if (fillOnly) fill(p.text);
+    else { sendText(p.text); return; }
+    fDrawer->close();
+  }
+  void mention(const std::string& t) {
+    const std::string typed = fField->value();
+    fill(typed.empty() ? t + " " : typed + (typed.back() == ' ' ? "" : " ") + t);
+  }
+  // the selection or the song moved
+  void follow() {
+    fRow->follow();
+    if (revisable() != fRevisable) rebuild();  // a change by hand takes the slider away
+  }
+  bool revisable() const {
+    const auto& m = fAi.assistant.messages();
+    for (size_t i = m.size(); i-- > 0;) if (m[i].undoable) return m[i].card && fAi.assistant.canRevise(*m[i].card);
+    return false;
+  }
   void sendText(const std::string& t) {
     if (fAi.assistant.busy()) return;  // what is typed stays until the answer is there
     if (t.empty()) {  // a press always answers (docs/design/clear-controls.md)
@@ -647,6 +685,7 @@ class AssistantView : public Panel {
       return;
     }
     fField->setValue("");
+    fDrawer->close();
     fAi.assistant.send(t);
     fAi.kick();
   }
@@ -672,15 +711,20 @@ class AssistantView : public Panel {
     }
     if (axo) fAxo->think(fAi.assistant.busy());
     else fPic->think(fAi.assistant.busy());
-    if (m.empty()) fList->add<Greeting>(std::string("Hi, I'm ") + h.name + ".", h.does);
+    if (m.empty()) fList->add<Greeting>(std::string("Hi, I'm ") + h.name + ".", h);
     size_t undoAt = m.size();  // the answer Undo takes back: the newest one that changed the song
     for (size_t i = m.size(); i-- > 0;) if (m[i].undoable) { undoAt = i; break; }
     for (size_t i = 0; i < m.size(); ++i) {
       const ChatMsg& x = m[i];
       if (x.role == "user") fList->add<Bubble>(x.text, Said::Mine)->alignSelf(2);
-      else if (x.role == "assistant") fList->add<Bubble>(x.text + (x.usd > 0 ? "\n$" + f1(x.usd * 100) + "¢" : ""), Said::Answer);
+      else if (x.role == "assistant") {
+        // a mix check's card holds the findings: the bubble keeps what was listened to
+        const bool mix = x.card && x.card->kind == Card::Mix && !x.card->found.empty();
+        fList->add<Bubble>((mix ? x.text.substr(0, x.text.find("\n•")) : x.text) + (x.usd > 0 ? "\n$" + f1(x.usd * 100) + "¢" : ""), Said::Answer);
+      }
       else if (x.role == "tool") fList->add<Bubble>(utf8::cut(x.text, 700), Said::Did, x.tool);
       else fList->add<Bubble>(x.text, Said::Error);
+      if (x.card) fList->addChild(makeCard(fAi, x.card, [this](const std::string& t) { sendText(t); }));
       if (i != undoAt) continue;
       View* r = fList->add<Through>();
       r->row();
@@ -702,6 +746,8 @@ class AssistantView : public Panel {
     showChips(now);
     showVersions();
     showFixes();
+    fRevisable = revisable();
+    fRow->follow();
     relayout();
     fScroll->scrollTo(m.empty() ? 0 : 1e6f);  // the greeting from its first line; a chat at its newest
   }
@@ -785,10 +831,22 @@ class AssistantView : public Panel {
   // The buttons under the chat follow who answers: the main helper's are the skills' own, another's are the first of each
   // of its sections
   void showChips(int helper) {
-    if (helper == fChipsOf) return;
-    fChipsOf = helper;
+    // after an answer that changed the song: what to do next
+    std::vector<std::string> next;
+    const auto& m = fAi.assistant.messages();
+    if (!m.empty() && m.back().card) next = nextAfter(*m.back().card);
+    std::string key = std::to_string(helper);
+    for (auto& n : next) key += "|" + n;
+    if (key == fChipsOf) return;
+    fChipsOf = key;
     fChips->clearChildren();
     const Helper& h = team()[(size_t)helper];
+    fCmds->tip = std::string("Everything ") + h.name + " does without AI";
+    if (!next.empty()) {
+      rowName(fChips, "Next");
+      for (auto& c : next) fChips->add<Button>(c, [this, c] { sendText(c); });
+      return;
+    }
     std::vector<std::string> chips;
     if (!*h.lists) chips = fAi.skills.chips();
     else {
@@ -802,7 +860,6 @@ class AssistantView : public Panel {
         }
     }
     for (auto& c : chips) fChips->add<Button>(c, [this, c] { sendText(c); });
-    fCmds->tip = std::string("Everything ") + h.name + " does without AI";
   }
   // what a row of buttons under the chat is, in quiet writing in front of it
   static void rowName(View* row, const std::string& name) {
@@ -899,7 +956,10 @@ class AssistantView : public Panel {
   std::vector<TeamMember*> fTeam;
   Label* fSpend = nullptr;
   Button *fAiBtn = nullptr, *fClear = nullptr, *fCmds = nullptr, *fSend = nullptr;
-  int fChipsOf = -1;
+  std::string fChipsOf;
+  ContextRow* fRow = nullptr;
+  Drawer* fDrawer = nullptr;
+  bool fRevisable = false;
   View *fSettings = nullptr, *fList = nullptr, *fChips = nullptr, *fVersions = nullptr, *fFixes = nullptr;
   ScrollView* fScroll = nullptr;
   ui::TextField *fField = nullptr, *fKey = nullptr;
@@ -913,6 +973,10 @@ View* AiServices::openConnect() {
     return connectView;
   }
   return connectView = win.openLayer(std::make_unique<ConnectView>(*this), {90, 70}, false, true);
+}
+
+void AiServices::songMoved() {
+  if (assistantView && win.hasLayer(assistantView)) static_cast<AssistantView*>(assistantView)->follow();
 }
 
 View* AiServices::openAssistant(const std::string& text) {

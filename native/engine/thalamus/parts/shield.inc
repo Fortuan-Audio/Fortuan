@@ -245,5 +245,5 @@ static void render(void*, float** out, int, int frames) {
     const bool monitored = renderShielded(out, frames, ltc, have);
     const double rate = E.rate.load(std::memory_order_relaxed);
     SHD.monitorLimiter.process(out[0], out[1], frames, rate, monitored && HG.outputEligible());
-    ltcMake(have ? &ltc : nullptr, frames, rate, NPQ.leadFrames() + NPK.leadFrames());
+    ltcMake(have ? &ltc : nullptr, frames, rate, eqLead() + NPK.leadFrames());
 }

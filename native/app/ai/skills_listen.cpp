@@ -111,13 +111,40 @@ Json asJson(const MixHeard& m) {
   return j;
 }
 
+// the same numbers as a card (ai/cards.h): each track, the whole mix, what to fix and the sentences that fix it
+std::shared_ptr<Card> mixCard(const MixHeard& m, const std::string& focus) {
+  auto c = std::make_shared<Card>();
+  c->kind = Card::Mix;
+  c->heard = m.where;
+  for (auto& t : m.tracks) c->rows.push_back({t.id, t.name, t.peak, t.lufs, t.crest, false});
+  c->rows.push_back({"", "Mix", m.bus.peak, m.bus.lufs, m.bus.peak - m.bus.lufs, false});
+  std::set<std::string> fix;
+  for (auto& f : notesOn(m)) {
+    if (!focus.empty() && f.fix != focus) continue;
+    if (c->found.size() >= 9) break;
+    c->found.push_back({f.level, f.text});
+    fix.insert(f.fix);
+    for (size_t i = 0; i + 1 < c->rows.size(); ++i)
+      if (f.text.find(c->rows[i].name) != std::string::npos) c->rows[i].flagged = true;
+  }
+  if (fix.count("gain")) c->fixes.push_back("Fix gain staging");
+  if (fix.count("eq")) c->fixes.push_back("Unmask with EQ");
+  if (fix.count("balance")) c->fixes.push_back("Balance mix");
+  if (fix.count("width")) c->fixes.push_back("Stage stereo width");
+  return c;
+}
+
 std::string check(Studio& S, const std::string& focus, bool json = false) {
   return S.listen("Listening to mix…", [&S, focus, json, teach = S.teaching()](Ear& ear) -> Then {
     const auto m = ear.mix();
     if (ear.off()) return nullptr;
     if (m->tracks.empty()) return saying(kSilent);
     const std::string t = json ? asJson(*m).dump() : report(*m, focus, teach);
-    return [&S, t, m] { S.ai.lastMixReport = t; return t; };
+    return [&S, t, m, focus, json] {
+      S.ai.lastMixReport = t;
+      if (!json) S.ai.assistant.attach(mixCard(*m, focus));
+      return t;
+    };
   });
 }
 

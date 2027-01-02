@@ -19,6 +19,16 @@ class Names(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn('c.cpp:2', found[0])
 
+    def test_header_read_beside_windows(self):
+        found = self.look(a_h='struct S { float far = 1; };\n', c_cpp='#include <windows.h>\n#include "a.h"\n')
+        self.assertEqual(len(found), 1)
+        self.assertIn('a.h:1', found[0])
+
+    def test_file_time(self):
+        bad = 'auto s = std::to_string(fs::last_write_time(p, ec).time_since_epoch().count());\n'
+        self.assertEqual(len(self.look(c_cpp=bad)), 1)
+        self.assertEqual(self.look(c_cpp=bad.replace('(fs', '((long long)fs')), [])
+
     def test_no_windows_header(self):
         self.assertEqual(self.look(c_cpp='float near = 1;\n'), [])
 

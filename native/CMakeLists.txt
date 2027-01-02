@@ -279,6 +279,9 @@ if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64" AND CMAKE_HOST_SYSTEM_PRO
 elseif(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")  # the other way round, on GitHub's Intel Macs
   set(AL_RUSTFFT_TARGET_ARG --target aarch64-apple-darwin)
   set(AL_RUSTFFT_SUBDIR aarch64-apple-darwin/release)
+elseif(WIN32 AND CMAKE_CROSSCOMPILING)   # compiled on Linux (tools/win-cross)
+  set(AL_RUSTFFT_TARGET_ARG --target x86_64-pc-windows-msvc)
+  set(AL_RUSTFFT_SUBDIR x86_64-pc-windows-msvc/release)
 endif()
 set(AL_RUSTFFT_LIB ${CMAKE_BINARY_DIR}/cargo/${AL_RUSTFFT_SUBDIR}/${CMAKE_STATIC_LIBRARY_PREFIX}rustfft_ffi${CMAKE_STATIC_LIBRARY_SUFFIX})
 add_custom_command(OUTPUT ${AL_RUSTFFT_LIB}

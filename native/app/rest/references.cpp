@@ -18,6 +18,8 @@
 #include <set>
 
 #include "arrange/arrange.h"
+#include "core/app_core.h"
+#include "core/sound_page.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkPath.h"
 #include "frame/frame.h"
@@ -123,6 +125,8 @@ const char* kModeTips[] = {"Both sides as they are", "Left and right added: what
 
 struct File {
   std::shared_ptr<const files::Pcm> pcm;            // shared with the engine while it plays
+  std::shared_ptr<const files::Pcm> fit;            // the same at the engine's rate, by the best converter; null = not made, or not needed
+  bool fitting = false;
   double peak = 0;
   bool averaging = false, hasAvg = false, arcing = false;
   std::vector<double> arc;                          // its energy over its length (the energy arc's comparison)
@@ -173,6 +177,27 @@ FileP fileOf(const std::string& path) {
   files::Pcm p;
   std::string e;
   return files::readAudio(path, p, e) ? keep(path, std::move(p)) : nullptr;
+}
+// A reference of another rate than the engine's is converted once, ahead, so nothing is worked out while it plays and it is as
+// clean as a file on a track. Until that is done the engine reads it as it is. then: when a new one is there.
+void fit(AppCore& app, const FileP& f, std::function<void()> then = nullptr) {
+  const double rate = app.sound() ? app.sound()->engineRate() : 0;
+  if (!f || f->fitting || rate <= 0) return;
+  if (std::fabs(rate - f->pcm->sr) < 0.5) { f->fit = nullptr; return; }
+  if (f->fit && std::fabs(f->fit->sr - rate) < 0.5) return;
+  f->fitting = true;
+  background(app, [f, rate, then = std::move(then)]() -> std::function<void()> {
+    ai::Audio a;
+    a.sr = f->pcm->sr;
+    a.ch.push_back(f->pcm->L);
+    if (!f->pcm->R.empty()) a.ch.push_back(f->pcm->R);
+    ai::Audio b = ai::resample(a, rate);
+    auto p = std::make_shared<files::Pcm>();
+    p->sr = rate;
+    p->L = std::move(b.ch[0]);
+    if (b.ch.size() > 1) p->R = std::move(b.ch[1]);
+    return [f, p, then] { f->fitting = false; f->fit = p; if (then) then(); };
+  });
 }
 std::string pathOf(const Value& r) { return std::string(r.get("path").str()); }
 // the long-term average of a reference: up to 240 windows spread over the file, the quiet ones left out
@@ -271,7 +296,7 @@ void hush(AppCore& app) {
   run().sounds = false;
   app.arrangement()->engine().referencePlay(nullptr, nullptr, 48000, 0);
 }
-void sound(AppCore& app) {
+void sound(AppCore& app, bool again = false) {
   Run& r = run();
   const auto refs = refList(*songOf(app));
   if (r.act < 0 || r.act >= (int)refs.size()) return hush(app);
@@ -279,7 +304,17 @@ void sound(AppCore& app) {
   const double at = startOf(app, refs[(size_t)r.act]);
   if (!f || at >= f->pcm->frames() / f->pcm->sr) return hush(app);
   using V = const std::vector<float>;
-  app.arrangement()->engine().referencePlay(std::shared_ptr<V>(f->pcm, &f->pcm->L), f->pcm->R.empty() ? nullptr : std::shared_ptr<V>(f->pcm, &f->pcm->R), f->pcm->sr, at);
+  // made while it sounds: it goes over to the clean one in its place, once; one with a place of its own waits for the next start
+  if (!again) fit(app, f, [ap = &app, f] {
+    Run& n = run();
+    const song::Song* S = songOf(*ap);
+    if (!S || !n.sounds || n.act < 0) return;
+    const auto now = refList(*S);
+    if (n.act < (int)now.size() && fileOf(pathOf(now[(size_t)n.act])) == f && !atCue(now[(size_t)n.act])) sound(*ap, true);
+  });
+  const double rate = app.sound() ? app.sound()->engineRate() : 0;
+  const auto& p = f->fit && std::fabs(f->fit->sr - rate) < 0.5 ? f->fit : f->pcm;
+  app.arrangement()->engine().referencePlay(std::shared_ptr<V>(p, &p->L), p->R.empty() ? nullptr : std::shared_ptr<V>(p, &p->R), p->sr, at);
   r.sounds = true;
   r.off = at;
   r.t0 = app.ui().now();

@@ -156,6 +156,16 @@ inline void rules(void (*check)(bool, const std::string&)) {
     keys.allOff([&](Id, Release end) { if (end.last) ended += end.pitch; });
     check(ended == 129 && !keys.owners(64) && !keys.owners(65), "panic ends pedal and restruck voices");
     {
+        Settings stop = adapt;
+        stop.held = Held::Stop;
+        const auto first = keys.on(60, c, strict, {}), tail = keys.on(60, c, strict, {});
+        keys.sustain(tail.id);
+        const auto cut = keys.change(first.id, f, stop);
+        check(cut.action == Held::Stop && cut.from.pitch == 60 && !cut.from.last && cut.to < 0 &&
+              keys.off(first.id).pitch < 0 && keys.off(tail.id).last && !keys.owners(60),
+              "Stop releases a common tone without ending the pedal's separate claim on it");
+    }
+    {
         Voices<4> phrase;
         History chromatic;
         const auto approach = phrase.on(63, c, firm, {0, 120, 100}, &chromatic);
