@@ -68,6 +68,8 @@ class ShapeshiftSong : public ui::View {
   bool pointer(const PointerEvent& e, SkPoint p) override;
   bool tick(double now) override;
   void sync();
+  float songLeft() const;
+  SkRect partRect(int k) const;  // a whole song: one of its parts
   float songRight() const;  // where its picture ends
   ui::Button* half() const { return fHalf; }
   ui::Button* twice() const { return fTwice; }
@@ -77,9 +79,12 @@ class ShapeshiftSong : public ui::View {
   SongPads& pads() const;
   Controllers& fC;
   ui::Button* fChoose = nullptr;
+  ui::Button *fOwn = nullptr, *fWhole = nullptr, *fStay = nullptr;
+  ui::View* fPic = nullptr;
   ui::Button *fHalf = nullptr, *fTwice = nullptr, *fBars = nullptr;
   ui::Label* fBpm = nullptr;
   float fHot = -1;
+  int fHotPart = -1;
   int fWas = -1;
 };
 
@@ -93,6 +98,7 @@ class ShapeshiftAdapt : public ui::View {
   ui::Toggle* toggle(int i) const { return fToggle[i]; }  // Adapt, Timing, Variants, Shapes
   ui::Toggle* leads() const { return fLead; }
   ui::Toggle* speedAtBar() const { return fBar; }
+  ui::Button* timing() const { return fTiming; }
   ui::Button* map() const { return fMap; }
   ui::Button* undo() const { return fUndo; }
   ui::Button* clear() const { return fClear; }
@@ -102,7 +108,7 @@ class ShapeshiftAdapt : public ui::View {
   ui::Toggle* fToggle[4] = {};
   ui::Toggle *fLead = nullptr, *fBar = nullptr;
   ui::Label* fOffer = nullptr;
-  ui::Button *fMap = nullptr, *fNo = nullptr, *fUndo = nullptr, *fClear = nullptr;
+  ui::Button *fMap = nullptr, *fNo = nullptr, *fUndo = nullptr, *fClear = nullptr, *fTiming = nullptr;
 };
 
 class ShapeshiftView : public ui::Box {

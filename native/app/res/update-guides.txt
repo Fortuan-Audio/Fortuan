@@ -2,6 +2,13 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== Your own song on Push pads
+click: Open Shapeshift window
+click: Press Whole Song, or This Part
+play: Press Play and play along on any pads
+click: Press Record: now pads play it
+show: push.window3d
+
 == Listening microphone
 click: Play a song at the show's level
 click: Press Take soundcheck

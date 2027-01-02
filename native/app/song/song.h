@@ -1085,6 +1085,7 @@ class Song {
   static double ownVel(const ENote& n);
   static void readGroove(const fm::Value& c, Clip& x);
   bool setClipNotes(const std::string& clipId, std::vector<ENote> ns, bool live, const char* label = "Edit notes");
+  bool setNotesOf(const std::vector<std::pair<std::string, std::vector<ENote>>>& clips, const char* label);  // of several song clips, one undo step; no clip grows
   std::string addMidiClip(int track, double start, double len, const char* label = "Add MIDI clip");
   // ---- the chord lane (stage 10): S.chords [{b,l,r,q}] in song beats, r = root pitch class, q = maj min dim aug sus2
   // sus4 maj7 min7 dom7 (the page's FTC.Q ids). One transaction per write.

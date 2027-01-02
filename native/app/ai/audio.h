@@ -21,6 +21,7 @@ struct Audio {
   const float* R() const { return ch.size() > 1 ? ch[1].data() : ch[0].data(); }
 };
 
+bool readWav(const std::string& path, Audio& out, std::string& err, long long from, long long frames);  // these frames only, -1: to its end
 bool readWav(const std::string& path, Audio& out, std::string& err);  // PCM 16/24/32, float 32/64, any channels (keeps 2)
 bool writeWav(const std::string& path, const Audio& a, std::string& err);  // float 32
 Audio resample(const Audio& a, double sr, bool heard = true);  // dsp/al_resample.h; same rate = copy. heard: somebody listens to it, so the fine grade; else the quick one (for analysis)

@@ -15,7 +15,9 @@ namespace fn::ctl {
 
 inline uint32_t songColour(const std::string& part, int stem) {
   // checked as red-green blind eyes see them: any two differ in brightness too
-  static constexpr struct { const char* id; uint32_t rgb; } known[] = {{"kick", 0xff3010}, {"drums", 0xff3010}, {"tops", 0xffb000}, {"bass", 0x1060ff}, {"synth", 0xd890ff}, {"vocals", 0xff40a0}, {"rest", 0x20d060}};
+  static constexpr struct { const char* id; uint32_t rgb; } known[] = {{"kick", 0xff3010}, {"drums", 0xff3010}, {"tops", 0xffb000}, {"bass", 0x1060ff}, {"synth", 0xd890ff}, {"vocals", 0xff40a0}, {"rest", 0x20d060},
+      // parts of the open song (ctl/own_song.h)
+      {"snare", 0xffe070}, {"hats", 0xff9000}, {"perc", 0xa04000}, {"chords", 0x9040ff}, {"lead", 0x80f0ff}, {"fx", 0x008070}};
   for (auto& k : known) if (part == k.id) return k.rgb;
   static constexpr uint32_t more[] = {0x00d0c0, 0xff7000, 0x60ff20, 0x8060ff};
   return stem < 0 ? 0xffffff : more[stem & 3];

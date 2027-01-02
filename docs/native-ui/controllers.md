@@ -194,6 +194,20 @@ Brought back from the old app (commit `8264f85b`), with the same timings.
   **Fortuan Leads** and **Speed at Bar**, in the same row and in Settings under Controllers (`push.lead`, `push.speedAtBar`), both off at
   first. Leads on: Follow at 0, the song keeps its own time (off brings the Follow value back; turning Follow up switches Leads off). Speed at
   Bar on: one speed per bar, changed at the bar line; off: a new speed is taken at once. Sounds that always come together (kick and bass) go by place: the drum on the lower pad.
+  **The open song** goes on the pads too (`native/app/ctl/own_song.*`). **This Part** in the window (Shift + Add Track on the Push) takes the
+  loop if it is on, else the section at the playhead, else 8 bars. **Whole Song** (Add Track, command `push.ownSong`) takes every section, a
+  long one in pieces of 8 bars. Nothing is split by AI: 421Thalamus renders the mix and each kind of track alone (a drum kit: kick, snare,
+  hats and the rest apart), at the same seed as an export; the notes are the parts, chords by what they contain, recordings cut on the beat.
+  What the tracks alone do not add up to (the Master's work) is a part of its own that runs along, so together they are the mix, in 32-bit
+  float. Variations stay in the song's key. Each part needs one tempo. In a whole song each part is a loop folder of its own
+  (`arrangement.json` names them); the next one is read while this one plays and comes in to the sample (`Deck::after`, `Stage::enter`): an
+  early hit on its first beat is already its own. The map goes along (`carried`): a pad keeps its sound, a new note goes to the pad of that
+  instrument whose note is nearest. After the last part it stops. Left / Right or a click jump to another part at the next bar, Repeat keeps
+  this one going round, Up / Down choose the song.
+  **Rehearsing** (`native/perform/rehearse.*`): two sounds that always come together (kick and bass) can't be told apart by when they are
+  hit, so it asks: Swap or Keep (New or Delete on the Push), once. After each round it says how many hits were right, and which part was
+  missed in which bar. **Keep Timing** (command `push.ownTiming`) moves the notes in the open song to where you played them, one undo step;
+  what all hits have in common is the way to the ear and is left out. Then the loop has to be made anew before timing can be kept again.
   The dials turn sixteen effects (`native/perform/macros.*`), two each, and the two thin rows switch them, several at once: Stutter /
   Filter, Gate / Echo, Pump / Reverb, Slow / Reverse, Swing / Pitch, Drive / Crush, Vary / Width, Build / Freeze (upper / lower). A dial held still for a third of a second (not turned) shows the eight effects of one
   row in the pads under it, the top pad first: a hit there puts that effect on the dial's thin button (it changes places with the one
