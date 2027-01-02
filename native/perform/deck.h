@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -28,6 +29,10 @@ struct Loop {
   std::vector<Vary> varied;
   std::vector<std::string> stemNames;
 };
+
+// A map learned in one part of a song, for another part of it: a pad keeps its sound (the same stem, kind and note), and what is new
+// there goes to the pad of that instrument whose note is nearest. Pads whose sound does not play in `to` are left out
+Learned carried(const Loop& from, const Learned& map, const Loop& to);
 
 // The loop's rate to the sound card's: 64 points of a windowed sinc, .7 ms. At the same rate nothing goes through it.
 class Rate {
@@ -59,6 +64,11 @@ class Deck {
   bool canUndo() const { return !fUndo.links.empty() || !fUndo.shapes.empty(); }
   void undo();                               // the map before the last forget() or learn(true); again: back
   void restore(Learned l);                   // a map that was kept: the pads play at once
+  // The part of the song that comes next: where this loop ends (every = 0), or at the next multiple of `every` beats, to the sample.
+  // tick() says true once it plays, and loop() is it. Null: this loop goes round
+  void after(std::shared_ptr<const Loop> l, Learned known = {}, double every = 0);
+  std::function<void(const std::shared_ptr<const Loop>&, const Learned&)> left;  // in tick(): the part that is over, and its map
+  const std::shared_ptr<const Loop>& coming() const { return fComing; }
   bool tick();                               // now and then: takes what was hit, learns; true: links or shapes are new
   const Learned& learned() const { return fLearned; }
   // adapting while it plays (adapt.h)
@@ -72,7 +82,7 @@ class Deck {
   bool hold(int pad);                        // a free pad plays the same in every round, or the next one again; true: it is held now
   bool held(int pad) const { return fAdapt.held(pad); }
   struct Heard { int pad = 0; float vel = 0; double beat = 0; Plays::Kind kind = Plays::Nothing; int slice = -1, vary = -1, base = -1; };
-  std::vector<Heard> heard();                // since the last call
+  std::vector<Heard> heard();                // since the last call, in loop()
 
   // ---- any thread
   void shown(bool on) { fShown.store(on, std::memory_order_relaxed); }  // its pads are out: somebody may play
@@ -110,8 +120,10 @@ class Deck {
   ~Deck();
 
  private:
-  struct Turn { std::shared_ptr<const Loop> loop; std::unique_ptr<Set> set; std::unique_ptr<Rate> rate; std::shared_ptr<const Bias> bias; bool fresh = false; };  // fresh: from the first beat
+  struct Turn { std::shared_ptr<const Loop> loop; std::unique_ptr<Set> set; std::unique_ptr<Rate> rate; std::shared_ptr<const Bias> bias; bool fresh = false; double every = 0; int part = 0; };  // fresh: from the first beat; every, part: after()
   void give(bool fresh);
+  void arrive();
+  void turnOver();
   void make(float* l, float* r, int n);
   template <class T, int N> struct Ring {
     std::array<T, N> v{};
@@ -136,13 +148,17 @@ class Deck {
   double fLearnBeat = 0, fLookBeat = 0;
   int fNextShape = 1;
   uint32_t fStarts = 0;
+  std::shared_ptr<const Loop> fComing;
+  Learned fComingMap;
+  int fPart = 0, fParts = 0;  // of fLoop, and the newest given to after()
 
   // between
   std::mutex fHitM;     // two keyboards at once; never the sound thread
   Ring<Finger, 256> fIn;
-  struct Told { Heard h; uint32_t start = 0; };
+  struct Told { Heard h; uint32_t start = 0; int part = 0; };
   Ring<Told, 512> fOut;
-  std::atomic<Turn*> fNext{nullptr}, fBack{nullptr};
+  std::atomic<Turn*> fNext{nullptr}, fBack{nullptr}, fThen{nullptr}, fThenBack{nullptr};
+  std::atomic<int> fPlaying{0};  // part
   std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fAtBar{false}, fFixed{false}, fHoming{false};
   std::atomic<float> fFollow{1}, fReach{.5f};
   std::atomic<double> fBeat{0}, fBpm{0};
@@ -152,14 +168,15 @@ class Deck {
 
   // the sound thread
   Turn* fTurn = nullptr;
-  Stage fStage;
+  Stage fStage, fLeft;       // fLeft: the part before, while it goes out
+  Turn *fAfter = nullptr, *fLeaving = nullptr;
   Macros fMacros;
   int fApart = -1;      // the part the effects work on now
   float fGain = 0;
   int fHomed = 0;
   uint32_t fStart = 0;
   static constexpr double OPENS = 32;  // beats
-  long long fPart = -1;               // of OPENS beats, the last one with a hit
+  long long fOpens = -1;              // of OPENS beats, the last one with a hit
 };
 
 }  // namespace fn::perform
