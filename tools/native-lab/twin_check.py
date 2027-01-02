@@ -3,7 +3,7 @@
     python3 tools/native-lab/twin_check.py build/altwincheck outdir [seconds]
 
 Passes when the follower (1) makes the leader's samples at the same places of the song, (2) is silent while the leader lives and after
-it is switched off on purpose, (3) is heard soon after the leader dies or freezes.
+it is switched off on purpose, (3) is heard soon after the leader dies or freezes, (4) stays silent while a very long song comes across.
 """
 import array, json, math, os, signal, struct, subprocess, sys, time
 exe, out = sys.argv[1], sys.argv[2]; secs = float(sys.argv[3]) if len(sys.argv) > 3 else 20
@@ -27,7 +27,12 @@ def check(ok, what, more=""):
     global bad
     bad += not ok; print("ok  " if ok else "FAIL", what, more, flush=True)
 def db(x): return 10 * math.log10(x) if x > 0 else -999
-for end in ["stop", "die", "freeze"]:
+big = json.loads(json.dumps(song))   # the same with a silent track of very many notes: writing it out as text takes longer than the silence that means "gone"
+big["nodes"].append({"id": "many", "kind": "inst", "inst": song["nodes"][0]["inst"], "vol": 0, "pan": 0, "fx": [],
+                     "clips": [{"s": 1000, "l": 100000, "notes": [{"p": 36 + i % 60, "s": i / 7, "l": 0.1 + i % 3 / 3, "v": 0.5 + i % 7 / 21} for i in range(int(os.environ.get("TWIN_NOTES", "400000")))]}]})
+big["inputs"]["@master"].append({"from": "many"})
+json.dump(big, open(out + "/twin.json.big", "w"))
+for end in sys.argv[4:] or ["stop", "die", "freeze", "edit"]:
     a, b = out + "/lead-%s.bin" % end, out + "/follow-%s.bin" % end
     follow = subprocess.Popen([exe, "follow", "-", b, str(secs + 7), "-"], stdout=subprocess.PIPE, text=True)
     time.sleep(0.5)
@@ -48,13 +53,15 @@ for end in ["stop", "die", "freeze"]:
             if p == r[5]: same += 1
             err += sum((x - y) ** 2 for x, y in zip(p, r[5])); sig += sum(x * x for x in p)
     slips = int(said.split("slips=")[1].split()[0])
-    check(total > secs * 375 * 0.8, "%s: the follower plays along" % end, "(%d blocks compared)" % total)
-    check(total > 0 and total - same <= 3 * slips, "%s: same sound at the same place" % end, "(%d of %d blocks bit for bit, %d nudged to keep time, difference over all %.1f dB)" % (same, total, slips, db(err / sig) if sig and err else -999))
+    if end != "edit": check(total > secs * 375 * 0.8, "%s: the follower plays along" % end, "(%d blocks compared)" % total)
+    if end != "edit": check(total > 0 and total - same <= 3 * slips, "%s: same sound at the same place" % end, "(%d of %d blocks bit for bit, %d nudged to keep time, difference over all %.1f dB)" % (same, total, slips, db(err / sig) if sig and err else -999))
     last = A[-1][1]
     loud_before = [r for r in B if r[1] < last and r[4] > 0]
     check(not loud_before, "%s: silent while the leader lives" % end, "(%d loud blocks)" % len(loud_before))
     heard = [r for r in B if r[4] > 1e-4]
-    if end == "stop":
+    if end == "edit":
+        check(not heard and "took=0" in said, "edit: a very long song is no sign that the leader is gone")
+    elif end == "stop":
         check(not heard and "took=0" in said, "stop: switched off on purpose, stays silent")
     else:
         check(bool(heard), "%s: takes over" % end, "(heard %.0f ms after the leader's last block)" % ((heard[0][1] - last) / 1e6) if heard else "")

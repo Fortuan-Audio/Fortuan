@@ -881,6 +881,42 @@ void quickKeyChecks() {
 
 void songPadsChecks(Model& model, const std::string& out, const std::function<void(bool, const std::string&)>& check);  // song_pads_test.cpp
 
+static void unplugSharedMagnetPitch() {
+  al::magnet::Counts owners{};
+  std::map<uint32_t, int> sounding;
+  al::magnet::Settings settings;
+  settings.mode = al::magnet::Mode::Chord;
+  settings.strength = al::magnet::Strength::Strict;
+  al::magnet::Source harmony;
+  harmony.now = {1, 0, 0, 0}; // a single C, so C-sharp and B both resolve to C
+  DirectNotes direct;
+  DirectRoute route;
+  route.tracks = {"keys"};
+  using Event = song::LiveEvent;
+  const auto sink = [&](const std::string&, const Event& e) {
+    if (e.kind == Event::On) {
+      const int pitch = al::magnet::decide(e.a, harmony, settings, {});
+      sounding[e.player] = pitch;
+      ++owners[pitch];
+    } else if (e.kind == Event::Off) {
+      const auto key = sounding.find(e.player);
+      if (key == sounding.end()) return;
+      --owners[key->second];
+      sounding.erase(key);
+    }
+  };
+  direct.route({{"keyboard A", route}, {"keyboard B", route}}, sink);
+  const uint8_t a[] = {0x90, 61, 100}, b[] = {0x90, 59, 100}, up[] = {0x80, 59, 0};
+  direct.play("keyboard A", a, sizeof a);
+  direct.play("keyboard B", b, sizeof b);
+  const bool shared = owners[60] == 2;
+  direct.route({{"keyboard B", route}}, sink);
+  const bool one = owners[60] == 1 && sounding.count(song::playerId("keyboard B")) == 1;
+  direct.play("keyboard B", up, sizeof up);
+  check(shared && one && sounding.empty() && owners[60] == 0,
+        "disconnecting one keyboard releases only its owner when two corrected pitches coincide");
+}
+
 static void pushLeaderChecks() {
   using E = song::LiveEvent;
   DirectNotes direct;
@@ -1029,6 +1065,7 @@ static void growPadsChecks() {
 int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 1 << 16);
   pushLeaderChecks();
+  unplugSharedMagnetPitch();
   std::string out = "ctl-out";
   for (int i = 1; i + 1 < argc; i++)
     if (std::string(argv[i]) == "--out") out = argv[i + 1];

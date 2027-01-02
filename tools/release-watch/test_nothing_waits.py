@@ -18,7 +18,7 @@ class Waits(unittest.TestCase):
         runs = {1: [dict(done, name='mac'), {'name': 'publish-mac', 'status': 'failed'}, dict(done, name='windows'),
                     {'name': 'publish-windows', 'status': 'created'}], 2: [dict(done, name='mac')]}
         real, n.get = n.get, lambda url: ([{'id': 1, 'iid': 8, 'ref': 'main'}, {'id': 2, 'iid': 13, 'ref': 'login-app'}]
-                                          if url.endswith('per_page=10') else runs[int(url.split('/')[-2])])
+                                          if url.endswith('per_page=30') else runs[int(url.split('/')[-2])])
         try:
             got = [(system, build) for system, build, _, _ in n.gitlab_jobs()]
         finally:
