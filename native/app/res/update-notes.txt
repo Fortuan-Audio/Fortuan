@@ -1,7 +1,20 @@
-v1.881 [new Live] Rehearse. In Set list, it plays your show silently with random presses and says which songs may go wrong.
-v1.881 [new Live] Stage lock. While you play in Live, Stop needs two presses, and nothing else can end the sound. In Settings, Before going live.
-v1.881 [new Plug-ins] Plug-in health. Plug-ins window shows which ones stopped or came late in the last 30 days.
-v1.881 [new Help] Last Faults. After a crash, freeze or sound gap, see what you did in the 30 seconds before. Stays on your computer.
+v1.882 [new Live] Rehearse. In Set list, it plays your show silently with random presses and says which songs may go wrong.
+v1.882 [new Live] Stage lock. While you play in Live, Stop needs two presses, and nothing else can end the sound. In Settings, Before going live.
+v1.882 [new Plug-ins] Plug-in health. Plug-ins window shows which ones stopped or came late in the last 30 days.
+v1.882 [new Help] Last Faults. After a crash, freeze or sound gap, see what you did in the 30 seconds before. Stays on your computer.
+v1.882 [new Clips] Chord Fit. Any sample follows your chords, full loops too. Right-click an audio clip, Edit audio.
+v1.882 [better Speed] Lighter scrolling and zooming. Track headers and devices are no longer drawn again while the song moves past them.
+v1.882 [new Tracks] Song structure. Right-click a section to add the next part; borders show how well parts fit; the places list scores the order.
+v1.882 [new Look] 3D look. Buttons, dials and faders stand out, fields lie deeper. It starts off: Settings, General, 3D look.
+v1.881 [new Live] Sing a written melody. Without a take, Sing it once learns the melody of another track, and Correct leads you along it.
+v1.881 [better Live] Sing it once follows you. Sing early, late or with the song stopped, and Correct still finds your learned note.
+v1.881 [better Playing] Pads count in the mix. Meters show Shapeshift, Capture keeps it, and your listening settings reach it. No later than before.
+v1.881 [better Playing] Echoes follow the pads. While Shapeshift plays alone, echoes, Looper and plug-ins on your voice take its tempo.
+v1.881 [new! Effects] Your hands sing too. Hold keys and Voice Effects sings them with your voice, or tunes you to them.
+v1.881 [new! Sound] Speakers. Draw your room, drag every speaker to where it stands and say what it is. Fortuan plays each its part on its own output and says what to move. In the Live menu.
+v1.881 [new Sound] Speakers start quiet. Nothing gets above -12 dB until you raise it, and a strong amplifier on a small speaker is held back.
+v1.881 [new! Mouse and keys] Your own steps in Tool Picker. One slot does up to 12 things in order, with one undo. Press Steps at a slot, or Watch me and do it once.
+v1.881 [better Mouse and keys] Tool Picker knows what you point at. Solo, Mute and Record take the track under the pointer; over a device its first 8 dials stand around you.
 v1.881 [new Help] Coming from another program. One page with their words, keys and your old projects.
 v1.881 [new Help] Say it back. A friend's own sentence from a tutorial can become a card, in Tutorial report.
 v1.881 [fixed Files] Long Community posts show whole. Texts in Cyrillic, Greek or Japanese letters no longer stop halfway.

@@ -18,8 +18,11 @@
 //     engine's player asked from another thread while the device's thread mixes.
 // Run under ASan+UBSan too. Prints one line per check.   build/alstagecheck
 #include "../engine/mix/scene_load.h"
+#include "../engine/core/dev_fcopy.h"
+#include "../engine/core/dev_looper.h"
 #include "../engine/core/dev_stage.h"
 #include "../engine/mix/sp_test.h"
+#include "../engine/plug/process_clock.h"
 #include "../common/wav.h"
 #include <chrono>
 #include <cmath>
@@ -498,6 +501,133 @@ int main() {
         }
         check("a lane's travel maps to metres and back, and only ever goes one way", worst < 1e-9 && mono, worst);
         check("the middle of a lane is the listener, its bottom the floor", stage::laneToMetres(0, 0.5) == 0 && stage::laneToMetres(1, 0.5) == 0 && std::fabs(stage::laneToMetres(2, 0) + stage::kEar) < 1e-12, stage::laneToMetres(2, 0));
+    }
+
+    // ---- the tempo effects get from a player: none of the leaning at each hit, a real change in a few steps ----
+    {
+        SteadyTempo t; int64_t ns = 1000000000; int steps = 0; double was = t.at(120, ns);
+        auto go = [&](double bpm, double sec) { for (double s = 0; s < sec; s += .0027) { ns += 2700000; const double now = t.at(bpm, ns); steps += now != was; was = now; } };
+        for (int k = 0; k < 20; k++) go(k % 2 ? 125 : 115, .25);
+        check("clock: a song that leans to the player and back is one tempo for the effects (changes)", steps == 0 && was == 120, steps);
+        go(132, 6);
+        check("clock: a new tempo arrives, within 1.5 % after six seconds", std::fabs(was / 132 - 1) < .016, was); check("clock: and in a few steps", steps > 0 && steps < 12, steps);
+        t.off(); check("clock: another start begins at its own tempo", t.at(90, ns) == 90, 90);
+    }
+    // ---- the clock given to a graph quantum ----
+    {
+        BusGraph g;
+        g.ctx.bpm = 120;
+        g.ctx.beat0 = 1;
+        const PerformedClock pads{8, 90, 1000000000, true};
+        const auto offset = pads.atFrame(240, g.sr);
+        const long frame = 48000;
+        {
+            const auto block = g.renderAt(frame, &offset);
+            check("clock: rolling transport wins over the pads", block.clock.rolling &&
+                  block.clock.bpm == 120 && block.clock.beat == 3 && block.clock.ns > 0, block.clock.beat);
+        }
+        g.liveOnly = true;
+        {
+            const auto block = g.renderAt(frame, &offset);
+            const double beat = g.ctx.beatAtCurrentFrame();
+            check("clock: devices see the pad tempo and beat at the quantum offset while transport stands",
+                  RenderContext::performedRolling() && !RenderContext::rolling() && g.ctx.bpm == 90 &&
+                  std::fabs(beat - 8.0075) < 1e-10 && block.clock.ns == 1005000000, beat);
+            g.ctx.currentFrame = frame + 96;   // the final piece of a parameter ramp
+            ProcessContext plugin;
+            plugEffectClock(plugin, g.ctx, false);
+            check("clock: a plug-in's ramp pieces advance within the pad-led quantum",
+                  std::fabs(plugin.beat - 8.0105) < 1e-10, plugin.beat);
+        }
+        {
+            const auto block = g.renderAt(frame);
+            check("clock: a stopped deck leaves the old stopped render context",
+                  !RenderContext::performedRolling() && !g.ctx.tempoMapped() && g.ctx.bpm == 120 &&
+                  g.ctx.beat0 == 1 && g.ctx.currentFrame == frame, block.clock.beat);
+        }
+        {
+            fcopy::Copy copy(g.ctx);
+            copy.init(jv(R"({"fc":{"mode":"takes","bpm":120,"runs":[{"x":[0]}]}})"));
+            copy.ready();
+            auto take = std::make_shared<std::vector<float>>(128, 0.75f);
+            copy.giveRuns({{take, take, g.sr}});
+            const auto block = g.renderAt(frame, &offset);
+            float in = 0.5f, l = -1, r = -1;
+            copy.process(&in, &in, &l, &r, 1);
+            check("clock: pad-led playback preserves a stopped recorded effect copy's output", l == 0 && r == 0, l);
+        }
+        g.bars.add(0, 3, 4);
+        g.bars.loop(3, 6);
+        loopr::Looper looper(g.ctx);
+        {
+            const PerformedClock padBar{5, 90, 1000000000, true};
+            const auto block = g.renderAt(frame, &padBar);
+            check("clock: Looper follows the four-beat pad bars in a three-beat project",
+                  looper.last(5) == 4 && looper.edge(5) == 8, looper.edge(5));
+            ProcessContext plugin, ara;
+            plugEffectClock(plugin, g.ctx, false);
+            plugEffectClock(ara, g.ctx, true);
+            check("clock: a pad-led plug-in sees the deck's meter and bar, without an arrangement loop",
+                  plugin.playing && plugin.sigN == 4 && plugin.sigD == 4 &&
+                  plugin.barStart() == 4 && plugin.bar() == 1 && !plugin.loops(), plugin.barStart());
+            check("clock: an ARA plug-in still sees the stopped project tempo, position and meter",
+                  !ara.playing && ara.tempo == 120 && ara.samplePos == frame && ara.sigN == 3, ara.tempo);
+        }
+        {
+            const auto block = g.renderAt(frame);
+            check("clock: Looper returns to the project's bars when the pads stop",
+                  looper.last(5) == 3 && looper.edge(5) == 6, looper.edge(5));
+        }
+        for (const int late : {0, 5}) {
+            RenderContext c;
+            c.sampleRate = 1000;
+            c.currentFrame = 0;
+            loopr::Looper tape(c);
+            tape.T = std::make_shared<loopr::Tape>(c.sampleRate);
+            tape.init(jv(R"({"sync":"beat"})"));
+            tape.ready();
+            Buf in(1000), l(1000), r(1000);
+            const auto render = [&](double beat, double bpm, int n) {
+                const PerformedClock pads{beat, bpm, 1000000000, true};
+                const RenderContext::ClockScope block(c, &pads);
+                tape.process(in.data(), in.data(), l.data(), r.data(), n);
+            };
+            tape.set(jv(R"({"go":1})"));
+            render(0, 120, 1000);
+            if (late) render(2, 90, late);
+            tape.set(jv(R"({"go":0.5})"));
+            render(2 + late * 90. / (60 * c.sampleRate), 90, 1);
+            check("clock: Looper closes at the actual tape length after a pad tempo change",
+                  tape.T->st == loopr::Playing && tape.T->len == 1000 && tape.T->beats == 2, tape.T->len);
+        }
+        for (const bool fromPads : {false, true}) {
+            BusGraph graph;
+            graph.sr = graph.ctx.sampleRate = 1000;
+            graph.ctx.beat0 = 12;
+            graph.liveOnly = fromPads;
+            loopr::Looper tape(graph.ctx);
+            tape.T = std::make_shared<loopr::Tape>(graph.sr);
+            tape.init(jv("{}"));
+            tape.ready();
+            Buf in(1500), l(1500), r(1500);
+            const auto render = [&](long frame, int n, const PerformedClock* pads) {
+                const auto block = graph.renderAt(frame, pads);
+                tape.process(in.data(), in.data(), l.data(), r.data(), n);
+            };
+            const PerformedClock start{12, 120, 1000000000, true};
+            const auto press = start.atFrame(1500, graph.sr);
+            tape.set(jv(R"({"go":1})"));
+            render(0, 1500, &start);
+            tape.set(jv(R"({"go":0.5})"));
+            render(1500, 100, &press);
+            check("clock: Looper stop waits for beat 16", tape.T->st == loopr::Recording &&
+                  tape.T->next == loopr::Playing && tape.T->at == 16 && tape.T->made == 1600, tape.T->made);
+            graph.liveOnly = false;
+            render(8500, 1, nullptr);
+            check(fromPads ? "clock: a pad-to-transport handoff keeps the whole take" :
+                             "clock: a seek past the pending stop keeps the whole take",
+                  tape.T->st == loopr::Playing && tape.T->len == 1600 && tape.T->pos == 1, tape.T->len);
+        }
     }
 
     // ---- through the bus graph ----

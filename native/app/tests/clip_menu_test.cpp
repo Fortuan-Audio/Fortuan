@@ -3222,6 +3222,16 @@ void testWarpKinds(Rig& R) {
   R.settle();
 }
 
+// Sing it once: what a part can be learned from, and the melody of a track's chords
+void testPart(Rig& R) {
+  R.fresh();
+  auto names = [&](const char* t) { std::string s; for (auto& [id, n] : rest::partSources(*R.S, t)) s += id + "=" + n + ";"; return s; };
+  check(names("t1") == "=Take on this track;t3=Pluck;" && names("t3").empty(), "sing it once: its own take first, then the tracks with notes: " + names("t1") + " " + names("t3"));
+  int n = 0;
+  const std::string part = rest::melodyPart(*R.S, "t3", &n);
+  check(n == 4 && part == "0.000,1.900,64;2.050,1.500,60;8.000,1.900,64;10.050,1.500,60", "sing it once: the top line of the chords, in the song's beats: " + part);
+}
+
 int main(int argc, char** argv) {
   gOut = "clip-menu-out";
   std::string only;  // dock: just the clip devices in the dock
@@ -3244,6 +3254,7 @@ int main(int argc, char** argv) {
   {
     Rig R(gOut + "/app");
     if (only.empty()) {
+      testPart(R);
       testMenus(R);
       testMidi(R);
       testJoin(R);

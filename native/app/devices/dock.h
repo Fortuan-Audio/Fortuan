@@ -326,7 +326,8 @@ class DevicesDock : public ui::View {
   std::function<void(const std::string& path, std::function<void(const std::string&)> done)> soundFile;  // a sound file into the song: its id
   std::function<void(const std::string& trackId)> zones, tablesEditor;         // the Sampler's Zones, Wavetable's and Ballistic's Tables
   std::function<void()> vocal;                                                  // the Vocal window (vocal/window.cpp)
-  std::function<std::string(const std::string& track)> learnPart;                // Voice Effects: sing it once (rest/clip_windows.cpp)
+  std::function<std::string(const std::string& track, const std::string& from)> learnPart;  // Voice Effects: sing it once (rest/clip_windows.cpp)
+  std::function<std::vector<std::pair<std::string, std::string>>(const std::string& track)> partSources;  // what it can be learned from
   std::function<void(const std::string& trackId, const std::string& fxId)> rackWindow;  // a Rack's chains, devices and macros (rest/racks.cpp)
   std::function<std::vector<std::pair<std::string, std::string>>()> tables;    // the song's own wavetables (number, name)
   void tablesChanged();  // a table has another name or shape, or a cast is being made: the instrument on show says so
@@ -377,6 +378,8 @@ class DevicesDock : public ui::View {
   void openDice();  // the shown instrument's dice (dice_window.h)
   void setPadSlide(const fm::Value& v);  // the instrument's dial that a finger moves on its pad (song/pad_slide.h)
   void knobSpots(std::vector<KnobSpot>& out) const override;
+  std::string deviceName(SkPoint win) const;  // and what it is called
+  std::string deviceAt(SkPoint win) const;  // the device under a point of the window: what the ids of its dials begin with. "" = none
   uint64_t paramsSent = 0, writes = 0;
 
  private:

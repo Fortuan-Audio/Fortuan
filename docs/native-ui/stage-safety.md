@@ -19,7 +19,7 @@ unplugged card, recording files or any code that reads a file.
 - A device that holds others (Rack, Serpent) works out their new settings in `bring` and hands them over with `Post`; the message carries the
   mark `_brought`. Without the mark (an export, a test) `set` works them out itself.
 
-## Stage lock (2 Jan 2027, for 1.881)
+## Stage lock (2 Jan 2027, for 1.882)
 - Setting `live.lock`, off by default. On while Live is on and the song plays (`song/stage_lock.h`, wired in `core/stage_lock.cpp`).
 - Two kinds. `again("stop")`: Stop, Live and Stop all sound go through with a second press within 3 s. `holds()`: everything else that
   would end the sound (another song or tab, closing it, quitting, an export, the sound card's settings, measuring) waits for Stop.
@@ -29,7 +29,7 @@ unplugged card, recording files or any code that reads a file.
 - Never held: the set list, Link, MIDI clock and the DAW around Fortuan, an unplugged card, the computer shutting down.
 - Test: `fortuan_native_stage_lock_test` runs every command once during a Live song, then random clicks. `--off` counts without the lock.
 
-## Show rehearsal (2 Jan 2027, for 1.881)
+## Show rehearsal (2 Jan 2027, for 1.882)
 - Set list > Rehearse, Live > Rehearse Set (`set.rehearse`, `core/rehearsal.h`). Plays 20 s of every song with a random press every
   0.1 to 0.5 s (parts, holds, Mutes, macros, XY pad), and the change to the next song as in the show.
 - It is this same program started with `--rehearse <folder>`, at normal priority (`ai::Child::gentle` off), on the show's sound card and

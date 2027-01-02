@@ -29,6 +29,7 @@
 #include "core/head_fix.h"
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
+#include "core/speaker_set.h"
 #include "core/sound_page.h"
 #include "ctl/focus_box.h"
 #include "ctl/direct.h"
@@ -2348,6 +2349,7 @@ void AppCore::wireClipDock() {
   };
   h.spectral = [cmd](const std::string& id) { cmd(id, "audio.spectral"); };
   h.slicer = [this](const std::string& id) { rest::openSlicer(*this, id); };
+  h.chords = [this] { fArr->pianoRoll()->openChords(); };
   h.hear = [this](const clipfx::Buf& b) {
     if (!b.frames()) return;
     fArr->engine().previewStop();

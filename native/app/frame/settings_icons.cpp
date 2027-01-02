@@ -149,6 +149,7 @@ const std::map<std::string, Icon>& icons() {
       {"audio.input", [](const P& p) { p.mic(0, 1, 11, p.hi); }},
       {"audio.sampleRate", [](const P& p) { p.wave(-17, 17, 0, 9, 1, p.lo, 1.3f); for (int i = 0; i < 9; ++i) p.dot(-17 + i * 4.25f, -std::sin(i / 8.f * 6.2832f) * 9, 1.8f, p.acc); }},
       {"audio.buffer", [](const P& p) { for (int i = 0; i < 4; ++i) p.box(-17 + i * 6, -6, 4.4f, 12, i < 3 ? p.acc : p.lo, 1); p.arrow(9, 0, 17, 0, p.hi); }},
+      {"audio.speakers", [](const P& p) { p.frame(-17, -11, 34, 22, p.lo, 1); p.speaker(-12, -4, 7, p.hi); p.speaker(5, -4, 7, p.hi); p.dot(0, 6, 2.6f, p.acc); }},
       {"audio.cards", [](const P& p) { for (int i = 0; i < 2; ++i) { p.frame(-16, -11 + i * 12, 32, 10, p.hi, 2); p.dot(-10, -6 + i * 12, 2.2f, p.acc); p.dot(-3, -6 + i * 12, 2.2f, p.acc); p.line(5, -6 + i * 12, 12, -6 + i * 12, p.lo, 1.8f); } }},
       {"audio.ceiling", [](const P& p) { ceilingAt(p, -8, p.rec); }},
       {"audio.headroom", [](const P& p) { ceilingAt(p, 1, p.lo); p.arrow(0, -2, 0, -11, p.acc); }},

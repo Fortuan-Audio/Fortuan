@@ -1205,7 +1205,11 @@ void install(AppCore& app) {
   app.frame().cmds.add(std::move(d));
   if (dev::DevicesDock* D = app.devicesDock()) {
     D->vocal = [&app] { open(app); };
-    D->learnPart = [&app](const std::string& track) { return rest::learnPart(app, track); };
+    D->learnPart = [&app](const std::string& track, const std::string& from) { return rest::learnPart(app, track, from); };
+    D->partSources = [&app](const std::string& track) {
+      const song::Song* S = app.arrangement() ? app.arrangement()->song() : nullptr;
+      return S ? rest::partSources(*S, track) : std::vector<std::pair<std::string, std::string>>();
+    };
   }
   ui::ArrangeScreen* A = app.arrangement();
   if (!A) return;

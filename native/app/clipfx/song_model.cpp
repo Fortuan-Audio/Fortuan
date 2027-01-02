@@ -10,6 +10,7 @@
 
 #include "clipfx/model.h"
 #include "devices/add_sketch.h"
+#include "pianoroll/chord_lane.h"
 #include "scene.h"
 #include "song/song.h"
 
@@ -42,6 +43,16 @@ class SongModel : public ClipModel {
     if (!S()) return;
     if (!fScene || !fSceneOf.sameNode(S()->value())) { fSceneOf = S()->value(); fScene = std::make_unique<fm::scene::Builder>(fSceneOf); }
     for (FxSpec& f : j.fx) if (f.on) f.p = fScene->clipKnobs(fm::objWith(fm::objWith(fm::emptyObj(), fm::key("type"), Value::str(f.type)), fm::key("p"), f.p), clip.get("start").isNum() ? clip.get("start").num() : 0);
+  }
+  void chordsUnder(ClipJob& j) const override {
+    if (!S()) return;
+    for (const auto& c : S()->chords()) {
+      const double a = std::max(c.b, j.start), z = std::min(c.b + c.l, j.start + j.len + j.tail);
+      if (z <= a + 1e-6) continue;
+      unsigned pcs = 0;
+      for (const pr::Note& n : pr::chordNotes({c.b, c.l, c.r, c.q}, 0, 4)) pcs |= 1u << (n.p % 12);
+      if (pcs) j.chords.push_back({j.secAt(a - j.start), j.secAt(z - j.start), pcs, pr::chordName(c.r, c.q)});
+    }
   }
   std::vector<std::string> audioClips() const override {
     std::vector<std::string> r;

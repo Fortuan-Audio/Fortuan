@@ -239,6 +239,10 @@ std::vector<MenuItem> ArrangeScreen::liveItems() {
     v.back().shortcut = "=room.correct";
     if (prefItem) { v.back().check = true; v.back().checked = prefItem("room.on", "").checked; }
   }
+  if (hasCmd && hasCmd("audio.speakers")) {
+    v.push_back(entry("Speakers…", [this] { if (runCmd) runCmd("audio.speakers"); }, "Where they stand, what each plays, what to move"));
+    v.back().shortcut = "=audio.speakers";
+  }
   if (!stageWin) {
     v.push_back(entry("Stage window", [this] { openStage(this); }, "large buttons, the countdown, and macros for every part"));
     v.back().shortcut = "=live.stage";

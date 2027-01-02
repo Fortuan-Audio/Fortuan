@@ -23,7 +23,7 @@ At most 40 files, 200 lines a second, nothing with less than 500 MB free. `feedb
 **A new feature needs nothing** if it is a command or an undo step. Anything else: `use::line("do", ...)`, UI thread only, `use::clean`
 if a name could be in it.
 
-**The black box** (2 Jan 2027, for 1.881): Settings > General > "Keep last 30 seconds before a fault", on. While the log is off, the same
+**The black box** (2 Jan 2027, for 1.882): Settings > General > "Keep last 30 seconds before a fault", on. While the log is off, the same
 lines go round in one file of 192 KB, `last-faults/now.use` (`use::beginBox`), also on Windows. `use::keep("sound gap")` writes the last
 half minute as a text beside it: after a sound gap while playing, a freeze over 3 s, a plug-in that stopped; each kind at most once a
 minute. After a crash the next start does it. 20 texts stay, crashes longest. Help > Last Faults shows them (`feedback/faults.cpp`).

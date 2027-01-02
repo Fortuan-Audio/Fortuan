@@ -3301,7 +3301,7 @@ void ArrHeaders::paintRow(SkCanvas* c, const Ctx& page, int i, Lit& lit) {
   lit.dress(nullptr);
 }
 
-void ArrHeaders::paint(SkCanvas* c, const Ctx& x) {
+void ArrHeaders::paintRows(SkCanvas* c, const Ctx& x) {
   const SkRect all = area();
   c->clipRect(all);
   const Theme& th = x.th;

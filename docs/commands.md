@@ -1013,6 +1013,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Sound card's own volume at 100 % |  | `audio.volumeFull` |
 | Compare two filters blind |  | `audio.filterTest` |
 | Several sound cards |  | `audio.cards` |
+| Speakers |  | `audio.speakers` |
 
 ## Notes
 

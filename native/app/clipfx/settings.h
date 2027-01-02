@@ -7,7 +7,8 @@
 //           gl:[{x,v,c}],                          gain line: x beats of the clip's audio, v dB, c bend to the next dot
 //           fx:[{id,type,on,p:{...}}], tail, ring,  Clip FX chain, tail beats, beats the clip was made longer by (Ring out)
 //           sl:{on,by,gr,n,p:[{i,r,x,m,st,g}],seed,amt},  Slice & Rearrange
-//           sp:{...}}                              repair / spectral (another worker's stages read it through StageCtx::clip)
+//           sp:{...},                              repair / spectral (another worker's stages read it through StageCtx::clip)
+//          cf:{on,snap,glide,delta}}                Chord Fit (chord_fit.h)
 //   c.gain dB, c.fi/c.fo beats, c.fic/c.foc curve (-1..1, exponent 4^-v), c.fis/c.fos S-shape: played live by the engine.
 #pragma once
 #include <string>
@@ -41,6 +42,11 @@ struct WarpSet { bool on = false; std::string mode = "beats", q;  // as the clip
   std::vector<std::pair<double, std::string>> kinds;  // pieces with a kind of their own
   song::WarpHow how; };
 
+// Chord Fit (chord_fit.h): c.cd.cf = {on, snap 0..1, glide ms, delta}
+struct ChordFitSet { bool on = false, delta = false; double snap = 0.35, glide = 40; };
+// a chord of the chord track over this clip: seconds after the clip's start, and its notes (bit 0 = C ... bit 11 = B)
+struct ChordSpan { double a = 0, b = 0; unsigned pcs = 0; std::string name; };  // name: "Am7", for the card
+
 struct ClipJob {
   std::string clipId, buf, name;
   double bpm = 120, off = 0, len = 4, dur = 0;  // beats, beats, beats, seconds of the recording
@@ -53,6 +59,8 @@ struct ClipJob {
   std::vector<FxSpec> fx;
   double tail = 0, ring = 0;
   SliceSet sl;
+  ChordFitSet cf;
+  std::vector<ChordSpan> chords;  // only filled for a clip with Chord Fit on (ClipModel::job)
   WarpSet warp;
   std::vector<std::pair<std::string, std::string>> layerFiles;  // the sounds of an unmixed clip's layers: buffer, WAV file
   fm::Value clip;  // the whole clip value (registered stages read their own keys from it)
