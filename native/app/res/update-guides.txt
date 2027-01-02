@@ -2,6 +2,19 @@
 # "== " and the note's name without its full stop, then 2 to 4 steps "sign: words", and "show: command" for the Show me button.
 # Signs: add, click, menu (right-click), drag, play, stop, listen, settings.
 
+== All 30 engineers
+click: Press Ask at the top
+click: Press All at the end of the row
+click: Pick an animal, or just ask
+show: help.assistant
+
+== Find where sound changed
+click: Put playhead there, or loop bars
+click: Open Time Machine
+click: Press Find where sound changed
+listen: It names the version and the change
+show: project.timeMachine
+
 == Snapshot library
 menu: Right-click a track, Freeze, Keep dials
 click: Pick a kind, then Record copy

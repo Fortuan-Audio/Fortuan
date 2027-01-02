@@ -11,6 +11,7 @@
 #include "key_magnet_checks.h"
 #include "../common/formula.h"
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -30,11 +31,15 @@ static std::vector<Ctl> CTL;
 struct Rec : inst::Instrument {
     const std::vector<inst::ParamInfo>& params() const override { static std::vector<inst::ParamInfo> none; return none; }
     long at = 0;
-    bool chase = false;
+    bool chase = false, log = true, logAllOff = false;
+    std::array<bool, 128> held{};
     bool chases() const override { return chase; }
-    void onNoteOn(int p, double v) override { LOG.push_back({CLK + at, p, v, true}); }
-    void onNoteOff(int p) override { LOG.push_back({CLK + at, p, 0, false}); }
-    void onAllOff() override {}
+    void onNoteOn(int p, double v) override { held[p] = true; if (log) LOG.push_back({CLK + at, p, v, true}); }
+    void onNoteOff(int p) override { held[p] = false; if (log) LOG.push_back({CLK + at, p, 0, false}); }
+    void onAllOff() override {
+        if (logAllOff) for (int p = 0; p < 128; ++p) if (held[p]) onNoteOff(p);
+        held.fill(false);
+    }
     bool control(int kind, int num, double v) override { CTL.push_back({CLK, kind, num, v}); return true; }   // what a Bend or a Note LFO sends
     void renderSpan(float* L, float* R, int n) override { for (int i = 0; i < n; i++) L[i] = R[i] = 0; at += n; }
 };
@@ -142,6 +147,268 @@ static void magnetLoopOrder() {
         return g->nodes[reversed ? 1 : 0].notes.front().heard;
     };
     ok(atCut(false) == 60 && atCut(true) == 60, "a pre-cut follower attack uses the old loop side in either track order");
+}
+
+static void magnetHeldClips() {
+    // Chord edge inside a quantum. The old C moves to C-sharp.
+    const std::string harmony = R"("harmony":{"src":"bass","kp":2741,"kr":0,"tl":[0,17371281,0.0125,34742562]},)";
+    auto settings = [](const char* held, const char* mode = "chord") {
+        return std::string(R"("kmag":{"on":true,"strength":"strict","mode":")") + mode +
+               R"(","held":")" + held + R"("},)";
+    };
+    const std::vector<Got> ring{{0, 60, .8, true}, {600, 60, 0, false}};
+    const std::vector<Got> move{{0, 60, .8, true}, {300, 60, 0, false},
+                                 {300, 61, .8, true}, {600, 61, 0, false}};
+    const std::vector<Got> stop{{0, 60, .8, true}, {300, 60, 0, false}};
+    auto render = [&](const std::string& clips, const std::string& track, const char* effect = "") {
+        auto g = load(effect, clips, 128, harmony, track);
+        LOG.clear();
+        play(*g, 0, 1024);
+        return LOG;
+    };
+    const std::string note = N(60, 0, .025);
+    ok(same(render(note, settings("ring")), ring, 0) &&
+       same(render(note, R"("kmag":{"on":true,"mode":"chord","strength":"strict"},)"), ring, 0),
+       "held clips ring through the edge by default and with Keep Ringing");
+    ok(same(render(note, settings("move")), move, 0),
+       "Move to Fit restrikes a held clip at the exact chord edge and releases its new pitch");
+    ok(same(render(note, settings("stop")), stop, 0),
+       "Stop releases a held clip at the chord edge and its later off is silent");
+    ok(same(render(note, settings("stop", "guide")), ring, 0),
+       "Guide clip notes keep sounding at a chord edge");
+    const std::string express = R"({"p":60,"s":0,"l":0.025,"nex":{"pp":[[0,0.5]]}})";
+    ok(same(render(express, settings("move")), move, 0), "an expression lane owns its restruck clip pitch");
+
+    const std::string overlap = note + "," + N(61, .005, .025, .9);
+    // the C-sharp lands just before its chord, so it is let through as an approach; the held C then joins it
+    const std::vector<Got> shared{{0, 60, .8, true}, {120, 61, .9, true}, {300, 60, 0, false}, {720, 61, 0, false}};
+    ok(same(render(overlap, settings("move")), shared, 0),
+       "two held clip notes move to one destination and only the last release ends it");
+    const std::vector<Got> endsAtEdge{{0, 60, .8, true}, {300, 60, 0, false}};
+    ok(same(render(N(60, 0, .0125), settings("move")), endsAtEdge, 0),
+       "a clip ending on the chord edge never restrikes");
+
+    auto chases = [&](const char* policy) {
+        auto g = load("", note, 128, harmony, settings(policy));
+        static_cast<Rec&>(*g->nodes[0].inst).chase = true;
+        g->fullClipReplay = true;
+        LOG.clear();
+        g->seek(512);
+        play(*g, 512, 1024);
+        return LOG;
+    };
+    const std::vector<Got> chased{{512, 61, .8, true}, {600, 61, 0, false}};
+    ok(same(chases("move"), chased, 0) && chases("stop").empty(),
+       "chasing clips after a chord edge starts the moved pitch and leaves stopped notes silent");
+
+    SceneDoc doc;
+    std::string err;
+    size_t frames = 0;
+    bool loaded = readScene(scene("", N(60, 0, .005), 16, harmony, settings("stop")), doc, err);
+    auto graph = std::make_unique<BusGraph>();
+    if (loaded) {
+        auto node = std::make_shared<JValue>(*doc.nodes.front());
+        JValue pedal;
+        loaded = parseJson(R"({"64":[{"b":0,"v":1},{"b":0.025,"v":0}]})", pedal, err);
+        for (auto& [key, value] : node->o) if (key == "clips") value.a.front().o.emplace_back("cc", pedal);
+        doc.nodes[0] = node;
+        loaded = loaded && loadScene(doc, *graph, frames, {}, err);
+    }
+    if (loaded) { LOG.clear(); play(*graph, 0, 1024); }
+    ok(loaded && same(LOG, ring, 0), "recorded clip sustain keeps the pedal tail at its original pitch");
+}
+
+static const std::string reviewStop = R"("kmag":{"on":true,"mode":"chord","strength":"strict","held":"stop"},)";
+static const std::string reviewMove = R"("kmag":{"on":true,"mode":"chord","strength":"strict","held":"move"},)";
+static const std::string reviewTrack = R"("kmag":{"on":true,"mode":"chord","source":"track","leader":"lead","strength":"strict","held":")";
+
+static std::unique_ptr<BusGraph> reviewLeader(const std::string& leaderNotes, const std::string& followerNotes, const char* policy) {
+    SceneDoc doc;
+    std::string err;
+    auto leader = std::make_shared<JValue>();
+    const bool ready = readScene(scene("", followerNotes, 16, "", reviewTrack + policy + R"("},)"), doc, err) &&
+        parseJson(R"({"id":"lead","kind":"midi","inst":{"preset":"nrec"},"magnetPitched":true,"clips":[{"s":0,"l":16,"notes":[)" +
+                    leaderNotes + "]}]}", *leader, err);
+    if (!ready) { ok(false, "build Key Magnet leader fixture " + err); return {}; }
+    doc.nodes.push_back(leader);
+    auto g = std::make_unique<BusGraph>();
+    size_t frames = 0;
+    if (!loadScene(doc, *g, frames, {}, err)) { ok(false, "load Key Magnet leader fixture " + err); return {}; }
+    static_cast<Rec&>(*g->nodes[1].inst).log = false;
+    return g;
+}
+
+static void magnetToolkitSeam() {
+    const std::string harmony = R"("harmony":{"src":"bass","kp":2741,"kr":0,"tl":[0,17371281,0.007,34742562]},)";
+    bool passed = true;
+    for (bool move : {false, true}) {
+        auto g = load(fx("mutil", ""), "", 128, harmony, move ? reviewMove : reviewStop);
+        auto& n = g->nodes[0];
+        auto& rec = static_cast<Rec&>(*n.inst);
+        rec.logAllOff = true;
+        n.strikeKey(60, 60, 0, .8, 128, 48000, 1, 0, true);
+        g->beginMagnetBlock(0);
+        LOG.clear();
+        play(*g, 0, 128);
+        PartNow loop;
+        PartCfg cfg;
+        loop.pos = 128;
+        partClock(loop, cfg, 128, 0, 208);
+        g->beginMagnetBlock((long)loop.pos);
+        g->partNodes(loop, cfg, nullptr, 0);
+        n.advanceHeld(n.partPos, true, false, 101);
+        n.releaseKey(60, 101, 128, 1);
+        play(*g, 128, 256);
+        passed &= !rec.held[60] && !rec.held[61] && n.liveKeyCount == 0 && !n.noteFxBusy();
+        const std::vector<Got> stopped{{0, 60, .8, true}, {168, 60, 0, false}};
+        const std::vector<Got> moved{{0, 60, .8, true}, {168, 60, 0, false}, {168, 61, .8, true},
+                                     {208, 61, 0, false}, {208, 60, .8, true}, {229, 60, 0, false}};
+        passed &= same(LOG, move ? moved : stopped, 0);
+    }
+    ok(passed, "MIDI Toolkit stops or moves a live key before an interior seam and releases the surviving pitch");
+}
+
+static void magnetFollowerClock() {
+    const auto at = [](long f) { return f / FPB; };
+    // The early section changes at 4136. The late section changes at 8252.
+    auto round = [](std::string note, const char* played) {
+        note.pop_back();
+        return note + R"(,"cd":")" + played + R"("})";
+    };
+    const std::string lead = N(60, 0, at(4136)) + "," + round(N(61, at(4136), at(864)), "first") + "," +
+        round(N(64, at(4136), at(864)), "!first") + "," + N(60, at(7000), at(1252)) + "," + N(62, at(8252), at(512));
+    bool passed = true;
+    for (bool followerLow : {false, true}) {
+        auto g = reviewLeader(lead, "", "move");
+        if (!g) return;
+        g->costsInit();
+        const int low = followerLow ? 0 : 1;
+        g->lowSay[low].store(1);
+        g->nodes[low].delay = g->nodes[low].lowShift = 4096;
+        auto& n = g->nodes[0];
+        n.strikeKey(60, 60, 0, .8, 128, 48000, 1, 0, true);
+        PartCfg cfg;
+        PartNow loop;
+        auto block = [&](long f) {
+            loop.pos = f;
+            partClock(loop, cfg, 128, 4096, 8272);
+            g->beginMagnetBlock((long)loop.pos);
+            g->partNodes(loop, cfg, nullptr, 0);
+            play(*g, f, f + 128);
+        };
+        block(8064);
+        LOG.clear();
+        block(8192);
+        const std::vector<Got> early{{8232, 60, 0, false}, {8232, 61, .8, true}};
+        const std::vector<Got> late{{8252, 60, 0, false}, {8252, 62, .8, true}, {8272, 62, 0, false},
+            {8272, 60, .8, true}, {8312, 60, 0, false}, {8312, 64, .8, true}};
+        passed &= same(LOG, followerLow ? early : late, 0);
+    }
+    ok(passed, "4,096 samples of reduced-latency shift on either track keep the follower's harmony on its own side of the loop");
+}
+
+static void magnetStopFullQueue() {
+    const std::string harmony = R"("harmony":{"src":"bass","kp":2741,"kr":0,"tl":[0,17371281,0.007,34742562]},)";
+    bool passed = true;
+    for (const auto& effect : {std::string{}, fx("mutil", "")}) for (bool fillReserve : {false, true}) {
+        auto g = load(effect, "", 128, harmony, reviewStop);
+        auto& n = g->nodes[0];
+        n.strikeKey(60, 60, 0, .8, 128, 48000, 1, 0, true);
+        play(*g, 0, 128);
+        const size_t limit = n.noteBus ? midi::NoteList::kAttackCap : inst::Instrument::kMaxEvents;
+        for (size_t i = 0; i + 1 < limit; ++i) n.nOn(1, 70, .8, -1, 128, 48000);
+        if (fillReserve) {
+            const size_t room = n.noteBus ? midi::NoteList::kCap - limit : inst::Instrument::kReleaseRoom;
+            for (size_t i = 0; i <= room; ++i) n.nOff(2, 70, 128);
+        }
+        LOG.clear();
+        play(*g, 128, 256);
+        passed &= n.keyPitch(60, 1) == -1 && !static_cast<Rec&>(*n.inst).held[60] &&
+            std::any_of(LOG.begin(), LOG.end(), [](const Got& e) { return e.p == 60 && !e.on && e.f == 168; });
+    }
+    auto expression = load("", R"({"p":60,"s":0,"l":0.05,"nex":{"pp":[[0,0.5]]}})", 128, harmony, reviewStop);
+    if (expression->nodes[0].nx.empty()) passed = false;
+    else {
+        auto& lane = expression->nodes[0].nx[0];
+        play(*expression, 0, 128);
+        for (size_t i = 1; i < inst::Instrument::kMaxEvents; ++i) lane.inst->noteOn(1, 70, .8);
+        LOG.clear();
+        play(*expression, 128, 256);
+        passed &= !static_cast<Rec&>(*lane.inst).held[60] &&
+            std::any_of(LOG.begin(), LOG.end(), [](const Got& e) { return e.p == 60 && !e.on && e.f == 168; });
+    }
+    ok(passed, "Stop uses the release reserve of full instrument, expression lane and MIDI Toolkit attack queues");
+}
+
+static void magnetIndexedChase() {
+    const auto at = [](long f) { return f / FPB; };
+    std::string lead = N(60, 0, at(16000)) + "," + N(61, at(16000), at(16000));
+    for (int i = 0; i < 400; ++i) lead += "," + N(60, at(32 * i), at(64));
+    bool passed = true;
+    for (const char* policy : {"stop", "move"}) for (bool offline : {false, true}) {
+        auto g = reviewLeader(lead, N(60, 0, at(20000)), policy);
+        if (!g) return;
+        static_cast<Rec&>(*g->nodes[0].inst).chase = true;
+        g->fullClipReplay = offline;
+        LOG.clear();
+        g->seek(16640);
+        play(*g, 16640, 16768);
+        const auto& rec = static_cast<const Rec&>(*g->nodes[0].inst);
+        passed &= !rec.held[60] && rec.held[61] == (std::string_view(policy) == "move");
+    }
+    ok(passed, "live and export chase cross 400 leader boundaries without reviving stopped notes");
+}
+
+static void magnetDenseBlock() {
+    const auto at = [](long f) { return f / FPB; };
+    std::string notes, lead = N(60, 0, at(256));
+    for (int i = 0; i < 4096; ++i) {
+        if (i) notes += ',';
+        notes += N(60 + 12 * (i % 3), at(i / 16), at(1024));
+        lead += "," + N(60, 0, at(256));
+    }
+    for (int i = 0; i < 16; ++i) lead += "," + N(61 + i % 2, at(256 + 8 * i), at(8));
+    auto g = reviewLeader(lead, notes, "move");
+    if (!g) return;
+    auto& n = g->nodes[0];
+    LOG.reserve(20000);
+    LOG.clear();
+    float l[128], r[128];
+    auto maximum = std::chrono::steady_clock::duration::zero();
+    auto time = [&](const auto& block) {
+        const auto start = std::chrono::steady_clock::now();
+        block();
+        maximum = std::max(maximum, std::chrono::steady_clock::now() - start);
+    };
+    bool exhausted = false;
+    for (long f = 0; f < 1536; f += 128) time([&] {
+        g->beginMagnetBlock(f);
+        n.advanceHeld(f, true, false, 128);
+        exhausted |= f == 256 && n.heldWork == 0;
+        g->renderQuantum(f, l, r);
+    });
+    auto& rec = static_cast<Rec&>(*n.inst);
+    const auto silent = [&] {
+        return n.clipPhrase.keyed == 0 && std::none_of(n.clipOwners.begin(), n.clipOwners.end(), [](size_t count) { return count != 0; }) &&
+               std::none_of(rec.held.begin(), rec.held.end(), [](bool held) { return held; });
+    };
+    const bool released = silent();
+    rec.chase = true;
+    time([&] { g->seek(512); g->renderQuantum(512, l, r); });
+    time([&] {
+        PartNow loop;
+        PartCfg cfg;
+        loop.pos = 640;
+        partClock(loop, cfg, 128, 0, 720);
+        g->beginMagnetBlock((long)loop.pos);
+        g->partNodes(loop, cfg, nullptr, 0);
+        g->renderQuantum((size_t)loop.pos, l, r);
+    });
+    g->seek(1536);
+    g->renderQuantum(1536, l, r);
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(maximum).count();
+    ok(exhausted && released && silent(),
+        "4,096 overlapping clips exhaust optional work and still release every pitch (max render quantum " + std::to_string(us) + " us)");
 }
 
 static void magnetWired() {
@@ -474,6 +741,12 @@ int main() {
     inst::instrumentRegistry()["nrec"] = [] { return std::unique_ptr<inst::Instrument>(new Rec()); };
     dir = (std::filesystem::temp_directory_path() / "alnotefx").string(); std::filesystem::create_directories(dir);
     magnetWired();
+    magnetToolkitSeam();
+    magnetFollowerClock();
+    magnetStopFullQueue();
+    magnetIndexedChase();
+    magnetDenseBlock();
+    magnetHeldClips();
     magnetLeaderClips();
     magnetLoopOrder();
     magnetLearning();

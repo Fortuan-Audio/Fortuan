@@ -4,6 +4,7 @@
 // Fortuan Native (task NUI stage 8): the Mixer (see mixer.h).
 #include "core/ui/type_value.h"
 #include "core/ui/glass_windows.h"
+#include "core/ui/menu_icons.h"
 #include "core/ui/win_tab.h"
 #include "mixer/blind.h"
 #include "mixer/mixer.h"
@@ -284,27 +285,33 @@ class IconButton : public Button {
   std::string fName;
 };
 
-// the output's volume, floating above the Mixer: the name of what it moves, the slider and its percent
+// the output's volume, floating above the Mixer: the name of what it moves, the slider and its percent. Under it the listening
+// level (Ilja's pick of 2 Jan 2027): saved once, a mark on the slider that lights while the volume is on it, one click back
 class VolumePop : public Box {
  public:
-  static constexpr float kW = 290, kH = 64;
+  static constexpr float kW = 290, kH = 94;
   explicit VolumePop(MixerPanel* p) : Box(Box::Panel, 8, true), fP(p) {
     movable = false;
     width(kW).height(kH);
     fSlide = add<Slider>(kW - 34 - 52);
     placeAt(fSlide, SkRect::MakeXYWH(32, 34, kW - 32 - 50, 20));
-    fSlide->onChange = [this](float v) { if (fP->setOutput) fP->setOutput(v); invalidate(); };
+    fSlide->onChange = [this](float v) { if (fP->setOutput) fP->setOutput(v); show(); };
+    fBack = add<Button>("", [this] { if (fNow.listen < 0) { if (fP->keepListen) fP->keepListen(); } else if (fP->goListen) fP->goListen(); refresh(); });
+    fMore = add<Button>("", [this] { if (at()) { if (fP->dropListen) fP->dropListen(); } else if (fP->keepListen) fP->keepListen(); refresh(); });
+    placeAt(fBack, SkRect::MakeXYWH(12, 62, 168, 22));
+    placeAt(fMore, SkRect::MakeXYWH(186, 62, kW - 186 - 12, 22));
     refresh();
   }
   ~VolumePop() override { if (View::alive(fP)) fP->popGone(this); }
   std::string describe() const override { return "Output volume"; }
   Slider* slider() const { return fSlide; }
+  bool at() const { return fNow.listen >= 0 && std::fabs(fSlide->value() - fNow.listen) < 0.0075f; }  // a percent: many devices have steps
   void refresh() {
     if (fP->output) fNow = fP->output();
     tip = fNow.name;
     if (!fSlide->dragging()) fSlide->setValue(fNow.volume);
     fSlide->defaultValue = fSlide->value();  // a double-click must never jump to another loudness
-    invalidate();
+    show();
   }
   void paint(SkCanvas* c, const Ctx& x) override {
     Box::paint(c, x);
@@ -313,12 +320,33 @@ class VolumePop : public Box {
     drawIcon(c, kSpeaker, SkRect::MakeXYWH(12, 37, 14, 14), x.th.lab);
     const std::string v = std::to_string((int)std::lround(fSlide->value() * 100)) + " %";
     drawTxt(c, x, v, kW - 12 - utf8::width([&] { SkFont f = x.text.mono(); f.setSize(11); return f; }(), v), 48, 11, x.th.lab, 60, false, true);
+    if (fNow.listen < 0) return;
+    const SkRect b = fSlide->bar();
+    const float mx = 32 + b.left() + 2 + (b.width() - 4) * fNow.listen, top = 34 + b.centerY() + 6;
+    SkPathBuilder tri;
+    tri.moveTo(mx, top).lineTo(mx - 4, top + 6).lineTo(mx + 4, top + 6).close();
+    SkPaint p;
+    p.setAntiAlias(true);
+    p.setColor(at() ? x.th.accent : x.th.mut);
+    c->drawPath(tri.detach(), p);
   }
 
  private:
+  void show() {
+    const std::string pc = std::to_string((int)std::lround(std::max(0.f, fNow.listen) * 100)) + " %";
+    const bool none = fNow.listen < 0, on = at();
+    fBack->setText(none ? "Save as listening level" : on ? "At listening level" : "Back to listening level");
+    fBack->tip = none ? "Marks this volume, so one click brings you back to it" : "Listening level of this output: " + pc;
+    fBack->setOn(on);
+    fMore->setHidden(none);
+    fMore->setText(on ? "Remove" : "Save new");
+    fMore->tip = on ? "Forgets listening level" : "This volume becomes listening level";
+    invalidate();
+  }
   MixerPanel* fP;
   MixerPanel::OutputInfo fNow;
   Slider* fSlide;
+  Button *fBack = nullptr, *fMore = nullptr;
 };
 }  // namespace
 
@@ -2066,6 +2094,7 @@ MixerPanel::MixerPanel(ArrangeScreen* s) : fS(s) {
   // the x on the pill goes the Mixer button's way, so that the button at the bottom goes out with it (hands-on test of 1.845)
   WinTab* tab = add<WinTab>("Mixer", [this] { if (!hidden()) fS->toggleMixer(); }, nullptr, false);
   fHeader = tab;
+  tab->lay(this);
   tab->isFull = [this] { return fFilled; };
   tab->onFull = [this](bool on) { fillRoom(on); };
   tab->canFill();
@@ -2081,6 +2110,7 @@ MixerPanel::MixerPanel(ArrangeScreen* s) : fS(s) {
     t.wide = kWide[v];
     t.goes = 2;  // in a narrow Mixer one button that says which view is on, and opens the three
     t.folds = true;
+    t.tab = true;
     t.lit = [this, v] { return view() == v; };
     t.run = [this, v] { setView(v); };
     t.tip = kTip[v];
@@ -2121,28 +2151,43 @@ MixerPanel::MixerPanel(ArrangeScreen* s) : fS(s) {
     fLinkBtn = tab->addSideTool(std::move(link));
   }
   fLiveTitle = tab->addSideTool(fS->liveTitle());
-  // What the Mixer shows, behind one button: the picture, the level meters, the cables, the output's volume, the history.
+  // What the Mixer shows: the pictures, the level meters, the cables, the output's volume, the history.
   // The steps in which the title lets go of buttons in a narrow Mixer (WinTab::fit): 2 the three views become one button,
-  // 3 Show, 6 the name, 7 Ref, 8 "2 linked", 9 the compare arrow. They stand in the "…" menu then. A, B, the gear,
+  // 3 volume and history, 4 the cables, 5 pictures and meters, 6 the name, 7 Ref, 8 "2 linked", 9 the compare arrow. They stand in the "…" menu then. A, B, the gear,
   // full size and the X never go.
   {
-    TabTool show{"Show"};
-    show.wide = 54;
-    show.live = [] { return std::string("Show"); };
-    show.arrow = true;
-    show.goes = 3;
-    show.say = "Show\xE2\x80\xA6";
-    show.lit = [this] { return opts.meters || (opts.cables && !wideView()); };
-    show.tip = "Show: channel pictures, meters, cables, output volume and Mixer history";
-    show.run = [this] {
-      if (!window() || !fShowBtn) return;
-      const SkRect r = toolRect(fShowBtn);
-      openMenu(*window(), showItems(), {r.left(), r.bottom() + 4});
+    // everything in sight (Ilja, 28 Dec 2026), as small pictures; what is on is lit
+    const auto under = [this](Button* b) { const SkRect r = toolRect(b); return SkPoint{r.left(), r.bottom() + 4}; };
+    auto add = [&](int i, const char* name, void (*icon)(SkCanvas*, SkRect, SkColor), int goes, std::string say) {
+      static const char* const kTips[kShows] = {
+          "Channel pictures: what every channel shows over its effects",
+          "Level meters: every channel's level, peak and average, and the loudness of the mix",
+          "Cables: sends, group outputs and sidechains under the channels. Drag from a channel's dot to make one",
+          "Output volume: how loud your speakers or headphones are",
+          "History: every move made on the Mixer, newest first"};
+      TabTool t{name, icon, {}, kTips[i]};
+      t.goes = goes;
+      t.say = std::move(say);
+      return t;
     };
-    fShowBtn = tab->addTool(std::move(show));
+    TabTool p = add(0, "Pictures", [](SkCanvas* c, SkRect r, SkColor ink) { drawGlyph(c, glyphNamed("gallery"), {r.centerX(), r.centerY()}, ink, 14); }, 5, "Pictures\xE2\x80\xA6");
+    p.lit = [this] { return opts.picture; };
+    p.run = [this, under] { openPictures(-2, under(fShow[0])); };
+    TabTool m = add(1, "Level meters", tabIconMeters, 5, "Level meters");
+    m.lit = [this] { return opts.meters; };
+    m.run = [this] { opts.meters = !opts.meters; optsChanged(); };
+    TabTool k = add(2, "Cables", tabIconCables, 4, "Cables");
+    k.lit = [this] { return opts.cables && !wideView(); };
+    k.run = [this] { if (wideView()) { setView(MixerOpts::kConsole); setCables(true); } else setCables(!opts.cables); };
+    TabTool v = add(3, "Output volume", tabIconSpeaker, 3, "Output volume\xE2\x80\xA6");
+    v.run = [this] { openVolume(); };
+    TabTool h = add(4, "Mixer history", [](SkCanvas* c, SkRect r, SkColor ink) { drawGlyph(c, glyphNamed("clock"), {r.centerX(), r.centerY()}, ink, 14); }, 3, "Mixer history\xE2\x80\xA6");
+    h.run = [this, under] { openHistory(under(fShow[4])); };
+    TabTool* all[kShows] = {&p, &m, &k, &v, &h};
+    for (int i = 0; i < kShows; ++i) fShow[i] = tab->addTool(std::move(*all[i]));
   }
   tab->nameGoes = 6;
-  // At the bar's end, after the gear: A and B, the square arrow that opens the compare bar, and Ref.
+  // At the bar's end, before the gear: A and B, the square arrow that opens the compare bar, and Ref.
   // A and B are lit buttons of the light engine, the same size on and off. In a blind test they are 1 and 2.
   for (int k : {0, 1}) {
     TabTool ab{k ? "B" : "A"};
@@ -2193,31 +2238,6 @@ MixerPanel::MixerPanel(ArrangeScreen* s) : fS(s) {
 
 song::Song* MixerPanel::song() const { return fS->song(); }
 song::Engine& MixerPanel::engine() { return fS->engine(); }
-
-std::vector<MenuItem> MixerPanel::showItems() {
-  std::vector<MenuItem> m;
-  const auto under = [this] { const SkRect r = toolRect(fShowBtn); return SkPoint{r.left(), r.bottom() + 4}; };
-  MenuItem pic{std::string("Picture: ") + (opts.picture ? picName(opts.pic) : "None"), [this, under] { openPictures(-2, under()); }};
-  pic.tip = "What every channel shows over its effects. A right-click on one channel's picture gives it its own.";
-  m.push_back(std::move(pic));
-  MenuItem lev{"Level meters", [this] { opts.meters = !opts.meters; optsChanged(); }};
-  lev.check = true;
-  lev.checked = opts.meters;
-  lev.tip = "Every channel's level, peak and average, and the loudness of the mix";
-  m.push_back(std::move(lev));
-  MenuItem cab{"Cables", [this] { if (wideView()) { setView(MixerOpts::kConsole); setCables(true); } else setCables(!opts.cables); }};
-  cab.check = true;
-  cab.checked = opts.cables && !wideView();
-  cab.tip = "Sends, group outputs and sidechains as cables under the channels. Drag from a channel's dot to make one.";
-  m.push_back(std::move(cab));
-  MenuItem vol{"Output volume\xE2\x80\xA6", [this] { openVolume(); }};
-  vol.tip = "How loud your speakers or headphones are";
-  m.push_back(std::move(vol));
-  MenuItem his{"History\xE2\x80\xA6", [this, under] { openHistory(under()); }};
-  his.tip = "Every move made on the Mixer, newest first. Click a line to go back to it.";
-  m.push_back(std::move(his));
-  return m;
-}
 
 void MixerPanel::open(bool on) {
   if (!on) fStage->close();
@@ -2631,7 +2651,7 @@ void MixerPanel::setWidths(int first, const std::vector<float>& w) {  // one und
 void MixerPanel::openVolume() {
   if (!window()) return;
   if (askOutput) askOutput();  // as the computer has it now
-  const SkRect w = winRect(), b = toolRect(fShowBtn);
+  const SkRect w = winRect(), b = toolRect(fShow[3]);
   const float x = std::max(4.f, b.centerX() - VolumePop::kW / 2), above = w.top() - VolumePop::kH - 6;
   fVol = window()->openLayer(std::make_unique<VolumePop>(this), {x, above >= 4 ? above : w.top() + tabH() + 4}, false, true);
 }
@@ -2746,7 +2766,7 @@ void MixerPanel::placeAll() {
   clashLive = clashShown() || clashMarked();
   clampScroll();
   for (Button* b : fViewBtn) if (b) b->invalidate();
-  fShowBtn->invalidate();
+  for (Button* b : fShow) b->invalidate();
   if (fGuardBtn) fGuardBtn->setOn(guardOn());
   relayout();
   invalidate();

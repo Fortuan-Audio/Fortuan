@@ -279,11 +279,11 @@ static bool commandLine(const std::string& line) {
     else if (c == "vxin") say(re + monitorCmd(m, true) + "}");   // task NP 25 (alengine 0.89): monitoring with mode "add"
     else if (c == "early") say(re + earlyCmd(m) + "}");   // sound from before Record (parts/early.inc)
     else if (c == "retro") say(re + retroCmd(m) + "}");   // task NP 26 (alengine 0.98): the Capture panel's sound buffer
-    else if (c == "rectest") {   // alengine 0.16: tests only (AL_REC_TEST=1): hold the input back for holdMs (a stall)
-        double ms = 0; std::string e;
+    else if (c == "rectest") {   // alengine 0.16: tests only (AL_REC_TEST=1): hold the input back for holdMs (a stall), the writer for diskMs (a disk that hangs)
+        double ms = 0, disk = 0; std::string e;
         if (!getenv("AL_REC_TEST")) say(re + "\"ok\":false,\"error\":\"tests only\"}");
-        else if (!numArg(m, "holdMs", 0, 10000, false, ms, e)) say(re + "\"ok\":false,\"error\":" + jstr(e) + "}");
-        else { E.inHoldNs = steadyNs() + (int64_t)(ms * 1e6); say(re + "\"ok\":true}"); }
+        else if ((m.has("holdMs") && !numArg(m, "holdMs", 0, 10000, false, ms, e)) || (m.has("diskMs") && !numArg(m, "diskMs", 0, 10000, false, disk, e))) say(re + "\"ok\":false,\"error\":" + jstr(e) + "}");
+        else { E.inHoldNs = steadyNs() + (int64_t)(ms * 1e6); gRecSlowMs = (int)disk; say(re + "\"ok\":true}"); }
     }   // task NB, automation in the engine
     else if (c == "live") { const std::string r = queueLive(m); if (!rq.empty() || r.compare(0, 9, "\"ok\":true") != 0) say(re + r + "}"); }   // task NB, live notes
     else if (c == "mpe") { const std::string r = queueMpe(m); if (!rq.empty() || r.compare(0, 9, "\"ok\":true") != 0) say(re + r + "}"); }   // task NP 23, live MPE
@@ -438,6 +438,7 @@ static bool commandLine(const std::string& line) {
     }
     else if (c == "played") {   // reduced latency: {"ids":"[...]"} the tracks that may be played, {"now":"[...]"} those about to be (armed), {"on":bool}
         if (m.has("on")) E.lowWay = m.flag("on") ? 1 : 0;
+        if (m.has("even")) E.evenKeys = m.flag("even");
         if (m.has("slow")) E.lowSlow = lowSlowOf(m.num("slow", 0));
         const std::string ids = m.str("ids"), now = m.str("now"); const int n = playedDeclare(m.has("ids") ? &ids : nullptr, m.has("now") ? &now : nullptr);
         say(re + "\"ok\":true,\"played\":" + std::to_string(n) + "}");

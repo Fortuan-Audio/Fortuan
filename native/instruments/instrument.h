@@ -14,6 +14,7 @@
 #include "../dsp/al_same.h"
 #include <cstdint>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cmath>
@@ -74,7 +75,7 @@ private:
 
 class Instrument {
 public:
-    Instrument() { ev_.reserve(kMaxEvents + kReleaseRoom); }
+    Instrument() { ev_.reserve(kMaxEvents + kReleaseRoom + 129); }
     virtual ~Instrument() = default;
     static constexpr size_t kMaxEvents = 1024, kReleaseRoom = 256;
 
@@ -143,6 +144,7 @@ public:
         std::copy(was.held_, was.held_ + 128, held_); nHeld_ = was.nHeld_; heldFrom(was);
         for (const Ev& e : was.ev_) queue(0, e.kind, e.pitch, e.vel, e.len);   // what it was told and has not played yet
         was.ev_.clear();
+        was.overflow_ = {};
     }
     virtual void setSample(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<const std::vector<float>> R) { (void)L; (void)R; }
     // task NP 2: zone i's sample of the Sampler's key and velocity zones ("npz" in the project: scene_load reads zone i's
@@ -173,6 +175,8 @@ public:
     void noteOn(int offset, int pitch, double vel, long lenFrames = -1) { queue(offset, 1, pitch, vel, lenFrames); }
     void noteOff(int offset, int pitch) { queue(offset, 0, pitch, 0); }
     void allNotesOff(int offset = 0) { queue(offset, 2, 0, 0); }
+    // Optional note edits stay within the attack budget, leaving room for releases.
+    bool noteEditRoom() const { return ev_.size() + 2 <= kMaxEvents; }
     // writes n frames (does not add)
     void process(float* L, float* R, int n) {
         if (ev_.empty() && nHeld_ == 0 && outDb_ == outAt_ && quiet_ >= (long)(kRestSec * sr_) && restOn().load(std::memory_order_relaxed)) {
@@ -191,6 +195,7 @@ public:
         }
         for (; k < ev_.size(); k++) fire(ev_[k]);   // events past the block: at its end
         ev_.clear();
+        overflow_ = {};
         if (leans()) for (int i = 0; i < n; i++) { L[i] = (float)centre_[0].tick(L[i]); R[i] = (float)centre_[1].tick(R[i]); }
         if (outDb_ != outAt_ || outG_ != 1.f || !outOn_) {
             const float g = outDb_ == 0 ? 1.f : (float)al::smath::pow(10.0, outDb_ / 20);
@@ -321,16 +326,36 @@ protected:
     double bendT_ = 0, bend_ = 0, modT_ = 0, pressT_ = 0, depth_ = 0, lfo_ = 0, pmRate_ = 0, pmC_ = 0, pmInc_ = 0;
 
 private:
-    struct Ev { int off, kind, pitch; double vel; long len; };
+    struct Ev { int off, kind, pitch; double vel; long len; bool overflow; };
     // kept in frame order (stable: same frame keeps arrival order), no allocation on the audio thread
     void queue(int off, int kind, int pitch, double vel, long len = -1) {
         const bool release = kind != 1 || vel <= 0;
-        if (ev_.size() >= (release ? kMaxEvents + kReleaseRoom : kMaxEvents)) return;
-        Ev e{std::max(0, off), kind, pitch, vel, len};
+        if (!release && ev_.size() >= kMaxEvents) return;
+        constexpr size_t reserve = kMaxEvents + kReleaseRoom;
+        const bool overflow = ev_.size() >= reserve;
+        if (overflow) {
+            // Attacks are closed. Keep a final release for each pitch and for all-notes-off.
+            // An overload cannot leave a voice sounding after its last release.
+            if (kind != 2 && (pitch < 0 || pitch >= 128)) return;
+            const size_t slot = overflow_[kind == 2 ? 128 : pitch];
+            if (slot != 0) {
+                auto& saved = ev_[slot - 1];
+                if (saved.off >= off) return;
+                ev_.erase(ev_.begin() + slot - 1);
+                numberOverflow();
+            }
+        }
+        Ev e{std::max(0, off), kind, pitch, vel, len, overflow};
         size_t i = ev_.size();
         ev_.push_back(e);
         while (i > 0 && ev_[i - 1].off > e.off) { ev_[i] = ev_[i - 1]; i--; }
         ev_[i] = e;
+        if (overflow) numberOverflow();
+    }
+    void numberOverflow() {
+        overflow_.fill(0);
+        for (size_t i = 0; i < ev_.size(); ++i) if (ev_[i].overflow)
+            overflow_[ev_[i].kind == 2 ? 128 : ev_[i].pitch] = i + 1;
     }
     void fire(const Ev& e) {
         const bool dn = e.kind == 1 && e.vel > 0;
@@ -341,6 +366,7 @@ private:
         else onAllOff();
     }
     std::vector<Ev> ev_;
+    std::array<size_t, 129> overflow_{};
 };
 
 using InstrumentFactory = std::function<std::unique_ptr<Instrument>()>;

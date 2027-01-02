@@ -22,6 +22,7 @@ class GrowPads {
   void close();
   bool on() const { return fOn; }
   const std::string& clipName() const { return fName; }
+  std::string heard() const;          // what it took from the song around the clip, "" = nothing to say
 
   static constexpr int ORIGINAL = -1;
   static int cellOf(int pad) { return pad < 8 ? ORIGINAL : pad - 8; }  // pad 0 = bottom left
@@ -31,7 +32,11 @@ class GrowPads {
   int queued() const { return fQueued; }    // NONE = nothing waits
   static constexpr int NONE = -2;
 
-  void press(int pad);
+  void press(int pad, double now);    // `now` in seconds
+  // held for HOLD and heard: letting go brings back what played before (at the next bar while the song plays)
+  static constexpr double HOLD = .5;
+  void release(int pad, double now);
+  void letGo(double now);             // the pads are taken away (mode change, unplug): a held one ends at once
   void keep(int pad);                 // kept or not: in Live only the kept ones are offered, when there are any
   std::string grow(int pad);          // the pads grow out of this one (Build)
   std::string back();                 // out of the one before again
@@ -68,6 +73,11 @@ class GrowPads {
   std::map<int, perform::grow::Child> fHeld;  // pads that no longer follow the dials
   std::set<int> fKept, fYours;        // marked with Select; changed by hand (unmarking must not lose that)
   std::vector<std::pair<int, perform::grow::Child>> fWritten;  // what was written, to know an undo from a change by hand
+  int fDown = -1, fDownCell = NONE, fBackTo = ORIGINAL;  // the pad under your finger
+  double fDownAt = 0;
+  bool fStarted = false;              // it has been heard
+  bool heldLong(double now) const { return fDown >= 0 && fStarted && now - fDownAt >= HOLD && fBackTo != fDownCell; }
+  void go(int cell);                  // now, or at the next bar while the song plays
   int fPlaying = ORIGINAL, fQueued = NONE, fBar = 0;
   uint32_t fSeed = 1;
 };

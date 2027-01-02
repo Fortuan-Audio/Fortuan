@@ -59,7 +59,7 @@ const std::vector<Column>& columns() {
           {"Ableton Push 1", "Display, pads, dials and mixer"},
           {"Shortcuts of other programs", "Keep keys you already know"},
           {"Version history", "Back to an earlier state of a song"},
-          {"Assistant", "Answers questions, changes a song when asked"},
+          {"Engineers", "Answer questions, change a song when asked"},
           {"Own sound engine", "421Thalamus, built for steady playback"},
           {"Shortcut trainer", "Shows every shortcut on a small Fortuan"}}}};
   return c;

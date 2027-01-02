@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "ai/cards.h"
 #include "ai/net.h"
 #include "frame/json.h"
 
@@ -68,6 +69,7 @@ struct ChatMsg {
   std::string tool;                 // for cards: the tool's name
   bool undoable = false;            // the answer changed the song (one undo per answer)
   double usd = 0;
+  std::shared_ptr<Card> card;       // what stands under it (ai/cards.h)
 };
 
 struct AssistantSettings {
@@ -118,6 +120,15 @@ class Assistant {
   // One question outside the conversation, without tools (Artist Name Lab): done(answer, "") or done("", what went wrong) on the
   // UI thread. The same AI, key, monthly stop and month total. false = it could not be sent, done was called at once.
   bool ask(const std::string& text, std::function<void(std::string answer, std::string err)> done);
+  // The song as it is, for the card of an answer that changed it (unset = no such cards)
+  std::function<fm::Value()> songNow;
+  // what the user has selected in the song, in words ("" = nothing): the AI is told when it changed
+  std::function<std::string()> selection;
+  void attach(std::shared_ptr<Card> c) { fCard = std::move(c); }  // the card of the answer that is being worked out
+  // The newest answer's card moves its own change (the Amount slider, A/B): allowed while nothing was changed by hand since,
+  // and it stays the one undo step the answer was. false = not allowed, nothing was done
+  bool canRevise(const Card& c) const;
+  bool revise(const Card& c, const std::function<void()>& change);
   bool undoLast();
   bool canUndo() const;                      // an answer changed the song and that is not undone yet
   double monthUsd() const { return fMonthUsd; }
@@ -139,6 +150,7 @@ class Assistant {
   void request();
   void told();                               // changed() and moved()
   std::string brief();                       // what is new about who answers, for the next message
+  void giveCard(size_t at);                  // the card that was attached goes under that message
   HttpRequest post(const std::string& body, std::string& key) const;  // to the AI in use
   void beginChange();
   void endChange();                          // joins the answer's steps into one and marks it undoable
@@ -163,6 +175,9 @@ class Assistant {
   std::string fLocal;                        // what happened without the AI since its last answer
   size_t fSteps = 0, fAfter = 0;             // undo steps when the answer began, and after its newest change
   bool fOpen = false;
+  fm::Value fBefore;                         // the song when the answer began (fSteps)
+  std::shared_ptr<Card> fCard;               // attached, not yet under a message
+  std::string fSelection;                    // what the AI was last told is selected
   std::shared_ptr<int> fWait;                // an answer that comes later: where its message stands
   Json fCalls, fRes;                         // the tool calls being answered, and the answers so far
   size_t fAt = 0;

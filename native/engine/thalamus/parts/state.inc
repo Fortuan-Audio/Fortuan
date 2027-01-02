@@ -86,7 +86,7 @@ struct Eng {
     // the command thread frees what is done: no allocation or freeing on a render thread)
     struct ClipSwap { bool frz = false;   // the track's recording was made with these clips already (parts/freeze.inc)
         int node = -1; uint64_t gen = 0; long long at = -1; bool hasNotes = false, hasAc = false; int state = 0;   // 0 waiting, 1 done, 2 dropped
-        std::vector<NoteEv> notes; std::vector<AClip> ac; std::vector<ClipEnv> cenv; LeaderClips leaderClips; };
+        std::vector<NoteEv> notes; std::vector<AClip> ac; std::vector<ClipEnv> cenv; LeaderClips leaderClips; ClipControls clipControls; };
     std::mutex clipM; std::vector<std::unique_ptr<ClipSwap>> clipQ; std::atomic<int> clipPend{0};
     std::atomic<uint64_t> clipIn{0}, clipApplied{0}, clipLate{0}, clipEnded{0}, clipDropped{0}, clipRefused{0};
     std::atomic<uint64_t> parDone{0}, parApplied{0}, loads{0};
@@ -158,6 +158,8 @@ struct Eng {
         uint64_t take = 0;
         magnet::Strength strength = magnet::Strength::Gentle;
     };
+    struct QuantumLiveEvent { LiveEv event; int node, off; bool cancelled = false; };
+    std::array<QuantumLiveEvent, 512> lvBatch; // due inputs and hand-over inputs, owned by the device thread
     static constexpr size_t LIVEN = 1024;
     LiveEv liveQ[LIVEN]; std::atomic<uint64_t> lvW{0}, lvR{0};
     std::array<std::atomic<uint64_t>, 4096> recordedPitches{}; // attack id and pitch, published in one word
@@ -246,6 +248,7 @@ struct Eng {
     // task NB H29, lane J's played-track rule (LT-2): the tracks the page says are played (armed, or the computer keyboard's
     // track); their delay drops to their own late nudge (BusGraph::played reads these flags by node index)
     std::atomic<uint8_t> plFlag[TBN] = {}; std::mutex plM; std::string plIds = "[]", plNow = "[]"; std::atomic<int> plN{0}, plArm{0};   // plArm: how many of them are armed
+    std::atomic<bool> evenKeys{false};  // Even timing (steadyHold); false: a key sounds with the next block, half a buffer sooner on average
     std::atomic<int> lowWay{1};   // reduced latency while a track is played or sung on (BusGraph::lowStep); 0: off
     std::atomic<int> lowSlow{0};  // "Skip slow effects while you play": the delay a played track may have, tenths of a ms; 0: any
     std::atomic<uint64_t> tbLate{0}, tbPrimes{0}, tbPrimeFrames{0}, tbHandovers{0}, tbQuanta{0}, tbDeferred{0}, tbRuns{0};

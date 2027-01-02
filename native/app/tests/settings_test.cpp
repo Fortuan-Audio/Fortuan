@@ -1608,18 +1608,28 @@ void testTemplates(const std::string& out) {
     }
     {  // Settings > Export: presets of your own
       auto& p = r.fr().prefs;
+      const std::pair<const char*, Json> choices[] = {
+          {"export.returns", "both"}, {"export.stems", true}, {"export.stemsByGroup", true},
+          {"export.midi", true}, {"export.flac", "fast"}};
       p.set("export.preset", Json("cd"));
       check(p.text("export.bitDepth") == "16", "A preset sets the rows");
       p.set("export.bitDepth", Json("24"));
       check(p.text("export.preset") == "custom", "Changing a row by hand: your own choices");
       p.set("export.format", Json("flac"));
       p.set("export.tail", Json("4"));
+      for (const auto& [id, value] : choices) p.set(id, value);
       files::saveExportPreset(p, "For the band");
       check(p.text("export.preset") == "own:For the band", "Saved under a name, and picked");
       p.set("export.preset", Json("club"));
       check(p.text("export.format") == "wav", "Another preset");
+      for (const auto& [id, value] : choices) {
+        check(p.get(id).dump() == value.dump(), std::string("Club keeps the current value of ") + id);
+        p.reset(id);
+      }
       p.set("export.preset", Json("own:For the band"));
       check(p.text("export.format") == "flac" && p.text("export.tail") == "4" && p.text("export.preset") == "own:For the band", "Your own preset comes back");
+      for (const auto& [id, value] : choices)
+        check(p.get(id).dump() == value.dump(), std::string("Your own preset restores ") + id);
       openSettings(r.win(), p, [](const std::string&) {}, "export");
       r.settle(0.1);
       r.shot("settings-Export-own");
@@ -1629,6 +1639,20 @@ void testTemplates(const std::string& out) {
       r.shot("export-window");
       r.closeAll();
       check(files::deleteExportPreset(p) && !files::deleteExportPreset(p) && p.text("export.preset") == "custom", "Deleted again; the built-in ones stay");
+
+      for (const auto& [id, value] : choices) p.set(id, value);
+      Json older = Json::object();
+      older.set("export.tail", "8");
+      Json presets = p.get("export.own");
+      presets.set("Older preset", older);
+      p.set("export.own", presets);
+      p.set("export.preset", "own:Older preset");
+      check(p.text("export.tail") == "8", "An older preset restores the choice it saved");
+      for (const auto& [id, value] : choices) {
+        check(p.get(id).dump() == value.dump(), std::string("An older preset keeps the current value of ") + id);
+        p.reset(id);
+      }
+      check(files::deleteExportPreset(p), "Delete the older test preset");
       for (const char* id : {"export.format", "export.bitDepth", "export.tail"}) p.reset(id);
     }
     {  // a clip whose sound is gone, and the file that brings it back
@@ -2633,7 +2657,7 @@ void testPages(const std::string& out) {
         if (row.id == "export.flac" || row.id == "export.mp3" || row.id == "export.stemsByGroup" || row.id == "export.returns") continue;
         if (t.id == "project" && row.kind == SettingRow::Action) continue;  // the Save and Open columns hold these (checked above)
         bool has = false;
-        for (auto& d : said) has |= d == row.label || d.rfind(row.label + ": ", 0) == 0 || (row.id == "look.theme" && d.rfind("Theme: ", 0) == 0);
+        for (auto& d : said) has |= (row.id == "audio.use" && d == "Best sound") || d == row.label || d.rfind(row.label + ": ", 0) == 0 || (row.id == "look.theme" && d.rfind("Theme: ", 0) == 0);
         if (!has) { ++missing; std::printf("     no place on its page: %s\n", row.id.c_str()); }
       }
     r.closeAll();

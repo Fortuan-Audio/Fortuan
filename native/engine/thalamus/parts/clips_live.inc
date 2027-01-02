@@ -21,7 +21,11 @@ static void applyClips(BusGraph* g, long long P, int mode, const uint8_t* live) 
         if (c.at >= at + g->quantum && !(la >= 0 && lb > la && P < lb && c.at >= lb)) { pend++; continue; }
         if (!c.frz) g->frzThaw(c.node, true, E.playing.load());   // background freeze: other clips than the recorded ones
         auto& node = g->nodes[c.node];
-        if (c.hasNotes) std::swap(node.leaderClips, c.leaderClips);
+        if (c.hasNotes) {
+            std::swap(node.leaderClips, c.leaderClips);
+            std::swap(node.clipControls, c.clipControls);
+            for (size_t follower : node.heldIndexFollowers) g->nodes[follower].heldIndexValid = false;
+        }
         const int ended = BusGraph::swapClips(node, c.hasNotes ? &c.notes : nullptr, c.hasAc ? &c.ac : nullptr, (long)at, g->quantum, g->sr, c.hasNotes ? &c.cenv : nullptr, c.at, E.playing.load());
         if (c.at >= 0 && P > c.at) E.clipLate++;
         E.clipEnded += (uint64_t)ended; E.clipApplied++; c.state = 1;
@@ -40,6 +44,7 @@ static std::string clipsRead(BusGraph* g, int k, const JValue& v, const std::str
     }
     const double fpb = g->sr * 60.0 / g->ctx.lineBpm();
     if (v["clips"].t == JValue::Array) {
+        if (!nd.heldIndexFollowers.empty()) return "a Key Magnet follower uses these clips";
         if (!nd.inst) return "the track has no instrument here";
         std::vector<SceneNpX> npX;
         const bool plugs = nd.inst->fingers();
@@ -47,6 +52,7 @@ static std::string clipsRead(BusGraph* g, int k, const JValue& v, const std::str
         if (plugs) scenePlugFingers(npX, c.notes);
         if (!npX.empty()) return "the clips have slides or pressure";
         BusGraph::sortNotes(c.notes); c.hasNotes = true;
+        c.clipControls.prepare(c.notes);
         c.leaderClips.add(c.notes);
         c.leaderClips.prepare();
     }
@@ -107,33 +113,44 @@ static std::string clipsStatus() {
 static void applyAuto(BusGraph* g, long long frame);   // task NB, automation in the engine (below)
 static bool applyAutoStand(BusGraph* g, long long frame);   // task VE7
 static inline Eng::AutoSet* mgTakeNext();
+static void partsNodes(BusGraph* g, const PartNow& s, const PartCfg& c, const uint8_t* live, uint8_t which);
 
 // task NB, live notes: the queued keys and controllers into the playing (or standing) project, on the device's thread
 enum { LV_ON, LV_OFF, LV_CC, LV_BEND, LV_PRESS, LV_PANIC, LV_MON, LV_MOFF, LV_MBEND, LV_MPRESS, LV_MSLIDE, LV_MAGNET_BYPASS };
-static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now, int off = 0, long position = -1);
-static void applyLiveTo(BusGraph* g, const Eng::LiveEv& e, int64_t now, int off = 0, long position = -1) {
-    if (magnet::isPushSource(e.id)) {
-        if (!g) return;
-        if (e.kind == LV_ON || e.kind == LV_OFF || e.kind == LV_PANIC)
-            g->pushVoicing(e.id, e.a, e.kind == LV_ON, e.kind == LV_PANIC, off);
-        return;
-    }
-    int ni = -1;
-    if (g) for (size_t i = 0; i < g->nodes.size(); i++) if (std::strcmp(g->nodes[i].id.c_str(), e.id) == 0) { ni = (int)i; break; }
-    if (ni < 0 || !g->nodes[ni].inst) { E.liveUnknown++; return; }
+static bool liveAttackEvent(const Eng::LiveEv& e) { return e.kind == LV_ON || e.kind == LV_MON; }
+static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now, int off = 0, long position = -1,
+                         bool grouped = false);
+static int liveNodeFor(BusGraph* g, const Eng::LiveEv& e) {
+    if (g) for (size_t i = 0; i < g->nodes.size(); ++i)
+        if (g->nodes[i].inst && g->nodes[i].id == e.id) return (int)i;
+    return -1;
+}
+static void applyPush(BusGraph* g, const Eng::LiveEv& e, int off) {
+    if (g && (e.kind == LV_ON || e.kind == LV_OFF || e.kind == LV_PANIC))
+        g->pushVoicing(e.id, e.a, e.kind == LV_ON, e.kind == LV_PANIC, off);
+}
+// Returns an immediately playable track, -2 for Push, or -1 for a deferred or unknown track.
+static int routeLive(BusGraph* g, const Eng::LiveEv& e, int64_t now) {
+    if (magnet::isPushSource(e.id)) return -2;
+    const int ni = liveNodeFor(g, e);
+    if (ni < 0) { E.liveUnknown++; return -1; }
     if (ni < Eng::TBN) E.tbLastNote[ni] = now;
-    // task NB H26: a key for a track on the playback path takes it to the live path; the key waits for the hand-over
-    bool waitsBefore = false; for (int d = 0; d < E.tbDefN; d++) if (std::strcmp(E.tbDef[d].id, e.id) == 0) { waitsBefore = true; break; }
-    if (!cbOwns(ni) || waitsBefore) {
-        if (ni < Eng::TBN) E.tbDyn[ni].store(1, std::memory_order_relaxed);
-        if (E.tbDefN < 256) { E.tbDef[E.tbDefN++] = e; E.tbDeferred++; } else { E.liveDropped++; if (e.kind != LV_ON && e.kind != LV_MON) E.lvLost = true; }
-        return;
-    }
-    applyLiveOne(g, ni, e, now, off, position);
+    bool waitsBefore = false;
+    for (int d = 0; d < E.tbDefN; ++d) if (std::strcmp(E.tbDef[d].id, e.id) == 0) { waitsBefore = true; break; }
+    if (cbOwns(ni) && !waitsBefore) return ni;
+    if (ni < Eng::TBN) E.tbDyn[ni].store(1, std::memory_order_relaxed);
+    if (E.tbDefN < 256) { E.tbDef[E.tbDefN++] = e; E.tbDeferred++; }
+    else { E.liveDropped++; if (!liveAttackEvent(e)) E.lvLost = true; }
+    return -1;
+}
+static void applyLiveTo(BusGraph* g, const Eng::LiveEv& e, int64_t now, int off = 0, long position = -1) {
+    const int ni = routeLive(g, e, now);
+    if (ni == -2) applyPush(g, e, off);
+    if (ni >= 0) applyLiveOne(g, ni, e, now, off, position);
 }
 // Steady timing (Ilja's pick S15): what is played sounds a fixed moment after it was played, at its own sample, so its spacing stays as
 // it was played. The moment is one buffer (or a quantum, when that is longer), at most 8 ms: no later than a note that came at the
-// worst time before. What was given a time (an arpeggiator, a strum) sounds at that sample.
+// worst time before, but half a buffer later than the average one: so only where the player asked for it (E.evenKeys). What was given a time (an arpeggiator, a strum) sounds at that sample.
 static int64_t steadyHold(int frames, int Q, double rate) {
     const int hold = frames % Q == 0 || Q % std::max(1, frames) == 0 ? std::max(frames, Q) : frames + Q;
     return (int64_t)(std::min(hold / rate, 0.008) * 1e9);
@@ -173,7 +190,7 @@ static void applyLive(BusGraph* g, int frames) {
     uint64_t r = E.lvR.load(std::memory_order_relaxed); const uint64_t w = E.lvW.load(std::memory_order_acquire);
     bool lost = E.lvLost.exchange(false, std::memory_order_acq_rel);
     if (r == w && !lost) return;
-    const int64_t hold = steadyHold(frames, g ? g->quantum : frames, rate);
+    const int64_t hold = E.evenKeys.load(std::memory_order_relaxed) ? steadyHold(frames, g ? g->quantum : frames, rate) : 0;
     for (; r < w; r++) {
         Eng::LiveEv e = E.liveQ[r % Eng::LIVEN];
         if (e.kind == LV_PANIC) { dropLater(e); applyLiveTo(g, e, now); continue; }
@@ -198,71 +215,196 @@ static void applyLive(BusGraph* g, int frames) {
         }
     }
 }
-// before each quantum, whose first sample is the callback's sample i: what sounds inside it
-static void applyLiveQuantum(BusGraph* g, int i, long position = -1) {
-    const int n = E.lvLaterN.load(std::memory_order_relaxed);
-    if (!n) return;
-    const double rate = std::max(1.0, E.rate.load(std::memory_order_relaxed)); const int Q = g->quantum;
-    int due = 0;
-    for (; due < n; due++) {
-        const double off = (double)(E.lvLater[due].at - E.lvT0) * 1e-9 * rate - i;
-        if (off >= Q) break;
-        if ((E.lvLater[due].kind == LV_ON || E.lvLater[due].kind == LV_MON) &&
-            !magnet::isPushSource(E.lvLater[due].id))
-            KEYD.note(E.lvLater[due].ns, i + std::max(0, (int)off));   // key_delay.h
-        applyLiveTo(g, E.lvLater[due], steadyNs(), std::max(0, (int)off), position);
+static void engageOnAttack(BusGraph* g, int ni, long position) {
+    auto& nd = g->nodes[ni];
+    const bool rolling = E.playing.load(std::memory_order_relaxed);
+    g->frzThaw(ni, true, rolling);
+    if (E.lvDev.on) nd.partLow = true; // Live with parts chooses a position at its next quantum.
+    else if (rolling && !g->liveOnly && nd.heldPlace == LONG_MIN && !g->isLow(ni) && g->lowWanted(ni, false)) {
+        if (E.lvDev.loop && E.lvDev.cut >= 0) {
+            // lowEngage places the track before partNodes. Give it this quantum's loop sides first.
+            const long shift = g->lowShiftOf(ni);
+            nd.lowTo = (long)E.lvDev.pos + E.lvDev.cut;
+            nd.lowFrom = nd.partNext == BusNode::PART_LOST ? -1 : (long)E.lvDev.old + E.lvDev.cut;
+            nd.lowTail = E.lvDev.seamLen > shift && nd.lowFrom >= shift;
+        }
+        g->lowEngage(ni, position >= 0 ? position : (long)E.playFrame.load(std::memory_order_relaxed));
     }
-    if (due) { for (int k = due; k < n; k++) E.lvLater[k - due] = E.lvLater[k]; E.lvLaterN.store(n - due, std::memory_order_relaxed); }
+}
+
+using QuantumLiveEvent = Eng::QuantumLiveEvent;
+
+static bool cancelsAttack(const QuantumLiveEvent& strike, const QuantumLiveEvent& release) {
+    const auto& a = strike.event;
+    const auto& b = release.event;
+    if (strike.node != release.node || a.player != b.player) return false;
+    if (strike.node == -2) return b.kind == LV_OFF && a.a == b.a && std::strcmp(a.id, b.id) == 0;
+    if (a.kind == LV_MON) return b.kind == LV_MOFF && (a.a >> 8) == (b.a >> 8);
+    return b.kind == LV_OFF && a.a == b.a && a.channel == b.channel;
+}
+
+static void applyLiveGroup(BusGraph* g, QuantumLiveEvent* first, QuantumLiveEvent* end, int64_t now, long position) {
+    const int off = first->off;
+    // A very short strike and its own key-up can quantise to one sample.
+    // Keep that pair silent when the release was received after the strike.
+    for (auto* it = first; it != end; ++it) if (liveAttackEvent(it->event))
+        it->cancelled = std::any_of(it + 1, end, [&](const auto& later) { return cancelsAttack(*it, later); });
+    for (auto* it = first; it != end; ++it) if (it->node >= 0) {
+        auto& n = g->nodes[it->node];
+        if (n.magnetLeader && n.leaderSample != off) {
+            n.leaderSample = off;
+            n.leaderBeforeGroup = n.leaderKeys.state();
+            n.leaderPreviewReady = false;
+        }
+    }
+    auto apply = [&](const QuantumLiveEvent& item) {
+        if (item.node == -2) applyPush(g, item.event, off);
+        else applyLiveOne(g, item.node, item.event, now, off, position, true);
+    };
+    for (auto* it = first; it != end; ++it) if (!liveAttackEvent(it->event)) apply(*it);
+
+    // Preview the raw strikes of every leader before mapping any track's attacks.
+    // The preview has no sounding owners and never enters a MIDI or instrument queue.
+    for (auto* it = first; it != end; ++it) if (liveAttackEvent(it->event) && !it->cancelled) {
+        if (it->node == -2) { applyPush(g, it->event, off); continue; }
+        auto& n = g->nodes[it->node];
+        if (!n.magnetLeader) continue;
+        if (!n.leaderPreviewReady) {
+            n.leaderPreview = n.leaderKeys;
+            n.leaderPreviewFingers = n.leaderFingers;
+            n.leaderPreviewKeyCount = n.liveKeyCount;
+            n.leaderPreviewReady = true;
+        }
+        const auto& e = it->event;
+        if (e.kind == LV_MON) {
+            const int ch = (e.a >> 8) & 15, p = e.a & 127;
+            n.leaderPreview.key(n.leaderPreviewFingers[ch], false);
+            n.leaderPreview.key(p, true);
+            n.leaderPreviewFingers[ch] = p;
+        } else {
+            const int p = std::clamp(e.a, 0, 127);
+            bool present = n.findKey(p, e.player, e.channel) < n.liveKeyCount;
+            for (auto* prior = first; !present && prior != it; ++prior)
+                present = !prior->cancelled && prior->node == it->node && prior->event.kind == LV_ON && prior->event.player == e.player &&
+                          prior->event.channel == e.channel && std::clamp(prior->event.a, 0, 127) == p;
+            if (!present && n.leaderPreviewKeyCount < n.liveKeys.size()) {
+                ++n.leaderPreviewKeyCount;
+                n.leaderPreview.key(p, true);
+            }
+        }
+    }
+    for (auto* it = first; it != end; ++it) if (it->node >= 0) {
+        auto& n = g->nodes[it->node];
+        if (n.leaderPreviewReady) g->recogniseMagnet(n.leaderPreview, n.leaderBeforeGroup, off);
+    }
+    for (auto* it = first; it != end; ++it) if (it->node >= 0 && liveAttackEvent(it->event) && !it->cancelled) apply(*it);
+    for (auto* it = first; it != end; ++it) if (it->node >= 0) {
+        auto& n = g->nodes[it->node];
+        if (n.magnetLeader && n.leaderSample == off) {
+            g->recogniseMagnet(n.leaderKeys, n.leaderBeforeGroup, off);
+            n.leaderPreviewReady = false;
+            n.leaderSample = -1;
+        }
+    }
+}
+
+// Each quantum combines hand-over events (at sample zero) and newly due events.
+static void applyLiveQuantum(BusGraph* g, int i, long position = -1, bool deferredOnly = false, int path = -1) {
+    if (!g) return;
+    auto placeClips = [&] {
+        if (path < 0) return;
+        if (E.lvDev.seams()) partsNodes(g, E.lvDev, E.lvDevCfg, path == 1 ? E.cbLive.data() : nullptr, (uint8_t)path);
+        applyClips(g, position, path, nullptr);
+    };
+    const int n = deferredOnly ? 0 : E.lvLaterN.load(std::memory_order_relaxed);
+    if (!n && !E.tbDefN) { placeClips(); return; }
+    auto& batch = E.lvBatch;
+    size_t count = 0;
+    const int64_t now = steadyNs();
+    int waiting = 0;
+    for (int d = 0; d < E.tbDefN; ++d) {
+        const auto& e = E.tbDef[d];
+        const int ni = liveNodeFor(g, e);
+        if (ni < 0) continue;
+        if (cbOwns(ni)) batch[count++] = {e, ni, 0};
+        else E.tbDef[waiting++] = e;
+    }
+    E.tbDefN = waiting;
+    const double rate = std::max(1.0, E.rate.load(std::memory_order_relaxed));
+    int due = 0;
+    for (; due < n; ++due) {
+        const auto& e = E.lvLater[due];
+        const double offset = (double)(e.at - E.lvT0) * 1e-9 * rate - i;
+        if (offset >= g->quantum) break;
+        const int off = offset <= 0 ? 0 : (int)offset;
+        const int ni = routeLive(g, e, now);
+        if (liveAttackEvent(e) && ni != -2) KEYD.note(e.ns, i + off);
+        if (ni != -1) batch[count++] = {e, ni, off};
+    }
+    if (due) {
+        for (int k = due; k < n; ++k) E.lvLater[k - due] = E.lvLater[k];
+        E.lvLaterN.store(n - due, std::memory_order_relaxed);
+    }
+    // Reduced latency is a choice for the whole quantum, including events preceding the first key.
+    auto engage = [&] {
+        for (size_t k = 0; k < count; ++k)
+            if (batch[k].node >= 0 && liveAttackEvent(batch[k].event)) engageOnAttack(g, batch[k].node, position);
+    };
+    if (!E.lvDev.on) engage();
+    placeClips();
+    if (E.lvDev.on) engage();
+    for (size_t k = 0; k < count;) {
+        size_t end = k + 1;
+        while (end < count && batch[end].off == batch[k].off) ++end;
+        applyLiveGroup(g, batch.data() + k, batch.data() + end, now, position);
+        k = end;
+    }
     if (E.liveHeldN < 0) E.liveHeldN = 0;
 }
-// the song stands: does something sound before this callback ends
+static void applyLiveDeferred(BusGraph* g) { applyLiveQuantum(g, 0, -1, true); }
+static void applyQuantumInput(BusGraph* g, int sample, long position, int path) {
+    applyLiveQuantum(g, sample, position, false, path);
+    twinDue(g, sample, position);
+}
 static bool liveSoon(int frames) {
     return E.lvLaterN.load(std::memory_order_relaxed) && (double)(E.lvLater[0].at - E.lvT0) * 1e-9 * E.rate.load(std::memory_order_relaxed) < frames;
 }
-// task NB H26: the waiting keys whose track is now on the live path (device's thread, after each new slot)
-static void applyLiveDeferred(BusGraph* g, long position = -1) {
-    if (!E.tbDefN || !g) return;
-    const int64_t now = (int64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    int k = 0;
-    for (int d = 0; d < E.tbDefN; d++) {
-        const Eng::LiveEv e = E.tbDef[d]; int ni = -1;
-        for (size_t i = 0; i < g->nodes.size(); i++) if (std::strcmp(g->nodes[i].id.c_str(), e.id) == 0) { ni = (int)i; break; }
-        bool earlier = false; for (int j = 0; j < k; j++) if (std::strcmp(E.tbDef[j].id, e.id) == 0) { earlier = true; break; }
-        if (ni >= 0 && cbOwns(ni) && !earlier) applyLiveOne(g, ni, e, now, 0, position);
-        else if (ni >= 0) E.tbDef[k++] = e;
-    }
-    E.tbDefN = k;
-}
-static void applyQuantumInput(BusGraph* g, int sample, long position, int path) {
-    applyClips(g, position, path, nullptr);
-    applyLiveQuantum(g, sample, position);
-    applyLiveDeferred(g, position);
-    twinDue(g, sample, position);
-}
-static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now, int off, long position) {
+static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now, int off, long position, bool grouped) {
+    auto& nd = g->nodes[ni];
     twinNote(e, off, position >= 0);
+    const bool rolling = E.playing.load(std::memory_order_relaxed);
+    const long pos = position >= 0 ? position : (long)E.playFrame.load(std::memory_order_relaxed);
+    const bool clipsRolling = rolling || (position >= 0 && !g->liveOnly);
+    auto advance = [&] {
+        const bool held = nd.heldEnabled();
+        if (!held) return rolling ? g->placeOf(ni, pos) : pos;
+        const long at = clipsRolling ? g->heldPlaceOf(ni, pos) : pos;
+        nd.advanceHeld(at, clipsRolling, !clipsRolling || nd.lowRest, off);
+        return at;
+    };
     if (e.kind == LV_MAGNET_BYPASS) {
-        if (e.v >= .5f) g->frzThaw(ni, true, E.playing.load());
-        g->nodes[ni].magnetBypass = e.v >= .5f;
-        g->nodes[ni].bypassGesture = e.v >= .5f ? e.a & magnet::bypassGestureMask : 0;
+        if (e.v >= .5f) g->frzThaw(ni, true, rolling);
+        advance();
+        nd.magnetBypass = e.v >= .5f;
+        nd.bypassGesture = e.v >= .5f ? e.a & magnet::bypassGestureMask : 0;
         return;
     }
     g->frzThaw(ni, true, E.playing.load());   // background freeze: a key
-    if ((e.kind == LV_ON || e.kind == LV_MON) && E.lvDev.on) g->nodes[ni].partLow = true;   // Live with parts: with its next quantum (BusGraph::partNode)
-    else if ((e.kind == LV_ON || e.kind == LV_MON) && E.playing.load() && !g->liveOnly && !g->isLow(ni) && g->lowWanted(ni, false))
-        g->lowEngage(ni, position >= 0 ? position : (long)E.playFrame.load());   // reduced latency: from its first key on
+    if (!grouped && liveAttackEvent(e)) engageOnAttack(g, ni, position);
+    const long at = advance();
     {
         const uint64_t us = (uint64_t)std::max<int64_t>(0, (now - e.ns) / 1000);
         E.liveWaitSumUs += us; if (us > E.liveWaitMaxUs.load(std::memory_order_relaxed)) E.liveWaitMaxUs.store(us, std::memory_order_relaxed);
-        BusNode& nd = g->nodes[ni]; inst::Instrument& I = *nd.inst;
+        inst::Instrument& I = *nd.inst;
         const int p = std::max(0, std::min(127, e.a));   // (task NP 23: the LV_M* kinds read e.a themselves)
+        bool adapts = false;
         auto attack = [&](int played) {
             if (!nd.kmag.on) return played;
-            const bool rolling = E.playing.load(std::memory_order_relaxed);
-            const long pos = position >= 0 ? position : (long)E.playFrame.load(std::memory_order_relaxed);
-            long frame = rolling ? g->placeOf(ni, pos) + off : pos;
+            long frame = rolling ? at + off : pos;
             if (rolling && nd.partOn && off < nd.cutN && nd.cutOld >= 0) frame = nd.cutOld + off;
-            return nd.liveAttack(played, std::max(0L, frame), e.ns * 1e-6, rolling, off, e.player, e.strength);
+            frame = std::max(0L, frame);
+            nd.seedHeld(frame, rolling, off);
+            return nd.liveAttack(played, frame, e.ns * 1e-6, rolling, off, e.player, e.strength, &adapts);
         };
         auto recordPitch = [&](int heard) {
             if (!e.take) return;
@@ -277,7 +419,7 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             case LV_ON: {
                 const int heard = attack(p);
                 nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
-                E.liveHeldN += nd.strikeKey(p, heard, off, vel, g->quantum, g->sr, e.player, e.channel);
+                E.liveHeldN += nd.strikeKey(p, heard, off, vel, g->quantum, g->sr, e.player, e.channel, adapts);
                 if (e.take && nd.keyPitch(p, e.player, e.channel) == heard) recordPitch(heard);
                 break;
             }
@@ -302,9 +444,13 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             // task NP 23: live MPE (e.a = pitch | channel << 8)
             case LV_MON: {
                 const int heard = attack(e.a & 127);
-                nd.setLeaderFinger((e.a >> 8) & 15, e.a & 127, e.player);
+                const int ch = (e.a >> 8) & 15;
+                nd.setLeaderFinger(ch, e.a & 127, e.player);
                 nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
-                if (nd.npOn(e.a >> 8, heard, vel, g->quantum, g->sr, off)) ++E.liveHeldN;
+                if (nd.npOn(ch, heard, vel, g->quantum, g->sr, off)) ++E.liveHeldN;
+                nd.fingerAdapts[ch] = adapts;
+                nd.fingerVelocity[ch] = vel;
+                nd.fingerStart[ch] = {nd.heldBlock, off};
                 recordPitch(heard);
                 break;
             }
@@ -323,10 +469,10 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             case LV_PRESS: { const float v = std::max(0.f, std::min(1.f, e.v)); nd.livePress = v;
                 bool taken = false; if (Eng::AutoSet* S = E.autoCur; S && S->g == g && !I.shared()) for (auto& s : S->src) taken = taken || (s.type == ModGraph::PRESS && s.node == ni);
                 I.ctl(3, 0, taken ? 0 : v); break; }
-            default: E.liveHeldN -= nd.npClear() + nd.clearKeys(); nd.clearClips();
-                I.allNotesOff(0); nd.livePress = 0; nd.chordClear(); I.ctl(2, 0, 0); I.ctl(1, 1, 0); I.ctl(1, 64, 0); I.ctl(3, 0, 0); break;
+            default: E.liveHeldN -= nd.npClear(off) + nd.clearKeys(); nd.clearClips();
+                I.allNotesOff(off); nd.livePress = 0; nd.chordClear(); I.ctl(2, 0, 0); I.ctl(1, 1, 0); I.ctl(1, 64, 0); I.ctl(3, 0, 0); break;
         }
-        if (nd.magnetPitched) g->recogniseMagnet(nd.leaderKeys, leaderBefore, off);
+        if (nd.magnetPitched && !(grouped && nd.magnetLeader)) g->recogniseMagnet(nd.leaderKeys, leaderBefore, off);
         if (nd.magnetLeader) g->rememberMagnet(ni, off, leaderBefore, nd.leaderKeys.state());
         E.liveApplied++;
     }

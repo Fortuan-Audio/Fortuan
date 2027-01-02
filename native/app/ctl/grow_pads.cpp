@@ -61,6 +61,7 @@ std::string GrowPads::open(int track) {
   fOrigin = g.now, fOthers = g.others;
   fBefore.clear(), fHeld.clear(), fKept.clear(), fYours.clear();
   fPlaying = ORIGINAL, fQueued = NONE;
+  fDown = -1;
   fSteer.live = false;
   fSeed = 1;
   for (char c : g.clip) fSeed = fSeed * 131 + (uint8_t)c;
@@ -106,6 +107,14 @@ bool GrowPads::load(const std::string& text, const CGrow& g) {
   fFrom = grow::same(fOrigin);
   fPlaying = playing >= ORIGINAL && playing < grow::kGrowers * grow::kSteps ? playing : ORIGINAL;
   return true;
+}
+
+std::string GrowPads::heard() const {
+  std::string t;
+  if (!fOrigin.ties.empty()) t = "Bass stays with the kick";
+  for (auto& e : fOrigin.ends)
+    if (e.section) { t += t.empty() ? "Section ends in this clip" : ", section ends here"; break; }
+  return t;
 }
 
 void GrowPads::close() {
@@ -182,16 +191,37 @@ void GrowPads::apply(int cell) {
   fPlaying = cell;
   if (!fM.growWrite(fClip, fOrigin.knobs, v, saved(v))) { fPlaying = was; return; }
   fLast = v;
+  if (fDown >= 0 && cell == fDownCell) fStarted = true;
   fWritten.push_back({cell, v});
   if (fWritten.size() > 64) fWritten.erase(fWritten.begin());
 }
 
-void GrowPads::press(int pad) {
+void GrowPads::go(int cell) {
+  if (!fM.playing()) { fQueued = NONE; apply(cell); return; }
+  fQueued = cell;
+  fBar = fM.barAt(fM.edgeBeat()).bar;
+}
+
+void GrowPads::press(int pad, double now) {
   if (!offers(pad)) return;
   const int c = cellOf(pad);
-  if (!fM.playing()) { fQueued = NONE; apply(c); return; }
-  fQueued = c;
-  fBar = fM.barAt(fM.edgeBeat()).bar;
+  if (fDown < 0) fBackTo = fQueued != NONE ? fQueued : fPlaying;  // a second finger keeps the first one's way back
+  fDown = pad, fDownCell = c, fDownAt = now, fStarted = false;
+  go(c);
+}
+
+void GrowPads::release(int pad, double now) {
+  if (!fOn || pad != fDown) return;
+  const bool back = heldLong(now);
+  fDown = -1;
+  if (back) go(fBackTo);
+}
+
+void GrowPads::letGo(double now) {
+  if (!fOn) return;
+  const bool back = heldLong(now);
+  fDown = -1;
+  if (back) fQueued = NONE, apply(fBackTo);
 }
 
 void GrowPads::tick() {
@@ -238,13 +268,13 @@ std::string GrowPads::back() {
 }
 
 float GrowPads::dial(int i) const {
-  const float v[DIALS] = {fSteer.far, fSteer.identity, fSteer.busy, fSteer.loose, fSteer.bright, fSteer.space};
+  const float v[DIALS] = {fSteer.howFar, fSteer.identity, fSteer.busy, fSteer.loose, fSteer.bright, fSteer.space};
   return v[std::clamp(i, 0, DIALS - 1)];
 }
 
 bool GrowPads::turn(int i, int clicks) {
   if (!fOn || fSteer.live || i < 0 || i >= DIALS) return false;
-  float* const v[DIALS] = {&fSteer.far, &fSteer.identity, &fSteer.busy, &fSteer.loose, &fSteer.bright, &fSteer.space};
+  float* const v[DIALS] = {&fSteer.howFar, &fSteer.identity, &fSteer.busy, &fSteer.loose, &fSteer.bright, &fSteer.space};
   const float to = std::clamp(*v[i] + .02f * (float)clicks, 0.f, 1.f);
   if (to != *v[i]) *v[i] = to, make();
   return true;

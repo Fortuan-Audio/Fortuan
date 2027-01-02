@@ -88,6 +88,7 @@
 #include "rest/analysis.h"
 #include "rest/rest_util.h"
 #include "rest/tuning_window.h"
+#include "rest/pick_send.h"
 #include "rest/rest.h"
 #include "imports/build.h"
 #include "lessons/lessons.h"
@@ -686,7 +687,16 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     const std::string scaleWas = dev::picKeyScale();
     dev::setPicKey(key.isObj() && key.get("scale").str() != "none" && key.get("scale").str() != "chromatic" ? (int)key.get("root").num() : -1, std::string(key.get("scale").str()));
     if (keyWas != dev::picKeyRoot() || scaleWas != dev::picKeyScale()) fDevices->invalidate();  // Keystone and the Sing Synth draw the song's key
-    if (fm::Value k = s->value().get("prKey"); k.isObj()) fArr->pianoRoll()->setKey((int)k.get("root").num(), std::string(k.get("scale").str()));
+    if (fm::Value k = s->value().get("prKey"); k.isObj()) {
+      const int root = (int)k.get("root").num();
+      const std::string scale(k.get("scale").str());
+      fArr->pianoRoll()->setKey(root, scale);
+      // the keyboard piano follows when the key changes, so a scale only it has stays until then
+      if (const std::string now = std::to_string(s->plugsOpened()) + " " + std::to_string(root) + " " + scale; fKeys && now != fKeyFollowed) {
+        fKeyFollowed = now;
+        fKeys->followKey(root, scale);
+      }
+    }
     const int show = fArr->masterSelected() ? (int)s->tracks.size() : fArr->selTrack;
     // (a new track can be selected before the dock knows it: then the dock took the Master, which stood there until now)
     if (show != fDevTrack || show != fDevices->track()) { fDevTrack = show; fDevices->setTrack(fDevTrack); }
@@ -932,6 +942,11 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return true;
   };
   fKeys->buttonRect = [this] { return fArr->keysButton(); };
+  fKeys->onKey = [this](int root, const std::string& scale) {
+    ui::PianoRoll* r = fArr->pianoRoll();
+    r->setKey(root, scale);
+    if (r->scaleKey() == scale) r->keyPicked();  // a scale the note editor has too: it is the song's key now
+  };
   fKeys->apply(fFrame->prefs.text("keyboard.state"));
   fArr->pianoRoll()->newInstrument = [this](const char* type, const char* name, const char* label, const std::function<void(fm::Value&)>& more) {
     return cmds::addInstrumentTrack(*this, type, label, [&](fm::Value& t) {
@@ -1317,6 +1332,9 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fB1->silent = [this](bool on) { if (fSound) fSound->hush(on); rest::syncHold(on); };
   B("help.benchmarkStop", "Stop benchmark", [this] { fB1->stopRun(); }, "performance test cancel");
   fAi = std::make_unique<ai::AiServices>(fUi, *fFrame, songBridge());
+  // the assistant's tabs and cards follow the selection and the song
+  fArr->onTrackShown = [this, was = fArr->onTrackShown] { if (was) was(); if (fAi) fAi->songMoved(); };
+  fArr->onNumbers = [this, was = fArr->onNumbers] { if (was) was(); if (fAi) fAi->songMoved(); };
   fAi->assistant.moved = [this] {
     if (fArr && fArr->askButton()) fArr->askButton()->think(fAi->assistant.busy());
   };
@@ -1469,6 +1487,16 @@ ai::SongBridge AppCore::songBridge() {
   };
   b.mixTrim = [this](float g) { fArr->engine().mixTrim(g); };
   b.selectTrack = [this](int t) { if (fArr->song() && t >= 0 && t < (int)fArr->song()->tracks.size()) fArr->selectTrack(t); };
+  b.shownTrack = [this] {
+    const song::Song* s = fArr->song();
+    if (!s || s->empty() || fArr->noTrackSelected()) return -1;
+    return fArr->masterSelected() ? (int)s->tracks.size() : fArr->selTrack;
+  };
+  b.showTrack = [this](int t) {
+    const song::Song* s = fArr->song();
+    if (!s || t < 0 || t > (int)s->tracks.size()) return;
+    if (t == (int)s->tracks.size()) fArr->selectMaster(); else fArr->selectTrack(t);
+  };
   b.selectedClips = [this] { return fArr->selected(); };
   b.markedRange = [this](song::RangeSel& r) {
     double a, z;
@@ -2149,6 +2177,7 @@ void AppCore::timeUp() {
   if (fArr) fArr->settingsMark()->turn();
   frame::axolotlTimeUp();
   rest::linkTimeUp(*this, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+  rest::picksTimeUp(*this);
   if (fComfort) fComfort->later();
   energyLater();
   if (fDecks) fDecks->timeUp();
@@ -2709,6 +2738,7 @@ void AppCore::pointer(const PointerEvent& e) {
   if (fDesktops && fDesktops->sliding() && !fUi.captured() && (e.kind == PointerEvent::Down || e.kind == PointerEvent::Move)) return;
   touched();
   if (fArr) fArr->acted(fUi.now());
+  if (watchPress && e.kind == PointerEvent::Down) watchPress({e.x, e.y});
   if (fArr && e.kind == PointerEvent::Down) fArr->picLand();  // the zoom into a clip gives way at once
   if (fPicker && fPicker->pointer(e)) return;  // the Tool Picker: its button, and everything while it is open
   if (heldPointer) heldPointer(e, false);

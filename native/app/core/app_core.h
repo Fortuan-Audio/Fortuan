@@ -50,7 +50,7 @@ namespace tpl { struct NewSong; }
 namespace bench { class B1Runner; }
 namespace smp { class SamplesFeature; }
 namespace rest { class AutoFreeze; class DetailRun; class Standby; class Sealer;
-class Foresight; }
+class Foresight; class SoundHistory; }
 namespace singer { class Keeper;
 class Network; }
 namespace video { class Scorer; }
@@ -170,6 +170,7 @@ class AppCore {
   rest::Standby* standby() { return fStandby; }
   rest::Sealer* sealer() { return fSealer; }
   rest::Foresight* foresight() { return fForesight; }
+  rest::SoundHistory* soundHistory() { return fSoundHistory; }
   SoundPage* sound() { return fSound.get(); }  // Settings > Audio
   RoomFix& room() { return *fRoom; }           // room correction
   SoundCards& cards() { return *fCards; }      // several sound cards at once
@@ -296,6 +297,7 @@ class AppCore {
   float lastScale() const { return fScale; }
   // stage 15: analysis and AI (assistant, Generate, stems, sample listening, Cortex models, mix checks)
   ai::AiServices* ai() const { return fAi.get(); }
+  std::function<void(SkPoint)> watchPress;  // every left or right press, for the tutorial report (lessons/report.h)
   smp::SamplesFeature* samples() const { return fSamples; }
   sim::SimilarFeature* similar() const { return fSimilar; }  // similar sounds (native/app/similar)
   // stage 16: export, Save As, import audio, recording, the hand-over from the Electron app
@@ -512,6 +514,7 @@ class AppCore {
   smp::SamplesFeature* fSamples = nullptr;
   sim::SimilarFeature* fSimilar = nullptr;
   ui::KeyPiano* fKeys = nullptr;
+  std::string fKeyFollowed;  // the song's key the keyboard piano last took
   bool fDevicesOn = true;
   void placeMap();  // shown or hidden as the user has it, or aside while the browser needs its place
   void mapSideAndOrder(bool sideFirst);
@@ -640,6 +643,7 @@ class AppCore {
   void showPlaceLink();
   FrameStats fStats;
   std::vector<std::string> fFiles;
+  rest::SoundHistory* fSoundHistory = nullptr;  // Time Machine: where did this sound begin
   rest::Foresight* fForesight = nullptr;  // Settings > Performance: look ahead
   rest::Sealer* fSealer = nullptr;      // Settings > Project: Sound seal
   rest::Standby* fStandby = nullptr;    // Settings > Plug-ins: keep a recording of plug-in tracks

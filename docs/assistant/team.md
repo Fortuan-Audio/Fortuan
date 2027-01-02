@@ -4,7 +4,7 @@ Ilja, 30 December 2026: improve and redesign the assistants with a builder picke
 one thing; presets of one engine, each with its own instructions, tools and picture; what is not built shows as Soon. Ilja
 approved new animals the same day.
 
-Status: **built** (31 December 2026), except the Live helper (Soon). Ilja picked a team, one per job; it moves while it
+Status: **built** (31 December 2026), Ilja picked a team, one per job; it moves while it
 thinks; you get the others both ways (it picks itself, and a press holds one). The animals per job, names, colours and the
 Ask button follow the recommendation below until Ilja picks otherwise (SDK part "Assistants", ids `assistant.<id>`).
 
@@ -18,22 +18,28 @@ tool; narrowing tools per job is not built.
 
 Original drawings, one 40 x 40 box each, in [team/animals.js](team/animals.js): strokes, extra strokes for the big size,
 eyes, filled marks, which strokes move while it thinks, and soft flat shapes under the strokes (`b`, the second set of
-2 Jan 2027). The file holds the eight the app uses; the whole set, with the animals not picked yet, is the SDK part
+2 Jan 2027). The file holds all thirty, the same set as the SDK part
 "Assistants". After a change run `node tools/native-app/make_animals.js`.
 
 ## The team
 
-| Job | Animal, name | Brief | State |
-|---|---|---|---|
-| Ask | Axolotl, Axolotl | answers anything | built |
-| Mix | Bat, Nox | masking, balance, space; measure before changing | built |
-| Master | Owl, Oru | LUFS, true peak, tonal balance; small moves | built |
-| Arrange | Octopus, Otto | sections, transitions, automation | built |
-| Write | Ibis, Djehu | chords, melody, bass, grooves in the song's key | built |
-| Sound | Cat, Miu | instruments, presets, modulation | built |
-| Live | Jackal, Inpu | stage check: buffer, latency, overloads, controllers | Soon |
+Thirty, one per job, by Ilja's picks of 2 January 2027. The first seven were built first; all thirty are in the app.
+The list, with names, facts, briefs and the words that route a question, is `native/app/ai/team.cpp`. A word there that ends
+in a dot counts only as a whole word.
 
-A helper never loses the Undo, the monthly stop or "analyse only when asked".
+| Group | Job, name (animal) |
+|---|---|
+| Mix and Master | Ask Axolotl, Mix Vesper (bat), Master Strix (owl), Low end Cetus (whale), Dynamics Clamp (crocodile), Reference Chroma (chameleon), Levels Cobra, Analysis Fennec, Repair Ursa (bear) |
+| Write and Arrange | Arrange Otto (octopus), Write Ibis, Beats Picus (woodpecker), Groove Frog, Loops Cycle (scarab), New song Hippo |
+| Sounds and Takes | Sound Simba (cat), Samples Lyra (lyrebird), Vocals Arion (dolphin), Morph Morpho (butterfly), Record Chelys (tortoise) |
+| Edit and Tidy | Edit Horus (falcon), Timing Gallus (rooster), Routing Weaver (spider), Memory Raven, Batch Hive (bee), Shortcuts Lepus (hare) |
+| Stage and Learn | Live Anubis (jackal), Controls Pegasus (horse), Visuals Peacock, Teach Mentor (elephant) |
+
+Anubis reads the ready check's list (`stage_check`, core/ready_check.cpp). Every helper has every tool; the brief says what
+it is for. A helper never loses the Undo, the monthly stop or "analyse only when asked".
+
+The row over the chat holds the Axolotl, five places for who was last at work (kept in `assistant.row`) and **All**, which
+shows every helper by group where the chat stands.
 
 ## The window (Ilja, 2 Jan 2027)
 
@@ -52,8 +58,17 @@ tabs repeating the team, a huge drawing, and no axolotl. Since then:
   beside the field and follow the helper (`Helper::lists` in team.cpp); the buttons under the chat do too.
 - **Send** becomes Stop while an answer runs.
 
-Not in the native window yet, from the design Ilja picked in December (web app, docs/lanes/axc-next.md, axr-next.md,
-axs-next.md): the search drawer while typing (commands, @tracks, values), report cards with an Amount slider, context cards
-and track tabs that follow the selection.
+Since 2 January 2027 the window is called **Engineers** (Ilja's pick; the button under it stays Ask). An animal with a given
+name shows which animal it is, small and grey, with one fact under it. Names not picked for good stay open to change.
+
+The December design's four parts (web app, docs/lanes/axc-next.md, axr-next.md), in `ai/chat_parts.cpp` and `ai/cards.cpp`:
+
+- **Context cards and track tabs** on top: the song with its tempo (and Check My Mix), a tab for each track selected
+  while the window is open (up to six), the loop, and tracks the last mix check marked.
+- **Search drawer** above the field while typing: commands, `@` for tracks, sentences about a named track. Up and Down,
+  Tab fills in, Enter sends, Esc closes.
+- **Report cards**: after a change, what moved, an Amount slider (0 to 150 %, for level, pan and effect values) and A/B;
+  after a mix check, peak, LUFS and crest per track, the findings and buttons that fix them. Slider and A/B stay inside
+  the answer's one Undo step, and stop once the song is edited by hand.
 
 The Settings card and About keep the turning axolotl: they are Fortuan's card, not the assistant.

@@ -6,7 +6,6 @@
 #include "imports/als_write.h"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -133,16 +132,8 @@ struct Writer {
     });
   }
   static std::string liveScale(const std::string& s) {  // Live's name of the song's scale
-    if (s == "blues") return "Minor Blues";
-    if (s == "minor chord") return "Minor";
-    static const char* const N[] = {"Major", "Minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Locrian",
-                                    "Harmonic Minor", "Melodic Minor", "Major Pentatonic", "Minor Pentatonic", "Whole Tone"};
-    for (const char* n : N) {
-      std::string low = n;
-      for (char& c : low) c = (char)std::tolower((unsigned char)c);
-      if (low == s) return n;
-    }
-    return "Major";
+    for (const ScaleName& n : kLiveScales) if (s == n.song) return n.live;
+    return s == "minor chord" ? "Minor" : "Major";
   }
   void scale() { in("ScaleInformation", [&] { v("RootNote", std::max(0, P.keyRoot)); v("Name", P.keyRoot >= 0 ? liveScale(P.keyScale) : "Major"); }); }
   void follow(int jump) {  // what a scene or a clip does when it is over: nothing
@@ -619,7 +610,7 @@ struct Writer {
     v("AutoQuantisation", 0);
     grid("Grid", 20, true);
     scale();
-    v("InKey", false);
+    v("InKey", P.keyRoot >= 0);  // Live's scale mode: on when the song has a key, so it is read back
     v("SmpteFormat", 0);
     in("TimeSelection", [&] { v("AnchorTime", 0); v("OtherTime", 0); });
     in("SequencerNavigator", [&] {

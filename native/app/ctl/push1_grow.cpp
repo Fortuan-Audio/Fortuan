@@ -33,7 +33,9 @@ void Push1::showGrow(bool on) {
     fArp.setOn(false, fHub.now());
     fGrow = std::make_unique<GrowPads>(fM);
     if (const std::string why = fGrow->open(sel); !why.empty()) { fGrow.reset(); sayLine(why); }
+    else if (const std::string heard = fGrow->heard(); !heard.empty()) sayLine(heard);
   } else {
+    fGrow->letGo(fHub.now());
     fGrow->close();
   }
   fGrowSelect = false;
@@ -42,10 +44,10 @@ void Push1::showGrow(bool on) {
 }
 
 void Push1::growPad(int i, bool on) {
-  if (!on) return;
-  if (fGrowSelect) fGrow->keep(i);
+  if (!on) fGrow->release(i, fHub.now());
+  else if (fGrowSelect) fGrow->keep(i);
   else if (fShift) sayLine(fGrow->grow(i));
-  else fGrow->press(i);
+  else fGrow->press(i, fHub.now());
   fHub.rewake();
 }
 

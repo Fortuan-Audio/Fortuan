@@ -91,6 +91,10 @@ struct TimeMachineHooks {
   std::function<void()> snapNow;                                           // "Snapshot now"
   std::function<void(const Snapshot&, const std::string& data)> restore;   // go back (keeps the present first)
   std::function<void(const Snapshot&, const std::string& data)> copy;      // open it as a song of its own
+  // where the bars at the playhead began to sound as they do in line[0]; line = that version, the one it grew from, and so on.
+  // tell(done, id, text): a line to show, and at the end the version (0 = none)
+  std::function<void(const std::vector<int>& line, std::function<void(bool done, int id, const std::string& text)> tell)> findSound;
+  std::function<void()> stopSound;
   std::function<Json()> place;                                             // where the window was: [x, y, w, h]
   std::function<void(const Json&)> setPlace;
 };

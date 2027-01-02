@@ -29,6 +29,7 @@ int main() {
     check("the second way of playing has its own place", std::fabs(.5 + hands::read(L, wild.f, .5, .4) - .9) < .015, .5 + hands::read(L, wild.f, .5, .4));
     check("and the first keeps its own", std::fabs(.5 + hands::read(L, calm.f, .5, .4) - .2) < .015, .5 + hands::read(L, calm.f, .5, .4));
     const auto again = played(105, 62, .92, 79, 5000); check("played about the same way: about the same place", std::fabs(.5 + hands::read(L, again.f, .5, .4) - .9) < .04, .5 + hands::read(L, again.f, .5, .4));
+    { double f[hands::N]; for (int k = 0; k < hands::N; k++) f[k] = (calm.f[k] + wild.f[k]) / 2; check("half way between two far ones it stands in between", std::fabs(.5 + hands::read(L, f, .5, .4) - .55) < .05, .5 + hands::read(L, f, .5, .4)); }
     teach(wild, .6); check("taught again: the new place counts, not the middle of both", L.size() == 2 && std::fabs(.5 + hands::read(L, wild.f, .5, .4) - .6) < .03, .5 + hands::read(L, wild.f, .5, .4));
     { double a = hands::read(L, calm.f, .5, .4), most = 0; for (int i = 1; i <= 1000; i++) { double f[hands::N]; for (int k = 0; k < hands::N; k++) f[k] = calm.f[k] + (wild.f[k] - calm.f[k]) * i / 1000; const double v = hands::read(L, f, .5, .4); most = std::max(most, std::fabs(v - a)); a = v; } check("from one way of playing to the other it never jumps (largest of 1000 steps)", most < .01, most); }
     { hands::Ear e = mid; const double was = .5 + hands::read(L, e.f, .5, .4); double first = -1; for (int i = 0; i < 4000 && first < 0; i++) { if (i % 40 == 0) e.note(1, 80); e.step(true, 0, 90, 128 / 48.0); if (std::fabs(.5 + hands::read(L, e.f, .5, .4) - was) > .01) first = (i + 1) * 128 / 48.0; } check("playing differently is heard within 50 ms (ms)", first > 0 && first < 50, first); }
@@ -39,6 +40,13 @@ int main() {
         auto sung = [](double amp, double hz, double every) { hands::Ear e; const double dt = 128 / 48.0; for (double t = 0; t < 5000; t += dt) { const bool on = std::fmod(t, every) < every * .6; e.sound(on ? amp * amp / 2 : 0, on ? 2 * hz : 0, dt); e.step(e.on, 0, 90, dt); } return e; };
         const auto soft = sung(.01, 150, 1200), loud = sung(.6, 500, 250); check("a voice: louder, faster and higher is heard as that", hands::lively(loud.f) > hands::lively(soft.f) + .2 && loud.f[hands::HIGH] > soft.f[hands::HIGH] + .05, hands::lively(loud.f) - hands::lively(soft.f));
         hands::Ear e; for (int i = 0; i < 4000; i++) { e.sound(0, 0, 2.67); e.step(e.on, 0, 90, 2.67); } check("silence is no playing", hands::lively(e.f) == 0 && e.rest > 1e4, hands::lively(e.f)); }
+    {   // somebody who plays everything softly: three ways of playing, .12 apart, each keep their own place
+        std::vector<hands::Moment> S; auto at = [](double x) { hands::Moment m; for (int k = 0; k < hands::N; k++) m.f[k] = .4; m.f[hands::HARD] = x; return m; };
+        for (int i = 0; i < 3; i++) { auto m = at(.2 + .12 * i); m.v = i == 1 ? .9 : .1; hands::learn(S, m); } double worst = 0;
+        for (int i = 0; i < 3; i++) worst = std::max(worst, std::fabs(.5 + hands::read(S, at(.2 + .12 * i).f, .5, .4) - (i == 1 ? .9 : .1)));
+        check("small differences of a soft player keep their own places", S.size() == 3 && worst < .2, worst);
+        double a = hands::read(S, at(0).f, .5, .4), most = 0; for (int i = 1; i <= 1000; i++) { const double v = hands::read(S, at(i * .001).f, .5, .4); most = std::max(most, std::fabs(v - a)); a = v; }
+        check("and between them the knob glides", most < .02, most); }
     {   // through the graph: text in, value out; its state goes on into the next one
         JValue q; std::string err; std::string ex; for (int k = 0; k < hands::N; k++) ex += std::to_string(wild.f[k]) + ","; ex += "0.9";
         parseJson("{\"t\":\"hands\",\"rl\":90,\"mo\":0.5,\"od\":0.4,\"d\":1,\"amt\":1,\"ex\":[" + ex + "]}", q, err);

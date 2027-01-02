@@ -151,6 +151,20 @@ int main() {
         run(VP({{"ch", "\"woman\""}, {"amt", "0"}}), L, R, v, 128);
         { const double f = strongest(L, 210, 245, b0, b1); check("new voice at 0: the singer's own pitch (Hz)", std::fabs(f - 227) < 1.5, f); }
     }
+    {   // ---- doubles say s and t with the lead ----
+        std::vector<float> t((size_t)SR, 0.f); uint32_t sd = 9; const size_t from = 24000, to = 24000 + 2400;   // 50 ms of "s"
+        float last = 0;
+        for (size_t i = from; i < to; i++) { sd ^= sd << 13; sd ^= sd >> 17; sd ^= sd << 5; const float w = (float)(.2 * ((double)sd / 4294967296.0 - .5)); t[i] = w - last; last = w; }
+        for (const char* live : {"false", "true"}) {
+            run(VP({{"dbl", "100"}, {"wd", "100"}, {"live", live}}), L, R, t, 128);
+            const size_t lat = live[0] == 't' ? (size_t)vox::Voice::fastLatOf(SR) : (size_t)D;
+            size_t end = 0; for (size_t i = 0; i < t.size(); i++) if (std::fabs(L[i]) > .01 || std::fabs(R[i]) > .01) end = i;
+            const double late = ((double)end - (double)(to - 1 + lat)) * 1000 / SR;
+            check(std::string("doubles, live ") + live + ": an s ends with the lead's, not 11 to 19 ms after (ms)", finite(L) && end > from && late < 5, late);
+            const double lv = db(rms(L, from + lat + 480, to + lat)) - db(rms(t, from + 480, to));
+            check(std::string("doubles, live ") + live + ": an s keeps about its level (dB vs dry)", std::fabs(lv) < 4, lv);
+        }
+    }
     {   // ---- low delay (live) ----
         const auto q = VP({{"corr", "100"}, {"spd", "0"}, {"live", "true"}});
         for (double hz : {90.0, 227.0, 600.0}) {
@@ -248,7 +262,7 @@ int main() {
         check("learns your notes: from the third time on at most a third of the wrong notes (%)", plain > 3 && later < plain / 3, later);
         {   const Sung S = take(99, 2, .65); std::vector<double> a, b; wrong(S, base, false, "", 0, 2, 128, &a); wrong(S, on, false, "", 0, 2, 128, &b); check("learns your notes: a song that plays, nothing kept: as before", a == b, (double)a.size());
             auto s1 = noteSense("keep", true); wrong(S, on, false, "keep", 0, 2, 128); check("learns your notes: what plays from the song is not learned from", s1->empty(), 0);
-            wrong(S, on, true, "keep", 0, 2, 128); const std::string mem = s1->text(); check("learns your notes: what is sung is", mem.size() == 144, (double)mem.size());
+            wrong(S, on, true, "keep", 0, 2, 128); const std::string mem = s1->text(); check("learns your notes: what is sung is", NoteSense::fits(mem.size()), (double)mem.size());
             const auto with = on.substr(0, on.size() - 1) + ",\"mem\":\"" + mem + "\"}"; std::vector<double> p1, p2, p3;
             wrong(S, with, false, "play", 0, 2, 128, &p1); wrong(S, with, false, "", 0, 2, 128, &p2); check("learns your notes: playback and an export take the same notes", p1 == p2, (double)p1.size());
             wrong(S, with, false, "", 0, 2, 32, &p3); long d = 0; for (size_t i = 0; i < p2.size() && i * 4 + 3 < p3.size(); i++) d += p2[i] != p3[i * 4 + 3]; check("learns your notes: the same at any buffer size", d == 0, (double)d); }
@@ -257,7 +271,13 @@ int main() {
             Sung S; double ph = 0; static const int other[] = {57, 61, 63, 58, 56, 65, 66, 59}; const int n = (int)(.28 * SR);
             for (int q = 0; q < 8; q++) { const double hz = 440 * std::exp2((other[q] + (q & 1 ? .28 : -.28) - 69) / 12); for (int i = 0; i < n; i++) { ph += hz / SR; ph -= std::floor(ph); double b = 0; for (int h = 1; h <= 10; h++) b += std::sin(2 * M_PI * h * ph) / h; S.x.push_back((float)(.2 * b * std::min(1.0, std::min(i, n - i) / (.008 * SR)))); } S.note.push_back(other[q]); }
             const double w = wrong(S, on, true, "free", 0, 1, 128); check("learns your notes: a new note sung within 28 cents is never taken away (%)", w == 0, w); }
-        {   NoteSense q; for (int i = 0; i < 1000; i++) q.heard(60, 62); check("learns your notes: counts stay small", q.at(60, 62) <= 15 && q.pull(60, 62) <= NoteSense::PULL && q.pull(60, 62) > .2, q.pull(60, 62)); q.take("zzz"); check("learns your notes: a damaged text is nothing", q.empty(), 0); }
+        {   // it has to help first
+            const Sung S = take(7, 1, .65); std::vector<double> a, b; wrong(S, base, true, "", 0, 1, 128, &a); wrong(S, on, true, "new", 0, 1, 128, &b); check("learns your notes: until it has shown that it helps, as without", a == b && !noteSense("new", true)->helps, (double)a.size());
+            NoteSense q; q.heard(60, 62); const std::string no = q.text(); q.trust(true); const std::string yes = q.text(); NoteSense u, w; u.take(no); w.take(yes); check("learns your notes: the song keeps whether it helps", no.size() == 145 && yes.size() == 144 && !u.helps && w.helps && u.text() == no && w.text() == yes, (double)no.size());
+            q.trust(true); NoteJudge j; const auto near1 = [](double x) { return std::round(x); }; const auto any = [](int) { return true; };
+            for (int n = 0; n < 6; n++) { for (int i = 0; i < 60; i++) j.at(q, 64.1, 5, 64, 65, 60, near1, any); j.end(q, near1, any); } check("learns your notes: a habit that takes notes away is no longer used", !q.helps, q.gain);
+            for (int n = 0; n < 12; n++) { for (int i = 0; i < 60; i++) j.at(q, 64.1, 5, i % 2 ? 63 : 64, 64, 60, near1, any); j.end(q, near1, any); } check("learns your notes: one that holds them is used again", q.helps, q.gain); }
+        {   NoteSense q; for (int i = 0; i < 1000; i++) q.heard(60, 62); check("learns your notes: counts stay small", q.at(60, 62) <= 15, q.at(60, 62)); double f[12], sum = 0; q.shares(60, f); for (double x : f) sum += x; check("learns your notes: what came after a note is likely there, and the shares are 1 in all", f[2] > .5 && std::fabs(sum - 1) < 1e-9, f[2]); q.take("zzz"); check("learns your notes: a damaged text is nothing", q.empty(), 0); }
     }
     // ---- cost ----
     {

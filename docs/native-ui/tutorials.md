@@ -72,3 +72,18 @@ It works in an empty song, a song with one piano track and a normal song; the ri
 - `slide` checks that the box never jumps, that its arrow is there first and that it comes to rest.
 - `look` makes a picture of every action (`--tut melody`, `--theme light`, `--size 1100 700`) and checks that the box never covers the thing.
 - `--engine` runs the levels with the real sound engine.
+
+## First rounds (2 Jan 2027, lessons/path.h)
+
+Eight short tutorials in a row for somebody new: first sound, first beat, faster and slower, a bass line, your own sound,
+from loop to song, levels, save and export. The order follows what the welcome pages were told (`you.knows`), and one grey
+line ties a term to it. Help fades: a hand shows the move the first time, a ring the second time, and from then on the
+marks wait for Help or eight quiet seconds. Arrows between explanations and "Still lost?" work in every round; "Try alone"
+in the first five.
+
+## Friend test (lessons/report.h)
+
+Each action notes on this computer how long it took, presses away from the marks, pauses over 20 seconds, "Do it for me",
+giving up and "Still lost". "Tutorial report" at the end of the Tutorials list shows the hardest steps first, with Copy.
+Teach mode (Settings, Developer) adds "Like" beside the ways of explaining and a line for the step in one's own words.
+Nothing is sent and no song, voice or chat is in it.

@@ -74,14 +74,14 @@ bool writeWav(const std::string& path, const Audio& a, std::string& err) {
   return true;
 }
 
-Audio resample(const Audio& a, double sr) {
+Audio resample(const Audio& a, double sr, bool heard) {
   if (std::fabs(a.sr - sr) < 1e-9 || a.frames() == 0) { Audio c = a; c.sr = sr; return c; }
   Audio o;
   o.sr = sr;
   const size_t n = a.frames(), m = (size_t)std::floor(n * (sr / a.sr));
   o.ch.assign(a.ch.size(), std::vector<float>(m));
-  const al::dsp::Resampler rs(a.sr, sr);
-  for (size_t c = 0; c < a.ch.size(); ++c) rs.run(a.ch[c].data(), n, 1, o.ch[c].data(), m);
+  const al::dsp::Resampler rs(a.sr, sr, heard ? al::dsp::Resampler::fine : al::dsp::Resampler::quick);
+  for (size_t c = 0; c < a.ch.size(); ++c) rs.runSplit(a.ch[c].data(), n, 1, o.ch[c].data(), m, heard ? 4 : 1);
   return o;
 }
 

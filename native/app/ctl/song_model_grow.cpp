@@ -40,6 +40,84 @@ CGrow SongModel::growRead(int track, const std::string& clipId) {
     if (!n.m && n.s >= c.off - 1e-6 && n.s < c.off + c.len - 1e-6)
       g.notes.push_back({n.s - c.off, n.l, n.p, (float)n.v, n.raw.isObj() ? fm::json::toText(n.raw) : std::string()});
 
+  // ---- the song around it: where its phrases (4 bars, counted from its section) and sections end ...
+  const double end = c.start + c.len, phrase = 4 * g.bar;
+  double from = 0;
+  for (const song::Section& x : s->sections)
+    if (!x.side && x.start <= c.start + 1e-6 && c.start < x.start + x.len) from = x.start;
+  const bool repeats = (!c.rg.empty() || !c.link.empty()) && c.len < phrase - 1e-6;  // one content in several places
+  if (!repeats) {
+    for (double e = from + (std::floor((c.start - from) / phrase) + 1) * phrase; e <= end + 1e-6; e += phrase) g.ends.push_back({e - c.start, false});
+    for (const song::Section& x : s->sections) {
+      const double e = x.start + x.len - c.start;
+      if (x.side || e <= 1e-6 || e > c.len + 1e-6) continue;
+      const auto at = std::find_if(g.ends.begin(), g.ends.end(), [&](const grow::End& y) { return std::fabs(y.at - e) < .05; });
+      if (at != g.ends.end()) at->section = true;
+      else g.ends.push_back({e, true});
+    }
+    std::sort(g.ends.begin(), g.ends.end(), [](const grow::End& a, const grow::End& b) { return a.at < b.at; });
+  }
+  g.mid = g.ends.empty();
+
+  // ... and, under a bass line, the kick: the lowest drum of each drum track, where it sounds along with this clip
+  std::vector<int> pitches;
+  for (auto& n : g.notes) pitches.push_back(n.p);
+  std::sort(pitches.begin(), pitches.end());
+  if (!g.drums && !pitches.empty() && pitches[pitches.size() / 2] < 52) {
+    const auto all = tracks();
+    for (size_t k = 0; k < s->tracks.size() && k < all.size(); ++k) {
+      if ((int)k == track || !all[k].drum) continue;
+      int kick = 128;  // General MIDI's kick, else the lowest drum the track plays
+      for (const song::Clip& x : s->tracks[k].clips)
+        if (x.midi)
+          for (const auto& n : x.notes) kick = std::min(kick, n.p == 35 || n.p == 36 ? 0 : (int)n.p);
+      for (const song::Clip& x : s->tracks[k].clips) {
+        if (!x.midi || x.mute || x.start >= end || x.start + x.len <= c.start) continue;
+        for (const auto& n : x.notes) {
+          const double at = x.start + n.s - c.start;  // a drawn clip's notes count from its start
+          if ((kick == 0 ? n.p == 35 || n.p == 36 : n.p == kick) && n.s >= -1e-6 && n.s < x.len - 1e-6 && at >= -.05 && at < c.len) g.ties.push_back(std::max(0.0, at));
+        }
+      }
+    }
+    std::sort(g.ties.begin(), g.ties.end());
+  }
+
+  // ... and what harmony sounds: the chord lane, else three notes or more the other instruments play together, half a bar at a time
+  if (!g.drums) {
+    const auto all = tracks();
+    const auto lane = s->chords();
+    const double half = std::max(1.0, g.bar / 2);
+    for (double at = 0; at < g.len - 1e-6; at += half) {
+      const double a = c.start + at, b = std::min(c.start + g.len, a + half), mid = (a + b) / 2;
+      unsigned mask = 0;
+      for (const auto& h : lane)
+        if (mid >= h.b && mid < h.b + h.l) {
+          const char* q = h.q.c_str();
+          const std::string_view k = q;
+          const unsigned shape = k == "min" ? 0x089 : k == "dim" ? 0x049 : k == "aug" ? 0x111 : k == "sus2" ? 0x085 : k == "sus4" ? 0x0a1
+                                 : k == "maj7" ? 0x891 : k == "min7" ? 0x489 : k == "dom7" ? 0x491 : 0x091;
+          const int root = ((h.r % 12) + 12) % 12;
+          mask = ((shape << root) | (shape >> (12 - root))) & 0xfff;
+        }
+      if (!mask) {
+        for (size_t k = 0; k < s->tracks.size() && k < all.size(); ++k) {
+          if ((int)k == track || all[k].drum || s->tracks[k].mute) continue;
+          for (const song::Clip& x : s->tracks[k].clips) {
+            if (!x.midi || x.mute || x.start >= b || x.start + x.len <= a) continue;
+            for (const auto& n : x.notes) {
+              const double from = x.start + std::max(0.0, (double)n.s), to = x.start + std::min(x.len, (double)n.s + n.l);
+              if (std::min(to, b) - std::max(from, a) >= .25) mask |= 1u << (n.p % 12);
+            }
+          }
+        }
+        int notes = 0;
+        for (int p = 0; p < 12; ++p) notes += (mask >> p) & 1;
+        if (notes < 3) mask = 0;  // a bass root alone is no chord
+      }
+      if (mask) g.harmony.push_back({at, at + half, mask});
+    }
+  }
+
   for (const CDevice& d : devices(track)) {
     if (d.track) continue;
     for (const std::string& id : d.params) {

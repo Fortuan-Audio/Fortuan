@@ -476,6 +476,11 @@ jobs:
           set -o pipefail
           build/fortuan_native_mix_test --out nui-out/mix --engine | tee mix.txt
           { echo "### Linux mix check"; echo; echo '```'; grep -v '^ok' mix.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Sound history (the version where a part began to sound like this)
+        run: |
+          set -o pipefail
+          build/fortuan_native_sound_history_test --out nui-out/sound-history | tee sound-history.txt
+          { echo "### Linux sound history"; echo; echo '```'; grep -v '^ok' sound-history.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Look ahead (the whole song measured without playing it)
         run: |
           set -o pipefail
@@ -544,7 +549,9 @@ jobs:
           build/fortuan_native_als_write_test --out nui-out/als | tee -a imports.txt
           { echo "### Linux projects of other programs"; echo; echo '```'; grep -v '^ok' imports.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Headphone correction (published curves, matching by ear, what is kept)
-        run: build/fortuan_native_head_test --out nui-out/head
+        run: |
+          build/fortuan_native_head_test --out nui-out/head
+          build/fortuan_native_hifi_test --out nui-out/hifi
       - name: The Browser's Stash tab (clips out of the song and back)
         run: |
           set -o pipefail

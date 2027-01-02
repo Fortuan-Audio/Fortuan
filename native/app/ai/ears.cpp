@@ -38,7 +38,7 @@ bool closest(smp::SoundModel& m, const std::vector<float>& v, const char* const 
 
 bool judgeSound(smp::SoundModel& m, const Audio& a, const std::function<bool()>& stop, Ears& e, std::string& err) {
   std::vector<float> v;
-  const Audio b = resample(a, smp::kSoundRate);
+  const Audio b = resample(a, smp::kSoundRate, false);
   // left and right in opposite phase cancel in mono: the model then gets the left side
   const std::vector<float> in = e.level.corr < -.8 ? std::vector<float>(b.L(), b.L() + b.frames()) : mono(b);
   if (!m.hearMono(in, stop, v, err)) return false;
