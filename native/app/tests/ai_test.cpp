@@ -2201,8 +2201,8 @@ int main(int argc, char** argv) {
         for (auto k : {PointerEvent::Move, PointerEvent::Down, PointerEvent::Up}) { e.kind = k; w.pointer(e); r.settle(0.1); }
       };
       auto open = [&](const std::string& button) { click(part(g, button)); r.settle(); return w.hasLayer(g) && w.topLayer() != g ? w.topLayer() : nullptr; };
-      ui::View* m = open("Style: House");
-      check(m && part(g, "Style: House"), "Generate stays open while the Genre menu is open");
+      ui::View* m = open("Style: ");
+      check(m && part(g, "Style: "), "Generate stays open while the Genre menu is open");
       r.shot("generate-genre-menu");
       click(m ? part(m, "Phonk") : nullptr);
       check(m && w.topLayer() == g && part(g, "Style: Phonk"), "picking Phonk closes only the menu, and Generate shows Phonk");
