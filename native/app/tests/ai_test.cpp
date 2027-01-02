@@ -403,11 +403,20 @@ void skillsTest(const std::string& dir, const std::string& out) {
       const size_t steps = s->store().undoSteps().size() - before;
       const bool local = said.find("Add an API key") == std::string::npos && said.find("no network") == std::string::npos;
       const bool list = m.phrase.rfind("Ways", 0) == 0 || m.phrase.rfind("List", 0) == 0 || m.phrase.rfind("What", 0) == 0 || m.phrase == "Stage check";  // it only reads
+      // "keep going" offers its ways and leaves the song as it is until one is heard
+      const bool offers = said.find("Your own is on") != std::string::npos;
       std::string why;
       if (!local) why += " not answered";
-      if (steps != (list ? 0u : 1u)) why += " " + std::to_string(steps) + " undo steps";
+      if (steps != (list || offers ? 0u : 1u)) why += " " + std::to_string(steps) + " undo steps";
+      if (offers) {
+        if (text(root()) != was) why += " changed before a choice";
+        ask("hear A");
+        if (text(root()) == was) why += " A changes nothing";
+        ask("off");
+        if (text(root()) != was) why += " off does not bring it back";
+      }
       if (overlaps(root())) why += " clips overlap";
-      if (a.canUndo() != (steps == 1)) why += " undo button wrong";
+      if (!offers && a.canUndo() != (steps == 1)) why += " undo button wrong";
       if (steps) { a.undoLast(); if (text(root()) != was) why += " undo leaves something"; }
       check(why.empty(), "\"" + m.phrase + "\"" + why + " -> " + said.substr(0, 160));
       if (std::getenv("FN_VERBOSE")) std::printf("  [%s / %s] %s\n    %s\n", m.tab.c_str(), m.section.c_str(), m.phrase.c_str(), said.c_str());
