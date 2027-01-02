@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include "../host/scan_limits.h"
 using namespace al;
 
 namespace al {
@@ -30,7 +31,7 @@ int main(int argc, char** argv) {
     }
     const std::string self = std::filesystem::absolute(argv[0]).string();
     const ScanResult r = scanOutOfProcess(self, "/nowhere.vst3", 30);
-    ok(r.error == "the scanner said too much", "a scan that prints without end is cut off");
+    ok(r.error == kScannerOutputTooLarge, "a scan that prints without end is cut off");
 
     lv2::Files files; lv2::Settings s;
     for (const char* n : {"a", "b", "c"}) {   // 300 MB of holes: nothing is written to the disk
