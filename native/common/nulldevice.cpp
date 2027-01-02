@@ -349,7 +349,7 @@ bool OutputStream::start(uint32_t device, RenderFn f, void* u, std::string& err)
             for (int c = 0; c < all; c++) {
                 const float* x = ups ? (c >= c0 && c < c0 + 2 ? nullptr : self->up.out(c)) : ef ? ef(self->user, c, all, (int)n) : nullptr;
                 if (!x && c >= c0 && c < c0 + 2) x = out[c - c0];
-                if (x) std::copy(x, x + n, wide[(size_t)c].begin()); else std::fill(wide[(size_t)c].begin(), wide[(size_t)c].begin() + n, 0.f);
+                if (x) std::transform(x, x + n, wide[(size_t)c].begin(), outputSample); else std::fill(wide[(size_t)c].begin(), wide[(size_t)c].begin() + n, 0.f);
             }
             std::copy(wide[0].begin(), wide[0].begin() + n, L.begin()); std::copy(wide[1].begin(), wide[1].begin() + n, R.begin());   // the cable (and the recording) is on 1 and 2
             if (micAll) {   // tests: one microphone in a room hears every output, output c that many frames later and that much quieter

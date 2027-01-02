@@ -63,7 +63,7 @@ public:
             l.quiet = zero ? l.quiet + n : 0;
             if (zero && !x) { std::memset(zeros_, 0, sizeof zeros_); for (int i = 0; i < n; i += ZEROS) l.up.process(zeros_, o + i * f_, std::min(ZEROS, n - i)); }
             else l.up.process(x, o, n);
-            for (int i = 0; i < m; i++) { const float v = o[i] *= gain_; if (v > 1.f) { o[i] = 1.f; held++; } else if (v < -1.f) { o[i] = -1.f; held++; } else if (!(v == v)) o[i] = 0.f; }
+            for (int i = 0; i < m; i++) { const float v = o[i] *= gain_; if (!std::isfinite(v)) o[i] = 0.f; else if (v > 1.f) { o[i] = 1.f; held++; } else if (v < -1.f) { o[i] = -1.f; held++; } }
         }
         have_ += n * f_; taken_ = N;
         if (held) over.fetch_add(held, std::memory_order_relaxed);

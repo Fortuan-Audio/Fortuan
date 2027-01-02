@@ -26,6 +26,7 @@
 #pragma once
 #include "../../dsp/al_lineup.h"
 #include "../../common/coreaudio.h"
+#include "../sample_convert.h"
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -217,7 +218,7 @@ public:
     void run(float* L, float* R, int n, double rate, float* const* X = nullptr) {
         if (X) for (int b = 0; b < BUS / 2; b++) if (!home[b].load(std::memory_order_relaxed)) {   // a bus without a speaker: back into left and right
             float* xl = X[2 * b]; float* xr = X[2 * b + 1];
-            for (int i = 0; i < n; i++) { L[i] = std::max(-1.f, std::min(1.f, L[i] + xl[i])); R[i] = std::max(-1.f, std::min(1.f, R[i] + xr[i])); xl[i] = xr[i] = 0; }
+            for (int i = 0; i < n; i++) { L[i] = outputSample(L[i] + xl[i]); R[i] = outputSample(R[i] + xr[i]); xl[i] = xr[i] = 0; }
         }
         const double D = delay.load(std::memory_order_relaxed); const bool now = on.load(std::memory_order_relaxed), sp = spN.load(std::memory_order_relaxed) > 0;
         if (!now && cur == 0 && mixed <= 0 && !sp) { was = false; return; }

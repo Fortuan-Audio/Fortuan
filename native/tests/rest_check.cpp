@@ -52,11 +52,52 @@ static void setup(bool rest, int n, double quiet) {
     playAt(0, 0); run(1, n); stopNow(false); run(quiet, n);
 }
 
+static void checkOutput() {
+    {
+        const float in[] = {NAN, INFINITY, -INFINITY, 2.f, -2.f, -1.f, 1.f, -0.f, 0.1234567f};
+        const float expected[] = {0.f, 0.f, 0.f, 1.f, -1.f, -1.f, 1.f, -0.f, 0.1234567f};
+        float out[9]; SampleFormat f;
+        writeChannel(in, 9, (uint8_t*)out, sizeof(float), f, nullptr);
+        check(memcmp(out, expected, sizeof out) == 0, "device float output is safe and legal samples keep their bits");
+        f.isFloat = false; f.bits = 16; f.bytes = 2;
+        uint8_t pcm[6]; writeChannel(in, 3, pcm, 2, f, nullptr);
+        check(std::all_of(pcm, pcm + 6, [](uint8_t x) { return x == 0; }), "non-finite device integer output is silence");
+    }
+    {
+        const float in[] = {NAN, INFINITY, -INFINITY, 2.f, -2.f, 0.25f};
+        const float expected[] = {0.f, 0.f, 0.f, 1.f, -1.f, 0.25f};
+        const int n = 6; float l[n], r[n]; float* out[] = {l, r};
+        auto safe = [&] { return std::equal(l, l + n, expected) && std::equal(r, r + n, expected); };
+        auto* sound = new al::pv::Sound(); sound->L.assign(in, in + n);
+        sound->L.push_back(0.f);   // Preview requires a sample after the last frame it mixes.
+        sound->rate = E.rate.load(); PVW.play(sound);
+        renderBlock(out, n); PVW.collect(); check(safe(), "preview mix silences non-finite samples");
+        struct Pad : thal::LiveSource {
+            const float* samples;
+            bool active() const override { return true; }
+            void mix(float* l, float* r, int n, double, int64_t) override { std::copy_n(samples, n, l); std::copy_n(samples, n, r); }
+        } pad;
+        pad.samples = in; auto* old = gLiveSource.exchange(&pad);
+        renderBlock(out, n); gLiveSource.store(old); check(safe(), "pad mix silences non-finite samples");
+        auto stretch = std::make_shared<const std::vector<float>>(32, NAN);
+        SCR.sound(stretch, stretch, E.rate.load(), 0); SCR.to(0.01); SCR.pos = 0;
+        renderBlock(out, n); SCR.stop();
+        check(std::all_of(l, l + n, [](float x) { return x == 0.f; }) && std::equal(r, r + n, l), "scrub mix silences non-finite samples");
+        renderBlock(out, n);   // finish the scrub's fade
+        float bus[al::np::Cards::BUS][n] = {}; float* x[al::np::Cards::BUS];
+        for (int c = 0; c < al::np::Cards::BUS; c++) x[c] = bus[c];
+        std::copy_n(in, n, x[0]); std::copy_n(in, n, x[1]);
+        std::fill_n(l, n, 0.f); std::fill_n(r, n, 0.f);
+        NPK.run(l, r, n, E.rate.load(), x); check(safe(), "speaker-bus fold-back silences non-finite samples");
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) std::filesystem::create_directories(argv[1]);
     scenePath = std::string(argc > 1 ? argv[1] : ".") + "/rest-scene.json"; writeScene();
     thal::setSink([](const std::string&) {}, [] {});   // the answers are not read here
     E.rate = SR; SincTable::get();
+    checkOutput();
 
     // ---- when
     setup(false, 128, 12); check(!RST.now, "not asked: it never rests");

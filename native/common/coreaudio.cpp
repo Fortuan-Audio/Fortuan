@@ -299,7 +299,7 @@ static OSStatus ioProc(AudioObjectID, const AudioTimeStamp*, const AudioBufferLi
             continue;
         }
         for (UInt32 c = 0; c < nch; c++, chanIndex++) {
-            if (const float* src = sound(chanIndex)) { for (UInt32 k = 0; k < fr; k++) d[k * nch + c] = k < frames ? src[k] : 0.f; }
+            if (const float* src = sound(chanIndex)) { for (UInt32 k = 0; k < fr; k++) d[k * nch + c] = k < frames ? outputSample(src[k]) : 0.f; }
             else for (UInt32 k = 0; k < fr; k++) d[k * nch + c] = 0.f;
         }
     }

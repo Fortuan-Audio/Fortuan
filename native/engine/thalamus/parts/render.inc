@@ -500,15 +500,15 @@ static void renderBlock(float** out, int frames) {
     }
     if (PVW.playing()) {   // task NGP2: previews, past every meter, whether the song plays or not; held at full scale
         PVW.mix(out[0], out[1], frames, E.rate.load());
-        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = std::max(-1.f, std::min(1.f, out[c][i]));
+        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = outputSample(out[c][i]);
     }
     if (SCR.active()) {   // the song under the hand, past every meter; held at full scale
         SCR.mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed));
-        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = std::max(-1.f, std::min(1.f, out[c][i]));
+        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = outputSample(out[c][i]);
     }
     if (auto* S = gLiveSource.load(std::memory_order_acquire); S && S->active()) {   // a song played from the pads, past every meter; held at full scale
         S->mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed), steadyNs());
-        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = std::max(-1.f, std::min(1.f, out[c][i]));
+        for (int c = 0; c < 2; c++) for (int i = 0; i < frames; i++) out[c][i] = outputSample(out[c][i]);
     }
     SPT.mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed));   // the Stage's test sound, at the same point (a relaxed load when it is off)
     {   // the sound card page (np_sound.h): each a relaxed load when it is off

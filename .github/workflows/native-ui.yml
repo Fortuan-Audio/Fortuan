@@ -91,7 +91,7 @@ jobs:
           for i in 1 2 3; do git clone --quiet --depth 1 --branch v3.8.1_build_84 --recursive --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk" && break; rm -rf "$RUNNER_TEMP/vst3sdk"; sleep $((i * 20)); done
           cmake -S native/app -B build -G Ninja -DSKIA_DIR="$SK" -DVST3_SDK_ROOT="$RUNNER_TEMP/vst3sdk" -DAL_SDK_EXAMPLES=ON
           cmake --build build
-          cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck allatecheck alshieldcheck alrestcheck > /dev/null
+          cmake --build build --target al-strict-synth al-clap-test al-lv2-test alengine aldacrendercheck almillionnotescheck allatecheck alshieldcheck alrestcheck albufsrccheck > /dev/null
       - name: Measure DAC render residual
         run: |
           report=$(build/engine-lab/aldacrendercheck)
@@ -104,6 +104,8 @@ jobs:
           AL_TEST_SLOW=1 build/engine-lab/alshieldcheck
           AL_TEST_SLOW=1 build/engine-lab/allatecheck
           build/engine-lab/alrestcheck nui-out/rest
+      - name: Buffer source regression checks
+        run: build/engine-lab/albufsrccheck
       - name: A CLAP plug-in computes on our own threads
         run: python3 tools/native-lab/clap_pool_check.py build/engine-lab/alengine "build/CLAP/Fortuan Test.clap"
       - name: Song speed - a test song keeps its tempo at 48 and 44.1 kHz and through rate changes (an update waits for this)

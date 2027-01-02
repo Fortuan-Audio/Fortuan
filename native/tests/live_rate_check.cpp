@@ -90,6 +90,10 @@ int main() {
         check("peaks over full scale are held there", top == 1, top); check("and counted", u.over > 0, (double)u.over);
         UpStage w; w.ask(2, HqPreset::reference); w.begin(2, 1024); s.l[3000] = NAN; bool bad = false; for (float v : play(w, s, 0, 2, [] { return 512; }, 16000)) bad |= !(v == v);
         check("not-a-number never reaches the card", !bad, bad);
+        UpStage inf; inf.ask(2, HqPreset::reference); inf.begin(2, 1024);
+        Song corrupt; corrupt.l.assign(512, 0.f); corrupt.l[0] = INFINITY;
+        bool silent = true; for (float v : play(inf, corrupt, 0, 2, [] { return 512; }, 1024)) silent &= v == 0.f;
+        check("infinite filter output becomes silence", silent, silent);
         u.off(); check("off() while it runs", !u.on() && u.factor() == 1 && u.latency() == 0, 0);
         u.ask(1, HqPreset::reference); u.begin(2, 1024); check("asked for 1: off again", !u.on() && u.out(0) == nullptr, 0);
     }

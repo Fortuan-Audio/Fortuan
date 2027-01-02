@@ -544,17 +544,21 @@ namespace {
 struct Run { std::thread t; std::atomic<bool> run{false}; HANDLE ev = nullptr; };
 std::mutex gRunLock;
 std::map<const void*, std::unique_ptr<Run>> gRuns;
-Run* runFor(const void* s, bool make) {
+Run* runFor(const void* s) {
     std::lock_guard<std::mutex> g(gRunLock);
-    auto it = gRuns.find(s); if (it != gRuns.end()) return it->second.get();
-    if (!make) return nullptr;
-    Run* r = new Run(); gRuns[s].reset(r); return r;
+    auto& r = gRuns[s]; if (!r) r = std::make_unique<Run>(); return r.get();
 }
 void stopRun(const void* s) {
-    Run* r = runFor(s, false); if (!r || !r->run.load()) return;
+    std::unique_ptr<Run> r;
+    {
+        std::lock_guard<std::mutex> g(gRunLock);
+        auto it = gRuns.find(s); if (it == gRuns.end()) return;
+        r = std::move(it->second); gRuns.erase(it);
+    }
+    // The device thread can clear run itself. Keep its state alive until it has joined.
     r->run = false; if (r->ev) SetEvent(r->ev);
     if (r->t.joinable()) r->t.join();
-    if (r->ev) { CloseHandle(r->ev); r->ev = nullptr; }
+    if (r->ev) CloseHandle(r->ev);
 }
 struct Mmcss { HANDLE h = nullptr; DWORD task = 0; Mmcss() { h = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task); if (h) AvSetMmThreadPriority(h, AVRT_PRIORITY_HIGH); } ~Mmcss() { if (h) AvRevertMmThreadCharacteristics(h); } };
 // opens the device's client in shared, event-driven mode; with IAudioClient3 at the wished period when there is one
@@ -624,9 +628,9 @@ bool OutputStream::start(uint32_t device, RenderFn f, void* u, std::string& err)
     dev = device; fn = f; user = u;
     if (asio::owns(device)) return asio::startOut(this, err);
     for (auto& s : scratch) s.assign(8192, 0.f);
-    Run* r = runFor(this, true);
+    Run* r = runFor(this);
     r->ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!r->ev) { err = "no event"; return false; }
+    if (!r->ev) { stopRun(this); err = "no event"; return false; }
     auto ready = std::make_shared<std::promise<std::string>>(); std::future<std::string> res = ready->get_future();
     r->run = true;
     OutputStream* self = this;
@@ -686,7 +690,7 @@ bool OutputStream::start(uint32_t device, RenderFn f, void* u, std::string& err)
         c->Stop();
     });
     std::string e = res.get();
-    if (!e.empty()) { if (r->t.joinable()) r->t.join(); CloseHandle(r->ev); r->ev = nullptr; err = e; running = false; return false; }
+    if (!e.empty()) { stopRun(this); err = e; return false; }
     running = true; return true;
 }
 void OutputStream::stop() {
@@ -713,9 +717,9 @@ bool InputStream::start(uint32_t device, InputFn f, void* u, std::string& err) {
     stop();
     dev = device; fn = f; user = u;
     if (asio::owns(device)) return asio::startIn(this, err);
-    Run* r = runFor(this, true);
+    Run* r = runFor(this);
     r->ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!r->ev) { err = "no event"; return false; }
+    if (!r->ev) { stopRun(this); err = "no event"; return false; }
     auto ready = std::make_shared<std::promise<std::string>>(); std::future<std::string> res = ready->get_future();
     r->run = true;
     InputStream* self = this;
@@ -760,7 +764,7 @@ bool InputStream::start(uint32_t device, InputFn f, void* u, std::string& err) {
         c->Stop();
     });
     std::string e = res.get();
-    if (!e.empty()) { if (r->t.joinable()) r->t.join(); CloseHandle(r->ev); r->ev = nullptr; err = e; running = false; return false; }
+    if (!e.empty()) { stopRun(this); err = e; return false; }
     running = true; return true;
 }
 void InputStream::stop() {

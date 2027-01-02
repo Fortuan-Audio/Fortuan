@@ -59,7 +59,7 @@ public:
     unsigned channels() const { return buf_ ? (unsigned)buf_->ch.size() : 1u; }
     bool finished() const { return sched_.state == Schedule::Finished; }
     // One render quantum starting at frame qstart: out[c] for each of channels(). Returns false when the output is a
-    // silent bus (not started, finished, no buffer: Chromium's Zero()).
+    // silent bus (not started, finished, missing or empty buffer: Chromium's Zero()).
     bool process(size_t qstart, float* const* out, size_t frames) {
         const unsigned nch = channels();
         if (!buf_) { zero(out, nch, frames); if (sched_.state != Schedule::Unscheduled) sched_.finish(); return false; }
@@ -136,6 +136,7 @@ private:
     // RenderFromBuffer
     bool render(float* const* out, unsigned nch, unsigned dstOff, uint32_t frames, double sto, size_t qstart, size_t Q) {
         const uint32_t blen = (uint32_t)buf_->length();
+        if (!blen) return false;
         unsigned w = dstOff;
         const double vs = vls_, ve = vle_, vd = ve - vs;
         const double rate = computeRate(qstart);
@@ -146,9 +147,9 @@ private:
             if (loop_ && vri >= ve) { vri = vs; vri = std::min(vri, (double)(blen - 1)); vri_ = vri; }
             if (sto < 0 && rate != 0) { const double sk = std::fabs(sto * rate); vri += sk; played_ += sk; }
         } else {
-            if (loop_ && vri < vs) { vri = vs; vri_ = vri; }
             if (sto < 0) { const double sk = std::fabs(sto * rate); vri -= sk; played_ += sk; }
             while (toProcess > 0 && vri >= blen) { for (unsigned c = 0; c < nch; c++) out[c][w] = 0.f; ++w; vri += rate; toProcess--; }
+            if (loop_ && vri < vs) vri = vs;
         }
         bool stopping = false;
         if (durGiven_) {
@@ -226,8 +227,8 @@ private:
                 vri = ve - vd + std::fmod(over, vd);
             } else if (rate < 0 && vri < vs) {
                 if (!loop_) { silenceAndFinish(out, nch, w, remaining); vri = std::max(0.0, vri); break; }
-                const double over = vs - vri;
-                vri = vs + vd - std::fmod(over, vd);
+                const double over = std::fmod(vs - vri, vd);
+                vri = over == 0.0 ? vs : ve - over;
             }
         }
     }

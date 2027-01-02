@@ -109,6 +109,8 @@ jobs:
           build-asan/aldetailcheck > out/detail-asan.txt || { cat out/detail-asan.txt; exit 1; }
           build/alkeydelaycheck | tee out/keydelay.txt | tail -1; test "${PIPESTATUS[0]}" = 0
           build/alliveratecheck > out/liverate.txt || { cat out/liverate.txt; exit 1; }; tail -1 out/liverate.txt   # upsampling of the live output
+          build/albufsrccheck > out/bufsrc.txt || { cat out/bufsrc.txt; exit 1; }
+          build-asan/albufsrccheck > out/bufsrc-asan.txt || { cat out/bufsrc-asan.txt; exit 1; }
           build/alrollcheck > out/roll.txt || { cat out/roll.txt; exit 1; }; tail -1 out/roll.txt   # Psy Bass's roll
           build-asan/alrollcheck > out/roll-asan.txt || { cat out/roll-asan.txt; exit 1; }
           build/almillionnotescheck | tee out/million-notes.txt; test "${PIPESTATUS[0]}" = 0

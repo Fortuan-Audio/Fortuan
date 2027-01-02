@@ -26,6 +26,13 @@ struct Dither {
     double tpdf() { double a = next(); double b = next(); return a - b; }                 // -1..1, triangular
 };
 
+inline float outputSample(float v) {
+    if (!std::isfinite(v)) return 0.f;
+    if (v > 1.f) return 1.f;
+    if (v < -1.f) return -1.f;
+    return v;
+}
+
 inline int32_t floatToInt(float v, int bits, Dither* d) {
     double scale = (double)((int64_t)1 << (bits - 1));
     double x = (double)v * scale;
@@ -33,14 +40,14 @@ inline int32_t floatToInt(float v, int bits, Dither* d) {
     double r = std::floor(x + 0.5);
     double hi = scale - 1, lo = -scale;
     if (r > hi) r = hi; else if (r < lo) r = lo;
-    if (!(r == r)) r = 0;
+    if (!std::isfinite(v)) r = 0;
     return (int32_t)r;
 }
 
 // Writes n samples of one channel into an interleaved buffer: dst points at this channel's first sample,
 // stride is the size of one frame in bytes.
 inline void writeChannel(const float* src, int n, uint8_t* dst, int stride, const SampleFormat& f, Dither* d) {
-    if (f.isFloat) { for (int i = 0; i < n; i++) memcpy(dst + (size_t)i * stride, &src[i], 4); return; }
+    if (f.isFloat) { for (int i = 0; i < n; i++) { const float v = outputSample(src[i]); memcpy(dst + (size_t)i * stride, &v, 4); } return; }
     for (int i = 0; i < n; i++) {
         int32_t s = floatToInt(src[i], f.bits, d);
         uint32_t u = (uint32_t)s;

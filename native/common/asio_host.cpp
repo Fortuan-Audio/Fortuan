@@ -162,8 +162,7 @@ Fmt fmtOf(ASIOSampleType t) {
     return r;
 }
 void toDriver(const float* s, int n, void* d, const Fmt& f, Dither* dth) {
-    if (f.dbl) { double* o = (double*)d; for (int i = 0; i < n; i++) o[i] = s[i]; return; }
-    if (f.f.isFloat) { memcpy(d, s, (size_t)n * 4); return; }
+    if (f.dbl) { double* o = (double*)d; for (int i = 0; i < n; i++) o[i] = outputSample(s[i]); return; }
     writeChannel(s, n, (uint8_t*)d, f.f.bytes, f.f, dth);
 }
 void fromDriver(const void* s, int n, float* o, const Fmt& f) {
