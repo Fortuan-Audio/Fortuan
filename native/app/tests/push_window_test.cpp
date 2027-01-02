@@ -547,6 +547,26 @@ int pushWindowChecks(const std::string& out) {
       songs.own();
       made();
       check(songs.songs() == before && songs.ready(), "the same bars again: the same loop, made anew " + songs.error());
+      // two sounds that come together can't be told apart: it asks, and the answer changes the pads
+      if (const auto l = songs.deck().loop()) {
+        fn::perform::Learned map;
+        for (auto& x : l->song.slices)
+          for (auto& y : l->song.slices)
+            if (map.links.empty() && x.stem < y.stem && std::fabs(x.at - y.at) < .01) {
+              map.links.push_back({10, x.stem, x.kind, x.note, .8f, {x.id}, {}, });
+              map.links.push_back({20, y.stem, y.kind, y.note, .8f, {y.id}, {}});
+            }
+        songs.deck().restore(map);
+        songs.learn(true); songs.learn(false);
+        ShapeshiftAdapt* ask = W3->adapt();
+        ask->sync();
+        check(map.links.size() == 2 && songs.doubt().a == 10 && songs.doubt().b == 20 && !ask->map()->hidden() && ask->map()->text() == "Swap", "it asks: " + songs.askText());
+        frames(2);
+        shot("shapeshift-ask.png");
+        const int was10 = songs.deck().learned().of(10) ? songs.deck().learned().of(10)->stem : -1;
+        click(ask->map(), {8, 8});
+        check(!songs.doubt().any() && songs.askText().empty() && songs.deck().learned().of(20) && songs.deck().learned().of(20)->stem == was10, "Swap: the two pads change places, and it is not asked again");
+      }
       // the whole song: a loop for every section, one after the other
       hub.push()->mirrorButton(p1::AddTrack, true); hub.push()->mirrorButton(p1::AddTrack, false);
       check(songs.making(), "Add Track on the Push takes the whole song");

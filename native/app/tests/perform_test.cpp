@@ -16,6 +16,7 @@
 
 #include "perform/follow_you.h"
 #include "perform/links.h"
+#include "perform/rehearse.h"
 #include "perform/shapes.h"
 #include "perform/deck.h"
 #include "perform/stage.h"
@@ -1150,6 +1151,45 @@ static void parts() {
   }
 }
 
+// ---- what a rehearsal tells
+static void rehearsing() {
+  std::printf("\nwhat a rehearsal tells\n");
+  Section s;
+  s.len = 8;
+  for (int b = 0; b < 8; ++b) s.slices.push_back({b, 0, 0, -1, (double)b, .5}), s.slices.push_back({10 + b, 1, 4, 36, (double)b, .5});  // kick and bass together
+  for (int b = 0; b < 4; ++b) s.slices.push_back({20 + b, 2, 1, -1, b * 2 + 1., .5});
+  Learned l;
+  l.links = {{0, 0, 0, -1, .9f, {0, 1, 2, 3, 4, 5, 6, 7}, {}}, {8, 1, 4, 36, .9f, {10, 11, 12, 13, 14, 15, 16, 17}, {}}, {3, 2, 1, -1, .9f, {20, 21, 22, 23}, {}}};
+  auto d = doubts(s, l);
+  ok(d.size() == 1 && d[0].a == 0 && d[0].b == 8, "kick and bass always together: one question, the snare is none");
+  Learned x = l;
+  if (!d.empty()) swapped(x, d[0]);
+  ok(x.of(0) && x.of(0)->stem == 1 && x.of(8)->stem == 0 && doubts(s, x).empty(), "the other way round, and it is not asked again");
+  x = l;
+  if (!d.empty()) confirmed(x, d[0]);
+  ok(x.of(0)->stem == 0 && doubts(s, x).empty(), "as it is, and it is not asked again");
+
+  Rehearsal r;
+  r.load(&s);
+  bool news = false;
+  for (int round = 0; round < 3; ++round)
+    for (double b = 0; b < 8; b += 1) {
+      const double t = round * 8 + b;
+      news |= r.look(l, t - .1);
+      const int i = (int)b;
+      if (!(round == 1 && i >= 5)) r.hit(l, i, t - .02);  // the kick a little early; the second time it stops in bar 2
+      r.hit(l, 10 + i, t);
+      if (i % 2) r.hit(l, 20 + i / 2, t + .05);           // the snare late
+      if (round == 1 && i == 1) ok(news && r.last().of == 20 && r.last().hit == 20, "a round without a miss: " + std::to_string(r.last().hit) + " of " + std::to_string(r.last().of));
+      if (round == 2 && i == 1) ok(r.last().missed == 3 && r.last().bar == 1 && r.last().slice >= 5 && r.last().slice <= 7, "then three missed, in bar " + std::to_string(r.last().bar + 1));
+    }
+  const auto& f = r.feel();
+  ok(f.size() == 20 && std::fabs(f.at(1).off + .02) < 1e-9 && std::fabs(f.at(21).off - .05) < 1e-9 && std::fabs(f.at(12).off) < 1e-9, "how each part was played: the kick early, the snare late, the bass in its place");
+  ok(std::fabs(f.at(0).off + .02) < 1e-9, "also over the end of the loop");
+  r.begin();
+  ok(!r.look(l, 3) && !r.look(l, 5) && r.last().any(), "started again in the middle: no round is told that was not played");
+}
+
 static void adapting() {
   std::printf("\nadapting in Perform\n");
   using fn::perform::Adapt;
@@ -1264,6 +1304,7 @@ int main(int argc, char** argv) {
   unclear();
   deck();
   parts();
+  rehearsing();
   adapting();
   std::printf("\n%d checks, %d failed\n", gAll, gBad);
   return gBad ? 1 : 0;

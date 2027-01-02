@@ -16,6 +16,7 @@
 #include "ai/audio.h"
 #include "ctl/own_song.h"
 #include "perform/deck.h"
+#include "perform/rehearse.h"
 
 namespace fn::ctl {
 
@@ -100,6 +101,12 @@ class SongPads {
   void lead(bool on);
   std::function<void(bool)> keepLead;                  // to the settings
   void answer(bool map);                               // the shape on offer: it is mapped, or not offered again
+  // rehearsing: a question about the map (two sounds that always come together), answered with answer() while no shape is on offer: yes = they change places
+  perform::Doubt doubt() const { return fDeck->offer().any() || fDoubts.empty() || fDeck->learning() ? perform::Doubt{} : fDoubts[0]; }
+  std::string askText() const;                         // "New shape: Row of 3, lead", or "Swap kick and bass?"; empty: nothing is asked
+  const char* yesText() const { return doubt().any() ? "Swap" : "Map"; }
+  const char* noText() const { return doubt().any() ? "Keep" : "Dismiss"; }
+  std::string roundText() const;                       // "46 of 48 hits. Missed: snare, bar 6"; empty: no round was played
   std::string offerText() const;                       // "Row of 3, lead"; empty: none
   std::function<void()> changed;                       // the window: a switch moved or an offer came or went
 
@@ -134,6 +141,10 @@ class SongPads {
   bool flag(int i) const;
   perform::Adapting fAdapt;
   std::string fOffered;
+  std::vector<perform::Doubt> fDoubts;
+  perform::Rehearsal fRehearsal;
+  int fRounds = 0;
+  std::shared_ptr<const perform::Loop> fRehearsed;
   std::string fDir, fErr;
   std::shared_ptr<perform::Deck> fDeck = std::make_shared<perform::Deck>();
   std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fRead;

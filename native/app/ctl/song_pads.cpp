@@ -491,6 +491,8 @@ perform::Learned SongPads::kept(const std::string& folder, const Loop& loop) con
 void SongPads::learned() {
   fKnown = {};
   fHome = perform::homePad(fDeck->learned(), 8, 8);
+  fDoubts = fDeck->loop() ? perform::doubts(fDeck->loop()->song, fDeck->learned()) : std::vector<perform::Doubt>{};
+  if (fDeck->loop() != fRehearsed) fRehearsed = fDeck->loop(), fRehearsal.load(fRehearsed ? &fRehearsed->song : nullptr);
   const auto& l = fDeck->learned();
   const auto& loop = fDeck->loop();
   if (!loop) return;
@@ -554,8 +556,14 @@ bool SongPads::tick() {
     prepare();
     news |= was != fNext;
   }
-  if (const auto o = offerText(); o != fOffered) { fOffered = o; news = true; if (changed) changed(); }
-  for (auto& h : fDeck->heard()) if (h.pad >= 0 && h.pad < 64) { fSaid[(size_t)h.pad] = h; news = true; }
+  if (const auto o = askText(); o != fOffered) { fOffered = o; news = true; if (changed) changed(); }
+  const bool perform = fDeck->loop() && fDeck->playing() && !fDeck->learning();
+  if (!perform) fRehearsal.begin();
+  for (auto& h : fDeck->heard()) if (h.pad >= 0 && h.pad < 64) {
+    fSaid[(size_t)h.pad] = h; news = true;
+    if (perform && h.kind == perform::Plays::Song) fRehearsal.hit(fDeck->learned(), h.slice, h.beat);
+  }
+  if (perform && (fRehearsal.look(fDeck->learned(), fDeck->beat()) || fRounds != fRehearsal.rounds())) { fRounds = fRehearsal.rounds(); news = true; if (changed) changed(); }
   return news;
 }
 
@@ -644,7 +652,7 @@ void SongPads::adapt(perform::Adapting a) {
   if (a == fAdapt) return;
   fAdapt = a;
   fDeck->adapt(a);
-  fOffered = offerText();
+  fOffered = askText();
   if (keep) keep(a);
   if (changed) changed();
 }
@@ -656,12 +664,34 @@ void SongPads::atBar(bool on) {
   if (changed) changed();
 }
 void SongPads::answer(bool map) {
+  if (const auto d = doubt(); d.any()) {
+    perform::Learned l = fDeck->learned();
+    map ? perform::swapped(l, d) : perform::confirmed(l, d);
+    fDeck->know(std::move(l));
+    learned(); fMapped = true; save();
+    if (!fParts.empty()) requeue(), prepare();
+  } else
   if (map) {
     fDeck->map(); learned(); fMapped = true; save();
     if (!fParts.empty()) requeue(), prepare();
   } else fDeck->refuse();
-  fOffered = offerText();
+  fOffered = askText();
   if (changed) changed();
+}
+std::string SongPads::askText() const {
+  if (const auto t = offerText(); !t.empty()) return "New shape: " + t;
+  const auto d = doubt();
+  const auto *a = fDeck->learned().of(d.a), *b = fDeck->learned().of(d.b);
+  if (!d.any() || !a || !b) return {};
+  const auto& names = fDeck->loop()->stemNames;
+  return "Swap " + names[(size_t)a->stem] + " and " + names[(size_t)b->stem] + "?";
+}
+std::string SongPads::roundText() const {
+  const auto& r = fRehearsal.last();
+  if (!r.any() || !fDeck->loop() || fDeck->loop() != fRehearsed) return {};
+  std::string t = std::to_string(r.hit) + " of " + std::to_string(r.of) + " hits";
+  for (auto& s : fRehearsed->song.slices) if (r.missed && s.id == r.slice) t += ". Missed: " + fRehearsed->stemNames[(size_t)s.stem] + ", bar " + std::to_string(r.bar + 1);
+  return t;
 }
 std::string SongPads::offerText() const {
   const auto& o = fDeck->offer();

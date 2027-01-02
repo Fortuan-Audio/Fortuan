@@ -121,8 +121,8 @@ void Push1::songButton(int cc, bool down) {
       s.deck().play(!s.deck().playing());
       break;
     case Rec: if (s.ready() && (!s.deck().learning() || !s.deck().learned().links.empty())) s.learn(!s.deck().learning()); break;
-    case New: if (s.deck().offer().any()) s.answer(true); break;
-    case Delete: if (s.deck().offer().any()) { s.answer(false); break; } s.forget(); break;
+    case New: if (!s.askText().empty()) s.answer(true); break;
+    case Delete: if (!s.askText().empty()) { s.answer(false); break; } s.forget(); break;
     case Undo: s.undo(); break;
     case Accent: if (s.ready()) fSongFixed = !fSongFixed, s.deck().fixed(fSongFixed); break;
     default: break;
@@ -169,6 +169,7 @@ void Push1::wantSongPads(Want& w) {
   const float move = moves ? macroPads((perform::Macro)fSongMacro, mac.amount((perform::Macro)fSongMacro), beat) : 1;
   std::array<PadFrame, 64> frame{};
   const auto& offer = s.deck().offer();  // a new shape: its pads blink with the beat
+  const auto doubt = s.doubt();          // and the two a question is about
   std::array<bool, 64> answers{};  // Ilja's pick: a hit is answered by its whole shape
   for (auto& x : s.deck().learned().shapes)
     if (std::any_of(x.pads.begin(), x.pads.end(), [&](int i) { return fHub.now() - fHitT[(size_t)i] < .12; })) for (int i : x.pads) answers[(size_t)i] = true;
@@ -183,6 +184,7 @@ void Push1::wantSongPads(Want& w) {
     if (answers[(size_t)i] && (p.says == SongPads::Says::Linked || p.says == SongPads::Says::Learning)) l.step = (int8_t)std::max<int>(l.step, fLv.info);
     if (p.says == S::Home && p.level > 0 && beat - std::floor(beat) >= .5) l.step = 0;  // it waits for its bar
     if (offer.any() && std::binary_search(offer.shape.pads.begin(), offer.shape.pads.end(), i) && p.says == S::Variation && beat - std::floor(beat) < .5) l.step = (int8_t)fLv.flash;
+    if (doubt.any() && (i == doubt.a || i == doubt.b) && p.says == S::Linked && beat - std::floor(beat) < .5) l.step = (int8_t)fLv.flash;
     if (move < 1 && p.stem == part && p.says == SongPads::Says::Linked) l.step = (int8_t)std::max(1, (int)std::lround(l.step * move));
     lit(w, i, l.rgb, l.step);
   }
@@ -215,7 +217,7 @@ void Push1::wantSongPads(Want& w) {
   if (s.canUndo()) w.btn[Undo] = kFull;
   if (ready) w.btn[Accent] = fSongFixed ? kFull : kDim;
   if (ready && !s.deck().learning()) w.btn[Select] = fSongSelect ? kFull : kLit;
-  if (offer.any()) w.btn[New] = w.btn[Delete] = kFull;
+  if (offer.any() || doubt.any()) w.btn[New] = w.btn[Delete] = kFull;
   if (s.songs().size() > 1) w.btn[Up] = w.btn[Down] = kFull;
   if (s.songs().size() > 1 && s.parts().empty()) w.btn[Left] = w.btn[Right] = kFull;
   if (const int n = (int)s.parts().size()) {
@@ -360,6 +362,8 @@ void Push1::wantSongPads(Want& w) {
     }
     if (fSongSelect && !d.learning()) L[3] = "  Hit a free pad: it keeps its variation, or lets it go";
     else if (offer.any() && !dials && fSongPick < 0) L[3] = "  New shape: " + s.offerText().substr(0, 26) + ". New: map. Delete: no";
+    else if (doubt.any() && !dials && fSongPick < 0) L[3] = "  " + s.askText() + " New: yes. Delete: no";
+    else if (!d.learning() && !dials && fSongPick < 0 && (d.learned().shapes.empty() || !d.playing())) if (const auto t = s.roundText(); !t.empty()) L[3] = "  " + t;
   }
   for (auto& l : L) { l.resize(68, ' '); for (auto& c : l) if ((unsigned char)c > 127) c = '?'; }
 }

@@ -580,8 +580,9 @@ void ShapeshiftAdapt::sync() {
   }
   fLead->setOn(s.leads());
   fBar->setOn(s.atBar());
-  const std::string t = s.offerText();
-  fOffer->setText(t.empty() ? "" : "New shape: " + t);
+  const std::string t = s.askText();
+  fOffer->setText(t.empty() ? s.roundText() : t);
+  fMap->setText(s.yesText()); fNo->setText(s.noText());
   fMap->setHidden(t.empty()); fNo->setHidden(t.empty());
   fUndo->setHidden(!s.canUndo()); fClear->setHidden(!const_cast<SongPads&>(s).ready() || const_cast<SongPads&>(s).deck().learned().links.empty());
 }
