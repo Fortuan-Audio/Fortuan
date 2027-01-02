@@ -329,6 +329,14 @@ int main(int argc, char** argv) {
   const size_t n0 = fxN(cut.tracks[0]), n1 = fxN(dip.tracks[0]), u1 = S->history().undoSteps().size();
   check(rest::applyFix(*app, cut) && fxN(cut.tracks[0]) == n0 + 1 && S->tracks[S->trackIndex(cut.tracks[0])].fx.back().type == "eq", "a low cut on a new Pro EQ");
   check(rest::applyFix(*app, dip) && fxN(dip.tracks[0]) == n1 + 1 && S->history().undoSteps().size() == u1 + 2, "a dip on the quieter track");
+  {  // the same clash, cut only while the other track plays, in the middle
+    check(rest::applyFix(*app, dip, rest::Dip::WhileOtherMiddle) && S->history().undoSteps().size() == u1 + 3, "a dip that follows the other track is one undo step");
+    const int q = S->trackIndex(dip.tracks[0]);
+    const fm::Value F = S->trackValue(q).get("fx"), p = F.at(F.size() - 1).get("p"), b = p.get("bands").at(0);
+    check(p.get("sc").get("src").str() == dip.tracks[1] && b.get("dyn").boolean() && b.get("dr").num() == -dip.amount && b.get("g").num() == 0 && b.get("pl").str() == "m" && b.get("th").num() >= -60 && b.get("th").num() <= 0,
+          "its band listens to the other track, on the middle");
+    R.run("edit.undo");
+  }
   check(waitFor([&] { return st.fresh(); }) && lastScene.find("\"highpass\"") != std::string::npos, "the engine is asked about the song with the low cut in it");
   // undo back to a song that was measured: no new pass
   const int p0 = passes;
