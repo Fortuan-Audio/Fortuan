@@ -93,12 +93,14 @@ void pluginsApart(bool on);
 // minute while plug-ins run, says how long each has and how heavy it is
 void pluginsRooms(const std::vector<std::string>& alone, const std::vector<std::string>& proven);
 // the helper computer (docs/native-ui/helper.md): which plug-ins (path|uid) run on it, finding it, and being one.
-// here: uid\npath -> path of this computer's plug-ins
+// here: uid\npath -> path of this computer's plug-ins; about: what it says about itself to who knows the code. again: another number
+// = the plug-ins that came back because the helper was gone go there once more. pluginsHelperAbout waits: for a worker thread
 constexpr int kHelperPort = 4213;
-void pluginsHelper(const std::string& host, const std::string& key, const std::vector<std::string>& files);
+void pluginsHelper(const std::string& host, const std::string& key, const std::vector<std::string>& files, int again = 0);
+std::string pluginsHelperAbout(const std::string& host, const std::string& key, bool& same, std::string& err);
 std::vector<std::string> pluginsHelpers();   // "name\taddress"
 std::string pluginsHelperKey();
-bool pluginsServe(bool on, const std::string& key, const std::map<std::string, std::string>& here, std::string& err);
+bool pluginsServe(bool on, const std::string& key, const std::map<std::string, std::string>& here, std::string& err, const std::string& about = "");
 std::vector<unsigned long> pluginProcesses();   // their pids: the app counts as in front while a plug-in's window is
 void start();               // threads (formats, pending output, device watcher, meters, latency), then the "ready" line
 bool command(const std::string& line);   // one protocol line; false after "quit" (then call shutdown)

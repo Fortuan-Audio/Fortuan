@@ -492,6 +492,13 @@ class Song {
   struct Standby { std::string sig, flac, last; double gain = 1, sr = 48000; int fx = 0; };  // fx: the effects it holds, last: the last one's id
   std::vector<fm::Value> standbyPlugs(int track) const;                 // the plug-ins such a recording holds; empty = it needs none
   bool plugsMissing(int track) const;
+  // ---- the helper computer (docs/native-ui/helper.md): which tracks run their plug-ins there. Kept with the song, no undo step
+  static std::function<bool(const Song&, const std::string& path, const std::string& uid, bool asked)> plugAway;  // does it run there now; asked: its track is sent there
+  bool toHelper(const std::string& track) const;                        // "@master": the Master's effects
+  void setToHelper(const std::string& track, bool on);
+  struct PlugAt { std::string track, id, key, path, uid, name; };       // id: the effect's, or "inst"
+  std::vector<PlugAt> plugList() const;                                 // the plug-ins that play, the Master's last
+  bool standsBy(int track) const;                                       // its recording is ready to take over from a plug-in that stops
   std::vector<std::string> plugNames(bool missingOnly = false) const;   // the names of the song's plug-ins, each once
   std::vector<std::string> missingPlugs() const { return plugNames(true); }  // those that are not here
   static std::string standbySig(const std::string& scene, const std::string& autoList, double to);

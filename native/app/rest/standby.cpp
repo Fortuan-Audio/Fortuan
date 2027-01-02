@@ -194,7 +194,7 @@ bool Standby::step() {
             now->putStandby(id, *t);
             if (!now->dirty()) { fSave = true; fClean = markOf(*now); }  // saved before: the file gets it, too, once all are made
             ++fMade;
-            if (Song::standbyAll) fApp.arrangement()->sendAgain();
+            if (now->standsBy(now->trackIndex(id))) fApp.arrangement()->sendAgain();
           }
           clock(0.1);
         };

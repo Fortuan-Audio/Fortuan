@@ -933,11 +933,18 @@ void pluginsRooms(const std::vector<std::string>& alone, const std::vector<std::
     (void)alone; (void)proven;
 #endif
 }
-void pluginsHelper(const std::string& host, const std::string& key, const std::vector<std::string>& files) {
+void pluginsHelper(const std::string& host, const std::string& key, const std::vector<std::string>& files, int again) {
 #ifdef AL_WITH_VST3
-    helperUse({host, key, kHelperPort, {files.begin(), files.end()}});
+    helperUse({host, key, kHelperPort, {files.begin(), files.end()}, again});
 #else
-    (void)host; (void)key; (void)files;
+    (void)host; (void)key; (void)files; (void)again;
+#endif
+}
+std::string pluginsHelperAbout(const std::string& host, const std::string& key, bool& same, std::string& err) {
+#ifdef AL_WITH_VST3
+    return helperAbout(host, key, kHelperPort, same, err);
+#else
+    (void)host; (void)key; same = false; err = "this build has no plug-ins"; return {};
 #endif
 }
 std::vector<std::string> pluginsHelpers() {
@@ -954,12 +961,12 @@ std::string pluginsHelperKey() {
     return {};
 #endif
 }
-bool pluginsServe(bool on, const std::string& key, const std::map<std::string, std::string>& here, std::string& err) {
+bool pluginsServe(bool on, const std::string& key, const std::map<std::string, std::string>& here, std::string& err, const std::string& about) {
 #ifdef AL_WITH_VST3
     if (!on) { helperStop(); return true; }
-    return helperServe(kHelperPort, key, here, err);
+    return helperServe(kHelperPort, key, here, err, about);
 #else
-    (void)key; (void)here; if (on) err = "this build has no plug-ins"; return !on;
+    (void)key; (void)here; (void)about; if (on) err = "this build has no plug-ins"; return !on;
 #endif
 }
 std::vector<unsigned long> pluginProcesses() {

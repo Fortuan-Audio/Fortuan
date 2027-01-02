@@ -84,7 +84,8 @@ struct Loaded {  // pluglist entry: an instance of the open song
   std::string key, name, vendor;
   bool inst = false;
   std::string path, uid;
-  bool helper = false;  // asked to run on the helper computer
+  bool helper = false;  // it runs on the helper computer
+  bool home = false;    // it should, and runs here because the helper was gone
 };
 
 // ---- the engine side --------------------------------------------------------------------------------------------------

@@ -275,10 +275,13 @@ class Engine {
   virtual void setPluginsApart(bool) {}                 // plug-ins in processes of their own (engine/plug/apart.h)
   virtual void setPluginRooms(const std::vector<std::string>& alone, const std::vector<std::string>& proven) { (void)alone; (void)proven; }  // "path|uid": each in one of its own; all together in one
   // the helper computer (docs/native-ui/helper.md), as thalamus.h says
-  virtual void setHelper(const std::string&, const std::string&, const std::vector<std::string>&) {}
+  virtual void setHelper(const std::string&, const std::string&, const std::vector<std::string>&, int again = 0) { (void)again; }
+  // what the helper says about itself; same: both are the same Fortuan. Waits for the network: for a worker thread
+  using AskHelper = std::function<std::string(const std::string& host, const std::string& key, bool& same, std::string& err)>;
+  virtual AskHelper askHelper() const { return {}; }
   virtual std::vector<std::string> findHelpers() { return {}; }
   virtual std::string newHelperKey() { return {}; }
-  virtual bool serveHelp(bool on, const std::string&, const std::map<std::string, std::string>&, std::string& err) { if (on) err = "no engine"; return !on; }
+  virtual bool serveHelp(bool on, const std::string&, const std::map<std::string, std::string>&, std::string& err, const std::string& about = "") { (void)about; if (on) err = "no engine"; return !on; }
   virtual std::vector<unsigned long> pluginProcesses() const { return {}; }  // the pids of those processes
   // a spare computer that takes over (engine/thalamus/parts/twin.inc). lead: keep the one at host in step ("" = off). spare: be
   // it (false: the port is taken). leaveOut: plug-in files it must not load
