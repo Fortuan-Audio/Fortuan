@@ -408,22 +408,38 @@ void inApp(const std::string& out) {
   const Value mm = a.song()->value().get("mfx").at(0);
   check(mm.get("type").str() == "measure" && nearly(mm.get("p").get("slope").num(), 4), "a meter on the Master switches too");
 
-  // the browser: every old name is there, the family's name finds its members
+  // the browser: one entry for a joined device, its arrow opens the versions, each old name is still found
   a.dock()->openBrowser(true);
   a.settle();
-  auto names = [&](const std::string& q) {
+  auto cards = [&](const std::string& q) {
     a.dock()->browser()->setQuery(q);
-    std::set<std::string> n;
-    for (auto* c : a.dock()->browser()->visibleCards()) n.insert(c->def().name);
+    a.settle();
+    std::vector<std::string> n;
+    for (auto* c : a.dock()->browser()->visibleCards()) n.push_back(c->shownName());
     return n;
   };
-  auto n = names("analog");
-  bool nine = true;
-  for (const char* x : {"Saw lead", "Square lead", "Sub bass", "Square bass", "Reese bass", "Soft pad", "Strings", "Pluck", "Soft keys"}) nine = nine && n.count(x) && names(x).count(x);
-  check(nine, "\"analog\" finds its nine sounds, each is still found by its name");
+  auto names = [&](const std::string& q) { const auto v = cards(q); return std::set<std::string>(v.begin(), v.end()); };
+  auto arrowOf = [&](const std::string& name) {
+    for (auto* c : a.dock()->browser()->visibleCards())
+      if (c->shownName() == name && c->arrow) { c->onArrow(c); a.settle(); return true; }
+    return false;
+  };
+  const char* kNine[] = {"Saw lead", "Square lead", "Sub bass", "Square bass", "Reese bass", "Soft pad", "Strings", "Pluck", "Soft keys"};
+  auto n = cards("analog");
+  check(n == std::vector<std::string>{"Analog"}, "\"analog\" finds one entry: " + std::to_string(n.size()));
+  check(arrowOf("Analog"), "and it has an arrow");
+  n = cards("analog");
+  bool nine = n.size() == 10 && n[0] == "Analog";
+  for (size_t i = 0; nine && i < 9; ++i) nine = n[i + 1] == kNine[i];
+  check(nine, "which opens the nine sounds under it: " + std::to_string(n.size()));
+  a.png("browser-one-synth.png");
+  check(arrowOf("Analog") && cards("analog").size() == 1, "and shuts them again");
+  bool each = true;
+  for (const char* x : kNine) each = each && names(x).count(x);
+  check(each, "each is still found by its name");
   a.dock()->openBrowser(false);
-  n = names("duck");
-  check(n.count("Sidechain") && n.count("Ducker"), "\"duck\" finds the joined entry and the Ducker by its name");
+  const auto duck = names("duck");
+  check(duck.count("Sidechain") && duck.count("Ducker"), "\"duck\" finds the joined entry and the Ducker by its name");
   names("");
 }
 // an effect dragged by its name: along the chain, onto another track's header, the Master row and a Mixer strip

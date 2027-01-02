@@ -19,6 +19,8 @@ namespace fn::ai {
 // ---- providers (desktop/as-assistant.js PROVIDERS, 6 Dec 2026)
 const std::vector<Provider>& providers() {
   static const std::vector<Provider> P = {
+      // Fortuan's own model: on this computer, part of the app, only the commands it was trained on
+      {"fortuan", "Fortuan's own (on this computer)", "own", "", "fortuan-4b", "", "", 0, true, {"fortuan-4b"}},
       {"claude", "Claude (Anthropic API)", "anthropic", "https://api.anthropic.com/v1", "claude-opus-5-6", "sk-ant-…", "platform.claude.com", 1, false,
        {"claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"}},
       // the user's own Claude Code, signed in by them: no key, nothing sent from here. No model = its own default
@@ -164,6 +166,13 @@ std::string Assistant::currentModel() const {
 void Assistant::planSays(const std::string& text) {
   if (!fPlan || text.empty()) return;
   fMsgs.push_back({"assistant", text});
+  told();
+}
+
+void Assistant::ownSays(const std::string& text) {
+  if (!fPlan || text.empty()) return;
+  fMsgs.push_back({"assistant", text});
+  fMsgs.back().own = true;
   told();
 }
 
@@ -355,6 +364,16 @@ void Assistant::send(const std::string& text) {
     told();
     return;
   }
+  if (settings.provider == "fortuan") {
+    if (!ownAsk) {
+      fMsgs.push_back({"error", "Model is not on this computer yet."});
+    } else {
+      fPlan = fBusy = true;
+      ownAsk(text);
+    }
+    told();
+    return;
+  }
   if (settings.provider == "claude-plan") {
     if (!planAsk) {
       fMsgs.push_back({"error", "This build cannot run Claude Code."});
@@ -495,6 +514,7 @@ HttpRequest Assistant::post(const std::string& body, std::string& key) const {
 
 bool Assistant::ask(const std::string& text, std::function<void(std::string, std::string)> done) {
   loadUsage();
+  if (settings.provider == "fortuan") { done("", "Fortuan's own model only does commands. Pick another AI in assistant"); return false; }
   if (settings.provider == "claude-plan") { done("", "This needs an AI with a key. Pick one in assistant"); return false; }
   const char* no = !fHttp ? "This copy of Fortuan cannot go online" : !hasKey() ? "Set up an AI in assistant first"
                  : fMonthUsd >= settings.stopUsd ? "Monthly stop is reached. Raise it in assistant" : nullptr;
