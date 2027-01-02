@@ -315,6 +315,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Set up again… |  | `help.setup` |
 | Send feedback… |  | `help.feedback` |
 | Report a problem… |  | `help.report` |
+| Last faults… |  | `help.faults` |
 | Report an assistant answer… |  | `assistant.report` |
 | What Fortuan learned… |  | `help.learned` |
 | Tips… |  | `help.tips` |
