@@ -467,7 +467,8 @@
      "name": "Live follows you",
      "sub": "play a part, the band goes there",
      "list": [
-      "Stage lock: nothing stops a set by accident"
+      "Stage lock: nothing stops a set by accident",
+      "Rehearsal: the set played beforehand, with random presses"
      ],
      "about": false,
      "code": [

@@ -29,6 +29,18 @@ unplugged card, recording files or any code that reads a file.
 - Never held: the set list, Link, MIDI clock and the DAW around Fortuan, an unplugged card, the computer shutting down.
 - Test: `fortuan_native_stage_lock_test` runs every command once during a Live song, then random clicks. `--off` counts without the lock.
 
+## Show rehearsal (2 Jan 2027, for 1.880)
+- Set list > Rehearse, Live > Rehearse Set (`set.rehearse`, `core/rehearsal.h`). Plays 20 s of every song with a random press every
+  0.1 to 0.5 s (parts, holds, Mutes, macros, XY pad), and the change to the next song as in the show.
+- It is this same program started with `--rehearse <folder>`, at normal priority (`ai::Child::gentle` off), on the show's sound card and
+  buffer, silent (`SoundPage::hush`). It works on copies of the songs and the settings in the temp folder, which goes afterwards.
+- It talks in lines: `song`, `press` (before the press, so a crash names it), `say`, `load`, `done`, `end`. When it falls, that is the song's
+  result and a new one plays the rest. It ends as soon as somebody plays, and when the app is gone.
+- It says: a crash and the last press, sound that came late, a load from 80 %, plug-ins that stopped or are not here, missing sounds, a
+  song that cannot be opened or follows only after a stop. The ready check shows the last result (`rehearsal.json`).
+- Not in it: controllers, the phone, recording, what the other programs of the evening take of the processor.
+- Test: `fortuan_native_rehearsal_test` (five songs, three with a planted fault).
+
 ## Damaged files
 - `native/fuzz`: every reader (songs, zip, JSON, MIDI, sound files, SoundFont, SFZ, Ableton and DAWproject sets) gets millions of
   damaged files, with AddressSanitizer. Check: `tools/native-lab/fuzz_check.py`, native-ci.yml, job `broken-files`.

@@ -437,6 +437,7 @@ const BarLine kBar[] = {
     item("Stay in This Part", "live.cancel"),
     line(),
     item("Set List…", "set.list"),
+    item("Rehearse Set…", "set.rehearse"),
     item("Next Song of Set", "set.next"),
     item("Previous Song of Set", "set.prev"),
     line(),

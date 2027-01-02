@@ -25,6 +25,7 @@ class Child {
   // args[0] = the program's full path. onLine and onEnd (its exit code) come from the reading thread.
   bool start(const std::vector<std::string>& args, const std::string& errFile, std::function<void(const std::string&)> onLine,
              std::function<void(int)> onEnd);
+  bool gentle = true;  // at the lowest priority; false = as the app itself (a rehearsal measures what the sound costs)
   void say(const std::string& line);
   void closeInput();  // nothing more to say: a program that reads to the end goes on
   void kill();

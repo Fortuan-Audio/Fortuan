@@ -1008,7 +1008,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     map->onState = [this](const std::string& s) { fFrame->prefs.set("map.state", frame::Json(s)); };
   }
   // stage 13: plug-ins through the engine; safe mode (after a crash) keeps every plug-in out
-  fPlug = std::make_unique<plug::PluginHost>(fArr->engine(), startup ? host.settingsDir() : std::string());
+  fPlug = std::make_unique<plug::PluginHost>(fArr->engine(), startup || rehearses ? host.settingsDir() : std::string());
   fPlug->setSafeMode(fFrame->safeMode());
   wirePlugs(startup);
   wireAra();

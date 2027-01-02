@@ -9,6 +9,7 @@
 #include "arrange/live_stage.h"
 #include "core/app_core.h"
 #include "core/parts_live.h"
+#include "core/rehearsal.h"
 #include "core/set_list.h"
 #include "files/files.h"
 #include "frame/frame.h"
@@ -101,6 +102,7 @@ void installLiveCommands(AppCore& app) {
   S("set.list", "Live: the set list, several songs in a row for a show", "window open", [ap](SetList&) { openSetList(*ap); });
   S("set.next", "Live: next song of set", "forward", [](SetList& s) { s.step(1); });
   S("set.prev", "Live: song before in set", "back", [](SetList& s) { s.step(-1); });
+  S("set.rehearse", "Live: rehearse set with random presses", "test check before crash safe", [ap](SetList&) { openRehearsal(*ap); });
   S("set.addSong", "Live: add this song to the set list", "put", [](SetList& s) { s.addShown(); });
   C("live.thenStop", "Live: stop after this part instead of the next one", "rule end", [here, none](A* a, song::Song* s, L& l) {
       const int i = here(a, s, l);

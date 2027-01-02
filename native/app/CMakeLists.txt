@@ -140,7 +140,7 @@ target_include_directories(fn_monocypher PUBLIC "${_mono}/src" "${_mono}/src/opt
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt" _update_key REGEX "^[A-Za-z0-9+/]+=*$")
 
 add_library(fn_core STATIC
-  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/stage_lock.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
+  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/rehearsal.cpp core/stage_lock.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
   core/sound_page.cpp core/sound_rank.cpp core/sound_own.cpp core/sound_use.cpp
   core/sound_page.cpp
   core/preset_sounds.cpp
@@ -880,6 +880,10 @@ if(NOT EMSCRIPTEN)
   else()
     target_link_libraries(fortuan_native_set_list_test PRIVATE fn_core)
   endif()
+  if(FN_ENGINE)  # the set played beforehand, by a program beside the app
+    add_executable(fortuan_native_rehearsal_test tests/rehearsal_test.cpp)
+    target_link_libraries(fortuan_native_rehearsal_test PRIVATE fn_engine_check)
+  endif()
   # room correction: the window, a sweep at two spots over the null device's cable, what the engine is told
   add_executable(fortuan_native_room_test tests/room_test.cpp)
   if(FN_ENGINE)
@@ -1263,6 +1267,9 @@ if(NOT EMSCRIPTEN)
   add_test(NAME master COMMAND fortuan_native_master_test --out ${CMAKE_BINARY_DIR}/master-out)
   add_test(NAME crash COMMAND fortuan_native_crash_test --out ${CMAKE_BINARY_DIR}/crash-out)
   add_test(NAME stage_lock COMMAND fortuan_native_stage_lock_test --out ${CMAKE_BINARY_DIR}/stage-lock-out)
+  if(TARGET fortuan_native_rehearsal_test)
+    add_test(NAME rehearsal COMMAND fortuan_native_rehearsal_test --out ${CMAKE_BINARY_DIR}/rehearsal-out)
+  endif()
   add_test(NAME use_log COMMAND fortuan_native_use_log_test)
   add_test(NAME cloud COMMAND fortuan_native_cloud_test --out ${CMAKE_BINARY_DIR}/cloud-out)
   add_test(NAME together COMMAND fortuan_native_together_test --out ${CMAKE_BINARY_DIR}/together-out)

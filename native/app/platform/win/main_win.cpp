@@ -60,6 +60,7 @@
 #include "platform/fontmgr.h"
 #include "ai/connect.h"
 #include "ai/unmix.h"
+#include "core/rehearsal.h"
 #include "frame/update_install.h"
 #include "platform/gpu_selftest.h"
 #include "platform/input_devices.h"
@@ -1475,7 +1476,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (fn::ai::mcpChild(__argc, av.data(), code)) return code;  // Claude's line to the app (ai/connect.h)
 #ifdef FN_ENGINE
     if (fn::song::pluginScannerChild(__argc, av.data(), code)) return code;
+    if (__argc > 2 && std::string(av.data()[1]) == "--rehearse") fn::song::useThalamus(av.data()[0]);
 #endif
+    if (__argc > 2 && std::string(av.data()[1]) == "--rehearse") CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (fn::rehearse::child(__argc, av.data(), code)) return code;  // the set, played before the show (core/rehearsal.h)
   }
   const std::wstring song = linkLaunch ? std::wstring{} : songArgument();
   if (!song.empty()) {  // Fortuan is open already: that one opens the song, so two copies never share the sound card

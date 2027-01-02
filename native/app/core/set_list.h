@@ -16,6 +16,7 @@
 
 namespace fn {
 class AppCore;
+namespace rehearse { class Run; }
 namespace song { class Song; }
 
 struct SetPart { std::string id, name; SkColor color = 0; double bars = 0; };
@@ -62,6 +63,7 @@ class SetList {
   Look look(int i) const;
   std::string words(int i) const;                 // the same in words, "" = nothing to say
 
+  rehearse::Run& rehearsal();                     // the set, played beforehand (core/rehearsal.h)
   void frame();                                   // UI thread: before a frame, and when a thread has news
   void screenChanged();                           // another song is on screen, or it was edited
   bool busy() const;                              // tests: something is being read or made ready
@@ -85,6 +87,7 @@ class SetList {
   void facts(SetSong& s, const void* song) const;
   void readFacts();
   AppCore& fA;
+  std::unique_ptr<rehearse::Run> fRehearsal;
   std::vector<Set> fSets;
   size_t fSet = 0;
   int fNow = -1, fWant = -1;                      // fWant: a song you chose

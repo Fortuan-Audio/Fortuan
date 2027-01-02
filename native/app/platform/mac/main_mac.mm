@@ -70,6 +70,7 @@
 #include "platform/fontmgr.h"
 #include "ai/connect.h"
 #include "ai/unmix.h"
+#include "core/rehearsal.h"
 #include "frame/update_install.h"
 #include "bench/b1.h"
 #include "platform/gpu_selftest.h"
@@ -1691,9 +1692,12 @@ int main(int argc, const char* argv[]) {
   {  // task NUI13: the VST3 scan loads each plug-in bundle in a child process that is this same program
     int code = 0;
     if (fn::song::pluginScannerChild(argc, const_cast<char**>(argv), code)) return code;
+    if (argc > 2 && std::string(argv[1]) == "--rehearse") fn::song::useThalamus(argv[0]);
   }
   #endif
   @autoreleasepool {
+    int rehearsed = 0;
+    if (fn::rehearse::child(argc, argv, rehearsed)) return rehearsed;  // the set, played before the show (core/rehearsal.h)
     std::string selftest, selftestWindow, bench;
     bool benchTrace = false, benchQuit = false, behind = false;
     for (int i = 1; i < argc; ++i) {

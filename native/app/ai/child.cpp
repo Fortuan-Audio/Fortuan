@@ -108,7 +108,7 @@ bool Child::start(const std::vector<std::string>& args, const std::string& errFi
   PROCESS_INFORMATION pi = {};
   std::wstring line = commandLine(args);
   ok = ok && CreateProcessW(W(args[0]).c_str(), line.data(), nullptr, nullptr, TRUE,
-                            CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si.StartupInfo, &pi);
+                            CREATE_NO_WINDOW | (gentle ? IDLE_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS) | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si.StartupInfo, &pi);
   if (made) DeleteProcThreadAttributeList(list);
   CloseHandle(inR);
   CloseHandle(outW);
@@ -194,7 +194,7 @@ struct Child::Sys {
 };
 
 namespace {
-bool spawn(const std::vector<std::string>& args, posix_spawn_file_actions_t* fa, pid_t& pid) {
+bool spawn(const std::vector<std::string>& args, posix_spawn_file_actions_t* fa, pid_t& pid, bool gentle = true) {
   std::vector<char*> av;
   for (auto& a : args) av.push_back(const_cast<char*>(a.c_str()));
   av.push_back(nullptr);
@@ -202,12 +202,12 @@ bool spawn(const std::vector<std::string>& args, posix_spawn_file_actions_t* fa,
   posix_spawnattr_init(&at);
 #if defined(__APPLE__)
   posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT);
-  posix_spawnattr_set_qos_class_np(&at, QOS_CLASS_UTILITY);
+  if (gentle) posix_spawnattr_set_qos_class_np(&at, QOS_CLASS_UTILITY);
 #endif
   const int e = posix_spawn(&pid, av[0], fa, &at, av.data(), environ);
   posix_spawnattr_destroy(&at);
   if (e) return false;
-  setpriority(PRIO_PROCESS, (id_t)pid, 15);
+  if (gentle) setpriority(PRIO_PROCESS, (id_t)pid, 15);
   return true;
 }
 bool pipes(int p[2]) {
@@ -234,7 +234,7 @@ bool Child::start(const std::vector<std::string>& args, const std::string& errFi
   posix_spawn_file_actions_adddup2(&fa, out[1], 1);
   posix_spawn_file_actions_addopen(&fa, 2, errFile.empty() ? "/dev/null" : errFile.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
   pid_t pid = 0;
-  const bool ok = spawn(args, &fa, pid);
+  const bool ok = spawn(args, &fa, pid, gentle);
   posix_spawn_file_actions_destroy(&fa);
   close(in[0]);
   close(out[1]);

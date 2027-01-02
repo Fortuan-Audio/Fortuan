@@ -82,6 +82,7 @@ class AppCore {
   // the toolkit test screens (widget gallery, shapes test): set only by the test programs (core/ui/test_screens.cpp,
   // CMake fn_testscreens); the app itself is built without them (Ilja 21 Dec 2026)
   static ui::Gallery (*testScreens)(ui::Window& w, int shapes);
+  static inline bool rehearses = false;  // the program of core/rehearsal.h: as the tests open it, and the plug-ins are known
   ~AppCore();
   static bool usesProjectKey(const song::Song& s, bool keyEdit = false);
 

@@ -17,6 +17,7 @@
 #include "clipfx/render.h"
 #include "core/app_core.h"
 #include "core/parts_live.h"
+#include "core/rehearsal.h"
 #include "files/files.h"
 #include "frame/frame.h"
 #include "frame/store.h"
@@ -128,6 +129,11 @@ SetList::SetList(AppCore& app) : fA(app) {
 SetList::~SetList() {
   if (fPrep) fA.fArr->engine().dropNext();
   if (fA.fArr) fA.fArr->onSongDue = nullptr;
+}
+
+rehearse::Run& SetList::rehearsal() {
+  if (!fRehearsal) fRehearsal = std::make_unique<rehearse::Run>(fA);
+  return *fRehearsal;
 }
 
 bool SetList::stillOpen(const song::Song* s) const {
@@ -572,6 +578,7 @@ bool SetList::busy() const {
 }
 
 void SetList::frame() {
+  if (fRehearsal) fRehearsal->frame();
   std::erase_if(fOld, [](const auto& p) { return p->done.load(); });
   std::erase_if(fOldReaders, [](const auto& r) { return r->done.load(); });
   if (fReader && fReader->done) {
