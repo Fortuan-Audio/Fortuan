@@ -5,7 +5,8 @@ windows.h turns the words near and far into nothing, so `float near = 1;` builds
 build, which is found out an hour later (twice: pull requests 2090 and 2152). This follows the #include lines of every
 source file the Windows app is made of and names each use in a file that reaches windows.h, and in a header that is read by
 such a file (perform/grow.h, 2 Jan 2027: the header itself had no windows.h, the file that read it did). Also finds a file's time
-made into text without a cast: on the Mac it counts in a type std::to_string does not take. Takes a few seconds.
+made into text without a cast: on the Mac it counts in a type std::to_string does not take; and std::array where nothing the file
+reads includes <array>: other headers bring it on Linux and Mac, not on Windows. Takes a few seconds.
 
   python3 tools/checks/check_windows_names.py [folder]"""
 import os, re, sys
@@ -85,6 +86,8 @@ def check(root):
             t = text(p)
             if TIME.search(t):
                 out.append(f'{os.path.relpath(p, root)}:{t[:TIME.search(t).start()].count(chr(10)) + 1}: a file\'s time in to_string stops the Mac build: put (long long) before it')
+            if 'std::array<' in t and not p.endswith('.inc') and '/tests/' not in p.replace(os.sep, '/') and not any('array' in includes(q) for q in all_read(p)):
+                out.append(f'{os.path.relpath(p, root)}: std::array needs #include <array> on Windows')
             if not WORD.search(t):
                 continue
             code = CODE.sub(lambda m: '\n' * m[0].count('\n') or ' ', t)

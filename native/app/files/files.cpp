@@ -114,7 +114,8 @@ namespace {
 using Values = std::vector<std::pair<std::string, Json>>;
 const char* const kKept[] = {"export.format", "export.bitDepth", "export.mp3", "export.rate", "export.range", "export.tail", "export.loudness",
                              "export.normalize", "export.truePeak", "export.ceiling", "export.dither",
-                             "export.render", "export.filter"};
+                             "export.render", "export.filter", "export.flac", "export.midi", "export.stems",
+                             "export.stemsByGroup", "export.returns"};
 constexpr const char* kOwn = "own:";  // a preset of your own: "own:<name>", its rows in the pref "export.own"
 
 Values presetValues(const frame::Prefs& p, const std::string& preset) {

@@ -30,6 +30,8 @@ struct Knob { std::string id; Role role = Role::None; float v = 0; };  // v: 0..
 
 struct End { double at = 0; bool section = false; };  // where a phrase or a section of the song ends
 
+struct Chord { double from = 0, to = 0; unsigned mask = 0; };  // what sounds around the clip from..to: pitch classes, bit 0 = C
+
 struct Clip {
   std::vector<Note> notes;
   std::vector<Knob> knobs;
@@ -40,6 +42,7 @@ struct Clip {
   bool drums = false;
   // the song around it. A bass line's `ties` are the kick hits it plays with: notes on them stay on them
   std::vector<double> ties;
+  std::vector<Chord> harmony;  // the chord lane's chords, else what the other tracks play together
   std::vector<End> ends;       // inside the clip, rising; empty: its own end is one
   bool mid = false;            // with no ends: the clip stops inside a phrase (or repeats), nothing turns around there
 };

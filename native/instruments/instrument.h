@@ -14,6 +14,7 @@
 #include "../dsp/al_same.h"
 #include <cstdint>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cmath>

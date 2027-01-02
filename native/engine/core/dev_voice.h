@@ -274,13 +274,13 @@ struct Voice : Processor {
     // Learns your notes: while somebody sings into the track, the order of their notes is learned (note_sense.h), and a note sung
     // between two others goes to the likely one. What plays from the song is never learned from: it takes what the song kept
     // ("mem"), so an export sounds as playback does.
-    std::shared_ptr<NoteSense> live; NoteSense kept; bool sense = false, keptAny = false; std::string keptText;
+    std::shared_ptr<NoteSense> live; NoteSense kept; NoteBelief belief; NoteJudge judge; double nearTg = 0; bool trusts = false; int heardAs = 0; bool sense = false, keptAny = false; std::string keptText;
     int noteIs = -1, noteWas = -1; double noteMs = 0, noteOff = 0, gapMs = 0;   // the note being sung, the one before it, how long and how clean it is
     double amt = 1;   // New voice: how much of the character (its throat; the octave from half way)
     Smoother mixS, pitS, fmS, wvS;
     bool first = true;
     explicit Voice(RenderContext& c) : sr(c.sampleRate) {
-        ctx = &c; part.reserve(4096); keptText.reserve(NoteSense::N);
+        ctx = &c; part.reserve(4096); keptText.reserve(NoteSense::N + 1);
         int64_t sz = 1; while (sz < sr * .36) sz <<= 1; SZ = sz; XM = sz - 1; quiet = sz;
         X.assign(sz, 0); SS.assign(sz, 0); DL.assign(sz, 0); DR.assign(sz, 0);
         dec.init(sr); int64_t ysz = 1; while (ysz < sz / dec.q + 8) ysz <<= 1; Y.assign(ysz, 0); YM = ysz - 1;
@@ -333,7 +333,7 @@ struct Voice : Processor {
         readPart(p.at("part"));
         sense = Params::truthy(p.at("sense"));
         if (const JValue& k = p.at("mem"); k.t == JValue::String ? k.s != keptText : !keptText.empty()) {
-            keptText.assign(k.t == JValue::String && k.s.size() == (size_t)NoteSense::N ? k.s.c_str() : ""); kept.take(keptText); keptAny = !kept.empty();
+            keptText.assign(k.t == JValue::String && NoteSense::fits(k.s.size()) ? k.s.c_str() : ""); kept.take(keptText); keptAny = !kept.empty();
             if (live && live->empty()) live->take(keptText);
         }
         one = Params::truthy(p.at("one")); note = clampd(p.orNum("note", 48), 24, 84);
@@ -398,14 +398,19 @@ struct Voice : Processor {
         live = noteSense(place, true);
         if (const JValue& k = p.at("mem"); k.t == JValue::String && live->empty()) live->take(k.s);
     }
-    // the note to sing at pitch m, with what was learned: nearest first, a likely one counts a little nearer
-    double likely(double m, const NoteSense& S) const {
-        const int base = (int)std::lround(m); double best = snap(m, key, sc, ptg, .15), bd = std::fabs(best - m) - S.pull(noteWas, (int)best) - (best == ptg ? .3 : 0);
-        for (int k = base - 1; k <= base + 1; k++) {
-            if (k == best || std::fabs(k - m) > .75 || !inSc(sc, pcOf(k, key))) continue;
-            const double d = std::fabs(k - m) - S.pull(noteWas, k) - (k == ptg ? .3 : 0); if (d < bd) { bd = d; best = k; }
-        }
-        return best;
+    // the note to sing at pitch m: with what was learned where that helps this singer, else the nearest. `mine`: the singer's own,
+    // it goes on learning. It changes between the two only where both say the same note, so that never makes a step
+    double likely(double m, double ms, NoteSense& S, bool mine) {
+        double share[12]; S.shares(noteWas, share); const auto ok = [&](int i) { return inSc(sc, pcOf(i, key)); };
+        const bool starts = nearTg <= 0; nearTg = snap(m, key, sc, nearTg, .15);
+        const int k = belief.at(m, ms, share, ok); heardAs = k < 0 ? (int)nearTg : k;
+        if (mine) judge.at(S, m, ms, (int)nearTg, heardAs, noteIs >= 0 && noteMs >= 90 ? noteIs : noteWas, [&](double x) { return snap(x, key, sc, 0, 0); }, ok);
+        if (starts || heardAs == (int)nearTg) trusts = S.helps.load(std::memory_order_relaxed);
+        return trusts ? heardAs : nearTg;
+    }
+    void rests(double ms) {
+        if (live) judge.end(*live, [&](double x) { return snap(x, key, sc, 0, 0); }, [&](int i) { return inSc(sc, pcOf(i, key)); });
+        noteEnds(); belief.rest(ms); nearTg = 0; gapMs += ms; if (gapMs > 1500) noteWas = -1;   // a long breath: a new phrase
     }
     // the note that was sung ends: long enough to be one, it is the one before the next; clean, it is learned
     void noteEnds() {
@@ -458,14 +463,14 @@ struct Voice : Processor {
             if (one) { tg = note; sh = tg + tune / 100 - m; s2 = sh; }
             else if (ch == "robot") { const double mr = key + 12 * std::round(((mhz ? midiOf(mhz) : m) - key) / 12); tg = mr; sh = mr - m; s2 = sh; }
             else {
-                const NoteSense* minds = !sense ? nullptr : live && RenderContext::sung() ? live.get() : keptAny ? &kept : nullptr;
+                NoteSense* minds = !sense ? nullptr : live && RenderContext::sung() ? live.get() : keptAny ? &kept : nullptr;
                 const int lm = part.empty() || !RenderContext::rolling() ? -1 : learnedAt(blockBeat + (pos - (double)blockStart) * beatsPerFrame);
-                tg = lm >= 0 ? lm + 12 * std::round((m - lm) / 12) : minds ? likely(m, *minds) : snap(m, key, sc, ptg, .15); ptg = tg;
-                if (sense) { const double ms2 = T / sr * 1000; if ((int)tg != noteIs) { noteEnds(); noteIs = (int)tg; } noteMs += ms2; noteOff += ms2 * std::fabs(m - tg); gapMs = 0; } const double want = (tg + tune / 100 - m) * corr;
+                tg = lm >= 0 ? lm + 12 * std::round((m - lm) / 12) : minds ? likely(m, T / sr * 1000, *minds, minds == live.get()) : snap(m, key, sc, ptg, .15); ptg = tg;
+                if (sense) { const double ms2 = T / sr * 1000; const int is = lm < 0 && minds ? heardAs : (int)tg; if (is != noteIs) { noteEnds(); noteIs = is; } noteMs += ms2; noteOff += ms2 * std::fabs(m - is); gapMs = 0; } const double want = (tg + tune / 100 - m) * corr;
                 if (!mv[(h - 1) & M] || spd <= .5) sh = want; else sh += (want - sh) * (1 - std::exp(-T / sr * 1000 / spd));
                 s2 = sh;
             }
-        } else { mm[i] = 0; ptg = 0; if (sense) { noteEnds(); gapMs += T / sr * 1000; if (gapMs > 1500) noteWas = -1; } }   // a long breath: a new phrase
+        } else { mm[i] = 0; ptg = 0; if (sense) rests(T / sr * 1000); }
         ms[i] = (float)s2; mt[i] = (float)tg; MK.head = h + 1; last = pos;
     }
     // character: pitch and formant in semitones

@@ -1,4 +1,16 @@
 v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref and close stay in view while notices come and go.
+v1.878 [fixed Speed] Fortuan rests again. In 1.877 CPU box kept it drawing while nothing moved.
+v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
+v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
+v1.878 [better Controllers] Grow follows your chords. New notes land in the chord; hold a pad to hear it only while held.
+v1.878 [better Controllers] Grow in Live moves no knobs. No plug-in can jump. Thinner variations drop the weakest beats first.
+v1.878 [better Help] More of this. It names what stands out in your marked part and offers to carry each on.
+v1.878 [better Effects] Learns you checks itself. It is used only once it helps your voice, and jumps less inside held notes.
+v1.878 [better Playing] Your playing fits soft players. Places you taught close together each keep their own knob position.
+v1.878 [better Look] One window top everywhere. Every window has the same lighter top with a small picture before its name; its own buttons stand in grey boxes.
+v1.878 [fixed Export] Own export presets keep everything. Returns, Stems, Stems by group, MIDI and FLAC are saved with them too.
+v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while you record, what follows lies where you played it.
+v1.877 [fixed Live] Spare computer stays silent. Editing a very long song no longer makes it start beside the main one.
 v1.877 [fixed Playing] One song key on every keyboard. Push and computer keyboard piano now set and follow key of song.
 v1.877 [better Look] Calmer top row. Undo, Redo, Time Machine stand beside song tabs; Help and Notifications keep the corner. Feedback opens from Help; menu marks show under pointer.
 v1.877 [better Effects] Tighter doubles. With Double on Voice Effects, s and t land with your voice, vowels stay wide.
@@ -9,6 +21,8 @@ v1.877 [new Sound] Crossfeed for headphones. A little of each side in the other 
 v1.877 [better Sound] References in full quality. A reference, a stem or a new voice at another rate is converted once, by the best converter.
 v1.877 [new Help] Engineers. Assistant's new name. Picks while you type, a tab per track, cards with an Amount slider and A/B.
 v1.877 [new! Files] Find where sound changed. Time Machine finds the version where these bars began to sound like this, and what changed.
+v1.877 [new Help] First rounds. Eight short tutorials, from first sound to an exported file. Their order follows what you said you already know.
+v1.877 [better Help] Help that fades. A hand shows a move the first time, a ring the second; then marks wait until you ask or pause.
 v1.877 [better Look] Notices. They come out under the bell at the top right; on and off share one. Only important ones use the bottom right corner.
 v1.877 [better Playing] Effects that see the band coming. A Ducker, Compressor or Gate that listens to another track no longer delays you live.
 v1.877 [better Instruments] Cicadas. A new one starts with ticks and a buzz, on your chords.

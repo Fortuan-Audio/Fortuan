@@ -88,8 +88,8 @@ inline void mixerNarrowChecks(MixRig& R, bool pics) {
       for (const auto& m : items) if (m.label == item && m.run) return T->more && !T->more->hidden();
       return false;
     };
-    if (!there(M->showButton(), "Show\xE2\x80\xA6")) return "no Show menu";
-    if (M->showItems().size() != 5) return "Show has not the picture, level meters, cables, output volume and history";
+    static const char* const kShow[] = {"Pictures\xE2\x80\xA6", "Level meters", "Cables", "Output volume\xE2\x80\xA6", "Mixer history\xE2\x80\xA6"};
+    for (int i = 0; i < ui::MixerPanel::kShows; ++i) if (!there(M->showButton(i), kShow[i])) return std::string("no ") + kShow[i];
     if (!there(M->refButton(), "Hear reference song")) return "no Ref";
     if (!there(M->compareButton(), "Compare A and B")) return "no compare arrow";
     if (M->linked() && !there(M->linkedMark(), "Unlink selected channels")) return "no linked mark";
@@ -243,7 +243,7 @@ inline void mixerNarrowChecks(MixRig& R, bool pics) {
   check(app.ui().topLayer() != nullptr, "a click on it opens its menu");
   shot("more-menu");
   if (app.ui().topLayer()) app.ui().closeLayer(app.ui().topLayer());
-  for (const auto& m : M->showItems()) if (m.label.rfind("Output volume", 0) == 0) m.run();
+  for (const auto& m : T->moreItems()) if (m.label.rfind("Output volume", 0) == 0) m.run();
   R.settle(0.2);
   check(M->volumeSlider() != nullptr, "Output volume from there opens the volume");
   if (app.ui().topLayer()) app.ui().closeLayer(app.ui().topLayer());

@@ -100,6 +100,15 @@ class Tests(unittest.TestCase):
         w.manifest = lambda asset: both
         self.assertEqual(watch.look(w).problems, [])
 
+    def test_systems_published_one_by_one_carry_the_lowest_build(self):
+        w = World()
+        man = w.manifest(None)
+        man['build'] = 8
+        w.manifest = lambda asset: man
+        self.assertEqual(watch.look(w).problems, [])
+        man['build'] = 10
+        self.assertIn('build 10', watch.look(w).problems[0])
+
     def test_a_red_linux_suite_is_reported(self):
         w = World()
         w.history['native-ui.yml'] = [run()]
