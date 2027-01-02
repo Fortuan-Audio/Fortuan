@@ -246,13 +246,13 @@ std::string GrowPads::back() {
 }
 
 float GrowPads::dial(int i) const {
-  const float v[DIALS] = {fSteer.far, fSteer.identity, fSteer.busy, fSteer.loose, fSteer.bright, fSteer.space};
+  const float v[DIALS] = {fSteer.howFar, fSteer.identity, fSteer.busy, fSteer.loose, fSteer.bright, fSteer.space};
   return v[std::clamp(i, 0, DIALS - 1)];
 }
 
 bool GrowPads::turn(int i, int clicks) {
   if (!fOn || fSteer.live || i < 0 || i >= DIALS) return false;
-  float* const v[DIALS] = {&fSteer.far, &fSteer.identity, &fSteer.busy, &fSteer.loose, &fSteer.bright, &fSteer.space};
+  float* const v[DIALS] = {&fSteer.howFar, &fSteer.identity, &fSteer.busy, &fSteer.loose, &fSteer.bright, &fSteer.space};
   const float to = std::clamp(*v[i] + .02f * (float)clicks, 0.f, 1.f);
   if (to != *v[i]) *v[i] = to, make();
   return true;
