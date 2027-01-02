@@ -41,10 +41,23 @@ double inBar(const Clip& c, double s) { const double r = std::fmod(s, c.bar); re
 bool onBeat(double s) { return std::fabs(s - std::round(s)) < .03; }
 bool downbeat(const Clip& c, double s) { const double r = inBar(c, s); return r < .03 || c.bar - r < .03; }
 int lowest(const std::vector<Note>& n) { int p = 127; for (auto& x : n) p = std::min(p, x.p); return p; }
-// a note the variation never takes away: the first of a bar, and of a kit the lowest drum wherever it is
-bool anchor(const Clip& c, const Note& n, int kick) { return downbeat(c, n.s) || (c.drums && n.p == kick); }
-// how much a place in the phrase may change: the start least, the end most
-double late(const Clip& c, double s) { const double x = c.len > 0 ? s / c.len : 0; return x < .5 ? .35 : x < .75 ? .8 : 1.35; }
+bool tied(const Clip& c, double s) { return std::any_of(c.ties.begin(), c.ties.end(), [&](double t) { return std::fabs(t - s) < .05; }); }
+// a note the variation never takes away: the first of a bar, of a kit the lowest drum wherever it is, of a bass one on a kick
+bool anchor(const Clip& c, const Note& n, int kick) { return downbeat(c, n.s) || (c.drums && n.p == kick) || tied(c, n.s); }
+std::vector<End> turns(const Clip& c) {
+  if (!c.ends.empty()) return c.ends;
+  return c.mid ? std::vector<End>() : std::vector<End>{{c.len, false}};
+}
+// how much a place in its phrase may change: the start least, the end most
+double late(const Clip& c, double s) {
+  double from = 0, to = c.len;
+  for (const End& e : c.ends) {
+    if (e.at > s + kEps) { to = e.at; break; }
+    from = e.at;
+  }
+  const double x = to > from ? (s - from) / (to - from) : 0;
+  return x < .5 ? .35 : x < .75 ? .8 : 1.35;
+}
 // a pitch for a note on a beat: one the clip itself puts on a beat of that bar, nearest to `want`
 int chordTone(const Clip& c, double s, int want) {
   const int bar = (int)std::floor(s / c.bar + kEps);
@@ -80,10 +93,11 @@ void tidy(const Clip& c, std::vector<Note>& n) {  // inside the clip, and no pit
 }
 
 void near(const Clip& c, std::vector<Note>& n, double a, const Steer& s, Dice& r) {
+  const int kick = lowest(c.notes);
   const size_t had = n.size();
   for (size_t i = 0; i < had; ++i) {
     if (!r.chance((.25 + .6 * a) * late(c, n[i].s))) continue;
-    const bool anchored = downbeat(c, n[i].s);
+    const bool anchored = anchor(c, n[i], kick);
     n[i].v += (float)(r.d() * (.08 + .22 * a));
     if (!s.keepRhythm && !c.drums && r.chance(.5)) n[i].l *= r.chance(.5) ? .6 : 1.3;
     if (!anchored && !s.keepRhythm && !s.live) n[i].s += r.d() * .04 * s.loose;  // around its own feel, not onto the grid
@@ -109,29 +123,41 @@ void less(const Clip& c, std::vector<Note>& n, double a, Dice& r) {
   n = std::move(keep);
 }
 
-// the first half stays; the end answers it
+// each phrase keeps its start and its end answers it. Where a phrase or a section really ends, a kit fills (more at a section)
 void answer(const Clip& c, std::vector<Note>& n, double a, const Steer& s, Dice& r) {
-  const double from = c.len * (a > .6 ? .5 : .75);
   const int by = (r.chance(.5) ? 1 : -1) * (1 + r.below(1 + (int)std::lround(2 * a)));
-  size_t last = n.size();
-  for (size_t i = 0; i < n.size(); ++i) {
-    if (n[i].s < from - kEps) continue;
-    if (last == n.size() || n[i].s > n[last].s) last = i;
-    if (c.drums) { if (!downbeat(c, n[i].s)) n[i].v = std::clamp(n[i].v + (float)(r.d() * .3 * (.4 + a)), .05f, 1.f); continue; }
-    if (s.keepNotes) continue;
-    n[i].p = onBeat(n[i].s) ? chordTone(c, n[i].s, step(c, n[i].p, by)) : step(c, n[i].p, by);
-  }
-  if (last == n.size()) return;
-  if (!c.drums && !s.keepNotes) {  // it comes home: the nearest root
-    int best = n[last].p, far = 99;
-    for (int p = std::max(0, n[last].p - 7); p <= std::min(127, n[last].p + 7); ++p)
-      if (p % 12 == c.root && std::abs(p - n[last].p) < far) best = p, far = std::abs(p - n[last].p);
-    n[last].p = best;
-  } else if (c.drums && !s.keepRhythm && !s.live) {  // a fill on the last hit
-    for (int k = 1; k <= (a > .6 ? 3 : 1); ++k) {
-      Note g = n[last];
-      g.s = c.len - .25 * k, g.l = .2, g.v = n[last].v * (1 - .15f * k);
-      if (g.s > n[last].s + .1) n.push_back(g);
+  std::vector<End> spans = turns(c);
+  const size_t real = spans.size();
+  if (spans.empty() || spans.back().at < c.len - kEps) spans.push_back({c.len, false});  // what follows the last end
+  const size_t had = n.size();
+  double start = 0;
+  for (size_t k = 0; k < spans.size(); ++k) {
+    const double end = spans[k].at, from = start + (end - start) * (a > .6 ? .5 : .75);
+    start = end;
+    size_t last = had;
+    for (size_t i = 0; i < had; ++i) {
+      if (n[i].s < from - kEps || n[i].s >= end - kEps) continue;
+      if (last == had || n[i].s > n[last].s) last = i;
+      if (c.drums) { if (!downbeat(c, n[i].s)) n[i].v = std::clamp(n[i].v + (float)(r.d() * .3 * (.4 + a)), .05f, 1.f); continue; }
+      if (s.keepNotes) continue;
+      n[i].p = onBeat(n[i].s) ? chordTone(c, n[i].s, step(c, n[i].p, by)) : step(c, n[i].p, by);
+    }
+    if (last == had) continue;
+    if (!c.drums && !s.keepNotes) {  // it comes home: the nearest root
+      int best = n[last].p, far = 99;
+      for (int p = std::max(0, n[last].p - 7); p <= std::min(127, n[last].p + 7); ++p)
+        if (p % 12 == c.root && std::abs(p - n[last].p) < far) best = p, far = std::abs(p - n[last].p);
+      n[last].p = best;
+    } else if (c.drums && k < real && !s.keepRhythm && !s.live) {  // a fill: the clip's strongest drum over the kick
+      const int kick = lowest(c.notes);
+      Note hit = n[last];
+      float best = -1;
+      for (auto& x : c.notes) if (x.p != kick && x.v > best) best = x.v, hit = x;
+      for (int j = 1; j <= (spans[k].section ? 4 : a > .6 ? 3 : 2); ++j) {
+        Note g = hit;
+        g.s = end - .25 * j, g.l = .2, g.v = hit.v * (1 - .15f * (float)(j - 1));
+        if (std::none_of(n.begin(), n.end(), [&](const Note& x) { return x.p == g.p && std::fabs(x.s - g.s) < .05; })) n.push_back(g);
+      }
     }
   }
 }
@@ -143,7 +169,12 @@ void rhythm(const Clip& c, std::vector<Note>& n, double a, const Steer& s, Dice&
   for (size_t i = 0; i < had; ++i) {
     if (anchor(c, n[i], kick) || !r.chance((.1 + .5 * a) * late(c, n[i].s))) continue;
     const double how = r.u();
-    if (how < .45) n[i].s += r.chance(.5) ? .25 : -.25;               // pushed or pulled a sixteenth
+    if (how < .45) {  // pushed or pulled a sixteenth; a bass line would rather land on a kick nearby
+      double to = n[i].s + (r.chance(.5) ? .25 : -.25);
+      for (double t : c.ties)
+        if (std::fabs(t - n[i].s) < .8 && std::none_of(n.begin(), n.end(), [&](const Note& x) { return std::fabs(x.s - t) < .05; })) { to = t; break; }
+      n[i].s = to;
+    }
     else if (how < .8 && !s.live && n[i].l >= .2) {                   // twice as fast, the second softer
       Note g = n[i];
       n[i].l *= .5;
@@ -185,7 +216,7 @@ void yours(const Clip& c, std::vector<Note>& n, double a, const Steer& s, const 
   if (o.onsets.empty() || o.len <= kEps) return;
   const double from = std::floor(c.len * (1 - std::clamp(a, .25, 1.0)) / c.bar) * c.bar;
   std::vector<Note> keep, moved;
-  for (auto& x : n) (x.s < from - kEps || downbeat(c, x.s) ? keep : moved).push_back(x);
+  for (auto& x : n) (x.s < from - kEps || downbeat(c, x.s) || tied(c, x.s) ? keep : moved).push_back(x);
   if (moved.empty()) return;
   std::vector<double> at;
   for (double base = 0; base < c.len - kEps; base += o.len)
@@ -237,7 +268,7 @@ void keepSelf(const Clip& c, std::vector<Note>& n, float identity) {
     const Note& a = c.notes[i];
     double often = 0;
     for (auto& b : c.notes) often += b.p == a.p;
-    rank.push_back({(downbeat(c, a.s) ? 2 : 0) + (onBeat(a.s) ? 1 : 0) + a.v + often / (double)c.notes.size(), i});
+    rank.push_back({(downbeat(c, a.s) ? 2 : 0) + (tied(c, a.s) ? 1.5 : 0) + (onBeat(a.s) ? 1 : 0) + a.v + often / (double)c.notes.size(), i});
   }
   std::stable_sort(rank.begin(), rank.end(), [](auto& x, auto& y) { return x.first > y.first; });
   const size_t held = (size_t)std::lround((double)rank.size() * std::clamp(identity, 0.f, 1.f) * .7);

@@ -22,6 +22,7 @@ class GrowPads {
   void close();
   bool on() const { return fOn; }
   const std::string& clipName() const { return fName; }
+  std::string heard() const;          // what it took from the song around the clip, "" = nothing to say
 
   static constexpr int ORIGINAL = -1;
   static int cellOf(int pad) { return pad < 8 ? ORIGINAL : pad - 8; }  // pad 0 = bottom left

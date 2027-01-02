@@ -40,6 +40,48 @@ CGrow SongModel::growRead(int track, const std::string& clipId) {
     if (!n.m && n.s >= c.off - 1e-6 && n.s < c.off + c.len - 1e-6)
       g.notes.push_back({n.s - c.off, n.l, n.p, (float)n.v, n.raw.isObj() ? fm::json::toText(n.raw) : std::string()});
 
+  // ---- the song around it: where its phrases (4 bars, counted from its section) and sections end ...
+  const double end = c.start + c.len, phrase = 4 * g.bar;
+  double from = 0;
+  for (const song::Section& x : s->sections)
+    if (!x.side && x.start <= c.start + 1e-6 && c.start < x.start + x.len) from = x.start;
+  const bool repeats = (!c.rg.empty() || !c.link.empty()) && c.len < phrase - 1e-6;  // one content in several places
+  if (!repeats) {
+    for (double e = from + (std::floor((c.start - from) / phrase) + 1) * phrase; e <= end + 1e-6; e += phrase) g.ends.push_back({e - c.start, false});
+    for (const song::Section& x : s->sections) {
+      const double e = x.start + x.len - c.start;
+      if (x.side || e <= 1e-6 || e > c.len + 1e-6) continue;
+      const auto at = std::find_if(g.ends.begin(), g.ends.end(), [&](const grow::End& y) { return std::fabs(y.at - e) < .05; });
+      if (at != g.ends.end()) at->section = true;
+      else g.ends.push_back({e, true});
+    }
+    std::sort(g.ends.begin(), g.ends.end(), [](const grow::End& a, const grow::End& b) { return a.at < b.at; });
+  }
+  g.mid = g.ends.empty();
+
+  // ... and, under a bass line, the kick: the lowest drum of each drum track, where it sounds along with this clip
+  std::vector<int> pitches;
+  for (auto& n : g.notes) pitches.push_back(n.p);
+  std::sort(pitches.begin(), pitches.end());
+  if (!g.drums && !pitches.empty() && pitches[pitches.size() / 2] < 52) {
+    const auto all = tracks();
+    for (size_t k = 0; k < s->tracks.size() && k < all.size(); ++k) {
+      if ((int)k == track || !all[k].drum) continue;
+      int kick = 128;  // General MIDI's kick, else the lowest drum the track plays
+      for (const song::Clip& x : s->tracks[k].clips)
+        if (x.midi)
+          for (const auto& n : x.notes) kick = std::min(kick, n.p == 35 || n.p == 36 ? 0 : (int)n.p);
+      for (const song::Clip& x : s->tracks[k].clips) {
+        if (!x.midi || x.mute || x.start >= end || x.start + x.len <= c.start) continue;
+        for (const auto& n : x.notes) {
+          const double at = x.start + n.s - c.start;  // a drawn clip's notes count from its start
+          if ((kick == 0 ? n.p == 35 || n.p == 36 : n.p == kick) && n.s >= -1e-6 && n.s < x.len - 1e-6 && at >= -.05 && at < c.len) g.ties.push_back(std::max(0.0, at));
+        }
+      }
+    }
+    std::sort(g.ties.begin(), g.ties.end());
+  }
+
   for (const CDevice& d : devices(track)) {
     if (d.track) continue;
     for (const std::string& id : d.params) {
