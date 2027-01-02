@@ -670,14 +670,14 @@ void Catalog::setShared(std::function<bool(const DeviceDef&)> has) {
 }
 
 bool Catalog::inner(const DeviceDef& d) {
-  const DeviceFamily* f = d.inst ? nullptr : familyOfType(d.type, false);  // (the instruments' families are ready sounds: each stays)
+  const DeviceFamily* f = familyOfType(d.type, d.inst);
   return f && f->modes[0].type != d.type;
 }
 
 bool Catalog::listed(const DeviceDef& d, const std::string& words) {
   if (!inner(d)) return true;
   auto low = [](std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; };
-  const DeviceDef* head = get().find(familyOfType(d.type, false)->modes[0].type, false);
+  const DeviceDef* head = get().find(familyOfType(d.type, d.inst)->modes[0].type, d.inst);
   return !words.empty() && low(d.name).find(words) != std::string::npos && !(head && low(head->name).find(words) != std::string::npos);
 }
 
@@ -685,16 +685,10 @@ std::vector<Catalog::Group> Catalog::groups(bool inst, bool all, bool soon, bool
   std::vector<Group> g;
   const auto& has = plugs().shared;
   auto hidden = [&](const DeviceDef& d) { return !all && has && !has(d); };
-  // the plain ready sounds stand in their own list, after the whole instruments
-  Group ready{"Ready sounds", 0xff9aa4b8, {}};  // colour: a group's own mark, as in the catalog
   for (auto& d : inst ? fInst : fFx) {
     if ((!d.offered && !soon) || d.type == "vst3" || hidden(d)) continue;  // (the plug-ins themselves come below)
     if (!inst && (d.type == "spec" || d.type == "loud")) continue;  // Meter has both as a view: one entry, and older songs keep theirs
     if (!inside && inner(d)) continue;
-    if (inst) {
-      static const char* kReady[] = {"saw", "square", "sub", "bass", "reese", "pad", "strings", "pluck", "keys"};
-      if (std::any_of(std::begin(kReady), std::end(kReady), [&](const char* t) { return d.type == t; })) { ready.items.push_back(&d); continue; }
-    }
     auto it = std::find_if(g.begin(), g.end(), [&](const Group& x) { return x.name == d.group; });
     if (it == g.end()) {
       g.push_back({d.group, d.color, {}});
@@ -702,7 +696,6 @@ std::vector<Catalog::Group> Catalog::groups(bool inst, bool all, bool soon, bool
     }
     it->items.push_back(&d);
   }
-  if (!ready.items.empty()) g.push_back(std::move(ready));
   if (soon) for (auto& x : g) std::stable_partition(x.items.begin(), x.items.end(), [](const DeviceDef* d) { return d->offered; });
   std::map<std::string, Group> p;
   for (auto* d : plugs().now)

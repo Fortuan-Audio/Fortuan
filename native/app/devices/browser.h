@@ -41,6 +41,11 @@ class DeviceCard : public ui::View {
   bool soon() const { return !fD.offered; }  // planned, not built yet (core/ui/soon.h): only to look at
   bool fav = false;
   unsigned tags = 0;  // its colours (tags.h)
+  std::string title;  // the name it shows when not the device's own ("Analog")
+  int arrow = 0;      // versions behind an arrow: 1 shut, 2 open
+  bool version = false;  // one of the versions, set in under its device
+  std::function<void(DeviceCard*)> onArrow;
+  SkRect arrowRect() const;  // empty: it has no versions
   std::function<void(DeviceCard*, int clicks)> onClick;
   std::function<void()> onLet;  // as in BrowseList
   std::function<void(DeviceCard*, int phase, SkPoint win)> onDrag;  // held and moved: 1 it moves, 2 let go
@@ -54,6 +59,7 @@ class DeviceCard : public ui::View {
   void paint(SkCanvas* c, const ui::Ctx& x) override;
   bool pointer(const PointerEvent& e, SkPoint p) override;
   std::string describe() const override { return fD.name; }
+  const std::string& shownName() const { return title.empty() ? fD.name : title; }
   void speak(ui::Spoken& s) const override { s.role = ui::Role::Button; s.chosen = selected; s.enabled = !soon(); }
 
  private:
@@ -247,6 +253,12 @@ class BrowserDrawer : public ui::View {
   void rebuild();
   std::vector<BrowseList::Section> deviceSections();
   bool offers(const DeviceDef& d) const;
+  // the devices of a list, each with the name it shows and, where its arrow is open, its versions under it
+  std::vector<BrowseItem> withVersions(const std::vector<const DeviceDef*>& items, bool open) const;
+  void nameHead(BrowseItem& it) const;  // a joined device's one entry: its arrow, and an instrument's family name
+  void turnArrow(const DeviceDef& d);
+  std::set<std::string> fOpenFams;      // the families whose arrow is open
+  bool fStay = false;                   // the next rebuild keeps the place
   void showPages();                                 // which part of the drawer this tab and this view need
   const BrowseItem* current() const;                // what is chosen in a tab that is no page of the app's
   std::string cellText(const BrowseItem& it, int col) const;
