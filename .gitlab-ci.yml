@@ -433,7 +433,7 @@ windows-build:
   script:
     - tools/win-cross/build.sh
     - |
-      PATH="$LLVM/bin:$PATH" python3 tools/native-app/make_symbols.py --plat win-x64 --bin "build/Release/Fortuan Native.map" --version "$(head -n1 native/app/res/daw-version.txt | tr -d '[:space:]')" --build "$GITHUB_RUN_NUMBER" --out symbols || echo "No function names for crash reports of win-x64"
+      PATH="$LLVM:$PATH" python3 tools/native-app/make_symbols.py --plat win-x64 --bin "build/Release/Fortuan Native.map" --version "$(head -n1 native/app/res/daw-version.txt | tr -d '[:space:]')" --build "$GITHUB_RUN_NUMBER" --out symbols || echo "No function names for crash reports of win-x64"
   artifacts:
     expire_in: 2 days
     exclude: ['build/Release/*.lib']

@@ -1,5 +1,6 @@
-v1.879 [new Help] Ask by voice. Press Speak in assistant, say your question, then Send. Speech model downloads once; your voice stays on your computer.
-v1.879 [new Help] Warm-up next day. Words I've Met, pauses and Quiet view too, in Tutorials list.
+v1.880 [new Help] Ask by voice. Press Speak in assistant, say your question, then Send. Speech model downloads once; your voice stays on your computer.
+v1.880 [new Help] Warm-up next day. Words I've Met, pauses and Quiet view too, in Tutorials list.
+v1.880 [new Clips] Other Ways. Mark a part and hear it differently: back later, thinner, jumps or swapped hits. Your own stays.
 v1.879 [better Speed] One performance test. One window: pick a quick or full test, see live numbers, send what was collected.
 v1.879 [better Speed] Quiet performance reports. Nothing pops up over the Mixer. Tick the box to send them together, at most every 3 days.
 v1.879 [fixed Controllers] MPE strikes keep bend, pressure and slide. Live playing lost them, and a panic right after a strike left the note held.
@@ -32,6 +33,7 @@ v1.878 [fixed Browser] One guess at key for all. Sample fit and assistant no lon
 v1.878 [fixed Mixer] Notices leave its buttons free. A, B, Ref and close stay in view while notices come and go.
 v1.878 [fixed Speed] Fortuan rests again. In 1.877 CPU box kept it drawing while nothing moved.
 v1.878 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
+v1.880 [better Instruments] One Analog synth. Nine look-alike synths are one entry; its arrow opens their sounds. Joined effects have that arrow too.
 v1.878 [better Files] Ableton projects bring their key. Open one with a key set and song has it; Save for Live turns key on in Live.
 v1.878 [better Controllers] Grow follows your chords. New notes land in the chord; hold a pad to hear it only while held.
 v1.878 [new Help] Tutorial report. It lists where you got stuck, kept on your computer. Open it at the end of the Tutorials list.

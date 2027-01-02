@@ -1498,6 +1498,7 @@ ai::SongBridge AppCore::songBridge() {
   b.startLoop = [this](const std::string& g, const ai::MusicKey& k, int bars, uint32_t seed) { return tpl::startLoop(*this, {g, k, bars, seed}); };
   b.setBpm = [this](double v) { fArr->setBpm(v); };
   b.playing = [this] { return fArr->playing(); };
+  b.dropouts = [this] { return fArr->engine().dropouts(); };
   b.selectedTrack = [this] { return fArr->song() ? fArr->selTrack : -1; };
   b.edited = [this] { fArr->edited(true); };
   b.compareRange = [this]() -> std::pair<double, double> {
@@ -1520,11 +1521,11 @@ ai::SongBridge AppCore::songBridge() {
     if (t == (int)s->tracks.size()) fArr->selectMaster(); else fArr->selectTrack(t);
   };
   b.selectedClips = [this] { return fArr->selected(); };
-  fArr->onCarryVersions = [this] {
+  fArr->onWays = [this](const char* words) {
     ai::AiServices* A = ai();
     if (!A || A->assistant.busy()) return false;
     A->openAssistant();
-    A->assistant.send("Keep going into the drop");
+    A->assistant.send(words);
     return true;
   };
   b.markedRange = [this](song::RangeSel& r) {

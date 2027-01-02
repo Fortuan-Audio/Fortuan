@@ -710,8 +710,12 @@ Duck (Sidechain, Ducker, Volume Shaper), Shaper (LFO Shaper, Multi Shaper), Filt
 Saturate), Multiband (OTT, Multiband Dynamics), Echo (Clean, Tape, Echo Tape's machines, Bounce Delay), Reverb (Room, Hall, Plate,
 Convolution, Keystone), Step FX (Steps, Tape Stop), Meter (all, Spectrum, Loudness), Analog
 (its nine sounds) and Drum designer (Kick, Snare, Clap, Hat, Tom) have a mode switch in the lower right corner of their card.
-- The song keeps the type every mode always had, so an old song has the same devices, names and sound. The browser keeps every old
-  name in its place; the search finds them by the family's name too. No type is ever changed without a click on the switch.
+- The song keeps the type every mode always had, so an old song has the same devices, names and sound. No type is ever changed
+  without a click on the switch.
+- A family is one entry in the lists, with an arrow (2 Jan 2027, Roast Room r16-nine): the arrow opens its versions under it. An
+  effect's entry is its first mode and the arrow opens the others; an instrument's entry carries the family's name (Analog, Drum
+  designer) and the arrow opens every sound. A search for a version's own name finds it; in Columns the versions stand in the next
+  column, above the presets. Push, Rack, clip effects and command search still list every one.
 - `inMode()` makes the device's value in another mode: id, place, on / off, level and side input stay, knobs both modes have keep
   their real value (`knobMoves()`: the same key, or a pair of `kSame`). Coming back to a mode brings its other settings back.
   Instruments start as the new sound does.

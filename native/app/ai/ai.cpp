@@ -109,7 +109,10 @@ AiServices::AiServices(ui::Window& w, frame::AppFrame& f, SongBridge b, std::uni
     plan->ask(text, system, assistant.settings.model,
               [this](const std::string& t) { assistant.planSays(t); }, [this](const std::string& e) { assistant.planEnded(e); });
   };
-  assistant.planStop = [this] { plan->stop(); };
+  assistant.planStop = [this] { plan->stop(); ownCancel(); };
+  brain = std::make_unique<Brain>(jobs, http.get(), dir);
+  brain->wake = [this] { kick(); };
+  assistant.ownAsk = [this](const std::string& text) { ownAnswer(text); };
   assistant.planForget = [this] { plan->forget(); };
   if (f.prefs.flag("claude.connected")) connectClaude();
 }
