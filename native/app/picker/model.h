@@ -27,7 +27,7 @@ enum class Labels : uint8_t { Mix, Icons, Text, Both };  // Mix: a name only whe
 // every slot a box of its own, one panel cut into slots, one plate under all of them, or no ground at all
 enum class Look : uint8_t { Boxes, Joined, Plate, Bare };
 // Where its button opens it. Pickers of different places can share one button: over the notes and the Mixer it opens theirs
-enum class Place : uint8_t { Any, Arrange, Notes, Mixer };
+enum class Place : uint8_t { Any, Arrange, Notes, Mixer, Device };  // Device: over a device that has dials
 
 // How all of them feel in the hand (Ilja, 28 Dec 2026: "Let's add all of the shapes and the settings")
 enum class Motion : uint8_t { Spring, Unfold, Pop, Each, None };  // how it comes: out of the middle, like a hand fan, as a whole, slot by slot
@@ -55,14 +55,24 @@ struct Feel {
 //   smart:track part snap color    choices as a second picker; color = the selected track's
 //   smart:last       the tool before this one         picker:<id>  another picker, at the same place
 //   bar: spot: ui:   a button that has no command, pressed where it stands (picker/control_at.h)
+//   dial:<1..>       a dial of the device the picker was opened over, by its place in that device
+//   steps:<lines>    several of these, done one after the other: stepsOf()
 struct Slot {
   std::string id;     // "" = empty
   std::string label;  // the user's own name, "" = its usual one
   std::string icon;   // a picture of core/ui/menu_icons.h by name, "" = its usual one
-  std::string how;    // "" = the first of hows(): "choose", "this:<track id>", "selected", "slide", "reset", "next", "held"
+  std::string how;    // "" = the first of hows(): "choose", "this:<track id>", "selected", "here"
+                      // (the track it was opened over), "slide", "reset", "next", "held". Of a step also "on", "off", "set:<0..1>"
   bool empty() const { return id.empty(); }
   bool operator==(const Slot&) const = default;
 };
+
+// The user's own macro: one slot that does several things in their order. They are kept in its id, one on a line, so an older app
+// keeps them as they are and shows the slot dim. A step is a slot without a name or picture of its own; no steps inside steps
+constexpr int kMostSteps = 12;
+bool isSteps(const std::string& id);
+std::vector<Slot> stepsOf(const std::string& id);
+std::string stepsId(const std::vector<Slot>& steps);
 
 struct Picker {
   std::string id;    // "tools"; stays when the name changes, so that a slot can open it
@@ -129,6 +139,7 @@ void setShape(Picker& p, Shape s);
 std::string newId(const Sets& s);  // an id no picker has
 
 frame::Json toJson(const Sets& s);
+// A set written before there was one for devices (v 1) gets it, on the button of the others.
 // Never fails: what it does not know becomes the usual value, a slot of a newer version is kept as it is, and text that is no
 // list of pickers at all gives the pickers the app comes with
 Sets fromJson(const frame::Json& j);

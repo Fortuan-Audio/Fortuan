@@ -1,3 +1,5 @@
+v1.881 [new! Mouse and keys] Your own steps in Tool Picker. One slot does up to 12 things in order, with one undo. Press Steps at a slot, or Watch me and do it once.
+v1.881 [better Mouse and keys] Tool Picker knows what you point at. Solo, Mute and Record take the track under the pointer; over a device its first 8 dials stand around you.
 v1.881 [new Help] Coming from another program. One page with their words, keys and your old projects.
 v1.881 [new Help] Say it back. A friend's own sentence from a tutorial can become a card, in Tutorial report.
 v1.881 [fixed Files] Long Community posts show whole. Texts in Cyrillic, Greek or Japanese letters no longer stop halfway.

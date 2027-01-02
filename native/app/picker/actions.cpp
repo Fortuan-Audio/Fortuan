@@ -10,6 +10,8 @@
 #include "arrange/snap.h"
 #include "arrange/swatches.h"
 #include "ctl/model.h"
+#include "devices/catalog.h"
+#include "picker/layer.h"
 #include "song/song.h"
 
 namespace fn::picker {
@@ -64,6 +66,11 @@ constexpr SkColor kMuteLit = 0xffe0a03b, kArmLit = 0xffd8404a;  // colour: the s
 SkColor litOf(char sign) { return sign == 'S' ? ui::kSoloBlue : sign == 'M' ? kMuteLit : sign == 'R' ? kArmLit : 0; }
 bool canArm(const song::Track& t) { return !t.group && !t.bus; }
 bool pressed(const std::string& id) { return starts(id, "bar:") || starts(id, "spot:") || starts(id, "ui:"); }  // no command: the button itself
+double setTo(const std::string& how) { return std::clamp(std::atof(how.c_str() + 4), 0.0, 1.0); }  // of "set:0.62"
+bool automated(const song::Song& s, const std::string& pid) {
+  const auto lane = s.pauto.find(pid);
+  return lane != s.pauto.end() && !lane->second.empty() && !s.laneOff(pid);
+}
 constexpr float kPull = 180, kStep = 10;  // points: a whole knob; one step of what goes by steps
 }  // namespace
 
@@ -88,6 +95,7 @@ int Actions::selected() const {
 }
 int Actions::trackFor(const Slot& s) const {
   if (s.how == "selected") return selected();
+  if (s.how == "here") return fHere.empty() || !song() ? -1 : song()->trackIndex(fHere);
   return starts(s.how, "this:") && song() ? song()->trackIndex(after(s.how)) : -1;
 }
 
@@ -102,12 +110,19 @@ void Actions::noteTool() {
 Slot Actions::handTool() const { return {fNow[fNotes].empty() ? "" : "tool:" + fNow[fNotes], "", "", ""}; }
 Slot Actions::lastTool() const { return {fLast[fNotes].empty() ? "" : "tool:" + fLast[fNotes], "", "", ""}; }
 
+bool Actions::atOnce(const Slot& s) const {
+  Flag f;
+  const int t = s.how == "here" && flagOf(s.id, f) ? trackFor(s) : -1;
+  return t >= 0 && (f != Flag::Arm || canArm(song()->tracks[(size_t)t]));
+}
+
 Kind Actions::kind(const Slot& s) const {
   if (s.empty()) return Kind::None;
+  if (isSteps(s.id)) return stepsOf(s.id).empty() ? Kind::None : Kind::Do;
   if (starts(s.id, "picker:")) return Kind::Other;
-  if (starts(s.id, "turn:") || starts(s.id, "knob:")) return s.how == "reset" ? Kind::Do : Kind::Slide;
+  if (starts(s.id, "turn:") || starts(s.id, "knob:") || starts(s.id, "dial:")) return s.how == "reset" || starts(s.how, "set:") ? Kind::Do : Kind::Slide;
   if (starts(s.id, "cmd:")) return s.how == "held" ? Kind::Held : Kind::Do;
-  if (Flag f; flagOf(s.id, f)) return s.how.empty() || s.how == "choose" ? Kind::More : Kind::Do;
+  if (Flag f; flagOf(s.id, f)) return s.how.empty() || s.how == "choose" || s.how == "here" ? Kind::More : Kind::Do;
   if (s.id == "smart:color") return Kind::More;
   if (s.id == "smart:track" || s.id == "smart:part" || s.id == "smart:snap") return s.how == "next" ? Kind::Do : Kind::More;
   return Kind::Do;
@@ -116,6 +131,7 @@ Kind Actions::kind(const Slot& s) const {
 std::string Actions::knob(const Slot& s) const {
   if (starts(s.id, "knob:")) return after(s.id);
   const std::string t = after(s.id);
+  if (starts(s.id, "dial:")) { const size_t i = (size_t)(std::atoi(t.c_str()) - 1); return i < fDials.size() ? fDials[i] : ""; }
   if (t == "master") return "ms";
   if (starts(t, "dev") && A.deck.follow) return A.deck.follow->resolve("@dev:" + std::to_string(std::atoi(t.c_str() + 3) - 1));
   const int k = selected();
@@ -147,7 +163,7 @@ Face Actions::face(const Slot& s) {
     const int sel = selected();
     if (Flag w; flagOf(s.id, w)) {
       const int t = trackFor(s);
-      if (kind(s) == Kind::More) {
+      if (kind(s) == Kind::More && !atOnce(s)) {
         for (int i = 0; S && i < (int)S->tracks.size(); ++i) f.on |= A.deck.arr->flagOf(w, i);
       } else if (t < 0) f.dim = true;
       else {
@@ -185,14 +201,40 @@ Face Actions::face(const Slot& s) {
     f.icon = glyph("tiles");
     f.dim = f.text.empty();
     if (f.dim) f.text = "Tool Picker";
-  } else if (starts(s.id, "knob:")) {
-    const ctl::CParam p = A.deck.model->param(after(s.id));
-    f.text = p.valid() ? p.name : "Knob";
+  } else if (isSteps(s.id)) {
+    const std::vector<Slot> steps = stepsOf(s.id);
+    f.icon = glyph("rows");
+    f.dim = !steps.empty();
+    std::vector<Draw> pics;
+    for (size_t i = 0; i < steps.size(); ++i) {
+      const Face k = face(steps[i]);
+      f.dim = f.dim && k.dim;  // one that works is enough
+      if (i < 2) f.text += (i ? " + " : "") + k.text;
+      if (i < 2 && k.icon) pics.push_back(k.icon);
+    }
+    if (!pics.empty()) f.icon = stepsPicture(std::move(pics));
+    if (steps.size() > 2) f.text += " +" + std::to_string(steps.size() - 2);
+    f.steps = (int)steps.size();
+    if (steps.empty()) f.text = "Steps";
+    else f.value = std::to_string(steps.size()) + (steps.size() == 1 ? " step" : " steps");
+  } else if (starts(s.id, "knob:") || starts(s.id, "dial:")) {
+    const std::string pid = knob(s);
+    const ctl::CParam p = pid.empty() ? ctl::CParam{} : A.deck.model->param(pid);
+    f.text = p.valid() ? p.name : starts(s.id, "dial:") ? "Dial " + after(s.id) : "Knob";
     f.value = p.text;
-    f.icon = glyph("knob");
     f.family = Family::Sound;
     f.dim = !p.valid();
     f.level = p.valid() ? (float)std::clamp(p.norm, 0.0, 1.0) : -1;
+    f.icon = starts(s.id, "dial:") ? dialPicture(f.level) : glyph("knob");
+    if (starts(s.id, "dial:") && p.valid()) {
+      f.bar = true;
+      f.middle = p.bipolar;
+      if (const song::Knob k = song::findKnob(song::knobTracks(S->shown(), pid), pid); k.def) {
+        f.of = k.def->kind();
+        if (const double n = k.def->hi - k.def->lo + 1; k.def->count && n <= 16) f.ticks = (int)std::lround(n);
+      }
+      f.automated = automated(*S, pid);
+    }
   } else if (pressed(s.id)) {
     const Ground g = ground();
     f.text = "Button";
@@ -222,8 +264,86 @@ Face Actions::face(const Slot& s) {
   return f;
 }
 
+// ============================================================================================ several steps in one slot
+
+std::vector<How> Actions::stepHows(const Slot& s, const std::string& track) {
+  if (Flag f; flagOf(s.id, f)) {
+    std::vector<How> v = hows(s.id, track);
+    std::erase_if(v, [](const How& h) { return h.id == "choose"; });
+    return v;
+  }
+  if (starts(s.id, "turn:") || starts(s.id, "knob:")) {
+    const std::string pid = knob(s);
+    const ctl::CParam p = pid.empty() ? ctl::CParam{} : A.deck.model->param(pid);
+    if (!p.valid()) return {};
+    char b[32];
+    std::snprintf(b, sizeof b, "set:%.4f", std::clamp(p.norm, 0.0, 1.0));
+    return {{b, "To " + p.text, "target"}, {"reset", "Reset", "back"}};
+  }
+  if (starts(s.id, "cmd:")) if (const frame::CommandDef* c = A.deck.cmds->find(after(s.id)); c && c->checked) return {{"", "Toggle", "swap"}, {"on", "On", "play"}, {"off", "Off", "stop"}};
+  return {};
+}
+
+std::string Actions::stepWay(const Slot& s) {
+  if (starts(s.how, "this:")) { const int t = trackFor(s); return t < 0 ? "Gone" : song()->tracks[(size_t)t].name; }
+  if (starts(s.how, "set:")) { const std::string pid = knob(s); return pid.empty() ? "" : "To " + A.deck.model->paramText(pid, setTo(s.how)); }
+  for (const How& h : stepHows(s)) if (h.id == s.how) return h.name;
+  return {};
+}
+
+Slot Actions::asStep(const Slot& s, const std::string& track) {
+  Slot q{s.id, "", "", ""};
+  if (s.empty() || isSteps(s.id) || starts(s.id, "picker:") || starts(s.id, "dial:") || s.id == "smart:color") return {};
+  if (s.id == "smart:track" || s.id == "smart:part" || s.id == "smart:snap") { q.how = "next"; return q; }
+  const std::vector<How> v = stepHows(s, track);
+  if (v.empty() && (starts(s.id, "turn:") || starts(s.id, "knob:"))) return {};  // it goes by steps, or it is not there: no value to keep
+  if (!v.empty()) q.how = v[0].id;
+  for (const How& h : v) if (h.id == s.how || (!track.empty() && h.id == "this:" + track)) q.how = h.id;  // the way it has; the button that was mapped
+  return q;
+}
+
+float Actions::stepLevel(const Slot& s) const { return starts(s.how, "set:") ? (float)setTo(s.how) : -1; }
+ui::ValueKind Actions::stepKind(const Slot& s) const {
+  if (s.id == "turn:vol" || s.id == "turn:master" || starts(s.id, "turn:send") || starts(s.id, "knob:hd:") || s.id == "knob:ms" || (starts(s.id, "knob:t:") && s.id.ends_with(":vol"))) return ui::ValueKind::Level;
+  const std::string pid = knob(s);
+  if (pid.empty() || !song()) return ui::ValueKind::None;
+  const song::Knob k = song::findKnob(song::knobTracks(song()->shown(), pid), pid);
+  return k.def ? k.def->kind() : ui::ValueKind::Amount;
+}
+std::string Actions::stepPlace(const Slot& s) const {
+  if (!starts(s.id, "knob:")) return {};
+  const std::string l = A.deck.model->paramLabel(knob(s));  // "Bass, Filter: Cutoff"
+  const size_t a = l.find(", "), b = l.rfind(": ");
+  if (a == std::string::npos) return {};
+  return b == std::string::npos || b < a ? l.substr(0, a) : l.substr(a + 2, b - a - 2) + " · " + l.substr(0, a);
+}
+
+bool Actions::runStep(const Slot& s) {
+  if (const Face f = face(s); f.dim) { if (fFailed.empty()) fFailed = f.text; return false; }
+  if (starts(s.id, "cmd:") && (s.how == "on" || s.how == "off")) { held(s, s.how == "on"); return true; }
+  run(s);
+  return true;
+}
+
+void Actions::runSteps(const Slot& s) {
+  song::Song* S = song();
+  const int opened = A.deck.arr->songsOpened();
+  const size_t had = S ? S->history().undoSteps().size() : 0;
+  const uint64_t dropped = S ? S->history().droppedSteps() : 0;
+  auto same = [&] { return song() == S && A.deck.arr->songsOpened() == opened; };
+  fRan.clear();
+  fFailed.clear();
+  for (const Slot& k : stepsOf(s.id)) {
+    fRan.push_back(runStep(k));
+    // a question on the screen, or another song: the rest was not meant for that
+    if (!same() || (A.deck.arr->window() && A.deck.arr->window()->dialogOpen())) break;
+  }
+  if (S && same() && S->history().droppedSteps() == dropped && S->history().undoSteps().size() > had + 1) S->squashSince(had, s.label.empty() ? "Steps" : s.label);
+}
+
 void Actions::run(const Slot& s, bool other) {
   ui::ArrangeScreen* arr = A.deck.arr;
+  if (isSteps(s.id)) { runSteps(s); return; }
   if (const ui::ToolInfo* t = toolOf(s.id)) {
     if (fNotes) {
       noteTool();
@@ -240,10 +360,10 @@ void Actions::run(const Slot& s, bool other) {
   }
   if (starts(s.id, "cmd:")) { A.deck.cmds->tap(after(s.id)); return; }
   if (pressed(s.id)) { if (arr->window()) picker::press(ground(), s.id); return; }
-  if (starts(s.id, "turn:") || starts(s.id, "knob:")) {
+  if (starts(s.id, "turn:") || starts(s.id, "knob:") || starts(s.id, "dial:")) {
     const std::string p = knob(s);
     if (p.empty() || !A.deck.model->param(p).valid()) return;
-    A.deck.model->setParam(p, A.deck.model->paramDefault(p));
+    A.deck.model->setParam(p, starts(s.how, "set:") ? setTo(s.how) : A.deck.model->paramDefault(p));
     A.deck.model->gestureEnd(p);
     return;
   }
@@ -365,7 +485,7 @@ void Actions::clear(const Slot& s) {
 void Actions::slideStart(const Slot& s) {
   slideEnd();
   fSlide = {s.id, knob(s), 0, 0};
-  if (fSlide.pid.empty()) return;
+  if (fSlide.pid.empty()) { if (starts(s.id, "dial:")) fSlide = {}; return; }
   const ctl::CParam p = A.deck.model->param(fSlide.pid);
   if (!p.valid()) { fSlide = {}; return; }
   fSlide.from = p.norm;
@@ -391,8 +511,10 @@ std::vector<How> Actions::hows(const std::string& id, const std::string& track) 
   if (Flag f; flagOf(id, f)) {
     std::vector<How> v{{"choose", "Choose track", "tracks"}, {"selected", "Selected track", "select"}};
     if (!track.empty()) v.push_back({"this:" + track, "This track", "target"});
+    v.push_back({"here", "Under pointer", "move"});
     return v;
   }
+  if (starts(id, "dial:")) return {{"slide", "Slide", "updown"}, {"reset", "Reset", "back"}};
   if (starts(id, "turn:") || starts(id, "knob:")) {
     std::vector<How> v{{"slide", "Slide", "updown"}};
     if (Slot s{id, "", "", ""}; starts(id, "knob:") || !knob(s).empty()) v.push_back({"reset", "Reset", "back"});

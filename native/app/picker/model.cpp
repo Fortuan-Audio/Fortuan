@@ -15,11 +15,50 @@ std::vector<Slot> slotsOf(std::initializer_list<const char*> ids) {
   for (const char* id : ids) v.push_back({id, "", "", ""});
   return v;
 }
+// the 8 first dials of the device under the pointer, as the macro devices and the Push have them
+Picker devicePicker() {
+  Picker p;
+  p.id = "device";
+  p.name = "Device";
+  p.on = {0, 2};
+  p.place = Place::Device;
+  p.shape = Shape::Circle;
+  p.labels = Labels::Text;  // its value is the bar at the edge
+  p.slots = slotsOf({"dial:1", "dial:2", "dial:3", "dial:4", "dial:5", "dial:6", "dial:7", "dial:8"});
+  return p;
+}
+// Solo over a track is that track at once; rested on, it opens all of them
+std::vector<Slot> mixerSlots(const char* how) { return {{"smart:solo", "", "", how}, {"smart:mute", "", "", how}, {"turn:vol", "", "", ""}, {"smart:arm", "", "", how}, {"cmd:edit.undo", "", "", ""}}; }
 }  // namespace
+
+bool isSteps(const std::string& id) { return id.rfind("steps:", 0) == 0; }
+std::vector<Slot> stepsOf(const std::string& id) {
+  std::vector<Slot> v;
+  if (!isSteps(id)) return v;
+  for (size_t at = 6; at < id.size() && (int)v.size() < kMostSteps;) {
+    const size_t end = std::min(id.find('\n', at), id.size()), tab = id.find('\t', at);
+    const std::string what = id.substr(at, std::min(tab, end) - at);
+    if (!what.empty() && !isSteps(what)) v.push_back({what, "", "", tab < end ? id.substr(tab + 1, end - tab - 1) : ""});
+    at = end + 1;
+  }
+  return v;
+}
+std::string stepsId(const std::vector<Slot>& steps) {
+  auto line = [](std::string s) { std::erase_if(s, [](char c) { return c == '\n' || c == '\t'; }); return s; };
+  std::string s = "steps:";
+  int n = 0;
+  for (const Slot& k : steps) {
+    if (k.empty() || isSteps(k.id) || n >= kMostSteps) continue;
+    if (n++) s += '\n';
+    s += line(k.id);
+    if (!k.how.empty()) s += '\t' + line(k.how);
+  }
+  return s;
+}
 
 const std::vector<Word<Look>> kLooks{{Look::Joined, "joined", "Wedges"}, {Look::Boxes, "boxes", "Buttons"}, {Look::Plate, "plate", "One plate"}, {Look::Bare, "bare", "No ground"}};
 const std::vector<Word<Labels>> kLabels{{Labels::Mix, "mix", "Smart mix"}, {Labels::Icons, "icons", "Icons"}, {Labels::Text, "text", "Words"}, {Labels::Both, "both", "Both"}};
-const std::vector<Word<Place>> kPlaces{{Place::Any, "any", "Everywhere"}, {Place::Arrange, "arrange", "Tracks"}, {Place::Notes, "notes", "Notes"}, {Place::Mixer, "mixer", "Mixer"}};
+const std::vector<Word<Place>> kPlaces{{Place::Any, "any", "Everywhere"}, {Place::Arrange, "arrange", "Tracks"}, {Place::Notes, "notes", "Notes"}, {Place::Mixer, "mixer", "Mixer"}, {Place::Device, "device", "Devices"}};
 const std::vector<Word<Motion>> kMotions{{Motion::Spring, "spring", "Spring out"}, {Motion::Unfold, "unfold", "Unfold"}, {Motion::Pop, "pop", "Pop"}, {Motion::Each, "each", "One by one"}, {Motion::None, "none", "None"}};
 const std::vector<Word<Pointing>> kPointings{{Pointing::Lift, "lift", "Lift"}, {Pointing::Fill, "fill", "Fill"}, {Pointing::Line, "line", "Line"}, {Pointing::Edge, "edge", "Edge"}};
 const std::vector<Word<Middle>> kMiddles{{Middle::Name, "name", "Name"}, {Middle::Dot, "dot", "Dot"}, {Middle::Tool, "tool", "Tool"}, {Middle::Cross, "cross", "Cross"}};
@@ -73,8 +112,8 @@ Sets defaults() {
   mixer.name = "Mixer";
   mixer.on = {0, 2};
   mixer.place = Place::Mixer;
-  mixer.slots = slotsOf({"smart:solo", "smart:mute", "turn:vol", "smart:arm", "cmd:edit.undo"});
-  s.all = {std::move(tools), std::move(edit), std::move(mine), std::move(notes), std::move(mixer)};
+  mixer.slots = mixerSlots("here");
+  s.all = {std::move(tools), std::move(edit), std::move(mine), std::move(notes), std::move(mixer), devicePicker()};
   return s;
 }
 
@@ -116,7 +155,7 @@ Json toJson(const Sets& s) {
   Json f = Json::object();
   f.set("motion", idOf(kMotions, s.feel.motion)).set("pointing", idOf(kPointings, s.feel.pointing)).set("middle", idOf(kMiddles, s.feel.middle)).set("by", idOf(kBys, s.feel.by));
   f.set("tracks", idOf(kTracks, s.feel.tracks)).set("asks", idOf(kAsks, s.feel.asks)).set("last", s.feel.last);
-  return Json::object().set("v", 1).set("feel", std::move(f)).set("pickers", std::move(list));
+  return Json::object().set("v", 2).set("feel", std::move(f)).set("pickers", std::move(list));
 }
 
 Sets fromJson(const Json& j) {
@@ -150,6 +189,14 @@ Sets fromJson(const Json& j) {
         else p.slots.push_back({k.get("do"), k.get("label"), k.get("icon"), k.get("how")});  // no object: an empty place, the others stay where they are
       }
     s.all.push_back(std::move(p));
+  }
+  if (j.getNum("v", 1) < 2) {
+    for (Picker& p : s.all) if (p.id == "mixer" && p.slots == mixerSlots("")) p.slots = mixerSlots("here");  // as it came: as it comes now
+    if (const Picker* t = s.find("mixer"); t && t->hasTrigger() && !s.find("device") && (int)s.all.size() < kMostPickers) {
+      Picker d = devicePicker();
+      d.on = t->on;
+      s.all.push_back(std::move(d));
+    }
   }
   return s;
 }
