@@ -1616,7 +1616,7 @@ void Window::draw(SkCanvas* target, int widthPx, int heightPx, float scale, doub
     if (alone) paintBehind(c, x);
     if (!wasAll) keepParts(c, x);
     fKept.use = glassApart && !wasAll && (alone || whole) && keepUp(c, x);
-    fOver.use = fOverOn && !wasAll && !alone && floating.main && floating.glass && floating.panes && floating.panes().empty() && !split() && keepUp(fOver, floating.glass, c, x);
+    fOver.use = fOverOn && c->recordingContext() && !wasAll && !alone && floating.main && floating.glass && floating.panes && floating.panes().empty() && !split() && keepUp(fOver, floating.glass, c, x);
     fOverShown |= fOver.use;
     // an area that reaches over the sheet's edge goes in pieces: the one inside needs nothing of what is under the sheet
     if (!own.isEmpty() && !wasAll && !whole) {

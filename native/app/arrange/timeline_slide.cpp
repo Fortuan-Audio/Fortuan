@@ -28,7 +28,7 @@ bool ArrTimeline::slides = true;
 
 namespace {
 constexpr double kRest = 0.12, kRestPlaying = 0.5;  // seconds without a move: the scroll is over
-const float kNames = getenv("KN") ? (float)atof(getenv("KN")) : 240; constexpr float kNamesMost = 480;     // points at the left edge that are drawn anew: names and read-outs stand there
+constexpr float kNamesMost = 480;                   // points at the left edge, where names and read-outs stand: a longer name gets a row of its own
 }  // namespace
 
 bool ArrTimeline::slidePlace(SkIPoint& at) const {
@@ -93,7 +93,7 @@ void ArrTimeline::slideNames(int dx, std::vector<SkIRect>& out) const {
   const song::Song* S = fS->fSong.get();
   const float k = pixelScale(), move = std::abs(dx) / k, H = area().bottom(), W = bounds().width(), left = area().left(), top = area().top();
   auto px = [&](float l, float t, float r, float b) { return SkRect::MakeLTRB((l - left) * k, (t - top) * k, (r - left) * k, (b - top) * k).roundOut(); };
-  float column = kNames;
+  float column = 0;
   for (size_t i = 0; i < S->tracks.size(); ++i) {
     const float y = fS->fRowY[i] - fS->fV.y0, h = fS->rowHeight((int)i);
     if (!fS->rowShown((int)i) || y > H || y + h < 0) continue;
@@ -106,7 +106,7 @@ void ArrTimeline::slideNames(int dx, std::vector<SkIRect>& out) const {
       if (whole.right() < -move) continue;
       const float name = 110 + 8.f * std::max<size_t>(c.name.size() + 8, 12), end = whole.right() + move;  // never shorter than it is drawn
       const bool covered = nameLeft((int)i, (int)j, whole) > std::max(whole.left(), 0.f) + 6;            // it begins behind a clip that lies over it
-      if (covered || name > kNamesMost || (end > kNames && end - name < 340 && whole.right() - move < W + 20)) out.push_back(px(left, y, std::min(end, W), y + std::min(h, 26.f)));
+      if (covered || name > kNamesMost || (end - name < 340 && whole.right() - move < W + 20)) out.push_back(px(left, y, std::min(end, W), y + std::min(h, 26.f)));
       else column = std::max(column, std::min(name, end));
     }
   }
