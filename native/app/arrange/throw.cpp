@@ -87,8 +87,11 @@ void ArrangeScreen::throwUp() {
     edited(false);
     autoChanged();
     const std::string to = r >= 0 ? fSong->tracks[(size_t)r].name : "the return";
-    if (window()) window()->notify(wrote ? "Threw into " + to + " and wrote it on the send lane. Undo takes it back."
+    fMixer->flashSend(T.track, T.ret);
+    // said once; after that the send lights up for a moment (roast r11-messages)
+    if (window() && !throwTold) window()->notify(wrote ? "Threw into " + to + " and wrote it on the send lane. Undo takes it back."
                                          : "Threw into " + to + (throwWrite && !playing() ? ". Press play first to write it as automation." : "."));
+    if (!throwTold) { throwTold = true; if (onThrowOpts) onThrowOpts(); }
   }
   fMixer->holdStrips = false;
   fMixer->valuesChanged();

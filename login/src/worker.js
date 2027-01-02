@@ -1,8 +1,9 @@
 // One way in for everything: the app asks, the person signs in in the browser, the app collects its key.
-import { MIN, HOUR, DAY, address, allow, b64, bytes, esc, json, page, random, sha, sql, str } from './util.js';
+import { MIN, HOUR, DAY, address, allow, b64, bytes, esc, json, page, random, sha, sql, str, unb64 } from './util.js';
 import * as mail from './mail.js';
 import { hooked, hook } from './hooks.js';
 import { letter } from './letter.js';
+import { LOGO } from './logo.js';
 import { SERVICES, keys, ready, identify } from './services.js';
 import * as passkey from './passkey.js';
 import { countRun, details, newsOut, newsToggle, noteDetails, saveNews } from './account-data.js';
@@ -149,7 +150,7 @@ async function signInMail(env, req, r, to, how) {
   const link = r.port ? `${origin(env, req)}/o/${await ticket(env, r.id, 'open', to, to)}` : '';
   await sql(env, `INSERT INTO signin_mail (request, email, at) VALUES (?,?,?)
     ON CONFLICT(request) DO UPDATE SET email = excluded.email, at = excluded.at`, r.id, to, Date.now()).run();
-  return mail.send(env, { to, request: r.id, ...letter(code, r.computer, link) }, how);
+  return mail.send(env, { to, request: r.id, ...letter(code, r.computer, link, origin(env, req)) }, how);
 }
 
 // Opening the button's page changes nothing, so a mail scanner cannot use it up.
@@ -242,12 +243,14 @@ async function away(env, req, p, id) {
   const state = random(), verifier = random(), redirect = `${origin(env, req)}/auth/${p}/back`;
   await sql(env, 'INSERT INTO tickets (key, request, kind, subject, email, until) VALUES (?,?,?,?,?,?)', await sha(state), r.id, 'state', p, verifier, Date.now() + LIFE).run();
   const u = new URL(SERVICES[p].auth);
-  u.search = new URLSearchParams({ response_type: 'code', client_id: keys(env, p)[0], redirect_uri: redirect, scope: SERVICES[p].scope, state, code_challenge: await sha(verifier), code_challenge_method: 'S256' });
-  return new Response(null, { status: 302, headers: { location: u.href, 'set-cookie': `__Host-s=${state}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=900`, 'cache-control': 'no-store' } });
+  const posts = SERVICES[p].post;
+  u.search = new URLSearchParams({ response_type: 'code', client_id: keys(env, p)[0], redirect_uri: redirect, scope: SERVICES[p].scope, state, ...(posts ? { response_mode: 'form_post' } : { code_challenge: await sha(verifier), code_challenge_method: 'S256' }) });
+  return new Response(null, { status: 302, headers: { location: u.href, 'set-cookie': `__Host-s=${state}; Path=/; Secure; HttpOnly; SameSite=${posts ? 'None' : 'Lax'}; Max-Age=900`, 'cache-control': 'no-store' } });
 }
 
 async function back(env, req, p, url) {
-  const state = url.searchParams.get('state') || '', code = url.searchParams.get('code');
+  const sent = SERVICES[p].post ? new URLSearchParams(await input(req)) : url.searchParams;
+  const state = sent.get('state') || '', code = sent.get('code');
   // Only the browser that left may come back.
   if (!code || !(req.headers.get('cookie') || '').split(/;\s*/).includes('__Host-s=' + state)) return gone();
   const s = await find(env, state, 'state'); if (!s || s.subject !== p || !await spend(env, s.key)) return gone();
@@ -424,6 +427,7 @@ async function resend(env, req, email, request) {
 
 async function route(req, env) {
   const url = new URL(req.url), path = url.pathname, m = req.method;
+  if (path === '/logo.png' && m === 'GET') return new Response(unb64(LOGO), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
   if (path === '/api/daily-run' && m === 'POST') return countRun(env, req);
   if (path === '/users' || path.startsWith('/users/'))
     return users(env, req, url, { input, remove, signOutAll, resend, origin: origin(env, req) });
@@ -472,8 +476,8 @@ async function route(req, env) {
     const b = await input(req), a = await typed(env, str(b.id, 60), b.code);
     return json(a.ok ? { ok: true } : { error: a.error }, a.status || 200);
   }
-  const auth = /^\/auth\/(google|microsoft|discord|github)(\/back)?$/.exec(path);
-  if (auth && m === 'GET' && ready(env).includes(auth[1])) return auth[2] ? back(env, req, auth[1], url) : away(env, req, auth[1], url.searchParams.get('r') || '');
+  const auth = /^\/auth\/(google|microsoft|discord|apple)(\/back)?$/.exec(path);
+  if (auth && m === (auth[2] && SERVICES[auth[1]].post ? 'POST' : 'GET') && ready(env).includes(auth[1])) return auth[2] ? back(env, req, auth[1], url) : away(env, req, auth[1], url.searchParams.get('r') || '');
   const link = /^\/l\/([\w-]{43})$/.exec(path);
   if (link && m === 'GET') return confirm(env, link[1]);
   if (link && m === 'POST') return approve(env, link[1]);

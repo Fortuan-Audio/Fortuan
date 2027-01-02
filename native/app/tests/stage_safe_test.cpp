@@ -122,6 +122,36 @@ int main(int argc, char** argv) {
     r.run(0.4);
     r.ask("{\"cmd\":\"null\",\"change\":\"unplug\",\"id\":2}");
     check(r.until(3, [&] { return !A->playing(); }), "Stop and ask: it stops");
+    // Live, on "System default": the card it leads to is pulled out. The system moves its default, the sound does not follow
+    r.ask("{\"cmd\":\"null\",\"change\":\"plug\",\"id\":2}");
+    r.ask("{\"cmd\":\"null\",\"change\":\"default\",\"id\":1}");
+    r.run(0.4);
+    P.set("audio.unplug", Json("hold"));
+    P.set("audio.output", Json(""));
+    auto on = [&](const char* uid) { const Json j = r.ask("{\"cmd\":\"running\"}"); return j.find("open")->boolean() && j.get("uid") == uid && !j.find("standin")->boolean(); };
+    check(r.until(3, [&] { return on("al-null-1"); }), "On the system default again");
+    r.app->frame().cmds.run("live.on");
+    A->play(0);
+    r.run(0.6);
+    auto pull = [&] {
+      r.ask("{\"cmd\":\"null\",\"change\":\"unplug\",\"id\":1}");
+      r.run(0.2);
+      r.ask("{\"cmd\":\"null\",\"change\":\"default\",\"id\":2}");
+      r.run(1);
+    };
+    pull();
+    check(r.ask("{\"cmd\":\"running\"}").find("standin")->boolean() && A->playing(), "In Live it does not move to the other output by itself: silent, and the song goes on");
+    check(r.named("Live stays silent") != nullptr, "and it says so");
+    r.ask("{\"cmd\":\"null\",\"change\":\"plug\",\"id\":1}");
+    r.run(0.5);
+    check(r.ask("{\"cmd\":\"running\"}").find("standin")->boolean(), "The card is back, the default not yet: still silent");
+    r.ask("{\"cmd\":\"null\",\"change\":\"default\",\"id\":1}");
+    check(r.until(3, [&] { return on("al-null-1"); }) && A->playing(), "The default leads to it again: it plays there");
+    r.app->frame().cmds.run("live.on");
+    r.run(0.3);
+    pull();
+    check(r.until(3, [&] { return on("al-null-2"); }), "Out of Live the system default is followed, as before");
+    A->stop();
   }
 
   // ---- the power goes in the middle of a recording

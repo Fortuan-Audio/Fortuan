@@ -203,9 +203,9 @@ void BottomBar::paint(SkCanvas* c, const Ctx& x) {
     // same pane the holder paints, the theme's panel grey with one thin line
     const float rad = cardCorner(kRadius);
     for (const SkRect& r : isles()) {
-      c->drawRRect(SkRRect::MakeRectXY(r, rad, rad), fillP(cardBody(pageC(0xff1b1c20))));
+      c->drawRRect(SkRRect::MakeRectXY(r, rad, rad), fillP(flatLook() ? apartBody(x.th) : cardBody(pageC(0xff1b1c20))));
       if (!flatLook()) continue;
-      SkPaint edge = lineP(cardEdge(0), 1);
+      SkPaint edge = lineP(apartEdge(x.th), 1);
       edge.setAntiAlias(true);
       c->drawRRect(SkRRect::MakeRectXY(r.makeInset(0.5f, 0.5f), rad, rad), edge);
     }
@@ -453,6 +453,14 @@ SkPath loopTrack() {
   return p.detach();
 }
 constexpr float kLoopGap = 1.9f;  // the free piece in front of the arrow
+
+// device pixels a point here; 0 where the canvas is turned or mirrored, and nothing is moved then
+float pixelsIn(const SkCanvas* c) {
+  const SkMatrix m = c->getLocalToDeviceAs3x3();
+  return m.isScaleTranslate() && m.getScaleX() > 0 && m.getScaleY() > 0 ? m.getScaleX() : 0;
+}
+// where the middle of a straight line of width w must lie (points on the screen) so that both its edges are pixel edges
+float onPixels(float at, float w, float s) { return s > 0 ? (std::round((at - w / 2) * s) + w * s / 2) / s : at; }
 }  // namespace
 
 LoopButton::LoopButton(std::function<void()> click) : TransportButton("", nullptr, std::move(click)) {
@@ -515,14 +523,26 @@ void LoopButton::over(SkCanvas* c, const Ctx& x, bool on) {
     p.lineTo(at);
     p.lineTo(at + back - side);
   }
-  SkPaint line = lineP(col, 1.6f);
+  // Ilja, 2 Jan 2027 (jagged ends): the stroke is a whole number of pixels, and the straight top and bottom and the far ends
+  // of the two half circles stop on pixel edges, so the round ends leave the straight pieces evenly
+  const float k = 17 / 16.f, s = pixelsIn(c);
+  float w = 1.6f * k, kx = k, ky = k, tx = std::round(b.centerX() - 8.5f), ty = b.centerY() - 8.5f;
+  if (s > 0) {
+    const SkMatrix m = c->getTotalMatrix();
+    const float ax = m.getTranslateX() / s, ay = m.getTranslateY() / s;  // this view's corner on the screen, points
+    w = std::max(1.f, std::round(w * s)) / s;
+    kx = std::round(13.2f * k * s) / (13.2f * s);  // 1.4 to 14.6 across
+    ky = std::round(7.4f * k * s) / (7.4f * s);    // 4.3 to 11.7 down
+    tx = onPixels(ax + tx + 1.4f * kx, w, s) - 1.4f * kx - ax;
+    ty = onPixels(ay + ty + 4.3f * ky, w, s) - 4.3f * ky - ay;
+  }
+  SkPaint line = lineP(col, w / k);
   line.setAntiAlias(true);
   line.setStrokeCap(SkPaint::kRound_Cap);
   line.setStrokeJoin(SkPaint::kRound_Join);
   SkAutoCanvasRestore ar(c, true);
-  const float k = 17 / 16.f;
-  c->translate(std::round(b.centerX() - 8.5f), b.centerY() - 8.5f);
-  c->scale(k, k);
+  c->translate(tx, ty);
+  c->scale(kx, ky);
   c->drawPath(p.detach(), line);
 }
 
@@ -586,7 +606,12 @@ void MetroButton::paint(SkCanvas* c, const Ctx& x) {
   p.setStrokeCap(SkPaint::kRound_Cap);
   p.setStrokeJoin(SkPaint::kRound_Join);
   if (drawWorn(c, worn, SkRect::MakeXYWH(b.centerX() - 10, b.centerY() - 8.5f, 20, 17), p.getColor())) return;
-  const float ox = std::round(b.centerX() - 8), oy = std::round(b.centerY() - 8);
+  float ox = std::round(b.centerX() - 8), oy = std::round(b.centerY() - 8);
+  if (const float s = pixelsIn(c); s > 0) {  // the case's flat top on whole pixels (Ilja, 2 Jan 2027: jagged)
+    const float w = std::max(1.f, std::round(1.5f * s)) / s, ay = c->getTotalMatrix().getTranslateY() / s;
+    p.setStrokeWidth(w);
+    oy = onPixels(ay + oy + 1.6f, w, s) - 1.6f - ay;
+  }
   // a case with a solid foot; the arm carries a weight and swings out over both sides of it (Ilja's pick C1, 25 Dec 2026)
   const float a = fArm * 3.14159265f / 180, len = 10.2f;
   const SkPoint foot{ox + 8, oy + 11}, dir{std::sin(a), -std::cos(a)}, tip = foot + dir * len;

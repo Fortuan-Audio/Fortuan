@@ -50,7 +50,7 @@ bool drawWorn(SkCanvas* c, const BarLook& l, const SkRect& box, SkColor ink);  /
 
 // The transport bar's parts are all this high, and every word under a sign stands on one line: capitals exactly 6 points high and
 // whole points from the edge, so that no letter is blurred (Ilja's picks, 30 Dec 2026)
-constexpr float kBarTall = 32, kWordSize = 8.25f, kWordCap = 6;
+constexpr float kBarTall = 32, kWordSize = 11, kWordCap = 8;  // 11 points: 8.25 was too small to read (Ilja, 2 Jan 2027)
 inline float wordLine(const SkRect& b) { return std::round(b.centerY()) + kBarTall / 2 - 3; }  // the word's foot in a part whose middle is the bar's
 
 class WebButton : public Button {

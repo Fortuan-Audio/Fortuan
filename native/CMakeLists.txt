@@ -373,6 +373,7 @@ if(WIN32)
   target_sources(alshieldcheck PRIVATE engine/plat_win.cpp)
 endif()
 add_executable(alfollowcheck tests/follow_check.cpp)   # several sound cards in step
+add_executable(aloutguardcheck tests/outguard_check.cpp)   # the output guard: what it mutes, what it never touches
 # task NB FX run 41: Fractal (dev_crk.h)
 add_executable(alcrkcheck tests/crk_check.cpp)
 target_link_libraries(alcrkcheck PRIVATE al_jsmath al_fdlibm)

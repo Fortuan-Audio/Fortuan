@@ -633,7 +633,7 @@ int main(int argc, char** argv) {
       check(A->playing(), "a double-click on the playhead plays from it");
       play(false);
     }
-    {  // the rest of the song is darker, what is in the box lighter
+    {  // Ilja, 2 Jan 2027: what is in the box is darker, the rest of the song stays as it is
       put(0);
       away();
       see(full * 0.3, full * 0.7, 0);
@@ -647,14 +647,32 @@ int main(int argc, char** argv) {
       const std::vector<SkColor> light = grab();
       see(full * 0.75, full * 0.95, 0);
       const std::vector<SkColor> dark = grab();
-      const SkColor ground = ui::mapGround(app.ui().theme()), ink = app.ui().theme().ink;
       size_t ok = 0, lively = 0;
       for (size_t i = 0; i < dark.size(); ++i) {
-        const float d = (float)SkColorGetG(dark[i]), was = (d - 0.2f * (float)SkColorGetG(ground)) / 0.8f, want = was * 0.89f + 0.11f * (float)SkColorGetG(ink);
-        ok += std::fabs(want - (float)SkColorGetG(light[i])) <= 4;
+        const float was = (float)SkColorGetG(dark[i]);  // outside the box
+        ok += std::fabs(was * 0.62f - (float)SkColorGetG(light[i])) <= 4;
         lively += was > 60;
       }
-      check(lively > 50 && ok > dark.size() * 9 / 10, "outside the box the song is 20 % darker, inside 11 % lighter (" + std::to_string(ok) + " of " + std::to_string(dark.size()) + " points, " + std::to_string(lively) + " bright)");
+      check(lively > 50 && ok > dark.size() * 9 / 10, "inside the box the song is 38 % darker, outside as it is (" + std::to_string(ok) + " of " + std::to_string(dark.size()) + " points, " + std::to_string(lively) + " bright)");
+    }
+    {  // every fill of Settings > Arrange > Map box fill draws (the pictures box-fill-*.png), and each looks different
+      put(0);
+      see(full * 0.3, full * 0.55, 0);
+      std::vector<std::vector<SkColor>> seen;
+      for (const char* f : {"dark", "clear", "grey", "white", "shade", "loupe", "colour"}) {
+        app.frame().prefs.set("arrange.boxFill", frame::Json(f));
+        if (std::string(f) == "loupe") to({box().centerX(), box().centerY()}); else away();
+        settle(0.6);
+        shot(std::string("box-fill-") + f);
+        const SkRect o = O->winRect();
+        std::vector<SkColor> v;
+        for (float y = o.top() + 20; y < o.bottom(); y += 2) for (float x = o.left(); x < o.right(); x += 3) v.push_back(pixel(x, y));
+        for (const auto& other : seen) check(other != v, std::string("the box fill ") + f + " looks like none before it");
+        seen.push_back(std::move(v));
+      }
+      app.frame().prefs.reset("arrange.boxFill");
+      away();
+      settle(0.3);
     }
     {  // its corners
       auto accent = [&](float x, float y) {

@@ -30,9 +30,19 @@ Run over the whole collection (143,283 readouts), 92 % get a kind, 8 % stay unkn
   (`Window::holdSize`).
 - **Lines**: `hairline()` in `core/ui/sharp.h` is a whole number of pixels; `hairlineLight()` makes good what rounding adds or takes.
 - **Verified**: said once per screen, never when the system rescales the picture, because then no pixel is exact.
+- **Rescaled**: the note and Settings name the resolution the screen shows pixel by pixel (`ScreenInfo::sharp`, a Mac: "1440 x 900").
+- **A size that cannot be** (289 x 21 mm, or 16 x 9 cm for the shape) is not believed: the other field of the EDID, else the usual
+  size (`readEdid`, `density`).
 - **Own choice**: Settings > Look > Screen, and a setup question when the screen is not known.
 
 ## Drawing per dot
 Simulated (S-CIELAB, geometry assumed): on QD-OLED, separate places for red, green and blue halve the colour fringe of white text and
 take three quarters off white rings. On LG's OLED white text gets worse, on an LCD there is nothing to gain. So only QD-OLED will get
 it, after its real dot places are read from a close-up photo. Until then everything is drawn plainly on every screen.
+
+## The fringe filter (Ilja, 2 Jan 2027)
+Settings > Look > Screen > QD-OLED colour fringe filter: Off (always the start), Soft, Medium, Strong. Finding a QD-OLED never
+switches it on. It works on the finished picture (`Window::present`, `core/ui/dot_filter.h`): green is dimmed where the pixel
+above is darker, red and blue where the pixel below is darker. Flat areas are untouched and nothing gets brighter. It does
+nothing on other screens, on a rescaled picture or in HDR. It costs one small shader pass a presented frame while on; not yet
+timed on a Mac or seen on a real QD-OLED.

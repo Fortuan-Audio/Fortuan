@@ -35,6 +35,11 @@ const std::vector<DeviceFamily>& families() {
       {"Multiband", false, {
           {"ott", "OTT", "Three bands squashed from above and below at once"},
           {"mband", "Three compressors", "A compressor each for lows, mids and highs, or middle and sides"}}},
+      // one entry in the lists (catalog.cpp, inner()): the other two are reached by this switch (Roast Room r11, 2 Jan 2027)
+      {"Limiter", false, {
+          {"mlim", "Standard", "The full one: loud and clean, with its wall, song map and Learn"},
+          {"slim", "Light", "Three dials, light on the computer: for tracks"},
+          {"limit", "Classic", "The limiter of older songs, with its own release and look-ahead"}}},
       {"Echo", false, {
           {"ech", "Musical", "Shows every echo under your notes: pick which ones echo, it makes room by itself"},
           {"delay", "Clean", "Repeats that stay as they are"},
@@ -215,7 +220,8 @@ fm::Value inMode(const fm::Value& old, const DeviceFamily& f, int mode, const fm
     if (o.type == "drive" && x.to == "d2") s.v["d1"] = s.v["d3"] = s.v["d2"];
   }
   // choices that mean the same in both modes go along, as the knobs above do: the Echo's note value and ping-pong
-  static const struct { const char* a; const char* b; const char* key; } kSame[] = {{"delay", "tdelay", "sync"}, {"delay", "tdelay", "ping"}};
+  static const struct { const char* a; const char* b; const char* key; } kSame[] = {{"delay", "tdelay", "sync"}, {"delay", "tdelay", "ping"},
+                                                             {"mlim", "slim", "tp"}, {"slim", "limit", "tp"}, {"mlim", "limit", "tp"}};
   for (auto& q : kSame) {
     if (!((o.type == q.a && m.type == q.b) || (o.type == q.b && m.type == q.a)) || !d->choice(q.key)) continue;
     const auto it = o.s.find(q.key);

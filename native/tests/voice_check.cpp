@@ -167,6 +167,20 @@ int main() {
         int lag = 0; double best = -1e9;
         for (int d = 0; d < 1500; d++) { double c = 0; for (size_t i = 24000; i < 36000; i++) c += (double)L[i] * nz[i - d]; if (c > best) { best = c; lag = d; } }
         check("live: noise comes out within 6 ms (ms)", lag * 1000.0 / SR < 6, lag * 1000.0 / SR);
+        {   // while it shifts, the reading wanders: uneven loudness shows how late the voice really is (worst of a low and a middle voice)
+            double worst = 0;
+            for (double hz : {90.0, 110.0, 227.0}) for (const char* pitch : {"1", "-3", "5"}) {
+                auto u = sung(hz, 6, .2); uint32_t sd = 7; double g = 1; size_t next = 0;
+                for (size_t i = 0; i < u.size(); i++) { if (i >= next) { sd ^= sd << 13; sd ^= sd >> 17; sd ^= sd << 5; g = g > .6 ? .25 : 1; next = i + 2400 + sd % 4800; } u[i] *= (float)g; }
+                run(VP({{"pitch", pitch}, {"live", "true"}}), L, R, u, 128);
+                const size_t W = (size_t)(SR / hz), from = 48000, to = u.size() - 4800;
+                auto env = [&](const std::vector<float>& x) { std::vector<double> e(x.size()); double s = 0; for (size_t i = 0; i < x.size(); i++) { s += std::fabs(x[i]); if (i >= W) s -= std::fabs(x[i - W]); e[i] = s / W; } double m = 0; for (size_t i = from; i < to; i++) m += e[i]; m /= to - from; for (double& v2 : e) v2 -= m; return e; };
+                const auto a = env(u), b = env(L); int at = 0; double top = -1e30;
+                for (int d = 0; d < 1500; d++) { double c = 0; for (size_t i = from; i < to; i++) c += b[i] * a[i - d]; if (c > top) { top = c; at = d; } }
+                worst = std::max(worst, at * 1000.0 / SR);
+            }
+            check("live, shifting: the voice is at most 11 ms late (ms)", worst < 11, worst);
+        }
         check("live: tells the graph 4 ms (samples)", vox::Voice::fastLatOf(SR) == 192, (double)vox::Voice::fastLatOf(SR));
         run(VP({{"live", "true"}}), L, R, v, 128); double md = 0; for (size_t i = 400; i < v.size(); i++) md = std::max(md, (double)std::fabs(L[i] - v[i - 192]));
         check("live, nothing to change: the input 4 ms late (max diff)", md == 0, md);

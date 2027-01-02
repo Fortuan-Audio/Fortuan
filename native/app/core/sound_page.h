@@ -115,7 +115,7 @@ class SoundPage {
                int ups = 1; double cardRate = 0, upsMs = 0; long long over = 0; bool outside = false; std::string upsNote;
                bool alone = false, unmixed = false, flows = false; int asked = 0; std::string why, uid; };  // rate, buffer and latency are the engine's; cardRate is what the card runs at
   struct Device { std::string uid, name, transport; int outs = 0, ins = 0; bool defOut = false, defIn = false, pretend = false; double rate = 0, delayMs = 0; int bufMin = 0, bufMax = 0;
-                  std::vector<double> rates; bool rateSettable = false, volumeSettable = false; double volume = -1; int owner = -1; std::string wire; };
+                  std::vector<double> rates; bool rateSettable = false, volumeSettable = false; double volume = -1; int owner = -1; std::string wire, playsOn; };
   struct Pair { std::string out, in; };             // of a setup: "" = the system default
   const Device* device(const std::string& uid, bool out) const;  // "" = the default one
   std::string nameOf(const std::string& uid, bool out) const;
@@ -125,6 +125,8 @@ class SoundPage {
   void keepChoice();                                // the output and input chosen by hand belong to the setup in use
   std::string sameCard(const std::string& input) const;  // the output of the card an input belongs to
   void lost();
+  void holdForShow();  // Live: the card in use is gone, and the sound does not move by itself
+  void freed();        // the hold ends: an output was chosen, or the card is back
   void checkDirect();
   std::vector<PresentDevice> present(bool out) const;
   void mergeLists();                                // what is connected goes into the two ranked lists
@@ -207,6 +209,7 @@ class SoundPage {
   bool fHush = false;
   double fLevel = 1;                 // that level
   std::string fOn, fGone, fGoneName, fSetup = "listen";  // the uid the sound is on; the one that was unplugged
+  std::string fVanished, fStaged;  // the card in use that the last look did not find; the one the sound waits for in Live
 };
 
 }  // namespace fn

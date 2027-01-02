@@ -39,6 +39,9 @@
 #include "mixer/mixer.h"
 #include "pianoroll/piano_roll.h"
 #include "platform/fontmgr.h"
+#include "rest/rest_util.h"
+#include "rest/song_listen.h"
+#include "rest/why_silent.h"
 
 namespace fs = std::filesystem;
 using namespace fn;
@@ -1630,6 +1633,70 @@ void testKeyWindow(Rig& r) {
 
 }  // namespace
 
+// "Why no sound?" (rest/why_silent.h): each thing in the way is named, and its button clears it
+void testSilence(Rig& r) {
+  auto found = [&](const char* word) {
+    for (const Silence& f : whySilent(*r.app)) if (f.says.find(word) != std::string::npos) return f;
+    return Silence{};
+  };
+  auto* A = r.app->arrangement();
+  auto& e = A->engine();
+  A->selTrack = 0;
+  check(found("is muted").says.empty(), "No sound: nothing is said to be muted as the song comes");
+  A->song()->setTrackFlag(0, "mute", true);
+  Silence f = found("is muted");
+  check(!f.says.empty() && f.fix, "No sound: a muted track is named, with a button");
+  if (f.fix) f.fix();
+  check(!A->song()->tracks[0].mute, "No sound: the button unmutes it");
+  A->song()->setTrackFlag(1, "solo", true);
+  f = found("soloed");
+  check(!f.says.empty() && f.fix, "No sound: a solo elsewhere is named");
+  if (f.fix) f.fix();
+  check(!A->song()->anySolo(), "No sound: the button takes the solo off");
+  A->song()->setTrackNum(0, "vol", 0);
+  f = found("fader is all the way down");
+  if (f.fix) f.fix();
+  check(!f.says.empty() && A->song()->tracks[0].vol > 0.5, "No sound: a fader at the bottom is named and lifted");
+  e.guardSim = 2;
+  f = found("feedback howl");
+  check(!f.says.empty() && f.fix, "No sound: the output guard is named");
+  if (f.fix) f.fix();
+  check(e.guardState() == 0, "No sound: the button lets the sound back");
+  openWhySilent(*r.app);
+  r.app->frame().cmds.run("help.noSound");
+}
+
+// Blind test (rest/blind_fx.cpp): one side plays the effect off, the song keeps saying on, closing puts everything back
+void testBlind(Rig& r) {
+  auto* S = r.app->arrangement()->song();
+  const std::string saved = S->sceneJson(48000, ""), live = S->sceneJsonLive(48000, "");
+  rest::openBlind(*r.app, 0, "f1", "Compressor", 4);
+  rest::Sheet* sh = rest::findSheet("blindfx");
+  check(sh != nullptr, "Blind test: it opens");
+  if (!sh) return;
+  auto press = [&](const char* word) { if (View* v = r.find(sh, word)) static_cast<ui::Button*>(v)->onClick(); };
+  press("Play 1");
+  const std::string one = S->sceneJsonLive(48000, "");
+  press("Play 2");
+  const std::string two = S->sceneJsonLive(48000, "");
+  check(one != two && (one == live || two == live), "Blind test: one side is the song as it is, the other is not");
+  check(S->sceneJson(48000, "") == saved && S->tracks[0].fx[0].on, "Blind test: the song itself is not changed");
+  press("1 is better");
+  sh->close();
+  r.settle();  // the window goes with the next frame
+  check(S->fair.empty() && S->sceneJsonLive(48000, "") == live, "Blind test: closing puts the effect back");
+}
+
+// Hear a song without opening it (rest/song_listen.h): what is kept, and where
+void testListen() {
+  using rest::listenFrames;
+  check(listenFrames(48000 * 20, 48000 * 2, 48000) == 48000 * 10, "Listen: ten seconds at most are kept");
+  check(listenFrames(48000 * 7, 48000 * 2, 48000) == 48000 * 5, "Listen: only what sounded since Play");
+  check(!listenFrames(48000 * 4, 48000 * 2, 48000) && !listenFrames(100, 200, 48000), "Listen: too little, or a new buffer, keeps nothing");
+  const std::string a = rest::listenFile("/songs/a.421");
+  check(!a.empty() && a == rest::listenFile("/songs/a.421") && a != rest::listenFile("/songs/b.421"), "Listen: each song has its own file");
+}
+
 int main(int argc, char** argv) {
   std::string out = "ease-out", md, menusMd;
   for (int i = 1; i < argc; ++i) {
@@ -1677,6 +1744,9 @@ int main(int argc, char** argv) {
     testSettingsMark(r);
     testAxolotlCard(r);
     testComfort(r);
+    testSilence(r);
+    testBlind(r);
+    testListen();
     testPalette(r);
   }
   testAxolotlPictures(out);

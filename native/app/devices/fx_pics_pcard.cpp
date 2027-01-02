@@ -79,7 +79,7 @@ void pcardPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   c->drawPath(b.detach(), fill(a.col));
   int used = 0;
   for (int q : h) used |= q;
-  for (int r = 0; r < kRows; ++r) text(c, a, kSays[r], k.left() + 8, G.mid(0, r).y() + 3.2f, used >> r & 1 ? kPrint : withAlpha(kPrint, .62f), 9.5f, 0, used >> r & 1);
+  for (int r = 0; r < kRows; ++r) text(c, a, kSays[r], k.left() + 8, G.mid(0, r).y() + 3.2f, kHole, 9.5f, 0, used >> r & 1);
   for (int i = 0; i < kColumns; ++i) column(c, a, G, i, h[(size_t)i], false);
 }
 

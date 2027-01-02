@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 
+#include "keyboard/key_piano.h"
 #include "core/ui/win_tab.h"
 #include "core/app_core.h"
 #include "ctl/hub.h"
@@ -3273,6 +3274,19 @@ int main(int argc, char** argv) {
         return {};
       };
 
+      // let go inside the rail, where the drawn line ends beside the track (Ilja, 2 Jan 2027: the cable was gone)
+      check(rail->remove(songHarmony), "take the cable off to draw it again");
+      const SkPoint beside{railWin.right() - 8 * rail->winScale(), drop.y()};
+      pointer(PointerEvent::Down, from);
+      pointer(PointerEvent::Move, {railWin.centerX(), drop.y()});
+      pointer(PointerEvent::Move, beside);
+      settle(0.2);
+      shot("cables-drawing");
+      pointer(PointerEvent::Up, beside);
+      settle(0.2);
+      check(testSong->trackValue(first).get("kmag").get("source").str() == "song", "a cable let go in the rail beside its track stays");
+      shot("cables-rail");
+
       const TrackCable ab{Cable::Magnet, a, b}, ba{Cable::Magnet, b, a};
       check(rail->connect(ab) && !rail->connect(ba), "Magnet accepts a leader chain and rejects a loop");
       check(rail->setOn(ab, false) && !rail->connect(ba) &&
@@ -3314,6 +3328,17 @@ int main(int argc, char** argv) {
             "Play pins each keyboard independently and supports one keyboard with two tracks");
       const auto targetsA = TrackCableRail::playTargets(*A, "usb-a"), targetsB = TrackCableRail::playTargets(*A, "usb-b");
       check(targetsA && targetsA->size() == 2 && targetsB == std::vector<std::string>{b}, "Play resolves pins by stable source and track ids");
+      // and a keyboard really plays where its cable goes, not only a Push
+      check(app.controllers()->hub().keyboardPlays("usb-b") == std::vector<int>{second} &&
+            app.controllers()->hub().keyboardPlays("usb-a") == std::vector<int>{first, second},
+            "a MIDI keyboard plays the tracks it is cabled to");
+      inputs.push_back({"computer-keys", "Computer keys", {}});
+      rail->refresh();
+      check(rail->connect({Cable::Play, "computer-keys", b}) && app.keyPiano()->targets() == std::vector<std::string>{b},
+            "the computer keys play the track they are cabled to");
+      check(rail->remove({Cable::Play, "computer-keys", b}) && !TrackCableRail::playTargets(*A, "computer-keys"), "and as before once the cable is gone");
+      inputs.pop_back();
+      rail->refresh();
       check(rail->setOn(playB, false) && TrackCableRail::playTargets(*A, "usb-b") == std::vector<std::string>{},
             "the saved pin resolver returns no targets for a paused Play assignment");
       settle(0.2);

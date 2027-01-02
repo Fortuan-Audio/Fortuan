@@ -18,6 +18,8 @@
 #include <filesystem>
 #include <map>
 
+#include "song/song_key.h"
+
 namespace fn::smp {
 
 namespace {
@@ -45,7 +47,9 @@ SongInfo ArrangeSampleHost::song() {
     for (auto& c : t.clips)
       if (c.midi && !c.mute)
         for (auto& n : c.notes) notes.push_back({n.p, n.l});
-  return songKeyFromNotes(notes, S->bpm);
+  SongInfo out = songKeyFromNotes(notes, S->bpm);
+  if (const song::ChosenKey k = song::chosenKey(S->value()); k.root >= 0) out.keyRoot = k.root, out.keyMode = k.minor ? 1 : 0;
+  return out;
 }
 
 std::vector<Sample> ArrangeSampleHost::songSounds() {

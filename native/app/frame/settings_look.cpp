@@ -217,7 +217,7 @@ std::string tabAbout(const std::string& tab) {
       {"performance", "How much drawing and sound may cost"},
       {"live", "What happens with Live: before it starts, while it plays, how it shows"},
       {"developer", "Advanced tools and repair"},
-      {"account", "Sign in, or stay without account"},
+      {"account", "Use Fortuan with or without account"},
       {"chords", "The chord sets for the Push pads and the keyboard: click one to load it, the star keeps it in Favourites"},
       {"plugins", "Where Fortuan looks for plug-ins, and what it found"},
   };

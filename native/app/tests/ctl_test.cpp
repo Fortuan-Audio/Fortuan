@@ -1023,7 +1023,7 @@ int main(int argc, char** argv) {
   check(!model.notes.back().on && model.notes.back().p == 36, "release: note off");
   {
     std::string target = "t0";
-    hub.pushPins = [&](const std::string&) -> std::optional<std::vector<std::string>> { return std::vector<std::string>{target}; };
+    hub.cablePins = [&](const std::string&) -> std::optional<std::vector<std::string>> { return std::vector<std::string>{target}; };
     model.sel = 1;
     DirectRoute melodic;
     p->direct(melodic);
@@ -1036,7 +1036,7 @@ int main(int argc, char** argv) {
     p->direct(drums);
     check(p->mode() == Push1::Mode::Drum && !drums.pushHarmony && drums.pads && drums.pads->at(36 + 32).empty(),
           "Push pinned to drums keeps its step rows when a synth is selected");
-    hub.pushPins = {};
+    hub.cablePins = {};
   }
   m.inject("in:p1", {0xB0, p1::OctUp, 127});
   m.inject("in:p1", {0xB0, p1::OctUp, 0});

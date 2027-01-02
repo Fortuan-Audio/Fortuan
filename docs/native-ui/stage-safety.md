@@ -28,6 +28,10 @@ unplugged card, recording files or any code that reads a file.
 - `audio.unplug`, "Go on silently until it is back" (the default): the engine's own clock calls the same `render()` into nothing
   (`parts/standin.inc`), from the moment of the last real call, so the song is where it would have been when the card is back.
 - A recording stops, because nothing comes in. What was recorded stays.
+- **While Live is on, the sound never moves to another output by itself** (`SoundPage::holdForShow`, engine command `hold`). When
+  the card in use goes, the chosen one or the one "System sound" leads to (`playsOn`, Fortuan OS), neither the system's default
+  nor the ranks take over: the song goes on silently, with a button to play elsewhere. It comes back with the card. "Keep playing
+  on default output" is the one setting that still moves.
 
 ## Recordings survive a power cut
 - A take is written into `<settings folder>/takes/<run>/<n>/` while it is recorded. `parts/recsync.inc` asks the disk every 2 s, on a

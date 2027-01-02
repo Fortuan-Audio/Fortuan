@@ -18,6 +18,7 @@
 #include "song/knobs.h"
 #include "song/shape.h"
 #include "song/song.h"
+#include "song/song_key.h"
 
 namespace fn::imports {
 namespace {
@@ -153,6 +154,7 @@ Unbuilt unbuild(const song::Song& s, const GoingOut& how) {
   P.app = "Fortuan";
   P.name = s.name;
   P.bpm = s.tempo.first();
+  if (const song::ChosenKey k = song::chosenKey(S); k.root >= 0) P.keyRoot = k.root, P.keyScale = k.scale;
   if (s.tempo.on()) {
     P.tempoRamp0 = s.tempo.pts[0].ramp;
     for (size_t i = 1; i < s.tempo.pts.size(); ++i) P.tempo.push_back({s.tempo.pts[i].b, s.tempo.pts[i].bpm, s.tempo.pts[i].ramp});

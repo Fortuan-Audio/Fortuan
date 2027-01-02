@@ -35,6 +35,7 @@
 #include "arrange/animals.h"
 #include "core/ui/soon.h"
 #include "song/song.h"
+#include "song/song_key.h"
 #include "yoga/Yoga.h"
 
 namespace fs = std::filesystem;
@@ -1372,6 +1373,7 @@ class SamplesView : public Panel {
       std::vector<std::pair<int, double>> notes;
       for (auto& t : s->tracks) for (auto& c : t.clips) for (auto& n : c.notes) notes.push_back({n.p, n.l});
       sk = songKeyFromNotes(notes, s->bpm);
+      if (const song::ChosenKey k = song::chosenKey(s->value()); k.root >= 0) sk.root = k.root, sk.mode = k.minor ? 1 : 0;
     }
     std::vector<std::pair<const Sample*, double>> rows;
     if (fSeed.fp.size()) rows = fAi.samples.similar(fSeed, 200, fSeedPath);

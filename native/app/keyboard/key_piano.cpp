@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "mixer/cables.h"
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
 #include "arrange/frame_bars.h"
@@ -505,6 +506,7 @@ std::vector<std::string> KeyPiano::targets() const {
   std::vector<std::string> r;
   song::Song* S = fA->song();
   if (!S) return r;
+  if (auto pins = ui::TrackCableRail::playTargets(*fA, "computer-keys")) return *pins;  // cabled: there and nowhere else
   auto inst = [](const song::Track& t) { return !t.bus && !t.group && t.kind != "audio"; };
   for (auto& t : S->tracks) if (fA->armed(t.id) && inst(t)) r.push_back(t.id);
   if (r.empty()) {
@@ -530,7 +532,7 @@ void KeyPiano::press(int id, int pitch, float vel, bool chord) {
       if (R && R->isOpen() && R->trackId == t) R->notePlayed(p, vel, true);
       h.notes.push_back({t, p});
     }
-  if (h.notes.empty() && window()) window()->notify("Add an instrument track to play it with the keyboard.", 0);
+  if (h.notes.empty() && window()) window()->notify(ui::TrackCableRail::playTargets(*fA, "computer-keys") ? "Computer keys cable is off" : "Add an instrument track to play it with the keyboard.", 0);
   fHeld.push_back(std::move(h));
   fBody->invalidate();
 }

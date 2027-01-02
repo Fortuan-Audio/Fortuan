@@ -37,13 +37,13 @@ const std::vector<StemModel>& stemModels() {
     StemModel n4{"n4", "Balanced · 4 stems", "Demucs v4 by Meta", "A solid all-rounder: drums, bass, vocals and the rest.",
                  "Split a song", {"Drums", "Bass", "Other", "Vocals"}, {0xfff5c84c, 0xff4c8dff, 0xff3ecf8e, 0xffff6bb5}, 1};
     n4.file = mf("n4", "https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs_fp16weights.onnx",
-                 "htdemucs_fp16weights.onnx", 166, "no licence stated for the weights (code: MIT)");
+                 "htdemucs_fp16weights.onnx", 166, "no licence for weights; author: research only");
     v.push_back(n4);
     StemModel n6{"n6", "Balanced · 6 stems", "Demucs v4 6s by Meta", "Adds guitar and piano. Guitar is usable; piano often has artifacts.",
                  "Split a song", {"Drums", "Bass", "Other", "Vocals", "Guitar", "Piano"},
                  {0xfff5c84c, 0xff4c8dff, 0xff3ecf8e, 0xffff6bb5, 0xffff9a3c, 0xffb583ff}, 1};
     n6.file = mf("n6", "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx",
-                 "htdemucs_6s_fp16weights.onnx", 136, "no licence stated for the weights (code: MIT)");
+                 "htdemucs_6s_fp16weights.onnx", 136, "no licence for weights; author: research only");
     v.push_back(n6);
     StemModel vox{"vox", "Clean vocals", "Mel-Band RoFormer (Kim)", "The cleanest acapella and instrumental: for remixes, samples and backing tracks.",
                   "Split a song", {"Vocals", "Instrumental"}, {0xffff6bb5, 0xff3ecf8e}, 2};

@@ -267,7 +267,7 @@
      "code": [
       "native/common"
      ],
-     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only.",
+     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only. An output guard mutes a blast, a feedback howl or a stuck signal, and \"Why no sound?\" says what is in the way.",
      "goal": "Key to sound under 3 ms on Fortuan OS with a fast sound card.",
      "next": "The same with a real sound card and a cable.",
      "step": 2
@@ -520,7 +520,7 @@
       "login",
       "native/app/account"
      ],
-     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord, GitHub and passkeys come with their keys."
+     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys."
     },
     {
      "id": "daily-run",

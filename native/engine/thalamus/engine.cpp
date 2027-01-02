@@ -641,8 +641,10 @@
 #include "../core/np_sg_out.h"   // task NP 21: the read-outs of user and script devices
 #include "../core/dev_md.h"   // task MD native: the headroom guard's read-out
 #include "../../instruments/vx_kit_io.h"   // task NP 13b: the Mouth Kit's settings in, its hits out
+#include "../mix/out_guard.h"    // the output guard: a blast, a runaway howl or a stuck speaker gets silence
 #include "../mix/np_listen.h"   // task NP 15b: the listening stage (Mono, Side, Swap, Dim...) on what the project plays
 static al::np::Listen NPL;
+static al::np::OutGuard NPG;   // the output guard (mix/out_guard.h)
 #include "../mix/pw_click.h"   // task PW 5: the metronome's click in the engine
 static al::pw::Click PWK;
 #include "../mix/early_ring.h"
@@ -1166,6 +1168,9 @@ void referencePlay(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<
 void referenceLevel(bool on, float gain) { RFT.gain = std::max(0.f, std::min(16.f, gain)); RFT.on = on; }
 void mixTrim(float gain) { RFT.trim = std::max(0.f, std::min(1.f, gain)); }
 void previewStop() { std::lock_guard<std::mutex> l(gPreviewLock); PVW.stop(); }
+int guardState() { return NPG.why.load(std::memory_order_relaxed); }
+void guardSet(bool on) { NPG.on.store(on, std::memory_order_relaxed); }
+void guardRelease() { RestPoke rp; NPG.release(); }
 void scrubSound(std::shared_ptr<const std::vector<float>> L, std::shared_ptr<const std::vector<float>> R, double rate, double from) {
     std::lock_guard<std::mutex> l(gPreviewLock);
     SCR.sound(std::move(L), std::move(R), rate, from);

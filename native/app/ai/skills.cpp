@@ -19,6 +19,7 @@
 #include "frame/commands.h"
 #include "frame/frame.h"
 #include "song/song.h"
+#include "song/song_key.h"
 
 namespace fn::ai {
 
@@ -202,6 +203,7 @@ void addBuiltInSkills(Skills& sk, SongBridge& b, frame::Registry& cmds, AiServic
         std::vector<GNote> all;
         for (auto& t : so->tracks) for (auto& c : t.clips) for (auto& n : c.notes) all.push_back({n.s, n.l, n.p, n.v});
         if (all.size() >= 8) k = matchKey(all);
+        if (const song::ChosenKey c = song::chosenKey(so->value()); c.root >= 0) k.root = c.root, k.minor = c.minor;
       }
       return k;
     };

@@ -2221,13 +2221,14 @@ void MixerPanel::open(bool on) {
   setHidden(!on);
   if (!on) {
     closeSettings();
+    for (View* t : std::exchange(fTools, {})) if (View::alive(t) && window() && window()->hasLayer(t)) window()->closeLayer(t);
     if (fBlind) setBlind(false);
     fWaitMix = -1;
     if (fMatchDb != 0) { fMatchDb = 0; if (sendListen) sendListen(); }  // nothing is turned down behind a closed Mixer
   }
   engine().scopes(on);
   if (on) { rebuild(); fitArea(); }
-  if (on) noteStep(nullptr, true);  // the history starts from the mixer as it is opened: a first switch to B is a line of its own
+  if (on) noteStep(true);  // the history starts from the mixer as it is opened: a first switch to B is a line of its own
   if (on && opts.sendsOnOpen && !opts.sends) { opts.sends = true; optsChanged(); }
   if (window()) window()->invalidateAll();
 }
@@ -2506,6 +2507,9 @@ void MixerPanel::rebuild() {
       fStrips.push_back(m);
     }
   }
+  fVcas.clear();  // they went with the channels
+  if (S)
+    for (size_t i = 0; i < S->vcas.size(); ++i) fVcas.push_back(fArea->addChild(makeVcaStrip(this, (int)i)));
   setGaps();  // before the widths are asked for: the row's width has the gaps in it
   fPinned = masterPinned();
   fMaster = (fPinned ? fBody : fArea)->add<MixerStrip>(this, -1);
@@ -2650,8 +2654,21 @@ void MixerPanel::songChanged() {
   if (hidden()) return;
   if (holdStrips) { valuesChanged(); return; }
   rebuild();
-  noteStep(nullptr, true);  // an undo, or a move made somewhere else: the history follows what the mixer does
+  toolsLook();
+  noteStep(true);  // an undo, or a move made somewhere else: the history follows what the mixer does
   if (fMixSeen != mixAB() || (fCmpOpen && fDifferSeen != mixDiffer())) compareChanged();
+}
+
+// The send a sound was thrown into lights for a moment; where the sends are not shown, the channel's own look stays.
+void MixerPanel::flashSend(const std::string& track, const std::string& ret) {
+  song::Song* S = song();
+  const int i = S ? S->trackIndex(track) : -1;
+  if (i < 0 || i >= (int)fStrips.size()) return;
+  MixerStrip* s = fStrips[(size_t)i];
+  s->fThrownTo = ret;
+  s->fThrownT = s->now();
+  s->invalidate();
+  s->wakeAt(s->fThrownT + 0.5);
 }
 
 void MixerPanel::stripMoved(int track) {
@@ -2670,6 +2687,8 @@ void MixerPanel::valuesChanged() {
   for (const MixerStrip* s : fStrips) if (isSelected(s->track())) picked.push_back(s->track());
   if (picked != fPickedSeen) { fPickedSeen = std::move(picked); fArea->invalidate(); }  // the frame also stands between the channels
   for (MixerStrip* s : fStrips) s->invalidate();
+  for (View* v : fVcas) v->invalidate();
+  toolsLook();
   if (fMaster) fMaster->invalidate();
   if (opts.cables) fLane->refresh();
   if (fMixSeen != mixAB() || (fCmpOpen && fDifferSeen != mixDiffer())) compareChanged();  // an undo took a switch back; a fader moved
@@ -2689,6 +2708,7 @@ void MixerPanel::placeAll() {
   showChannels();
   setGaps();
   if (fMaster && masterPinned() != fPinned) { rebuild(); return; }
+  if (song() && song()->vcas.size() != fVcas.size()) { rebuild(); return; }
   float bodyH = std::max(40.f, fHeight - 8 - kStripTop - 6);
   fCmpTook = compareTakes();
   bodyH = std::max(40.f, bodyH - fCmpTook);  // the compare bar takes its room from the channels
@@ -2710,6 +2730,7 @@ void MixerPanel::placeAll() {
     }
   fBodyH = bodyH;
   for (MixerStrip* s : fStrips) s->place(bodyH);
+  for (View* v : fVcas) { v->height(bodyH); v->setHidden(wideView()); v->invalidate(); }
   if (fMaster) fMaster->place(bodyH);
   if (parent()->frame().width() > 0) clampPlace();  // the width follows the channels, the tab stays in reach
   fNames->setHidden(namesW() <= 0);
@@ -2791,6 +2812,7 @@ float MixerPanel::rowOf(W width) const {
     last = YGNodeStyleGetMargin(m->node(), YGEdgeRight).value;
     x += last;
   }
+  if (const float v = vcaRow(); v > 0) { x += v; last = 3; }
   return x + std::max(0.f, kRowEnd - last);
 }
 float MixerPanel::rowWidth() const { return rowOf([](const MixerStrip& m) { return m.askedW(); }); }
@@ -2798,6 +2820,7 @@ float MixerPanel::rowWidth() const { return rowOf([](const MixerStrip& m) { retu
 float MixerPanel::rowTail() const {
   float last = kRowEnd;
   for (const MixerStrip* m : fStrips) if (!m->hidden()) last = YGNodeStyleGetMargin(m->node(), YGEdgeRight).value;
+  if (vcaRow() > 0) last = 3;
   return std::max(0.f, kRowEnd - last);
 }
 
@@ -3077,6 +3100,7 @@ void MixerPanel::commit(bool reload) {
   placeAll();
   noteStep();
   if (fCmpOpen && fDifferSeen != mixDiffer()) compareChanged();
+  toolsLook();
 }
 
 void MixerPanel::metersIn(const std::vector<std::pair<std::string, song::Meter>>& m) {

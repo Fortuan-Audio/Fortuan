@@ -272,6 +272,17 @@ void skillsTest(const std::string& dir, const std::string& out) {
     check(text(p("trans", "bl")) == "true" && p("clip", "os").str() == "4x" && text(p("limit", "tp")) == "true" && p("deess", "mode").str() == "split", "an effect added by the assistant works as a new one does");
   }
 
+  {  // one song key everywhere: what was chosen wins over what the notes suggest
+    const std::string guessed = ask("What key is this?");
+    fm::Value k;
+    std::string err;
+    fm::json::read(R"({"root":4,"scale":"dorian"})", k, err);
+    s->setSongKey("prKey", k);
+    const std::string chosen = ask("What key is this?");
+    check(chosen.find("E dorian") != std::string::npos && chosen != guessed, "the assistant names the chosen key (" + chosen + ")");
+    reset();
+  }
+
   // tools: one owner each, a good schema
   std::set<std::string> names;
   bool unique = true, shaped = true;

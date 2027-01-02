@@ -783,6 +783,7 @@ class LinuxWindow : public fn::Host {
     const int wide = (int)std::lround(std::max(m->w, m->h) * m->pixel_density), own = std::max(e.px, e.py);
     if (e.mmW > 0) r.pxPerMm = wide / std::max(e.mmW, e.mmH);
     r.resampled = own > 0 && own != wide;
+    if (e.px) r.sharp = std::to_string(e.px) + " x " + std::to_string(e.py);
     r.high = (int)std::lround(std::min(m->w, m->h) * m->pixel_density);
     return r;
   }

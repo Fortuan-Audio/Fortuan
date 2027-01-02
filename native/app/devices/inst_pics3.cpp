@@ -531,6 +531,78 @@ void orbitMove(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
   Faded f(c, z, swell(a, v("rel", .5)));
   orbitField(c, a, Chart(v, z), S.dots, S.ops, pull(v), 1 + v("pre", 0) / 100 * .25, v("spd", 100) / 100);
 }
+// ---- the planets' table: a picture for each column, a row a planet; pointing at a row, a heading or a planet lights it
+constexpr float kOrbitCol[4] = {12, 35, 63, 92}, kOrbitHead = 27, kOrbitEnd = 124;
+float orbitRow(const Chart& G, size_t n) { return std::min(10.f, (G.cy + G.R - 29) / std::max<size_t>(1, n)); }
+std::string orbitTime(const Kepler& K, double gm, double spd) {  // seconds for one round
+  if (!K.ok || spd <= 0) return "--";
+  const double t = 2 * kPi * std::sqrt(K.a * K.a * K.a / gm) / spd;
+  return t < 10 ? fmt("%.1f s", t) : t < 100 ? fmt("%.0f s", t) : std::string(">99 s");
+}
+// 0 a planet, 1 how big its path is, 2 how oval, 3 how long a round takes
+void orbitIcon(SkCanvas* c, int which, float x, float y, SkColor col) {
+  const SkPaint line = stroke(col, 1);
+  if (which == 0) {
+    c->drawCircle(x + 2.5f, y - 3, 2.5f, fill(col));  // under it stand the planets
+  } else if (which == 1) {
+    c->drawCircle(x + 4, y - 3, 3.5f, line);
+    c->drawLine(x + 4, y - 3, x + 7.5f, y - 3, line);
+  } else if (which == 2) {
+    c->drawOval(SkRect::MakeLTRB(x - .5f, y - 5.5f, x + 8.5f, y - .5f), line);
+  } else {
+    c->drawCircle(x + 4, y - 3, 3.5f, line);
+    c->drawLine(x + 4, y - 3, x + 4, y - 5.5f, line);
+    c->drawLine(x + 4, y - 3, x + 6, y - 3, line);
+  }
+}
+void orbitHeading(SkCanvas* c, const PicArgs& a, int i, SkColor col) {
+  static const char* kWord[4] = {"", "Size", "Oval", "Time"};
+  orbitIcon(c, i, kOrbitCol[i], kOrbitHead, col);
+  text(c, a, kWord[i], kOrbitCol[i] + 10, kOrbitHead, col, 8);
+}
+void orbitLine(SkCanvas* c, const PicArgs& a, const sound::Dot& d, const Kepler& K, float y, double gm, double spd, SkColor w) {
+  c->drawCircle(kOrbitCol[0] + 2.5f, y - 3, 2.5f, fill(ballCol(d.slot)));
+  text(c, a, std::to_string(d.slot + 1), kOrbitCol[0] + 8, y, w, 8);
+  if (!K.ok) { text(c, a, "flies away", kOrbitCol[1], y, w, 8); return; }
+  text(c, a, fmt("%.0f %%", K.a * 100), kOrbitCol[1], y, w, 8);
+  text(c, a, fmt("%.0f %%", 100 * std::sqrt(std::max(0., 1 - K.b * K.b / (K.a * K.a)))), kOrbitCol[2], y, w, 8);
+  text(c, a, orbitTime(K, gm, spd), kOrbitCol[3], y, w, 8);
+}
+void orbitPoint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi& u) {
+  V v{a.d, a.s};
+  const Chart G(v, z);
+  const std::vector<sound::Dot>* dots = &fmField(a.s, true).dots;
+  if (a.heard) dots = &running(a, json(a.s, "balls") + "|" + json(a.s, "bm"), [&] { return sound::fieldSwarm(true, a.s.v, a.s.s, json(a.s, "balls"), json(a.s, "bm")); }).dots;
+  const double gm = pull(v), kp = 1 + v("pre", 0) / 100 * .25, spd = v("spd", 100) / 100;
+  const float row = orbitRow(G, dots->size()), px = u.at.x(), py = u.at.y();
+  int sel = -1;
+  if (px < kOrbitEnd && py > kOrbitHead - 9 && py <= kOrbitHead + 2) {  // a heading: its whole column lights up
+    const int col = px < kOrbitCol[1] ? 0 : px < kOrbitCol[2] ? 1 : px < kOrbitCol[3] ? 2 : 3;
+    const float r = col < 3 ? kOrbitCol[col + 1] - 3 : kOrbitEnd;
+    c->drawRoundRect(SkRect::MakeLTRB(kOrbitCol[col] - 3, kOrbitHead - 9, r, kOrbitHead + row * (float)dots->size() + 3), 3, 3, fill(white(.1f)));
+    orbitHeading(c, a, col, SK_ColorWHITE);
+    return;
+  }
+  if (px < kOrbitEnd && py > kOrbitHead + 2) sel = (int)((py - kOrbitHead - 2) / row);
+  else
+    for (size_t i = 0; i < dots->size(); ++i)
+      if (SkPoint::Distance(G.at((*dots)[i].x, (*dots)[i].y), u.at) < 2.2f + (*dots)[i].mass * 2.8f + 5) sel = (int)i;
+  if (sel < 0 || sel >= (int)dots->size()) return;
+  const sound::Dot& d = (*dots)[sel];
+  const Kepler K = pathOf(d, gm, kp);
+  const float y = kOrbitHead + row * (float)(sel + 1);
+  c->drawRoundRect(SkRect::MakeLTRB(kOrbitCol[0] - 3, y - row + 2, kOrbitEnd, y + 2), 3, 3, fill(withAlpha(ballCol(d.slot), .28f)));
+  orbitLine(c, a, d, K, y, gm, spd, SK_ColorWHITE);
+  for (int i = 1; i < 4; ++i) orbitIcon(c, i, kOrbitCol[i], kOrbitHead, ballCol(d.slot));
+  const SkPoint p = G.at(d.x, d.y);
+  if (K.ok) c->drawPath(ellipse(G, K), stroke(ballCol(d.slot), 1.8f));
+  c->drawCircle(p, 2.2f + d.mass * 2.8f + 3, stroke(SK_ColorWHITE, 1.2f));
+  const std::string t = orbitTime(K, gm, spd);  // the planet's time, beside the planet
+  const float bx = std::min(p.x() + 10, z.width() - kTwin - 46), by = std::max(2.f, p.y() - 20);
+  c->drawRoundRect(SkRect::MakeXYWH(bx, by, 42, 14), 4, 4, fill(0xee10131f));  // colour: a dark label on the sky, the same in every theme
+  orbitIcon(c, 3, bx + 4, by + 10, ballCol(d.slot));
+  text(c, a, t, bx + 15, by + 10.5f, SK_ColorWHITE, 9, 0, true);
+}
 void orbitPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi& u) {
   V v{a.d, a.s};
   Chart G(v, z);
@@ -568,27 +640,13 @@ void orbitPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi& u) {
   c->drawCircle(G.cx, G.cy, sr, fill(0xffffe2b4));
   c->drawCircle(G.cx, G.cy, sr + 3, stroke(0x80ffd6a0, 1));
 
-  text(c, a, fmt("Orbit  N %d  GM %.2f", (int)F.dots.size(), gm), 12, 16, 0x9ec8d6ff, 8);
-  static const float col[4] = {20, 34, 62, 90};
-  static const char* head[4] = {"#", "a", "e", "T"};
-  for (int i = 0; i < 4; ++i) text(c, a, head[i], col[i], 27, 0x4dc8d6ff, 8);
-  auto num = [](double q) { return q < 10 ? fmt("%.2f", q) : q < 100 ? fmt("%.1f", q) : std::string(">99"); };
-  const float row = std::min(10.f, (G.cy + G.R - 29) / std::max<size_t>(1, F.dots.size()));
-  float ty = 27;
+  const float row = orbitRow(G, F.dots.size());
   std::vector<Kepler> Ks;
   for (auto& d : F.dots) Ks.push_back(pathOf(d, gm, kp));
   if (!a.under) orbitField(c, a, G, F.dots, F.ops, gm, kp, spd);
-  for (size_t i = 0; i < F.dots.size(); ++i) {  // a: half the long axis, e: how stretched, T: seconds for one round
-    const Kepler& K = Ks[i];
-    ty += row;
-    c->drawRect(SkRect::MakeXYWH(12, ty - 5.5f, 4, 4), fill(ballCol(F.dots[i].slot)));
-    const SkColor w = 0xa8dfe7ff;
-    text(c, a, std::to_string(F.dots[i].slot + 1), col[0], ty, w, 8);
-    if (!K.ok) { text(c, a, "open orbit", col[1], ty, w, 8); continue; }
-    text(c, a, num(K.a), col[1], ty, w, 8);
-    text(c, a, fmt("%.2f", std::sqrt(std::max(0., 1 - K.b * K.b / (K.a * K.a)))), col[2], ty, w, 8);
-    text(c, a, spd > 0 ? num(2 * kPi * std::sqrt(K.a * K.a * K.a / gm) / spd) + "s" : "--", col[3], ty, w, 8);
-  }
+  text(c, a, fmt("%d planets \xC2\xB7 pull %.2f", (int)F.dots.size(), gm), 12, 15, 0x9ec8d6ff, 8);
+  for (int i = 0; i < 4; ++i) orbitHeading(c, a, i, 0x8ac8d6ff);
+  for (size_t i = 0; i < F.dots.size(); ++i) orbitLine(c, a, F.dots[i], Ks[i], kOrbitHead + row * (float)(i + 1), gm, spd, 0xc8dfe7ff);
 
   if (u.pts.size() != 2) return;  // a ball in the hand: the way it is thrown and the orbit it will get
   const SkPoint p = u.pts[0], q = u.pts[1], d = q - p;
@@ -719,6 +777,7 @@ void addPics3(std::map<std::string, InstPic>& o) {
   go(put("vgrain", 440, grainPaint, grainHandles), grainMove, cloudTail);
   go(put("vfm", 440, fmPaint, fmHandles), fmMove, cloudTail);
   auto& orb = go(put("orb", 440, orbitPaint, orbitHandles), orbitMove, cloudTail);
+  orb.point = orbitPoint;
   orb.press = orbitPress;
   orb.right = orbitRight;
   orb.wheel = orbitWheel;

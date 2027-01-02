@@ -326,8 +326,8 @@ void BellButton::picture(SkCanvas* c, const Ctx&, const SkRect& r, SkColor ink) 
 void LeafButton::picture(SkCanvas* c, const Ctx& x, const SkRect& r, SkColor ink) const {
   Field f(c, r, 24, 1);
   const SkColor col = fPaused ? withAlpha(ink, 0.45f) : hovered() ? ink : calmC(x.th.ok);
-  c->drawPath(svg("M20.500 3.500C11 3.500 4.500 7.500 4.500 14.500C4.500 17.500 6.500 19.500 9.500 19.500C17 19.500 20.500 13 20.500 3.500z"), round(col, 2));
-  c->drawPath(svg("M3.500 21C6 16 10 12 14.500 9.500"), round(col, 2));
+  // leaf and vein as one path: paused, the ink is see-through and their crossing would be brighter
+  c->drawPath(svg("M20.500 3.500C11 3.500 4.500 7.500 4.500 14.500C4.500 17.500 6.500 19.500 9.500 19.500C17 19.500 20.500 13 20.500 3.500zM3.500 21C6 16 10 12 14.500 9.500"), round(col, 2));
 }
 
 // ============================================================================================ the keyboard window

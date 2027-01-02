@@ -4,6 +4,7 @@
 // Fortuan Native (task MWV): the Map's wave and spectrum, see map_wave.h. Numbers and colours are the web app's
 // (8264f85b: lfSgDraw, lfSgRec, INS.spec, NI_hrDraw).
 #include "arrange/map_wave.h"
+#include "mixer/blind.h"
 #include "core/note_name.h"
 #include "core/ui/flat.h"
 
@@ -443,7 +444,7 @@ void MapWave::paint(SkCanvas* c, const Ctx& x) {
   if (b.width() < 6 || b.height() < 6) return;
   if (song::Song* song = fS->song()) {
     fS->master.update(*song);
-    const double gain = masterGainOf(*song);
+    const double gain = mixHidden() && fGain >= 0 ? fGain : masterGainOf(*song);  // a Blind test: the height would tell too
     if (fS->master.made() != fRingMade || gain != fGain) { fAll = true; fRingMade = fS->master.made(); fMade = 0; fGain = gain; }
   }
   SkFont f = x.text.mono();

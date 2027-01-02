@@ -20,6 +20,7 @@
 #include "core/place_link.h"
 #include "core/project_page.h"
 #include "core/ready_check.h"
+#include "rest/why_silent.h"
 #include "loops/sampled.h"
 #include "core/desktops.h"
 #include "core/preset_sounds.h"
@@ -77,6 +78,7 @@
 #include "cmds/arrange_commands.h"
 #include "cmds/live_commands.h"
 #include "cmds/more_commands.h"
+#include "rest/song_listen.h"
 #include "rest/device_maker.h"
 #include "rest/seal.h"
 #include "rest/clip_menu.h"
@@ -606,6 +608,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   };
   fDevices->added = [this](int t, const std::string& fx, std::function<void(bool, double)> done) { if (fArr->onAdded) fArr->onAdded(t, fx, std::move(done)); else done(false, 0); };
   fDevices->fair = [this](int t, const std::string& fx) { if (fArr->onFair) fArr->onFair(t, fx); };
+  fDevices->blind = [this](int t, const std::string& fx) { rest::blindCompare(*this, t, fx); };
   fDevices->difference = [this](const std::string& t, int at, const std::string& fx, bool on, std::function<void(bool)> done) {
     fArr->engine().difference(t, at, fx, on, std::move(done));
   };
@@ -1021,7 +1024,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fCtl = std::make_unique<ctl::Controllers>(*fFrame, fUi, *fCtlModel, startup ? rest::dawMidi(ctl::makePlatformMidi(), *this) : nullptr,
                                              [this] { fHost.wakeFromThread(); });
   auto* cableRail = fArr->trackCables();
-  fCtl->hub().pushPins = [this](const std::string& box) { return ui::TrackCableRail::playTargets(*fArr, box); };
+  fCtl->hub().cablePins = [this](const std::string& box) { return ui::TrackCableRail::playTargets(*fArr, box); };
   cableRail->keyboards = [this] {
     std::vector<ui::CableKeyboard> inputs;
     auto& hub = fCtl->hub();
@@ -1339,6 +1342,8 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   cmds::installArrangeCommands(*this);  // task W1-C: sections, markers, scenes as a song
   cmds::installTrackMenu(*this);  // task RST-A: the track menus and the menu under the tracks (cmds/track_menu.cpp)
   rest::install(*this);              // task NGP7: the features behind the last parity commands (rest/)
+  installWhySilent(*this);           // "Why no sound?" (rest/why_silent.h)
+  rest::installListen(*this, fHost.settingsDir());
   fVideo = std::make_unique<video::Scorer>(*this);  // a film and its music
   lessons::install(*this);           // task NGP4: Lessons (help.lessons, lm.*)
   setup::install(*this);             // the setup of a new app (help.setup)
@@ -2500,7 +2505,7 @@ void AppCore::setTouchBar(std::unique_ptr<tbar::Strip> s) {
 }
 
 void AppCore::engineReady() {
-  if (auto* a = arrangement()) { a->engine().poll(); a->stepExtras(fUi.now()); if (fSet) fSet->frame(); noteAwake(); }
+  if (auto* a = arrangement()) { a->engine().poll(); a->stepExtras(fUi.now()); if (fSet) fSet->frame(); watchGuard(*this); noteAwake(); }
   rest::dawLook(*this);  // Fortuan Bridge: the DAW Fortuan sits in
   if (fAi) fAi->jobs.pump();  // the training helper said something
   if (fPics) fPics->pump();
@@ -2559,6 +2564,7 @@ void AppCore::showPlaceLink() {
       browserRoom();
       if (!fDevices->browserOpen()) fDevices->toggleBrowser();
       break;
+    case LinkPlace::Front: break;  // the platform has already brought the window forward
     case LinkPlace::Unknown: fUi.notify("Unknown Fortuan link", 0); break;
   }
 }

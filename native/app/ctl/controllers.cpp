@@ -135,6 +135,8 @@ Controllers::Controllers(frame::AppFrame& fr, ui::Window& w, Model& model, std::
     if (id == "midi.padBrightness" || id == "midi.pushHold")
       if (Push1* p = fHub->push()) p->reloadOpts();
     if (id == "midi.push1") fHub->scan();
+    if (id == "push.lead") fHub->songPads().lead(fFr.prefs.flag(id));
+    if (id == "push.speedAtBar") fHub->songPads().atBar(fFr.prefs.flag(id));
     if (id == "midi.mpe" || id == "midi.twoKeys") fHub->appChanged();
   });
 

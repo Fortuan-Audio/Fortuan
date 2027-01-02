@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "plugins/plugins.h"
+#include "rest/one_place.h"
 #include "rest/rest.h"
 #include "rest/rest_util.h"
 #include "song/engine.h"
@@ -34,13 +35,15 @@ View* row(View* to) {
   return r;
 }
 
+std::set<std::string> gHeld;  // makers kept here until asked for again or Fortuan starts again (one_place.h)
+
 // what this computer does, from the settings; "" or why it can't help
 std::string apply(AppCore& app) {
   plug::PluginHost* H = plug::PluginHost::current();
   if (!H) return {};
   frame::Prefs& P = app.frame().prefs;
   song::Engine& e = H->engine();
-  e.setHelper(P.text("helper.at"), P.text("helper.peer"), parts(P.text("helper.files")));
+  e.setHelper(P.text("helper.at"), P.text("helper.peer"), onHelper(parts(P.text("helper.files")), gHeld, H->list().plugins));
   const bool on = P.text("helper.on") == "on" && !H->safeMode();
   std::map<std::string, std::string> here;
   if (on) for (const plug::Found& f : H->list().plugins) here[f.uid + "\n" + f.path] = f.path;
@@ -108,7 +111,7 @@ void fill(AppCore& app, View* to, Redraw* again, std::shared_ptr<Shown> shown) {
 
   to->add<Label>("Plug-ins of this song", 2, Label::Ink, 600);
   if (shown->loaded.empty()) to->add<Label>("None loaded", 1, Label::Mut);
-  const std::vector<std::string> files = parts(P.text("helper.files"));
+  const std::vector<std::string> files = onHelper(parts(P.text("helper.files")), gHeld, H->list().plugins);
   std::set<std::string> seen;
   for (const plug::Loaded& l : shown->loaded) {
     const std::string file = l.path + "|" + l.uid;
@@ -123,16 +126,32 @@ void fill(AppCore& app, View* to, Redraw* again, std::shared_ptr<Shown> shown) {
         return;
       }
       std::string all;
-      for (const std::string& x : parts(P.text("helper.files"))) if (x != file) all += x + "\n";
-      if (!there) all += file + "\n";
+      for (const std::string& x : choose(parts(P.text("helper.files")), file, !there, H->list().plugins)) all += x + "\n";
+      if (!there) gHeld.erase(makerOf(file, H->list().plugins));
       P.set("helper.files", frame::Json(all));
       apply(*ap);
       if (H->onReload) H->onReload();  // the song goes to the engine again: it moves over, with its settings
       again->soon();
     })->setOn(there);
   }
+  for (const plug::Loaded& l : shown->loaded)
+    if (!oneAtATime(l.vendor).empty()) {
+      to->add<Label>("Native Instruments moves together: its licence allows one computer at a time", 1, Label::Mut);
+      break;
+    }
 }
 }  // namespace
+
+// a plug-in could not run over there and runs here. Of a maker that must stay together, the others come back too
+bool helperFellBack(AppCore& app, const std::string& file) {
+  plug::PluginHost* H = plug::PluginHost::current();
+  if (!H) return false;
+  const std::string maker = makerOf(file, H->list().plugins);
+  if (maker.empty() || !gHeld.insert(maker).second) return !maker.empty();
+  apply(app);
+  if (H->onReload) H->onReload();
+  return true;
+}
 
 void installHelper(AppCore& app, Reg& C) {
   AppCore* ap = &app;
@@ -140,7 +159,10 @@ void installHelper(AppCore& app, Reg& C) {
   for (const char* id : {"helper.on", "helper.key", "helper.at", "helper.peer", "helper.files"}) P.define(id, frame::Json(std::string()));
   apply(app);
   static char owner;
-  if (plug::PluginHost* H = plug::PluginHost::current()) H->watch(&owner, [ap] { if (ap->frame().prefs.text("helper.on") == "on") apply(*ap); });
+  if (plug::PluginHost* H = plug::PluginHost::current()) H->watch(&owner, [ap] {
+    frame::Prefs& P = ap->frame().prefs;  // the list changed: what helps, and a maker's new plug-in joins its others
+    if (P.text("helper.on") == "on" || !P.text("helper.files").empty()) apply(*ap);
+  });
 
   C("helper.panel", "Helper computer…", "View", "second computer helper heavy plug-ins vst farm network cable offload processor", [ap] {
     Sheet* sh = openSheet(*ap, "helper", std::make_unique<Sheet>("Helper computer", 520));

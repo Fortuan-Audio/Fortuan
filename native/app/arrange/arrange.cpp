@@ -1372,16 +1372,26 @@ void ArrangeScreen::setHeadWidth(float w) {
   w = std::round(std::clamp(w, TrackLook::kNarrow, TrackLook::kWide));
   if (w == fHeadW) return;
   fHeadW = w;
-  fLeftV->width(w + kHeadEdge + (fTrackCables->hidden() ? 0 : TrackCableRail::kWidth));
+  placeHeads();
   fLeftV->parent()->relayout();
   setFoot(fFootH);  // the arrangement goes on behind the tracks: as far as they reach now
   invalidate();
 }
 
+// The headers' column and the space beside it. With the headers on the left the cables go to the screen's edge: no gap of
+// ground left of them (Ilja, 2 Jan 2027)
+void ArrangeScreen::placeHeads() {
+  const bool cables = !fTrackCables->hidden();
+  const float edge = !fHdrRight && cables ? 0 : kHeadEdge;
+  YGNodeStyleSetPadding(fLeftV->node(), YGEdgeLeft, fHdrRight ? 0 : edge);
+  YGNodeStyleSetPadding(fLeftV->node(), YGEdgeRight, fHdrRight ? kHeadEdge : 0);
+  fLeftV->width(fHeadW + edge + (cables ? TrackCableRail::kWidth : 0));
+}
+
 void ArrangeScreen::showTrackCables(bool on) {
   fTrackCables->setHidden(!on);
   fTrackCableButton->setOn(on);
-  fLeftV->width(fHeadW + kHeadEdge + (on ? TrackCableRail::kWidth : 0));
+  placeHeads();
   fLeftV->parent()->relayout();
   if (on) fTrackCables->refresh();
   setFoot(fFootH);
@@ -2508,11 +2518,12 @@ void ArrTimeline::rowGround(SkCanvas* c, const Theme& th, int i, float y, float 
 void ArrTimeline::groupBars(SkCanvas* c, const Theme& th, int i, float y, float h, double b0, double b1) {
   const song::Song* S = fS->fSong.get();
   const song::Track& t = S->tracks[(size_t)i];
-  // task WLP2: a group's row shows every track inside it as thin bars in that track's colour (the web's group lane)
+  // task WLP2: a group's row shows every track inside it as bars in that track's colour (the web's group lane)
   std::vector<size_t> kids;
   for (size_t j = (size_t)i + 1; j < S->tracks.size() && S->tracks[j].depth > t.depth; ++j) if (!S->tracks[j].bus) kids.push_back(j);
   if (!kids.empty()) {
-    const float step = std::min(8.f, (h - 8) / kids.size()), bh = std::max(2.f, step - 2);
+    // the bars fill the lane, 2 apart, however tall it is (Ilja's pick "Fill the lane", Desktop SDK)
+    const float step = (h - 8) / kids.size(), bh = std::max(2.f, step - 2);
     for (size_t q = 0; q < kids.size(); ++q) {
       const song::Track& k = S->tracks[kids[q]];
       const float by = y + 4 + q * step;

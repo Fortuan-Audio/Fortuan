@@ -7,9 +7,11 @@
 #include "crash/use_log.h"
 #include "core/ui/view.h"
 
+#include "core/ui/dot_filter.h"
 #include "core/ui/hdr.h"
 
 #include "include/effects/SkGradientShader.h"
+#include "include/effects/SkRuntimeEffect.h"
 #include "include/core/SkPaint.h"
 
 #include "include/core/SkRRect.h"
@@ -1374,12 +1376,46 @@ bool Window::linesFit() const {
   return true;
 }
 
+// the copy of the kept picture with the QD-OLED's fringes taken down (core/ui/dot_filter.h)
+namespace {
+SkRuntimeEffect* fringeEffect() {
+  static const sk_sp<SkRuntimeEffect> e = SkRuntimeEffect::MakeForShader(SkString(R"(
+uniform shader pic;
+uniform float cut;
+float3 light(float3 c) { return c * abs(c); }
+half4 main(float2 p) {
+  float4 here = float4(pic.eval(p));
+  float3 c = light(here.rgb), up = light(float3(pic.eval(p - float2(0, 1)).rgb)), down = light(float3(pic.eval(p + float2(0, 1)).rgb));
+  float3 next = float3(down.r, up.g, down.b);
+  float3 o = mix(c, min(c, next), cut);
+  return half4(half3(sign(o) * sqrt(abs(o))), half(here.a));
+}
+)")).effect;
+  return e.get();
+}
+}  // namespace
+
 void Window::present(SkCanvas* target, double now) {
   SkPaint copy;
   copy.setBlendMode(SkBlendMode::kSrc);  // a plain copy, no blending
   if (fVeil) copy.setColorFilter(fVeil);
+  const float cut = hdr.on ? 0 : fringeNow();
+  sk_sp<SkImage> kept = cut > 0 && fringeEffect() ? fBacking->makeImageSnapshot() : nullptr;  // let go of when this call ends
+  if (kept) {
+    SkRuntimeShaderBuilder b(sk_ref_sp(fringeEffect()));
+    b.child("pic") = kept->makeShader(SkTileMode::kClamp, SkTileMode::kClamp, SkSamplingOptions());
+    b.uniform("cut") = cut;
+    copy.setShader(b.makeShader());
+  }
   const auto live = [&](float dx) {
-    fBacking->draw(target, dx, 0, SkSamplingOptions(), &copy);
+    if (kept) {
+      target->save();
+      target->translate(dx, 0);
+      target->drawRect(SkRect::MakeIWH(fBacking->width(), fBacking->height()), copy);
+      target->restore();
+    } else {
+      fBacking->draw(target, dx, 0, SkSamplingOptions(), &copy);
+    }
     if (fOverlays.empty()) return;
     target->save();
     target->translate(dx, 0);
