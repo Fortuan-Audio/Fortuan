@@ -10,6 +10,7 @@ import { countRun, details, newsOut, newsToggle, noteDetails, saveNews } from '.
 import { users, PRIVATE } from './users.js';
 import { web, webIn, ours, go } from './web.js';
 import * as community from './community.js';
+import * as brands from './brands.js';
 
 const LIFE = 15 * MIN, YEAR = 365 * DAY;
 // Above this share of the day's mail, the page also points to the other ways in; above RESERVE,
@@ -240,11 +241,11 @@ async function chooser(env, id, typed = '') {
   const r = await open(env, id); if (!r) return gone();
   const q = encodeURIComponent(id);
   const email = `<form method="post" action="/in"><input type="hidden" name="r" value="${esc(id)}"><input type="email" name="email" placeholder="Email" aria-label="Email" autocomplete="email" value="${esc(typed)}" required><button class="main">Email me a sign-in mail</button></form>`;
-  const other = ready(env).map(p => `<a class="b" href="/auth/${p}?r=${q}">${SERVICES[p].name}</a>`).join('') + (r.adding ? '' : `<button id="pk" data-t="${esc(id)}">Passkey</button>`);
+  const other = ready(env).map(p => `<a class="by ${p}" href="/auth/${p}?r=${q}">${brands.inside(p, 'Sign in with ' + SERVICES[p].name)}</a>`).join('') + (r.adding ? '' : `<button class="by passkey" id="pk" data-t="${esc(id)}">${brands.inside('passkey', 'Sign in with a passkey')}</button>`);
   // After two mails, the ways that need none come first.
   const { n } = await sql(env, 'SELECT COUNT(*) AS n FROM sends WHERE request = ?', r.id).first();
   const body = `<p class="q">${r.adding ? 'Add a way in' : r.web ? 'One account for Fortuan and the website' : 'On ' + esc(r.computer)}</p>${n >= 2 ? other + email : email + other}<p id="said" class="q"></p>`;
-  return page('Sign in', body, { script: r.adding ? '' : passkey.SCRIPT });
+  return page('Sign in', body, { script: r.adding ? '' : passkey.SCRIPT, extra: brands.STYLE });
 }
 
 // A sign-in started on the website is finished only by the browser that started it: a link to it, sent to
@@ -451,6 +452,7 @@ async function resend(env, req, email, request) {
 
 async function route(req, env) {
   const url = new URL(req.url), path = url.pathname, m = req.method;
+  if (m === 'GET' && brands.files[path]) return brands.file(path);
   if (path === '/logo.png' && m === 'GET') return new Response(unb64(LOGO), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
   if (path === '/api/daily-run' && m === 'POST') return countRun(env, req);
   if (path === '/users' || path.startsWith('/users/'))
