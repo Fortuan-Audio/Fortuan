@@ -1,3 +1,4 @@
+v1.881 [better Playing] Echoes follow the pads. While Shapeshift plays alone, echoes, Looper and plug-ins on your voice take its tempo.
 v1.881 [new! Effects] Your hands sing too. Hold keys and Voice Effects sings them with your voice, or tunes you to them.
 v1.881 [new! Sound] Speakers. Draw your room, drag every speaker to where it stands and say what it is. Fortuan plays each its part on its own output and says what to move. In the Live menu.
 v1.881 [new Sound] Speakers start quiet. Nothing gets above -12 dB until you raise it, and a strong amplifier on a small speaker is held back.
