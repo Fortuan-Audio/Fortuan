@@ -281,7 +281,7 @@ void addMoreSettings(std::vector<SettingTab>& t) {
 #ifndef __EMSCRIPTEN__  // the browser preview cannot run its model
     after(t, "browser.listen", T("samples.soundSearch", "Search samples by sound", false, "Finds samples that sound like what you type. Downloads its model once", "browser samples find audio ai listen clap"));
 #endif
-    R a; a.kind = R::Action; a.id = "help.assistant"; a.label = "Assistant"; a.hint = "Which AI answers, its key and monthly limit: behind the gear in its window"; a.keywords = "ai claude key model cost";
+    R a; a.kind = R::Action; a.id = "help.assistant"; a.label = "Engineers";  a.hint = "Which AI answers, its key and monthly limit: behind the gear in its window"; a.keywords = "ai claude key model cost";
     after(t, "general.tourButton", a);
     front(t, "project", {H("New songs"), C("project.newTemplate", "A new song starts from", "", {"|Empty song"}, "File > New song. File > Save as template… adds your own to this list: its tracks, devices, tempo and mixer", "template default new project tempo")});  // the list: core/templates.cpp
   }

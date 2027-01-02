@@ -14,7 +14,9 @@ namespace fn::ai {
 
 struct Helper {
   const char* job;     // under its picture
-  const char* name;
+  const char* name;    // a given name, or the animal's own ("Cat")
+  const char* kind;    // the animal, small and grey beside a given name; "" = the name says it
+  const char* fact;    // why this animal, under its name
   ui::Animal animal;
   const char* does;    // its greeting's second line
   const char* brief;   // what the AI is told when this one answers

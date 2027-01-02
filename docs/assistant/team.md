@@ -26,12 +26,12 @@ eyes, filled marks, which strokes move while it thinks, and soft flat shapes und
 | Job | Animal, name | Brief | State |
 |---|---|---|---|
 | Ask | Axolotl, Axolotl | answers anything | built |
-| Mix | Bat, Nox | masking, balance, space; measure before changing | built |
-| Master | Owl, Oru | LUFS, true peak, tonal balance; small moves | built |
+| Mix | Bat, Vesper | masking, balance, space; measure before changing | built |
+| Master | Owl, Strix | LUFS, true peak, tonal balance; small moves | built |
 | Arrange | Octopus, Otto | sections, transitions, automation | built |
-| Write | Ibis, Djehu | chords, melody, bass, grooves in the song's key | built |
-| Sound | Cat, Miu | instruments, presets, modulation | built |
-| Live | Jackal, Inpu | stage check: buffer, latency, overloads, controllers | Soon |
+| Write | Ibis, Ibis | chords, melody, bass, grooves in the song's key | built |
+| Sound | Cat, Simba | instruments, presets, modulation | built |
+| Live | Jackal, Anubis | stage check: buffer, latency, overloads, controllers | Soon |
 
 A helper never loses the Undo, the monthly stop or "analyse only when asked".
 
@@ -52,8 +52,17 @@ tabs repeating the team, a huge drawing, and no axolotl. Since then:
   beside the field and follow the helper (`Helper::lists` in team.cpp); the buttons under the chat do too.
 - **Send** becomes Stop while an answer runs.
 
-Not in the native window yet, from the design Ilja picked in December (web app, docs/lanes/axc-next.md, axr-next.md,
-axs-next.md): the search drawer while typing (commands, @tracks, values), report cards with an Amount slider, context cards
-and track tabs that follow the selection.
+Since 2 January 2027 the window is called **Engineers** (Ilja's pick; the button under it stays Ask). An animal with a given
+name shows which animal it is, small and grey, with one fact under it. Names not picked for good stay open to change.
+
+The December design's four parts (web app, docs/lanes/axc-next.md, axr-next.md), in `ai/chat_parts.cpp` and `ai/cards.cpp`:
+
+- **Context cards and track tabs** on top: the song with its tempo (and Check My Mix), a tab for each track selected
+  while the window is open (up to six), the loop, and tracks the last mix check marked.
+- **Search drawer** above the field while typing: commands, `@` for tracks, sentences about a named track. Up and Down,
+  Tab fills in, Enter sends, Esc closes.
+- **Report cards**: after a change, what moved, an Amount slider (0 to 150 %, for level, pan and effect values) and A/B;
+  after a mix check, peak, LUFS and crest per track, the findings and buttons that fix them. Slider and A/B stay inside
+  the answer's one Undo step, and stop once the song is edited by hand.
 
 The Settings card and About keep the turning axolotl: they are Fortuan's card, not the assistant.

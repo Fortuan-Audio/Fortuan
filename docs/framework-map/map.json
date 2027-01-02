@@ -440,6 +440,20 @@
      "next": "Use the same quiet render to have an export ready at once."
     },
     {
+     "id": "soundhist",
+     "kind": "work",
+     "icon": "clock",
+     "name": "Sound history",
+     "sub": "when a part changed",
+     "about": false,
+     "code": [
+      "native/app/rest/sound_history.cpp",
+      "native/app/frame/time_machine.cpp"
+     ],
+     "now": "In the Time Machine: older versions of a few bars are rendered quietly and compared. It finds the version where they began to sound as they do, and says what changed.",
+     "next": "Songs with plug-ins."
+    },
+    {
      "id": "seal",
      "kind": "work",
      "icon": "check",
@@ -525,11 +539,13 @@
      "id": "assistant",
      "kind": "net",
      "icon": "chat",
-     "name": "Assistant",
+     "name": "Engineers",
      "sub": "the axolotl and its team",
      "code": [
       "native/app/ai/team.cpp",
       "native/app/ai/screens.cpp",
+      "native/app/ai/chat_parts.cpp",
+      "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],
      "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."

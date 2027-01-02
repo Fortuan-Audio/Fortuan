@@ -14,6 +14,7 @@
 
 #include "core/app_core.h"
 #include "picker/picker.h"
+#include "rest/sound_history.h"
 #include "arrange/live_icons.h"
 #include "devices/gauge.h"
 #include "json.h"
@@ -152,6 +153,17 @@ void AppCore::wireVersions() {
     h.snapNow = [this] { if (fFrame->keepVersion()) fUi.notify("Snapshot saved", 1); };
     h.restore = [this](const frame::Snapshot& v, const std::string& d) { goBack(v, d); };
     h.copy = [this](const frame::Snapshot& v, const std::string& d) { openVersion(v, d); };
+    h.findSound = [this](const std::vector<int>& ids, std::function<void(bool, int, const std::string&)> tell) {
+      std::vector<rest::SoundHistory::Version> line;
+      for (int id : ids)
+        line.push_back({id, [this, id](fm::Value& song) {
+          std::string d;
+          std::map<std::string, std::string> plugs;
+          return fFrame->timeMachine.read(id, &d) && takeVersion(d, song, plugs);
+        }});
+      fSoundHistory->find(std::move(line), [tell](const rest::SoundHistory::Told& t) { tell(t.done, t.id, t.text); });
+    };
+    h.stopSound = [this] { fSoundHistory->stop(); };
     return h;
   };
   fFrame->timeMachine.fetch = [this](const frame::Snapshot& v, std::string* data) {

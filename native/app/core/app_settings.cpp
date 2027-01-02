@@ -58,6 +58,7 @@
 #include "rest/detail_run.h"
 #include "rest/seal.h"
 #include "rest/foresight.h"
+#include "rest/sound_history.h"
 #include "rest/standby.h"
 #include "rest/rest.h"
 #include "sha256.h"
@@ -777,6 +778,7 @@ void AppCore::wireSettings() {
   fStandby = fUi.root()->add<rest::Standby>(*this);
   fSealer = fUi.root()->add<rest::Sealer>(*this);
   fForesight = fUi.root()->add<rest::Foresight>(*this);
+  fSoundHistory = fUi.root()->add<rest::SoundHistory>(*this);
   auto apart = [this] {  // the plug-ins in processes of their own; on Fortuan OS the recordings stand by for them
     const bool on = plug::apartHere() && fFrame->prefs.flag("plugins.apart");
     fArr->engine().setPluginsApart(on);

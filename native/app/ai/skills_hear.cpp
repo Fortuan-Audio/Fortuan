@@ -70,7 +70,7 @@ std::string selectedId(const Studio& S) {
 
 std::string rule(Studio& S, const std::string& text) {
   const std::string s = rxErase(trimText(lowerText(text)), "^please\\s+|[.?!]+$");
-  if (!rx(s, "\\bwhat (do|can|are) you hear(ing)?\\b|\\bwhat does (this|it|the [\\w ]+) sound like\\b|^(listen to|describe) (this|the selected)( (track|sound))?$|^describe (the|this|my) (song|track|sound)$")) return "";
+  if (!rx(s, "\\bwhat (do|can|are) you hear(ing)?\\b|\\bwhat does (this|it|the .+) sound like\\b|^(listen to|describe) (this|the selected)( (track|sound))?$|^describe (the|this|my) (song|track|sound)$")) return "";
   if (rx(s, "\\bsong\\b|\\bmix\\b") || rx(s, "\\bwhat (do|can|are) you hear(ing)?$")) return tell(S, "");
   if (S.song()) {
     const Edit e(S.song()->value());
