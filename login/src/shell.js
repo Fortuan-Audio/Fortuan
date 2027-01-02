@@ -28,7 +28,7 @@ export const button = (action, label, fields = {}, kind = '') => `<form method="
 // A signed-in page. `community` shows its tabs only to those who may enter.
 export function shell(name, body, { who = '', community = false, said = '', status = 200, script = '' } = {}) {
   const link = (to, text) => `<a href="${to}"${text === name ? ' aria-current="page"' : ''}>${text}</a>`;
-  const nav = `<header><i class="logo"></i>${link('/account', 'Account')}${community ? link('/community', 'Forum') + link('/community/music', 'Music and sounds') : ''}<a href="https://fortuan421.com">Website</a><span class="who">${esc(who)}</span></header>`;
+  const nav = `<header><i class="logo"></i>${link('/account', 'Account')}${community ? link('/community', 'Forum') + link('/community/music', 'Music and sounds') + link('/community/send', 'Send') : ''}<a href="https://fortuan421.com">Website</a><span class="who">${esc(who)}</span></header>`;
   const res = page(name, body, { status, style: STYLE, script, headers: HEADERS, privatePage: true, oauth: true, media: true });
   // page() puts its own heading; the header goes in front of it.
   return new Response(res.body && new ReadableStream({
