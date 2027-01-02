@@ -17,6 +17,7 @@
 #include <set>
 #include <thread>
 
+#include "scene.h"
 #include "samples/sound_model.h"
 #include "ai/ai.h"
 #include "ai/chat_parts.h"
@@ -301,6 +302,19 @@ void skillsTest(const std::string& dir, const std::string& out) {
     check(std::fabs(end - 24) < 1e-6, "3/4: the riser ends on beat 24, where the ruler shows bar 9 (ends at " + std::to_string(end) + ")");
     reset();
     s->setSigMap({{0, 4, 4, 0}}, false);
+    reset();
+  }
+
+  {  // one swing for the song: written drums and the arpeggiator effect follow it
+    s->setSwing(62);
+    const std::string said = ask("Write house drums, 4 bars, at bar 17");
+    check(said.find("62 % swing") != std::string::npos, "written drums take the song's swing -> " + said.substr(0, 140));
+    Edit e(root());
+    e.addFx(0, "arp", "", {});
+    const std::string scene = text(fm::scene::Builder(e.build()).build());
+    check(scene.find("\"swing\":48") != std::string::npos, "the arpeggiator effect takes it too (62 as drum machines count is 48 of its own)");
+    s->setSwing(50);
+    check(root().get("swing").isNull(), "straight leaves nothing in the song");
     reset();
   }
 
