@@ -236,7 +236,7 @@ struct RoomSweep {
             if (found) take(x.data(), (int)x.size());
             else {
                 early.insert(early.end(), x.begin(), x.end()); const double now = early.size() / iRate; size_t drop = 0;
-                if (now > room::Plan::kTickLen + 0.3) { double strong = 0; const size_t at = room::detail::find(early, room::Plan::tick(iRate, plan.tickRate), &strong); const double t = at / iRate; found = strong > 12 && now > t + 0.3 && t > 0.3; if (found) drop = (size_t)std::max(0.0, (t - room::Plan::kTick - 0.05) * iRate); }
+                if (now > room::Plan::kTickLen + 0.3) { double strong = 0; const size_t at = room::detail::find(early, plan.ticks(iRate), &strong); const double t = at / iRate; found = strong > 12 && now > t + 0.3 && t > 0.3; if (found) drop = (size_t)std::max(0.0, (t - room::Plan::kTick - 0.05) * iRate); }
                 if (now > 5) found = true;   // no tick: measure() says what is wrong
                 if (found) { const std::vector<float> y(early.begin() + (long)drop, early.end()); early.clear(); take(y.data(), (int)y.size()); }
             }

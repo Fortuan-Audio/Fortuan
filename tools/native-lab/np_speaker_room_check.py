@@ -79,7 +79,8 @@ def check_output():
             groups[-1][1] = start
             groups[-1][2].update(active)
     played = [active for _, _, active in groups]
-    check(played == [{0}, {0}, {3}, {0, 3}], "each sweep uses only its target physical output, in order", played)
+    # the song, both sweeps, then the woofer (its sweep is silent from 400 Hz to the last tick) and the tweeter (silent up to 3 kHz), the bass
+    check(played == [{0}, {0}, {3}, {0}, {0}, {3}, {3}, {0, 3}], "each sweep uses only its target physical output, in order", played)
     last_window = groups[0][1]
     end = max(i for i in range(last_window, last_window + window) if abs(rows[0][i]) > 1e-4) + 1
     steady = max(abs(x) for x in rows[0][end - window:end - window + 48])
@@ -161,6 +162,16 @@ try:
     wrong = [room("set", curves=json.dumps(c)) for c in ([{"id": "nobody", "bells": bells}], [{"id": "small", "bells": [[80, 3, 2]]}],
              [{"id": "small", "bells": [[80, -3, 2]] * 3}], [{"id": "small", "bells": [[80, -3]]}], {"id": "small"})]
     check(all(w.get("ok") is False for w in wrong) and room()["curves"] == given["curves"], "a lift, too much or nonsense is refused, and nothing changes", wrong)
+
+    parts = [dict(speakers[0], hi=400), dict(speakers[1], lo=3000)]
+    setup = e.cmd(cmd="speakers", list=json.dumps(parts))
+    started = room("measure")
+    event = result()
+    cuts = {c["id"]: c["bells"] for c in room()["curves"]}
+    check(setup.get("ok") and started.get("ok") and event.get("ok")
+          and all(hz <= 400 for hz, _, _ in cuts["small"]) and all(hz >= 3000 for hz, _, _ in cuts["large"]),
+          "a woofer and a tweeter are measured, each inside its own part", (setup, started, event, cuts))
+    setup = e.cmd(cmd="speakers", list=json.dumps(speakers))
 
     cleared = room("clear")
     check(cleared.get("ok"), "room cuts cleared before the bass playback", cleared)

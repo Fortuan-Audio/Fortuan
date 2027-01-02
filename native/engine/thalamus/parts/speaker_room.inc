@@ -115,6 +115,8 @@ static std::string speakerRoomMeasure(const Msg& m) {
             auto probe = plan;
             probe.top = al::room::topHz(target.rate);
             probe.tickRate = target.rate;
+            probe.partFrom = target.lo;
+            probe.partTo = target.hi;
             NPW.arm(outRate, inRate, ch, std::pow(10.0, db / 20), probe, false);
             NPK.sweep(target.slot);
             for (int i = 0; i < (int)((plan.length() + 2) * 100) && !held() && !E.playing.load() && !NPW.done(); ++i) pause();
