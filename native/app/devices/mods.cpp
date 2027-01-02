@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "ctl/song_pads.h"
 #include "devices/inst_pics.h"
 #include "devices/note_lengths.h"
 #include "devices/panel.h"
@@ -936,6 +937,23 @@ void ModulatorsView::rebuild() {
     dial("amt", "Amount", 0, 1, 1, false, pct);
     toggle("learn", "Learns", "Learned", true);
     top->children().back()->tip = "On: play, and turn a knob it moves. It learns that place for that way of playing";
+    {  // whose playing: the track's, or the hits on the pads that play a song
+      const bool pads = flag(P, "pads", false);
+      const std::string name = ctl::kSongPadsName;
+      auto* hb = top->add<Button>("Listens to: " + (pads ? name : std::string("This track")) + "  \xE2\x96\xBE");
+      hb->tip = "Whose playing moves knobs: this track's notes and sound, or hits on " + name + "'s pads";
+      hb->onClick = [this, hb, pads, name] {
+        std::vector<ui::MenuItem> items;
+        for (int i = 0; i < 2; ++i) {
+          ui::MenuItem it{i ? name + " Pads" : std::string("This Track"), [this, i] { setP("pads", Value::boolean(i == 1)); later(); }};
+          it.check = true;
+          it.checked = pads == (i == 1);
+          items.push_back(it);
+        }
+        const SkRect r = hb->winRect();
+        if (window()) openMenu(*window(), items, {r.left(), r.bottom() + 2});
+      };
+    }
     const size_t n = song::handsLearned(m);
     auto* f = top->add<Button>(n ? "Forget " + std::to_string(n) + (n == 1 ? " moment" : " moments") : "Nothing learned yet", [this] {
       put(song::handsForget(fMods.at((size_t)fSel)));

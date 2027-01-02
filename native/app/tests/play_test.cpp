@@ -40,6 +40,9 @@
 #include "plugins/ara_host.h"
 #include "plugins/plugins.h"
 #include "devices/plug_face.h"
+#include "../engine/core/mod_watch.h"
+#include "json.h"
+#include "song/hands.h"
 #include "song/knobs.h"
 #include "song/song.h"
 
@@ -955,6 +958,23 @@ int padsCheck(const std::string& path, bool startOnly = false) {
   got = along(8, late, sent);
   int plays = 0;
   for (auto& h : got) plays += h.slice >= 0;
+  {  // "Your playing" that listens to the pads: hits move it while its track is worked out (the song plays), and it is calm again after them
+    const std::string key = "t:" + s.tracks[0].id + ":vol";
+    need(s.editTrack(0, "Your playing", [&](fm::Value& t) { fm::Value m; std::string bad; fm::json::read(R"([{"id":"hp","type":"hands","p":{"sm":30,"amt":1,"pads":true},"routes":[{"pid":")" + key + R"(","d":0.5}]}])", m, bad); t = fm::objWith(t, fm::key("mods"), m); return true; }), "a track has Your playing");
+    e->setAuto(s.autoListJson());
+    ms(100);
+    e->play(0);
+    ms(400);
+    const auto w = al::modWatch(fn::song::handsWatch(key, "hp"), true);
+    const double calm = w->v[5].load();
+    for (int i = 0; i < 12; ++i) { d->hit(60, 1, now()); ms(60); }
+    const double wild = w->v[5].load(), high = w->v[2].load(), rest = w->v[6].load();
+    need(calm < .02 && wild > .2 && high > .9 && rest < 300, "Your playing hears the pads (" + std::to_string(calm) + " to " + std::to_string(wild) + ", " + std::to_string((int)rest) + " ms ago)");
+    ms(6000);
+    need(w->v[5].load() < wild / 3, "and their end (" + std::to_string(w->v[5].load()) + ")");
+    e->stop();
+    d->heard();
+  }
   need(plays == sent, "Perform: every pad plays its part (" + std::to_string(plays) + " of " + std::to_string(sent) + "), the slowest after " + std::to_string((int)late) + " ms");
   d->play(false);
   ms(200);

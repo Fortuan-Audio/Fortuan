@@ -58,6 +58,9 @@ struct SigMap {
   const SigPt& at(double beat) const;
   Pos pos(double beat) const;
   double barStart(int bar) const;
+  // the number the ruler shows for the beat's bar (1 = the first), and the beat such a bar starts on
+  int number(double beat) const { return pos(beat > 0 ? beat + 1e-6 : 1e-6).bar + 1; }
+  double startOfNumber(int n) const { return barStart(n - 1); }
   double nearestBar(double beat) const;  // the bar line closest to the beat
   double barAt(double beat) const { return pos(beat > 0 ? beat : 0).start; }                         // the start of the beat's bar
   double barEnd(double beat) const { const Pos p = pos(beat > 0 ? beat : 0); return p.in > 1e-6 ? p.start + p.len : p.start; }  // the first bar line at or after it

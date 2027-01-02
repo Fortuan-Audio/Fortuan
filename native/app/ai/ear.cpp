@@ -16,7 +16,6 @@
 
 namespace fn::ai {
 
-int barOf(double beat) { return (int)std::floor(beat / 4 + 1e-6) + 1; }
 double beatSec(const Ear& ear, double beats) { return beats * 60 / ear.bpm; }
 
 void Ear::giveUp(const std::string& why) {

@@ -45,6 +45,8 @@ Fortuan news mail is off unless you tick its box and save. We keep your choice a
 
 **Count this Fortuan anonymously** in Settings > General starts off. If you switch it on, Fortuan remembers the first launch it tries to count each UTC day on this computer. It sends a one-byte flag to the login service without an account or computer ID, cookies, country, version or system details. The service keeps only each day's total, for up to a year. No IP address is stored for the count. The number can miss offline launches and apps left open through the next day. Turn the setting off to stop future reports.
 
+**On the website** you can sign in to the same account. One cookie keeps that browser signed in for 90 days; there is no tracking. If you use the community (closed to all but the owner and invited people), we keep what you post or share, your artist page, reports and blocks, until you delete them or your account. Members see your artist name, never your email. A file sent straight to a member never reaches us: we pass the two computers' handshake (it holds their network addresses) and delete it within 15 minutes or at the next send. The two of you can see each other's network address, and Cloudflare's address finder (STUN) is asked for yours. A sound you share is cut to a 15 second preview on your own computer; only that, its drawn wave, small files and your link are kept. You can download everything kept about you on the account page.
+
 ## Feedback
 
 What you send in the app or on the feedback page is kept with the day and time and where it came from (the app, or which link): what you wrote, what you ticked, and an email or name if you gave one. Your IP address is not kept, and there are no cookies, ads or tracking.

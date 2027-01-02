@@ -67,6 +67,8 @@ Built on 2 Jan 2027, the live half (for 1.874):
 - **Lessons fit the player** (`hands::fit`): each moment reaches half way to the next one, at most .16 and at least .04 of the range.
   With a simulated player the knob's error after 10 lessons went from .160 to .113 for somebody who uses a quarter of the range,
   from .111 to .080 for half of it, and stayed the same (.067) for all of it. No person has tried it.
+- **Listens to the Shapeshift pads** (`LiveSource::played`, `Src::pads`): a hit is heard by the modulator one block after it sounds. It says
+  nothing of how long a pad is held or pressed, which the pads do not tell the deck.
 - Not built: the tap timing habit for the voice, and learning from kept takes only (a turned knob is already a decision of the hand).
 
 ## Rules for every job

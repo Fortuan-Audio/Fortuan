@@ -70,7 +70,20 @@ bool combChoiceEnabled(const DeviceState& s, const std::string& key, const std::
   return true;
 }
 
+bool leaves(const std::string& type, const std::string& key) {
+  if (type == "rmat") return key.rfind("free", 0) == 0;  // the eight ratios come with the shape Free
+  for (const char* t : {"tala", "chim", "ceiba", "serp", "obsid", "ncan", "colny", "nhab", "nmet", "nffl", "nans"})
+    if (type == t) for (const char* k : {"own", "src", "root", "scale", "srcT"}) if (key == k) return true;
+  return false;
+}
+
 bool idle(const std::string& type, const DeviceState& s, const std::string& key) {
+  for (const char* t : {"ncan", "colny", "nhab", "nmet", "nffl", "nans"})  // the note effects' own key: the scale's boxes and the track's
+    if (type == t) {
+      const std::string src = text(s, "src", "song");
+      if (key == "root" || key == "scale") return src != "scale";
+      if (key == "srcT") return src != "track";
+    }
   if (type == "ftvs") {
     if (key == "nf") return start(s) != Start::Notes;
     if (key == "thr") return start(s) != Start::Hits;

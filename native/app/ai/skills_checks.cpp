@@ -416,7 +416,7 @@ std::string ride(Studio& S, std::string id, double amount, double range) {
     Audio au = ear.render(ear.song, {id}, a, b, false);
     if (ear.off()) return nullptr;
     const Ride R = rideOf(au, amount, range);
-    const std::string where = "bars " + std::to_string(barOf(a)) + " to " + std::to_string(barOf(b - .01));
+    const std::string where = "bars " + std::to_string(song::sigsOf(ear.song).number(a)) + " to " + std::to_string(song::sigsOf(ear.song).number(b - .01));
     if (!R.ok) return saying(name + " barely plays in " + where + ", so there is nothing to ride.");
     auto rideAt = [&](double sec) {
       for (size_t i = 0; i < R.pts.size(); ++i)
@@ -530,7 +530,7 @@ std::string exportCheck(Studio& S, std::shared_ptr<ExportSeen> seen) {
     if (first < n && first > .5 * p.sr) bad.push_back(fmtNum(first / p.sr) + " s of silence at the start.");
     if (n - last > (es.tail + 1.5) * p.sr) bad.push_back(fmtNum((n - last) / p.sr) + " s of silence at the end.");
     for (size_t i = 0; i < gaps.size() && i < 3; ++i) {
-      auto bar = [&](double s) { return std::to_string(barOf(from + s * ear.bpm / 60)); };
+      auto bar = [&](double s) { return std::to_string(song::sigsOf(ear.song).number(from + s * ear.bpm / 60)); };
       bad.push_back("Silent from " + clock(gaps[i].first) + " to " + clock(gaps[i].second) + " (bar " + bar(gaps[i].first) + " to " + bar(gaps[i].second) + "): check that it is meant.");
     }
     if (x.dc > -60) { bad.push_back("DC offset at " + fmtDb(x.dc) + " dBFS: the wave is off centre, which wastes headroom."); fix.push_back("remove the DC offset"); }
