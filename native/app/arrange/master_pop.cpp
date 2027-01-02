@@ -122,6 +122,11 @@ class MasterPop : public Box {
     });
     w->tip = "Show where the mix clipped while it played";
     add<Button>("Reset", [this] { fS->masterPeak = 0; refresh(); })->tip = "Reset highest level";
+    add<Button>("No sound?", [this] {
+      auto run = fS->runCmd;
+      window()->closeLayer(this);
+      if (run) run("help.noSound");
+    })->tip = "Find what keeps the sound from being heard";
     fBar = add<Button>("Button on bar", [this] {  // as in the metronome's window: this one took the button's right-click
       std::vector<MenuItem> m;
       fS->addControlItems(m, "transport.mixer");
@@ -164,7 +169,7 @@ void ArrangeScreen::toggleMasterPop() {
   auto v = std::make_unique<MasterPop>(this, fMasterPop);
   *fMasterPop = v.get();
   const SkRect r = fMixerBtn->winRect();
-  w->openLayer(std::move(v), {r.right() - 132, r.top() - 350});
+  w->openLayer(std::move(v), {r.right() - 132, r.top() - 382});
 }
 
 void ArrangeScreen::masterMeter(float l, float r) {

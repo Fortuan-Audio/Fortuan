@@ -774,6 +774,10 @@ SongPads& Hub::songPads() {
       const int off = (int)fPrefs->get("push.adaptOff").num();
       fSongPads->adapt({!(off & 1), !(off & 2), !(off & 4), !(off & 8)});
       fSongPads->keep = [this](const perform::Adapting& a) { fPrefs->set("push.adaptOff", frame::Json(!a.on + 2 * !a.timing + 4 * !a.variants + 8 * !a.shapes)); };
+      fSongPads->lead(fPrefs->flag("push.lead"));
+      fSongPads->keepLead = [this](bool on) { fPrefs->set("push.lead", frame::Json(on)); };
+      fSongPads->atBar(fPrefs->flag("push.speedAtBar"));
+      fSongPads->keepBar = [this](bool on) { fPrefs->set("push.speedAtBar", frame::Json(on)); };
     }
   }
   return *fSongPads;

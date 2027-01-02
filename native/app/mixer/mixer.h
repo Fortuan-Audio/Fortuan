@@ -125,6 +125,7 @@ struct MixerOpts {
   bool cableSel = false, cableCurved = false;
   int fall = 0;                              // how fast the levels fall: 0 at once, 1 normal, 2 slow
   bool peakHold = true;                      // a line at the highest level of the last moment
+  bool calm = false;                         // Calm meters: a level is grey until it needs a look
   bool nameLow = false;                      // the name keys at the foot of the channels instead of on top (mixer.names)
   bool impact = false;                       // how much of the processor each channel needs, at its foot (mixer/impact.h, mixer.impact)
   int tileLook = 0;                          // how the effect tiles look (strip::TileLook, mixer.tileLook)
@@ -161,6 +162,7 @@ std::string dbText(double gain);
 fm::Value mixCapture(song::Song* S, bool settings = true);
 std::unique_ptr<View> makeCompareBar(MixerPanel* p);  // mixer/compare.cpp
 std::unique_ptr<View> makeBlindCover(MixerPanel* p);
+std::unique_ptr<View> makeVcaStrip(MixerPanel* p, int i);  // mixer/vca_strip.cpp
 
 
 class MixerStrip : public View {
@@ -432,6 +434,8 @@ class MixerStrip : public View {
   SkRect fThrowR{0, 0, 0, 0};
   SkRect fName, fFxArea, fSendArea, fOut, fPan, fFader, fMute, fSolo, fArm, fRoute, fLoud, fPic, fPeak, fNum, fTruePk, fTarget, fStereo;
   float fTpMax = 0;
+  std::string fThrownTo;   // the send that lights for a moment after a throw
+  double fThrownT = 0;
   double fFlashT = 0;       // when it was last too loud, 0 = not: the red triangle stands (it clipped)
   double fFlashFrom = 0, fClipT = 0;  // since when it stands; when it last went over 0 dB
   bool fSign = false;       // the triangle shows now (the Master's blinks while it is cut off)
@@ -646,6 +650,13 @@ class MixerPanel : public View {
   View* blindCover() const { return fBlindView; }   // what stands in the channels' place meanwhile
   bool blind() const { return fBlind; }             // Blind test: the two buttons are 1 and 2 in an order nobody knows, the channels are covered
   void setBlind(bool on);
+  // Seven rounds: 1 and 2 are mixed up again after each answer ("which is better?"). One guess says nothing (roast r14-blind).
+  static constexpr int kBlindRounds = 7;
+  void blindAnswer(int pos);
+  int blindRound() const { return fBlindFor[0] + fBlindFor[1]; }  // answers given
+  int blindFor(int mix) const { return fBlindFor[mix]; }          // tests: how often that mix was the better one
+  std::string blindResult() const;                                // after the last round, else ""
+  void blindAgain();
   int blindMix(int pos) const { return fBlindSwap ? 1 - pos : pos; }  // tests: the mix behind button 1 or 2
   bool onBar() const { return fOnBar; }             // Switch on the bar: a switch waits for the next bar line while the song plays
   void setOnBar(bool on);
@@ -658,12 +669,12 @@ class MixerPanel : public View {
   std::function<std::string()> refName;             // AppCore: the reference compared to
   void refChanged();                                // looks whether the reference sounds now
   // the Mixer's own history: every move made on the mixer, newest first; a click on a line goes back to it
-  struct Step { std::string text; fm::Value mix; std::string key; double at = 0; };  // key: the one control it moved ("" = several)
+  struct Step { std::string text; fm::Value mix; std::string key; double at = 0; fm::Value from; };  // key: the one control it moved ("" = several); from: the mix it was made in
   const std::vector<Step>& history() const { return fHist; }
   int historyAt() const { return fHistAt; }         // the step the mixer stands at
   void historyGo(int i);                            // one undo step
   View* openHistory(SkPoint at);
-  void noteStep(const char* what = nullptr, bool outside = false);  // outside: an undo, or a move made somewhere else        // after a change: a new line when the mix differs from the last one
+  void noteStep(bool outside = false);  // outside: an undo, or a move made somewhere else        // after a change: a new line when the mix differs from the last one
   // notes on channels (Settings > Mixer > Notes, off by default): t.note in the song
   void editNote(int track, const SkPoint* at = nullptr);  // at = where the line opens (window points), null = under the channel's note
   View* notePop() const;                            // while one is being written
@@ -802,7 +813,13 @@ class MixerPanel : public View {
   void foldLater(int track);
   void scrollStrips(float dx);  // the row of strips follows a drag on empty space
   View* openVca();
+  // a VCA's level and mute, moved live; the fader in its window and its own strip both come here
+  void vcaDb(const std::string& id, double db);
+  void vcaMute(const std::string& id);
+  const std::vector<View*>& vcaStrips() const { return fVcas; }
+  void toolsLook();                            // the open tools stand beside a living Mixer: each looks at the song again
   View* openSnapshots();
+  void flashSend(const std::string& track, const std::string& ret);  // a throw ended: a short light on that send
   void stripMoved(int track);                  // its fader or pan glides between two sections' mixes (-1 = the Master)
   View* openRouting();
   void setGuard(bool on);
@@ -850,6 +867,8 @@ class MixerPanel : public View {
   float focusWidth() const;                  // the panel's width, 0 = it is not shown
   // compare (mixer/compare.cpp)
   bool fCmpOpen = false, fMatch = true, fBlind = false, fBlindSwap = false, fOnBar = false;
+  int fBlindFor[2] = {0, 0};
+  void blindShuffle();
   View *fCmpBar = nullptr, *fBlindView = nullptr, *fTextPop = nullptr;
   std::vector<int> fPickedSeen;  // the channels the frame was last drawn around
   int fWaitMix = -1, fMixSeen = 0, fDifferSeen = -1;
@@ -872,6 +891,7 @@ class MixerPanel : public View {
   Button *fShowBtn = nullptr, *fCmpBtn = nullptr, *fRefBtn = nullptr;
   std::vector<Step> fHist;
   int fHistAt = -1;
+  fm::Value fHistBase;                       // after a switch of the mix: the mix that came on. The next line says what moved from there
   bool fHistBusy = false;
   View* fHistPop = nullptr;
   std::string fOpenId;                       // the opened channel's track id
@@ -904,6 +924,11 @@ class MixerPanel : public View {
   View *fHeader = nullptr, *fBody = nullptr, *fArea = nullptr;
   Button *fSetBtn = nullptr;
   std::vector<MixerStrip*> fStrips;
+  std::vector<View*> fVcas;   // a strip for each VCA, behind the channels
+  std::vector<View*> fTools;  // the open tool windows (VCA faders, Mix snapshots, Routing map)
+  View* toolWin(const std::string& title, float width, View** body);
+  float vcaRow() const;       // the room the VCA strips take in the row
+  double fVcaT = -9;
   MixerStrip* fMaster = nullptr;
   bool fPinned = true;
   float fHeight = 420, fDragH0 = 0, fDragY0 = 0;

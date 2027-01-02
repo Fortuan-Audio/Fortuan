@@ -274,7 +274,7 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             // task NB FX run 48: keys go through the track's Chord device too (nOn/nOff, bus_graph.h)
             case LV_ON: {
                 const int heard = attack(p);
-                nd.liveOns++; nd.liveLast = (uint8_t)heard;
+                nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
                 E.liveHeldN += nd.strikeKey(p, heard, off, vel, g->quantum, g->sr, e.player, e.channel);
                 if (e.take && nd.keyPitch(p, e.player, e.channel) == heard) recordPitch(heard);
                 break;
@@ -301,7 +301,7 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             case LV_MON: {
                 const int heard = attack(e.a & 127);
                 nd.setLeaderFinger((e.a >> 8) & 15, e.a & 127, e.player);
-                nd.liveOns++; nd.liveLast = (uint8_t)heard;
+                nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
                 if (nd.npOn(e.a >> 8, heard, vel, g->quantum, g->sr, off)) ++E.liveHeldN;
                 recordPitch(heard);
                 break;

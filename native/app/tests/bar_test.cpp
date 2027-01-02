@@ -101,6 +101,20 @@ struct Rig {
   void rest(SkPoint p, int n = 30) { PointerEvent e; e.kind = PointerEvent::Move; e.x = p.x(); e.y = p.y(); app->pointer(e); frames(n); }  // the pointer lies there
 };
 SkPoint mid(const ui::View* v) { SkRect r = v->winRect(); return {r.centerX(), r.centerY()}; }
+// An icon is one shape: drawn with a see-through ink on an empty picture, no point of it may be stronger than the ink
+// (an arrow's head over its line). Returns the strongest alpha found; the ink is 128.
+int strongest(const ui::Icon& ic) {
+  const int side = int(ic.box) * 8;
+  sk_sp<SkSurface> s = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(side, side));
+  s->getCanvas()->clear(SK_ColorTRANSPARENT);
+  ui::drawIcon(s->getCanvas(), ic, SkRect::MakeWH(float(side), float(side)), SkColorSetARGB(128, 255, 255, 255));
+  SkPixmap m;
+  if (!s->peekPixels(&m)) return 255;
+  int top = 0;
+  for (int y = 0; y < side; ++y)
+    for (int x = 0; x < side; ++x) top = std::max(top, int(SkColorGetA(m.getColor(x, y))));
+  return top;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -132,6 +146,18 @@ int main(int argc, char** argv) {
   ui::CaptureButton* C = A->captureButton();
 
   check(!A->findControl("transport.soloLamp"), "no solo lamp on the bar");
+  {  // see-through icons (a button that is off): overlaps are not brighter
+    const auto one = [&](const ui::Icon& ic, const std::string& what) {
+      const int a = strongest(ic);
+      check(a >= 100 && a <= 130, "one shape, see-through: " + what + " (strongest " + std::to_string(a) + " of 128)");
+    };
+    one(ui::Icon{16, {{"M2 8h12", 2}, {"M8 2v12", 2}}}, "two lines of one width that cross");
+    one(ui::Icon{16, {{"M2 8h12", 2}, {"M8 2v12", 1.4f}}}, "two lines of two widths that cross");
+    one(ui::Icon{16, {{"M3 3h10v10H3z", 0}, {"M1 8h14", 2}}}, "a line over a solid part");
+    for (const char* id : {"top.undo", "top.redo"})
+      if (const ui::View* v = view(id))
+        if (const ui::Icon* ic = static_cast<const ui::WebButton*>(v)->icon()) one(*ic, id);
+  }
   if (fn::liveParts)
     for (const char* id : {"view.arrange", "view.clips", "view.live"}) check(!static_cast<ui::WebButton*>(view(id))->lit, std::string("no light: ") + id);
   for (const char* id : {"transport.latency", "transport.mixer", "transport.capture", "transport.metronome",
@@ -1048,7 +1074,7 @@ int main(int argc, char** argv) {
     const std::vector<SkRect> was = B->isles();
     r.png(out + "/ask-rest.png", around(K, 8));
     r.rest(mid(K), 20);
-    check(!K->stirs() && B->isles() == was, "under the pointer the fennec stands, and no part moves");
+    check(!K->stirs() && B->isles() == was, "under the pointer the axolotl stands, and no part moves");
     r.png(out + "/ask-hover.png", around(K, 8));
     r.away();
     K->think(true);
@@ -1257,11 +1283,11 @@ int main(int argc, char** argv) {
       waves += Q->waves();
       secs(4);
       if (Q->waves()) check(false, "now and then: it ends");
-      check(!X->stirs(), "now and then: the fennec moves only while the assistant thinks");
+      check(!X->stirs(), "now and then: the axolotl moves only while the assistant thinks");
     }
     check(waves >= 6 && waves <= 12, "in five minutes the logo's wave moves " + std::to_string(waves) + " times");
     X->think(true);
-    for (int i = 0; i < 6; ++i) { r.frames(24); shot(("fennec-" + std::to_string(i)).c_str(), X, 2); }
+    for (int i = 0; i < 6; ++i) { r.frames(24); shot(("axolotl-" + std::to_string(i)).c_str(), X, 2); }
     X->think(false);
     secs(3);
     Q->stir();

@@ -298,6 +298,13 @@ class Engine {
   // busier of its two threads (device, playback). -1 = nothing to measure (no engine, no output). One caller, about once a
   // second (the CPU meter); atomics only.
   virtual double engineLoad() { return -1; }
+  // The output guard (engine/mix/out_guard.h): 0 = all is well, 1 a blast, 2 a runaway howl, 3 stuck to one side; while not 0
+  // the sound card gets silence until guardRelease() or the next play. The test clock keeps what the tests put in.
+  virtual int guardState() { return guardSim; }
+  virtual void guardRelease() { guardSim = 0; }
+  virtual void guardOn(bool on) { guardWanted = on; }
+  int guardSim = 0;
+  bool guardWanted = true;
   // Energy saver, "Engine rests when stopped": on = while nothing plays, sounds or listens the engine may stop working out
   // blocks (the card stays open and gets silence); whatever needs it wakes it in the same block. Atomics only
   virtual void rest(bool on) { (void)on; }

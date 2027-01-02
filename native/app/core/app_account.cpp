@@ -16,6 +16,7 @@ void AppCore::wireAccount() {
   s.keys = [] { return ai::testHttp ? std::make_unique<ai::MemoryKeyStore>() : ai::makePlatformKeyStore(); };
   s.openUrl = [this](const std::string& url) { return url.rfind(account::serverAddress(), 0) == 0 && fHost.openUrl(url); };
   s.wake = [this] { fHost.wakeFromThread(); };
+  s.front = [this] { fHost.toFront(); };
   s.server = account::serverAddress();
   s.computer = account::computerName();
   s.version = FN_DAW_VERSION;

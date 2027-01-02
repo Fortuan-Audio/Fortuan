@@ -197,20 +197,24 @@ def publish(gh, a):
     existing, have = gh.release(tag)
     lists, names = gh.release(ps.LISTS)
     print('Latest:', latest, '  Check', ps.LISTS)
+    behind = False  # a newer version is out for another system: this one goes out, and Latest stays where it is
     if latest:
-        match = re.search(r'-build(\d+)$', latest)
-        builds = [int(match[1])] if match else []
+        match = re.search(r'-([0-9.]+)-build(\d+)$', latest)
+        ranks = [ps.rank(*match.groups())] if match else []
         if MANIFEST in old:
-            builds.append(json.loads(gh.read(latest, MANIFEST))['build'])
-        if not builds or max(builds) > a.build:
+            m = json.loads(gh.read(latest, MANIFEST))
+            ranks.append(ps.rank(m.get('version') or (match[1] if match else '0'), m['build']))
+        mine = ps.rank(a.version, a.build)
+        behind = bool(ranks) and max(ranks)[0] > mine[0]
+        if not ranks or not behind and max(ranks) > mine:
             errors.append(f'Cannot advance from Latest {latest} to {tag}')
     feeds = {}
     for s, label in SYSTEMS.items():
         name = ps.manifest_name(s)
         m = json.loads(gh.read(lists, name)) if name in names else {}
         if s in zips or (a.mac_pkg if s == 'mac' else a.win_setup):
-            if m and m['build'] > a.build:
-                errors.append(f'{label} already has build {m["build"]}')
+            if m and ps.rank(m['version'], m['build']) > ps.rank(a.version, a.build):
+                errors.append(f'{label} already has {m["version"]} build {m["build"]}')
         # the other system's entry stays when it is the same version from an earlier build
         if m and m['version'] == a.version and (m['build'] == a.build or s not in zips and m['build'] < a.build):
             feeds[s] = m
@@ -222,7 +226,9 @@ def publish(gh, a):
     missing = [label for s, label in SYSTEMS.items() if s not in feeds and s not in zips]
     # Whatever is ready goes out (Ilja, 2 Jan 2027). A system that is not there gets no entry in the list, so its
     # installed copies stay as they are and read "still being published".
-    move = latest != tag and bool(feeds or zips or a.linux)  # an installer alone offers nothing
+    move = latest != tag and not behind and bool(feeds or zips or a.linux)  # an installer alone offers nothing
+    if behind:
+        print('Latest stays', latest, 'because it is a newer version')
     if missing:
         print('Going out without', ' and '.join(missing), 'for', tag)
     verify_errors = []

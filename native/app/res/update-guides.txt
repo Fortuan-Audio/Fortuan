@@ -89,3 +89,9 @@ play: Mac: Command + F5 starts VoiceOver
 play: Windows: Windows + Ctrl + Enter
 click: Tab goes from control to control
 click: Up and Down turn a dial
+
+== Your playing moves the knobs
+menu: Right-click a knob > Modulate with
+click: Pick New Your playing
+play: Play, and turn the knob as you like it
+listen: Play that way again, it goes there

@@ -749,6 +749,9 @@ class ThalEngine : public Engine {
   }
   double upsampleMs() override { return thal::upsampleMs(); }
   int blockFrames() override { return thal::position().block; }
+  int guardState() override { return thal::guardState(); }
+  void guardRelease() override { thal::guardRelease(); }
+  void guardOn(bool on) override { thal::guardSet(on); }
   double blockMs() override { const double r = thal::load().rate; return r > 0 ? 1000.0 * thal::position().block / r : 0; }
   long long dropouts() override { return (long long)thal::load().overloads; }
   void whenReady(std::function<void()> ready) override { std::lock_guard<std::mutex> g(fM); fReady = std::move(ready); }

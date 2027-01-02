@@ -3,6 +3,8 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: every knob a lane or a modulator can move (knobs.h).
 #include "song/knobs.h"
+
+#include "song/hands.h"
 #include "song/mod_dials.h"
 #include "song/morph.h"
 #include "song/sigil.h"
@@ -497,6 +499,7 @@ bool playsAsKit(const std::string& preset, const std::string& name) {
   return false;
 }
 
+static double knobStands(const Value& track, const std::string& pid) { const Knob k = findKnob(fm::makeArr({track}), pid); return k ? k.base() : .5; }
 ModReach modReach(const Value& track, const std::string& pid, double beat, double sec, double bps, const PartAt* part) {
   ModReach o;
   const Value M = modsReal(track.get("mods"));
@@ -522,6 +525,13 @@ ModReach modReach(const Value& track, const std::string& pid, double beat, doubl
       const double d = depthOf(R.at(r)) * num(p, "amt", 1);
       double a = -1, b = 1;
       if (ty == "env" || ty == "prs") a = 0;
+      else if (ty == "hands") {  // from where the knob stands to every place the hand gave it
+        const double at = knobStands(track, pid);
+        double lo = std::min(0.0, d), hi = std::max(0.0, d);
+        for (const auto& q : handsMoments(R.at(r))) { const double by = (q.v - at) * num(p, "amt", 1); lo = std::min(lo, by); hi = std::max(hi, by); }
+        o.any = true; o.lo += lo; o.hi += hi; known = drawn = false;
+        continue;
+      }
       else if (ty == "side") { const bool inv = num(p, "inv", 1) != 0; a = inv ? -1 : 0; b = inv ? 0 : 1; }
       else if (ty == "vmap") a = vmOut(m, r).at == al::vmap::DIST || vmOut(m, r).at == al::vmap::SPEED ? 0 : -1;
       else if (ty == "sigil") a = sgOut(m, r).at == al::sigil::DIST ? 0 : -1;
@@ -713,6 +723,14 @@ struct ModText {
       e += "\"press\"";
       const int feel = std::clamp((int)num(p, "cv", 2), 0, 3);
       n("sh", feel ? feel - 1 : 1); n("rl", num(p, "sm", 30));
+    } else if (ty == "hands") {  // the moments and where the knob stood: the hand still moves it beside what it learned
+      e += "\"hands\"";
+      n("rl", num(p, "sm", 90)); n("mo", findKnob(T, pid).base());
+      e += ",\"ex\":[";
+      bool first = true;
+      for (const auto& q : handsMoments(R.at(r))) { for (double x : q.f) { e += (first ? "" : ",") + jnum(x); first = false; } e += "," + jnum(q.v); }
+      e += "],\"w\":" + jstr(handsWatch(pid, text(m.get("id"))));
+      depth = true;
     } else if (ty == "vmap") {
       if (r >= kVmOutputs) return "";
       e += "\"vmap\"";

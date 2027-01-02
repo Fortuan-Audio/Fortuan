@@ -75,6 +75,7 @@ class Stage {
   void fader(float f) { const auto x = FollowYou::joined(f); fader(x.song, x.you); }
   void fader(float song, float you) { fClock.fader(song); fYou = you; }
   void push(double bpm) { fClock.speed(bpm); }  // another speed by hand
+  void atBar(bool on) { fClock.atBar(on); }    // the speed changes at bar lines only
   void band(bool on) { fBand = on; }     // off: only what the pads play is heard
   void reach(float x) { fReach = x; }    // how far the free pads go from the song: 0 near, .5 as the pad lies, 1 far
   void open(int ring) { fOpen = ring; }  // free pads up to this ring sound (Free::ring)

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: a choice of two to five things shown side by side in one sunk-in row, the chosen one lit in the device's
-// colour. Wave shapes are drawn instead of written. Used by the redesigned devices (design.h) where a list button used to
+// colour. The ways an echo can come back (Echo Tape) are drawn, the name of the chosen one stands over them. Wave shapes are drawn instead of written. Used by the redesigned devices (design.h) where a list button used to
 // hide what the other choices are.
 #pragma once
 #include <functional>
@@ -50,7 +50,7 @@ class ChoiceStrip : public ui::View {
   std::vector<std::pair<std::string, std::string>> fOpts;
   std::vector<float> fW;
   SkColor fColor;
-  bool fWaves = false, fBare = false, fPics = false;
+  bool fWaves = false, fEchoes = false, fBare = false, fPics = false;
   int fHot = -1;
   float fAcc = 0;
   int fFrom = -1;     // the block the light leaves (-1: none)

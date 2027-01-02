@@ -612,15 +612,45 @@ void drawMouse(SkCanvas* c, const SkRect& r, int button, SkColor col) {
   else bar(-1.4f, button % 2 ? 7.6f : 4.2f, 1.7f, 2.9f);           // at its side: the lower one is the back button
 }
 
-void drawIcon(SkCanvas* c, const Icon& ic, const SkRect& r, SkColor col) {
-  c->save();
-  c->translate(r.left(), r.top());
-  const float k = std::min(r.width(), r.height()) / ic.box;
-  c->scale(k, k);
+// An icon is one shape. Its parts are painted solid and the see-through of the ink is put on all of them together, so that
+// where two parts lie over each other (an arrow's head on its line) nothing is brighter than the rest (Ilja, 2 Jan 2027).
+// Strokes of one width are one path, which Skia fills once: most icons need no layer for it.
+namespace {
+struct IconPass { SkPath path; float stroke, alpha; };
+struct IconPasses { std::vector<IconPart> of; std::vector<IconPass> passes; };
+// Kept by what the parts are, not by where the Icon stands: some icons are made on the stack for one picture.
+const std::vector<IconPass>& passes(const Icon& ic) {
+  static std::unordered_multimap<const char*, IconPasses> cache;  // UI thread only; by the first part's path
+  const char* first = ic.parts.empty() ? nullptr : ic.parts[0].d;
+  auto same = [](const IconPart& a, const IconPart& b) { return a.d == b.d && a.stroke == b.stroke && a.alpha == b.alpha; };
+  for (auto [it, end] = cache.equal_range(first); it != end; ++it)
+    if (std::equal(ic.parts.begin(), ic.parts.end(), it->second.of.begin(), it->second.of.end(), same)) return it->second.passes;
+  IconPasses made{ic.parts, {}};
   for (const IconPart& part : ic.parts) {
+    const SkPath& p = parsed(part.d);
+    if (part.stroke > 0 && !made.passes.empty() && made.passes.back().stroke == part.stroke && made.passes.back().alpha == part.alpha) {
+      SkPathBuilder b(made.passes.back().path);
+      b.addPath(p);
+      made.passes.back().path = b.detach();
+    } else made.passes.push_back({p, part.stroke, part.alpha});
+  }
+  return cache.emplace(first, std::move(made))->second.passes;
+}
+}  // namespace
+
+void drawIcon(SkCanvas* c, const Icon& ic, const SkRect& r, SkColor col) {
+  const std::vector<IconPass>& ps = passes(ic);
+  const float k = std::min(r.width(), r.height()) / ic.box;
+  const bool layer = ps.size() > 1 && SkColorGetA(col) < 255;  // see-through ink over several passes: blend them as one
+  const SkRect around = SkRect::MakeXYWH(r.left() - 2 * k, r.top() - 2 * k, (ic.box + 4) * k, (ic.box + 4) * k);
+  if (layer) c->saveLayerAlphaf(&around, SkColorGetA(col) / 255.f);
+  else c->save();
+  c->translate(r.left(), r.top());
+  c->scale(k, k);
+  for (const IconPass& part : ps) {
     SkPaint p;
     p.setAntiAlias(true);
-    p.setColor(col);
+    p.setColor(layer ? SkColorSetA(col, 255) : col);
     if (part.alpha < 1) p.setAlphaf(p.getAlphaf() * part.alpha);
     if (part.stroke > 0) {
       p.setStroke(true);
@@ -628,7 +658,7 @@ void drawIcon(SkCanvas* c, const Icon& ic, const SkRect& r, SkColor col) {
       p.setStrokeCap(SkPaint::kRound_Cap);
       p.setStrokeJoin(SkPaint::kRound_Join);
     }
-    c->drawPath(parsed(part.d), p);
+    c->drawPath(part.path, p);
   }
   c->restore();
 }
@@ -1913,7 +1943,7 @@ void ArrangeScreen::buildBottom() {
   auto* ai = fAsk = bar->add<AskButton>([this] { if (runCmd) runCmd("help.assistant"); });
   ai->style = WebButton::Plain;
   ai->height(kBarTall);
-  ai->tip = "Ask Fen, the assistant. A second press closes it";
+  ai->tip = "Ask Axolotl, the assistant. A second press closes it";
   ai->onFn = [this] { return cmdOn && cmdOn("help.assistant"); };
   bar->gapL = bar->add<View>();
   bar->gapL->width(BottomBar::kTight);

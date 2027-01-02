@@ -332,7 +332,7 @@ std::vector<ui::MenuItem> clipFxMenu(std::function<void(const std::string& type)
   std::vector<ui::MenuItem> items;
   for (auto& [t, n] : fxTypes()) items.push_back({n, [add, t = t] { add(t); }});
   items.push_back({"-"});
-  for (auto& g : dev::Catalog::get().groups(false)) {
+  for (auto& g : dev::Catalog::get().groups(false, false, false, true)) {
     ui::MenuItem sub{g.name, nullptr};
     for (const dev::DeviceDef* d : g.items)
       if (clipFxDevice(*d)) sub.kids.push_back({d->name, [add, t = d->type] { add(t); }});

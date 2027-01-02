@@ -5,6 +5,8 @@
 // short questions on a card beside the part of the app each one is about. On the first start the app is nearly empty and every
 // question adds its part, over a small example song. "More" in a question opens the rest of its settings. The same card comes
 // back with "Set up again", where each group is kept or goes back to its default first.
+// A first start asks who is there before that. Somebody new to music programs gets three short pages and sound they play
+// themselves, then the first tutorial over the example song; somebody who uses a DAW gets the four questions.
 #pragma once
 #include <map>
 #include <memory>
@@ -31,13 +33,20 @@ class Setup : public ui::View {
   ~Setup() override;
 
   static constexpr int kAgain = -1, kLast = 4;
+  static constexpr int kWho = -2, kKnow = -3, kHear = -4;  // the pages before the questions, on a first start
+  static constexpr int kNone = -100;                       // no page is waited for
+  bool welcome() const { return fStep <= kWho; }
+  void level(const std::string& v);                        // "never", "little" or "daw"
+  void knows(const std::string& what, bool on);            // "play", "read", "tech", "dj"
+  void pad(int i, bool down);                              // a pad of the sound page: the example song's drums
+  int padsHeard() const { return fPads; }
   int step() const { return fStep; }                 // kAgain, 0..3 the questions, kLast the last page
   bool first() const { return fFirst; }
   bool moreOpen() const { return fMore; }
   const Step& now() const { return steps()[(size_t)fStep]; }
   AppCore& app() const { return fApp; }
 
-  enum Do { None, Next, Back, More, Close, Finish, Tour, Rebuild };
+  enum Do { None, Next, Back, More, Close, Finish, Tour, Rebuild, Heard };
   void act(Do a) { fDo = a; wakeAt(window()->now()); }  // on the next frame, never inside a button's own click
   void go(int step) { fTo = step; act(Rebuild); }
   void wearLook(const std::string& program);
@@ -82,6 +91,8 @@ class Setup : public ui::View {
   void build();
   void buildAgain();
   void buildStep();
+  void buildWelcome();
+  void newcomer();  // the end of the three pages: the simple app, the example song kept, the first tutorial
   void buildLast();
   void addItem(ui::View* to, const std::string& id);
   void addTest(ui::View* to, std::function<void()> after = {});
@@ -98,7 +109,9 @@ class Setup : public ui::View {
   void shareChosen();
   int fShare = -1;  // the share tick: -1 = not switched yet, else 0 / 1
   int fLookAsked = -1;  // "Its look and mixer too": -1 = not switched yet, else 0 / 1
-  int fStep = 0, fTo = -2, fObs = 0;
+  int fStep = 0, fTo = kNone, fObs = 0;
+  int fPads = 0;
+  bool fNoSound = false;  // "No sound" on the sound page: the speakers are listed
   Do fDo = None;
   std::string fPointed;
   std::map<std::string, bool> fBackTo;

@@ -191,6 +191,9 @@ Brought back from the old app (commit `8264f85b`), with the same timings.
   sooner on other free pads) and **Shapes** (free pads played the same for three rounds are offered as a new shape: New maps them, Delete
   does not). No pad in use changes its sound and no mapped pad loses one. The switches are Shift + dial 5 to 8 or the thin button above them,
   and the row under the song in the Shapeshift window; both are one state (`SongPads::adapting`, setting `push.adaptOff`).
+  **Fortuan Leads** and **Speed at Bar**, in the same row and in Settings under Controllers (`push.lead`, `push.speedAtBar`), both off at
+  first. Leads on: Follow at 0, the song keeps its own time (off brings the Follow value back; turning Follow up switches Leads off). Speed at
+  Bar on: one speed per bar, changed at the bar line; off: a new speed is taken at once. Sounds that always come together (kick and bass) go by place: the drum on the lower pad.
   The dials turn sixteen effects (`native/perform/macros.*`), two each, and the two thin rows switch them, several at once: Stutter /
   Filter, Gate / Echo, Pump / Reverb, Slow / Reverse, Swing / Pitch, Drive / Crush, Vary / Width, Build / Freeze (upper / lower). A dial held still for a third of a second (not turned) shows the eight effects of one
   row in the pads under it, the top pad first: a hit there puts that effect on the dial's thin button (it changes places with the one

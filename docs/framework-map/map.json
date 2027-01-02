@@ -235,7 +235,7 @@
      "kind": "notes",
      "icon": "mod",
      "name": "Modulation",
-     "sub": "moves any dial"
+     "sub": "moves any dial, and learns from your hand as you play"
     },
     {
      "id": "record",
@@ -267,7 +267,7 @@
      "code": [
       "native/common"
      ],
-     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only.",
+     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only. An output guard mutes a blast, a feedback howl or a stuck signal, and \"Why no sound?\" says what is in the way.",
      "goal": "Key to sound under 3 ms on Fortuan OS with a fast sound card.",
      "next": "The same with a real sound card and a cable.",
      "step": 2
@@ -480,12 +480,13 @@
      "kind": "net",
      "icon": "chat",
      "name": "Assistant",
-     "sub": "a team of animals",
+     "sub": "the axolotl and its team",
      "code": [
       "native/app/ai/team.cpp",
+      "native/app/ai/screens.cpp",
       "native/app/arrange/animals.cpp"
      ],
-     "note": "One engine, a helper per job; runs on the service you choose."
+     "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."
     },
     {
      "id": "updates",

@@ -224,7 +224,12 @@ void Client::begin(const std::string& email, bool browser) {
       if (!token(t)) return "Nothing here.";
       const Json p = one("t", t);
       const Answer r = ask(*http, server, "POST", "/api/open", &p, wait);
-      return r.ok() ? "Signed in. Back to Fortuan." : r.status ? "That button is for another sign-in. Type code instead." : "No connection. Press button again.";
+      // The app comes forward by itself (front). Where the computer did not let it, this page still has the focus
+      // and offers the button; a browser that allows it closes the tab.
+      return r.ok() ? "Signed in. Back to Fortuan.<br>You can close this tab.<br><br>"
+                      "<a id=o hidden href=\"fortuan://go/front\" style=\"color:#fff;background:#2f6fe6;padding:10px 22px;border-radius:6px;text-decoration:none\">Open Fortuan</a>"
+                      "<script>setTimeout(()=>{if(document.hasFocus())o.hidden=false;else close()},1500)</script>"
+                      : r.status ? "That button is for another sign-in. Type code instead." : "No connection. Press button again.";
     };
     const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(15);
     while (!stop() && std::chrono::steady_clock::now() < end) {
@@ -245,6 +250,7 @@ void Client::begin(const std::string& email, bool browser) {
           fState = In;
           fEmail = mail;
           changed();
+          if (fS.front) fS.front();
           look(true);  // what else the account has (its artist name)
         });
         return {};

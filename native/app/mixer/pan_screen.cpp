@@ -106,7 +106,10 @@ void MixerStrip::panStep() {
   if (moves) wakeAt(t + 0.1);  // no more levels may come: then this looks once more
 }
 
-void MixerStrip::wake(double) { panStep(); }
+void MixerStrip::wake(double t) {
+  if (fThrownT > 0 && t - fThrownT >= 0.45) { fThrownT = 0; fThrownTo.clear(); invalidate(); }  // the light of a throw goes out
+  panStep();
+}
 
 void MixerStrip::paintGhost(SkCanvas* c, const Ctx& x, const SkRect& box, float pan) const {
   const int g = fP->opts.ghost;

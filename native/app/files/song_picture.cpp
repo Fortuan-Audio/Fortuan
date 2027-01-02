@@ -65,10 +65,9 @@ void logo(SkCanvas* c, float xr, float cy, float h) {
   k.cut = kBg;
   k.dots = true;
   k.unit = h / 390;      // the pill is 390 of the logo's units tall
-  k.line = 42;           // a small picture: a heavier line
   // drawFortuanLogo puts the logo's x 474 and the middle between the pill's top (317) and the dots' bottom (902.1) on the
-  // middle of its box; the end line ends at 871 and the pill's middle is at 512
-  const float u = k.unit, mx = xr - (829 + k.line - k.mid) * u, my = cy + ((317 + 902.1f) / 2 - 512) * u;
+  // middle of its box; the pill's middle is at 512
+  const float u = k.unit, mx = xr - (ui::logoSize(h).end - 474) * u, my = cy + ((317 + 902.1f) / 2 - 512) * u;
   ui::drawFortuanLogo(c, SkRect::MakeXYWH(mx - 1, my - 1, 2, 2), k);
 }
 

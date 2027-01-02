@@ -21,6 +21,7 @@
 #include "include/core/SkImage.h"
 #include "include/core/SkRRect.h"
 #include "rest/rest_util.h"
+#include "rest/song_listen.h"
 #include "song/song.h"
 
 namespace fn {
@@ -199,6 +200,8 @@ class ProjectTop : public ui::View {
       ui::View* line = right->add<ui::View>();
       line->row().alignItems(1).gap(4);
       line->add<SongRow>(p, [this, p] { open(p); })->grow().shrink(1);
+      if (fs::exists(pathOf(rest::listenFile(p)), ec))
+        line->add<ui::Button>("Listen", [this, p] { rest::listenPlay(fA, p); })->tip = "Hear its last seconds, without opening it. Again: stop";
       line->add<Pin>(isPinned, [this, p] { pin(p); });
     }
     if (!shown) right->add<ui::Label>("Songs you open or save show up here", 2, ui::Label::Mut)->lines(2);

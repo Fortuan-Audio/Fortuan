@@ -34,7 +34,7 @@ bool MixerOpts::* flagOf(const std::string& id) {
       {"mixer.cables", &MixerOpts::cables}, {"mixer.showPeak", &MixerOpts::peak}, {"mixer.showValue", &MixerOpts::value},
       {"mixer.showPan", &MixerOpts::pan}, {"mixer.showButtons", &MixerOpts::buttons}, {"mixer.showScale", &MixerOpts::scale},
       {"mixer.channelNumber", &MixerOpts::number}, {"mixer.showReduction", &MixerOpts::reduction}, {"mixer.levelWells", &MixerOpts::meters},
-      {"mixer.compact", &MixerOpts::compact}, {"mixer.peakHold", &MixerOpts::peakHold},
+      {"mixer.compact", &MixerOpts::compact}, {"mixer.peakHold", &MixerOpts::peakHold}, {"mixer.calmMeters", &MixerOpts::calm},
       {"mixer.notes", &MixerOpts::notes}, {"mixer.clashMarks", &MixerOpts::clashMarks},
       {"mixer.effectSigns", &MixerOpts::signs}, {"mixer.impact", &MixerOpts::impact}, {"pic.on", &MixerOpts::picture}};
   auto it = m.find(id);

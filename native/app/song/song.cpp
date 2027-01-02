@@ -975,7 +975,7 @@ void Song::rebuild() {
   // a fair match ends when its device is on again or gone, whoever did it
   for (auto it = fair.begin(); it != fair.end();) {
     bool off = false;
-    for (auto& t : tracks) if (t.id == it->first) for (auto& f : t.fx) off = off || (f.id == it->second.fx && !f.on);
+    for (auto& t : tracks) if (t.id == it->first) for (auto& f : t.fx) off = off || (f.id == it->second.fx && f.on == it->second.hidden);
     it = off ? std::next(it) : fair.erase(it);
   }
   readEven();
@@ -1513,7 +1513,24 @@ std::string Song::sceneJsonLive(double sr, const std::string& audioDir) const { 
 Value Song::sceneLive(double sr, const std::string& audioDir) const {
   if (!hearClip.empty()) if (Value one = sceneOfClip(hearClip, sr, audioDir); one.isObj()) return one;
   // as the playhead finds it: the mix of its section. The sends any mix opens are connected (fm::scene::Builder)
-  const Value now = fMixId.empty() ? value() : fm::objWith(shown(), fm::key("mixOwn"), value().get("tracks"));
+  Value now = fMixId.empty() ? value() : fm::objWith(shown(), fm::key("mixOwn"), value().get("tracks"));
+  for (const auto& [track, m] : fair) {  // a blind test's hidden side: the effect is off in what plays, the song says on
+    if (!m.hidden) continue;
+    const Value T = now.get("tracks");
+    std::vector<Value> ts;
+    for (size_t i = 0; i < T.size(); ++i) {
+      Value t = T.at(i);
+      if (t.get("id").str() == track) {
+        const Value F = t.get("fx");
+        std::vector<Value> xs;
+        for (size_t k = 0; k < F.size(); ++k)
+          xs.push_back(F.at(k).get("id").str() == m.fx ? fm::objWith(F.at(k), fm::key("on"), Value::boolean(false)) : F.at(k));
+        t = fm::objWith(t, fm::key("fx"), fm::makeArr(std::move(xs)));
+      }
+      ts.push_back(t);
+    }
+    now = fm::objWith(now, fm::key("tracks"), fm::makeArr(std::move(ts)));
+  }
   Value sc = listenInScene(sceneFrom(playSides ? now : withoutSides(now), sr, audioDir, playOnly || !playClips.empty() ? &playClips : nullptr));
   if (fair.empty() && even.empty() && mpeTracks.empty()) return sc;
   Value N = sc.get("nodes");

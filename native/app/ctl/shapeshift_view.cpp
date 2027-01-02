@@ -496,6 +496,17 @@ ShapeshiftAdapt::ShapeshiftAdapt(Controllers& c) : fC(c) {
     add<ui::Label>(SongPads::dialName(4 + i), 2, i ? ui::Label::Lab : ui::Label::Ink)->oneLine();
     add<ui::View>()->width(i ? 4 : 14);
   }
+  fLead = add<ui::Toggle>(false, [this](bool on) {
+    fC.hub().songPads().lead(on);
+    if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake();
+  });
+  fLead->tip = "Song keeps its own time. Off: it follows you";
+  add<ui::Label>("Fortuan Leads", 2, ui::Label::Lab)->oneLine();
+  add<ui::View>()->width(4);
+  fBar = add<ui::Toggle>(false, [this](bool on) { fC.hub().songPads().atBar(on); });
+  fBar->tip = "Song takes new speed at next bar line, not at once";
+  add<ui::Label>("Speed at Bar", 2, ui::Label::Lab)->oneLine();
+  add<ui::View>()->width(4);
   fOffer = add<ui::Label>("", 2, ui::Label::Ink);
   fOffer->oneLine().grow(1);
   auto answer = [this](bool yes) { fC.hub().songPads().answer(yes); if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake(); };
@@ -517,6 +528,8 @@ void ShapeshiftAdapt::sync() {
     fToggle[i]->setOn(on[i]);
     if (const float d = a.on || !i ? 1.f : .45f; fToggle[i]->alpha != d) fToggle[i]->alpha = d, fToggle[i]->invalidate();
   }
+  fLead->setOn(s.leads());
+  fBar->setOn(s.atBar());
   const std::string t = s.offerText();
   fOffer->setText(t.empty() ? "" : "New shape: " + t);
   fMap->setHidden(t.empty()); fNo->setHidden(t.empty());

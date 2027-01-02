@@ -855,6 +855,7 @@ void MixerStrip::paintConsole(SkCanvas* c, const Ctx& x, Lit& lit) {
       fill.fRight = bar.left() + bar.width() * (float)std::clamp(lv, 0.0, 1.0);
       if (fill.width() > 0.5f) c->drawRRect(SkRRect::MakeRectXY(fill, std::min(rad, fill.width() / 2), std::min(rad, fill.width() / 2)), fillP(mix(shownCol(R.color), pageC(kRow), 0.5f)));
       lit.edge(bar, rad);  // the P beside it shines on it
+      if (fThrownTo == R.id && now() - fThrownT < 0.45) c->drawRRect(SkRRect::MakeRectXY(bar, rad, rad), fillP(shownCol(R.color)));  // just thrown into
       const bool held = fDrag == Send && fDragIndex == i && fLiveSend >= 0;
       if (held) drawTxt(c, x, std::to_string((int)std::lround(lv * 100)) + "%", bar.left() + 4, bar.centerY() + 3.3f, 9, ink, bar.width() - 6, false, true);
       else drawFit(c, x, R.name, bar.left() + 4, bar.centerY() + 3.3f, 9, 8, lv > 0 ? ink : lab, bar.width() - 6);

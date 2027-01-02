@@ -32,6 +32,7 @@
 #include "devices/dev_mods.h"
 #include "devices/mods.h"
 #include "devices/vol_shape.h"
+#include "../engine/core/note_sense.h"
 #include "song/mod_dials.h"
 #include "devices/song_link.h"
 #include "scene.h"
@@ -188,6 +189,7 @@ DevicesDock::DevicesDock() {
   fHost.zones = [this] { if (zones && fTrack >= 0) zones(trackId()); };
   fHost.tablesEditor = [this] { if (tablesEditor && fTrack >= 0) tablesEditor(trackId()); };
   fHost.vocal = [this] { if (vocal) vocal(); };
+  fHost.forgetNotes = [this](const std::string& id) { if (const auto s = al::noteSense(trackId() + ":" + id, false)) s->clear(); };
   fHost.learnPart = [this] { return learnPart && fTrack >= 0 ? learnPart(trackId()) : std::string(); };
   fHost.rackWindow = [this](const std::string& id) { if (rackWindow && fTrack >= 0) { flush(); rackWindow(trackId(), id); } };
   fHost.tables = [this] { return tables ? tables() : std::vector<std::pair<std::string, std::string>>(); };
@@ -368,6 +370,7 @@ DevicesDock::DevicesDock() {
   fHost.groupMenu = [this](const std::string& g, SkPoint at) { if (window()) openMenu(*window(), groupMenu(g), at); };
   fHost.modeItems = [this](const std::string& id) { return scoped(modeItems(id)); };
   fHost.fair = [this](const std::string& id) { flush(); if (fair && fTrack >= 0) fair(fTrack, id); };
+  fHost.blind = [this](const std::string& id) { flush(); if (blind && fTrack >= 0) blind(fTrack, id); };
   fHost.ear = [this](const std::string& id, ListenKeys::Press k) { pressEar(id, k); };
   fHost.earOf = [this](const std::string& id) { return cur() < 0 ? EarState() : earOf(trackId(), id); };
   fHost.fairHere = [this](const std::string&) { return !onMaster(); };
@@ -940,8 +943,8 @@ std::vector<ui::MenuItem> DevicesDock::areaMenu(const std::string& id) {
   if (ui::MenuItem slide = song::padSlideItem(trackValue(), [this](const fm::Value& v) { setPadSlide(v); }); !slide.label.empty()) items.push_back(std::move(slide));
   if (ui::MenuItem mpe = song::plugFingersItem(trackValue(), [this](const fm::Value& v) { flush(); put("inst", v, true); }); !mpe.label.empty()) items.push_back(std::move(mpe));
   if (const DevicePanel* p = panelOf("inst"); p && !diceGroups(p->def()).empty()) {
-    ui::MenuItem m{"Dice\xE2\x80\xA6", [this] { openDice(); }};
-    m.tip = "Roll this instrument's dials for a new sound, close or strange. Lock what you like";
+    ui::MenuItem m{"Randomize\xE2\x80\xA6", [this] { openDice(); }};
+    m.tip = "New values for this instrument's dials, by an amount you choose. Lock what you like";
     items.push_back(std::move(m));
   }
   foldItems(items, id.empty() ? std::vector<std::string>() : std::vector<std::string>{id});
@@ -3241,6 +3244,7 @@ DeviceHost* DevicesDock::floatHost(const std::string& tid) {
   h->modPull = within(tid, fHost.modPull);
   h->modMenu = within(tid, fHost.modMenu);
   h->fairHere = within(tid, fHost.fairHere);
+  h->blind = within(tid, fHost.blind);
   h->difference = within(tid, fHost.difference);
   h->ear = [this, tid](const std::string& id, ListenKeys::Press k) { const Scope in(this, trackIndex(tid)); pressEar(id, k); };
   h->earOf = [this, tid](const std::string& id) { return earOf(tid, id); };

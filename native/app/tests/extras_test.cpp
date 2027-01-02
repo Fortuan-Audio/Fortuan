@@ -1815,7 +1815,7 @@ void testChainPlus(const std::string& out) {
     check(Q && Q->list()->count() > 40, "between two effects it has every effect");
     if (Q) Q->setQuery("limiter");
     a.settle();
-    check(add("limit") && types(0) == "nlatch nrep nstrum comp limit comp", "an effect is added between the two: " + types(0));
+    check(add("mlim") && types(0) == "nlatch nrep nstrum comp mlim comp", "an effect is added between the two: " + types(0));
   }
   const size_t steps = a.song()->history().undoSteps().size();
   a.song()->undo();
@@ -1830,7 +1830,7 @@ void testChainPlus(const std::string& out) {
   press(plus("add effect here")[0]);
   D->browser()->setQuery("limiter");
   a.settle();
-  check(add("limit") && types(1) == "limit comp", "it adds before the first effect: " + types(1));
+  check(add("mlim") && types(1) == "mlim comp", "it adds before the first effect: " + types(1));
   (void)shown;
   // part 2: the four devices are in the list, Harmonize gets the chord lane, the Step Sequencer has its own tabs
   a.app->key({true, false, Key::Escape, 0});
@@ -2096,14 +2096,14 @@ void testCloseRow(const std::string& out) {
     D->openBrowser(false);
     a.settle(0.6);
     const auto Q = cards();
-    const SkRect lim = card("limit"), rep = card("nrep");
+    const SkRect lim = card("mlim"), rep = card("nrep");
     const SkPoint before1{Q[3].left() + 30, Q[3].centerY()}, first{Q[1].left() + 30, Q[1].centerY()};
     check(!lim.isEmpty() && !rep.isEmpty(), "the browser shows a limiter and the note repeats");
     hold(lim.center(), before1);
     check(gapOf() == 2, "a device out of the browser opens the place it lands in, " + std::to_string(gapOf()));
     a.png("drag-browser.png");
     drop(before1);
-    check(C->spots().size() == 5 && C->panel(C->spots()[2].id) && C->panel(C->spots()[2].id)->def().type == "limit", "and lands there: " + ids());
+    check(C->spots().size() == 5 && C->panel(C->spots()[2].id) && C->panel(C->spots()[2].id)->def().type == "mlim", "and lands there: " + ids());
     check(D->browserOpen(), "the browser stays open");
     D->showDevice("");
     a.settle(0.6);
@@ -3123,8 +3123,8 @@ int main(int argc, char** argv) {
       a.png("change.png");
       D->browser()->setQuery("limiter");
       a.settle();
-      press(card("limit"));
-      check(a.fx(0).at(0).get("type").str() == "limit" && a.fx(0).size() == 2 && D->changing(), "one click puts that effect in the old one's place, the browser stays");
+      press(card("mlim"));
+      check(a.fx(0).at(0).get("type").str() == "mlim" && a.fx(0).size() == 2 && D->changing(), "one click puts that effect in the old one's place, the browser stays");
       a.app->key({true, false, Key::Escape, 0});
       a.settle();
       check(!D->browserOpen() && a.fx(0).at(0).get("id").str() == "f1" && a.param(0, 0, "freq").num() == 800, "Escape brings the old effect back with its settings");
@@ -3135,10 +3135,10 @@ int main(int argc, char** argv) {
       check(a.fx(0).at(0).get("type").str() != "filter", "an arrow key tries the next one");
       D->browser()->setQuery("limiter");
       a.settle();
-      press(card("limit"));
+      press(card("mlim"));
       a.app->key({true, false, Key::Enter, 0});
       a.settle();
-      check(!D->browserOpen() && a.fx(0).at(0).get("type").str() == "limit" && a.song()->history().undoSteps().size() == steps + 1, "Enter keeps it: one undo step for the whole visit");
+      check(!D->browserOpen() && a.fx(0).at(0).get("type").str() == "mlim" && a.song()->history().undoSteps().size() == steps + 1, "Enter keeps it: one undo step for the whole visit");
       a.app->frame().cmds.run("edit.undo");
       a.settle();
       check(a.fx(0).at(0).get("id").str() == "f1" && a.param(0, 0, "freq").num() == 800, "Undo brings the first effect back");

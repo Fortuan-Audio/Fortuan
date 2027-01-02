@@ -295,7 +295,7 @@ int main(int argc, char** argv) {
       ok = ok && seen == (int)l.steps.size() && l.parts.size() >= 2 && l.parts.size() <= 5;
       check(ok, std::string(l.title) + ": its own id, few steps, short words, a place and a picture for every action");
     }
-    check(lessons::all().size() == 17 && lessons::ordered().size() == 17, "seventeen tutorials, each under a goal");
+    check(lessons::all().size() == 18 && lessons::ordered().size() == 18, "eighteen tutorials, each under a goal");
     clean(lessonSong());
     // ---- the search reads what is meant
     auto is = [](const char* typed, const char* text, bool loose = false) { return lessons::matches(lessons::readQuery(typed), text, loose); };

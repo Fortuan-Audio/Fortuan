@@ -232,6 +232,7 @@ class MeterView : public View {
   // Own (the tracks' levels, Ilja 26 Dec 2026: LV6 PK3): the track's colour, yellow from -9 dB and red from -3 dB up. One line over
   // both bars at the highest level; what it stands on draws the ground.
   void setOwn(SkColor colour);
+  static bool calm;  // Settings "Calm meters": an Own level is grey below its yellow, so colour only shows what needs a look
   bool own() const { return fTint == Own; }
   void setLook(float bar, float segOn, float segGap, int tint);
   // Column (the Mixer's standard level, Ilja 23 Dec 2026): one colour, the channel's. The peak is drawn light, the average

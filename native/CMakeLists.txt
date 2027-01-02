@@ -376,6 +376,7 @@ if(WIN32)
   target_sources(alshieldcheck PRIVATE engine/plat_win.cpp)
 endif()
 add_executable(alfollowcheck tests/follow_check.cpp)   # several sound cards in step
+add_executable(aloutguardcheck tests/outguard_check.cpp)   # the output guard: what it mutes, what it never touches
 # task NB FX run 41: Fractal (dev_crk.h)
 add_executable(alcrkcheck tests/crk_check.cpp)
 target_link_libraries(alcrkcheck PRIVATE al_jsmath al_fdlibm)
@@ -413,6 +414,8 @@ target_link_libraries(alvoccheck PRIVATE al_jsmath al_fdlibm)
 # task NB FX run 46: the Voice (dev_voice.h)
 add_executable(alvoicecheck tests/voice_check.cpp)
 target_link_libraries(alvoicecheck PRIVATE al_jsmath al_fdlibm)
+add_executable(alhandscheck tests/hands_check.cpp)   # "Your playing": learns live how somebody plays
+target_link_libraries(alhandscheck PRIVATE al_jsmath al_fdlibm)
 # task NB FX run 47: the analysis devices (dev_tap.h)
 add_executable(altapcheck tests/tap_check.cpp)
 target_link_libraries(altapcheck PRIVATE al_jsmath al_fdlibm)

@@ -259,13 +259,13 @@ class AboutView : public View {
     // the logo and the name are one mark, as on the Settings card: the pill as tall as the capitals, on the name's baseline
     const SkFont name = x.text.inter(700, 34 * u);
     const float base = 66 * u, lu = 34 * u * 0.727f / 390;
-    constexpr float kLogoLeft = 133;  // the pill's left edge in the logo's units: it lines up with the writing below
+    const LogoSize size = logoSize(390 * lu);  // the pill's left edge lines up with the writing below
     LogoLook logo = logoLook(x.th.panel);
     logo.pill = x.th.ink;
     logo.unit = lu;
-    const SkPoint mid{l + (logo.mid - kLogoLeft) * lu, base - 34 * u * 0.727f / 2};
+    const SkPoint mid{l + (size.mid - size.left) * lu, base - 34 * u * 0.727f / 2};
     drawFortuanLogo(c, SkRect::MakeLTRB(mid.fX - 1, mid.fY - 1, mid.fX + 1, mid.fY + 1), logo);
-    draw(c, name, "Fortuan", l + (867 - kLogoLeft) * lu + 13 * u, base, x.th.ink);
+    draw(c, name, "Fortuan", l + (size.end - size.left) * lu + 13 * u, base, x.th.ink);
     draw(c, x.text.inter(500, 14 * u), "A studio you play.", l, base + 25 * u, x.th.ink);
     draw(c, x.text.inter(400, 12 * u), artVersionLine(), l, base + 43 * u, x.th.lab);
     const float right = b.right() - (fTurned == All ? 32 : kPad) * u;

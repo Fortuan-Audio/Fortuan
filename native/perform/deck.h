@@ -87,6 +87,7 @@ class Deck {
   bool homing() const { return fHoming.load(std::memory_order_relaxed); }  // the home pad was hit, the bar is still to come
   void band(bool on) { fBand.store(on, std::memory_order_relaxed); }
   void rescue(bool on) { fRescue.store(on, std::memory_order_relaxed); }
+  void atBar(bool on) { fAtBar.store(on, std::memory_order_relaxed); }  // the song changes speed at bar lines, not at once
   // free pads open up while you play: those beside yours first, a ring more after every 8 bars in which you played
   int open() const { return fOpen.load(std::memory_order_relaxed); }
   Macros& macros() { return fMacros; }       // the effects on the dials
@@ -136,7 +137,7 @@ class Deck {
   struct Told { Heard h; uint32_t start = 0; };
   Ring<Told, 512> fOut;
   std::atomic<Turn*> fNext{nullptr}, fBack{nullptr};
-  std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fFixed{false}, fHoming{false};
+  std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fAtBar{false}, fFixed{false}, fHoming{false};
   std::atomic<float> fFollow{1}, fReach{.5f};
   std::atomic<double> fBeat{0}, fBpm{0};
   std::atomic<uint32_t> fSaid{0};
