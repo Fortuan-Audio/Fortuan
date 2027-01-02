@@ -171,11 +171,12 @@ void Deck::arrive() {
   fUndo = {};
   fHeard.clear();  // their slices were the other loop's
   keepIds({}, fLearned.shapes, fNextShape);
+  const auto hands = fAdapt.timings();
   fAdapt.load(&fLoop->song, fLoop->varied);
   again();
   fLearnBeat = fLookBeat = 0;
-  fAdapt.start();
   fAdapt.mapped();
+  fAdapt.timings(hands);
   give(false);
 }
 
