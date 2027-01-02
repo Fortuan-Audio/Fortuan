@@ -125,6 +125,15 @@ inline void mixerStageChecks(MixRig& R) {
     P->setCam(ui::RoomCam::Outside);
   }
 
+  {  // no two discs at the same place on the screen
+    float least = 1e9f;
+    for (int i = 0; i < (int)S->tracks.size(); ++i)
+      for (int j = i + 1; j < (int)S->tracks.size(); ++j)
+        if (const SP::Seen p = P->seen(i), q = P->seen(j); p.track == i && q.track == j && !p.in && !q.in) least = std::min(least, std::hypot(p.at.x() - q.at.x(), p.at.y() - q.at.y()));
+    check(least > 3, "Space off: sounds on one spot stand beside each other (" + num(least) + " px)");
+    R.shot("stage-space-off");
+  }
+
   // ------------------------------------------------------------------------------------------ Space on
   std::vector<double> vols, pans;
   for (const auto& t : S->tracks) { vols.push_back(t.vol); pans.push_back(t.pan); }

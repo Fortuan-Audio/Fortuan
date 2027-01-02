@@ -170,7 +170,7 @@ void MixerStrip::paintRow(SkCanvas* c, const Ctx& x, Lit& lit) {
     char a[16] = "-";
     if (fLufsS > -69) std::snprintf(a, sizeof a, "%.1f", fLufsS);
     drawTxt(c, x, a, fLoud.left(), fLoud.centerY() + 4.4f, 13, ink, fLoud.width(), false, true, true);
-    drawTxt(c, x, fLoud.width() >= txtW(x, a, 13, true, true) + 5 + txtW(x, "LUFS now", 9) ? "LUFS now" : "LUFS", fLoud.left() + txtW(x, a, 13, true, true) + 5, fLoud.centerY() + 4.4f, 9, lab, 60);
+    drawTxt(c, x, fLoud.width() >= txtW(x, a, 13, true, true) + 5 + txtW(x, "LUFS-S", 9) ? "LUFS-S" : "LUFS", fLoud.left() + txtW(x, a, 13, true, true) + 5, fLoud.centerY() + 4.4f, 9, lab, 60);
   }
   // the scale, then the well the level stands in
   for (double db : {6., 0., -12., -24., -40.}) {

@@ -267,6 +267,7 @@ constexpr const char* kStageRingFx = "@tail";
 // their knobs by these ids ("d" in params, auto and pmap), so their places in the list say nothing.
 constexpr const char* kOwnFx = "@own";          // behind the devices: Width, phase, Bass mono, and the Gain of a song from before 1.859
 constexpr const char* kFrontFx = "@in";         // before the devices ("front"): the Gain
+constexpr const char* kNotesFx = "@notes";       // the note steps inside a Grid instrument, right before it ("grnt")
 constexpr const char* kStageFx = "@stage";       // the id of a placed track's 'stage' device in the scene
 constexpr double kStageX = 0, kStageY = 2, kStageZ = 0;   // where a sound stands before it is moved: two metres in front
 inline bool spaceOn(const Value& song) { return truthy(song.get("space").get("on")); }
@@ -353,6 +354,7 @@ public:
                 const Value l = t.get("split").get("l"), r = t.get("split").get("r");
                 n.set(key("panl"), Value::num(l.isNum() ? l.num() : -1)); n.set(key("panr"), Value::num(r.isNum() ? r.num() : 1));
             }
+            const bool steps = !bus && truthy(inst) && inst.get("preset").str() == "grid" && notesInside(inst.get("g"));   // one device: its note steps, then its sound
             if (inRoom) {
                 // its devices, then its own Gain, Width, phase and Bass mono (as a device, so they come before the room),
                 // then its place in the room; the room's ring gets its share through a send of its own ("sp")
@@ -361,16 +363,18 @@ public:
                 if (ownBehind(t)) L.push_back(ownFx(t));
                 L.push_back(stageFx(t));
                 if (ownBefore(t)) L.push_back(frontFx(t));
+                if (steps) L.push_back(notesFx(inst));
                 n.set(key("fx"), makeArr(std::move(L)));
                 placed.push_back(id);
             } else {
             // the track's own Gain (trim dB), Width (%), phase and Bass mono, from the channel panel beside the devices
             Value F = fxList(t.get("fx"), truthy(t.get("fxByp")), idText(t.get("id")));
-            if (const bool behind = ownBehind(t), before = ownBefore(t); behind || before) {
+            if (const bool behind = ownBehind(t), before = ownBefore(t); behind || before || steps) {
                 std::vector<Value> L;
                 for (size_t k = 0; k < F.size(); k++) L.push_back(F.at(k));
                 if (behind) L.push_back(ownFx(t));
                 if (before) L.push_back(frontFx(t));
+                if (steps) L.push_back(notesFx(inst));
                 F = makeArr(std::move(L));
             }
             n.set(key("fx"), F);
@@ -1254,6 +1258,31 @@ private:
             o = objWith(o, key(k), rest.build());
         }
         return o;
+    }
+public:
+    // the note steps of a Grid instrument do something: a cable path leads from a Notes In to a Notes Out. Else the notes go straight to
+    // its sound
+    static bool notesInside(const Value& g) {
+        const Value M = g.get("mods"), C = g.get("cables");
+        std::unordered_set<std::string> ids, from; std::string end;
+        for (size_t i = 0; i < M.size(); i++) {
+            const std::string_view t = M.at(i).get("type").str();
+            if (t.size() > 1 && t[0] == 'n' && t != "note" && t != "noise" && t != "ndice") ids.insert(idText(M.at(i).get("id")));
+            if (t == "nin") from.insert(idText(M.at(i).get("id")));
+        }
+        for (bool more = !from.empty(); more;) {
+            more = false;
+            for (size_t i = 0; i < C.size(); i++) { const std::string b = idText(C.at(i).get("b")); if (numOr0(C.at(i).get("bi")) == 0 && from.count(idText(C.at(i).get("a"))) && ids.count(b) && from.insert(b).second) more = true; }
+        }
+        for (size_t i = 0; i < M.size(); i++) if (M.at(i).get("type").str() == "nout" && from.count(idText(M.at(i).get("id")))) return true;
+        return false;
+    }
+private:
+    Value notesFx(const Value& I) const {   // the whole patch: the modules keep their numbers ("g3_semi"), the note device takes those it knows
+        ObjBuilder p, f;
+        p.set(key("g"), I.get("g"));
+        f.set(key("type"), Value::str("grnt")); f.set(key("id"), Value::str(kNotesFx)); f.set(key("p"), gridInst(p.build()));
+        return f.build();
     }
     Value gridInst(const Value& I) const {
         Value G = I.get("g"); Value M = G.get("mods");

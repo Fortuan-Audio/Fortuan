@@ -72,6 +72,47 @@ int main() {
     std::string said;
     check(!s->carryRange({0, 2, {0}, {}}, 64, false, said) && !said.empty(), "less than a bar is refused, in words");
   }
+  {
+    // a held sound (a riser: one note over the whole build) has nothing to repeat: it is held to the end of the drop
+    const std::string held =
+        "{\"bpm\":128,\"tracks\":[{\"id\":\"ris\",\"name\":\"Riser\",\"kind\":\"inst\",\"clips\":["
+        "{\"id\":\"r1\",\"name\":\"Rise\",\"start\":0,\"len\":32,\"notes\":[{\"p\":57,\"s\":0,\"l\":32,\"v\":0.8}]},"
+        "{\"id\":\"r2\",\"name\":\"Next\",\"start\":64,\"len\":8,\"notes\":[{\"p\":57,\"s\":0,\"l\":8,\"v\":0.8}]}]}]}";
+    fm::Value H;
+    check(fm::json::read(held.c_str(), H, err), "the held song reads");
+    auto s = std::make_unique<Song>();
+    check(s->openValue(H, "held"), "the held song opens");
+    std::string said;
+    check(s->carryRange({0, 32, {0}, {}}, 64, false, said), "carried, a held sound");
+    int starts = 0;
+    double sounds = 0;
+    bool next = false;
+    for (const Clip& c : s->tracks[0].clips) {
+      if (c.start >= 64 - 1e-6) { next = true; continue; }
+      // a note is heard only when it starts inside its clip
+      for (const Note& n : c.notes) {
+        const double at = n.s - c.off;
+        if (at > -1e-6 && at < c.len - 1e-6) ++starts, sounds = std::max(sounds, c.start + std::min<double>(at + n.l, c.len));
+      }
+    }
+    check(std::fabs(sounds - 64) < 1e-6, "the held note sounds to the end of the drop");
+    check(starts == 1, "it does not start again on the way");
+    check(next, "what comes after the drop stays");
+  }
+  {
+    // the FX synth draws its riser over the note's length: a longer note would change the build, so it is left alone
+    const std::string fx =
+        "{\"bpm\":128,\"tracks\":[{\"id\":\"ris\",\"name\":\"Riser\",\"kind\":\"inst\",\"inst\":{\"preset\":\"sfx\",\"kind\":\"riser\"},\"clips\":["
+        "{\"id\":\"r1\",\"name\":\"Rise\",\"start\":0,\"len\":32,\"notes\":[{\"p\":57,\"s\":0,\"l\":32,\"v\":0.8}]},"
+        "{\"id\":\"r2\",\"name\":\"Next\",\"start\":48,\"len\":8,\"notes\":[{\"p\":57,\"s\":0,\"l\":8,\"v\":0.8}]}]}]}";
+    fm::Value F;
+    check(fm::json::read(fx.c_str(), F, err), "the effect song reads");
+    auto s = std::make_unique<Song>();
+    check(s->openValue(F, "fx"), "the effect song opens");
+    std::string said;
+    check(!s->carryRange({0, 32, {0}, {}}, 64, false, said) && !said.empty(), "an effect alone is left, in words");
+    check(s->tracks[0].clips.size() == 2 && s->tracks[0].clips[0].len == 32 && s->tracks[0].clips[0].notes[0].l == 32, "and nothing of it changed");
+  }
   std::printf("%d failed\n", gFails);
   return gFails ? 1 : 0;
 }

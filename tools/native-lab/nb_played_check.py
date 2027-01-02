@@ -8,7 +8,7 @@ input is heard HOLD frames sooner and the track's own clips still play in time w
 loop, after an edit while it plays, and when it is switched in mid-song by its first key or by arming it. Switched off
 ({"on":false}), stopped or exported, nothing changes.
 """
-import json, os, struct, subprocess, sys, tempfile, threading, time
+import cmath, json, math, os, struct, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 exe, albus = sys.argv[1], sys.argv[2]
@@ -141,6 +141,38 @@ check(l0["skip"] == [] and l0["all"] >= 480, "no limit: the slow effect stays", 
 check(l1["skip"] == [0] and l1["all"] < 480, "over 3 ms: it is left out", [l1])
 check(l2["skip"] == [], "under 12 ms: it stays", [l2])
 check(together(d0) and together(d1) and together(d2), "left out or not, the track's own clips stay with the others", [d0, d1, d2])
+
+# 5c. seeing the band coming: a device that looks ahead at a track of the song does not make a live track wait, and is as early as before
+kick = os.path.join(out, "kick.wav"); wav(kick, [0.8 * 2.718281828 ** (-i / 2400) * (1 if i % 96 < 48 else -1) for i in range(9600)])
+def coming(name, fx, live=True, other=0, empty=False):
+    """a sings (a steady tone) through fx, which listens to the kick on b: (what the track reports, kick to duck in frames, the tone's place in its cycle)"""
+    s = scene(4, kind="in"); a, b = s["nodes"]
+    if empty: a["aclips"] = []
+    a["delay"] = 0; a["fx"] = [fx] if fx else []
+    b["aclips"] = [{"file": kick, "at": n, "off": 0, "dur": 0.2, "gain": 1} for n in range(1, 16)]
+    if other:   # another track's slow effect: everybody in the song waits for it
+        s["nodes"].append({"id": "c", "kind": "audio", "vol": 1, "pan": 1, "fx": [{"type": "comp", "id": "x", "p": {"look": other}}], "aclips": []}); s["inputs"]["@master"].append({"from": "c"})
+    E = engine(name, AL_NULL_INPUT_TONE="375"); r = load(E, name, s); E.cmd(**dict(PLAYED, now='["a"]', on=live))
+    E.cmd(cmd="monitor", tracks=json.dumps([{"id": "a", "ch": [0], "mode": "in"}])); time.sleep(0.2)
+    E.cmd(cmd="play", beat=0, inMs=50); time.sleep(1.2); lat = next(t for t in E.cmd(cmd="lat")["tracks"] if t["id"] == "a"); time.sleep(2.4)
+    E.cmd(cmd="stop"); time.sleep(0.1); x = done(E); v, k = x[0::2], onsets(x, 1, 0.3, 0.1)[2:-1]; P = SR // 375
+    if not k or not r.get('ok'): print(name, r, len(x), onsets(x, 1, 0.05, 0.1)); return lat, [None], 0
+    loud = lambda i: max(abs(q) for q in v[i:i + P])   # one cycle from i on
+    ref = loud(k[0] - 4800); first = []
+    for c in k: first.append(next((i - c for i in range(c - 2400, c + 2400, 4) if loud(i) < 0.9 * ref), None))
+    z = k[0] - 9600; n = SR * 10 // 375 * 10; turn = 2j * math.pi * 375 / SR
+    ph = sum(v[z + i] * cmath.exp(-turn * (z + i)) for i in range(SR // 9)); return lat, first, cmath.phase(ph) / (2 * math.pi)
+DUCK = lambda la, src="b": {"type": "duck", "id": "d", "p": {"src": src, "fo": "all", "la": la, "at": 1, "hd": 30, "rl": 60, "amt": 80, "th": -30}}
+COMP = {"type": "comp", "id": "d", "p": {"sc": {"src": "b"}, "look": 6, "threshold": -20, "ratio": 20, "attack": 0.1, "release": 60, "makeup": -11}}
+l0, d0, p0 = coming("band_none", DUCK(0)); l1, d1, p1 = coming("band_duck", DUCK(10)); l2, d2, p2 = coming("band_waits", DUCK(10), live=False)
+l3, d3, p3 = coming("band_slow", DUCK(10), other=6); l4, d4, p4 = coming("band_comp", COMP)
+near = lambda a, b, most=64: None not in a + b and max(abs(x - y) for x in a for y in b) <= most
+same = lambda a, b: abs((a - b + 0.5) % 1 - 0.5) < 0.03
+check(l1["all"] == l0["all"] and same(p1, p0) and not same(p2, p0), "a live track through a Ducker that looks 10 ms ahead: heard as soon as without", [l0["all"], l1["all"], l2["all"], p0, p1, p2])
+check(near(d1, d2) and near(d1, [x - 480 for x in d0]), "and it still ducks 10 ms before the kick", [d0, d1, d2])
+check(near(d3, d1) and same(p3, p0), "the same while another track has a slow effect", [d3, p3])
+l5, d5, p5 = coming("band_comp_waits", COMP, live=False)
+check(l4["all"] == l0["all"] and same(p4, p0) and l5["all"] == 288 and near(d4, d5, 160), "a Compressor that listens to the kick does not make it wait either, and it turns down as early", [l4["all"], l5["all"], d4, d5])
 
 # 6. an export with a named track is the export without (renders never see it)
 E = EngineBase(); time.sleep(0.2); E.cmd(cmd="open", rate=SR, buffer=128)

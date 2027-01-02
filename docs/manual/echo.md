@@ -1,5 +1,7 @@
 # Echo: a plain-language guide
 
+![Echo in Fortuan](img/echo.webp)
+
 Echo knows your song. It shows every echo under the notes that make it, you pick which notes echo, and the echoes step out of the way by themselves. Add **Echo** and it opens in the mode **Musical**; the four older echoes (Clean, Tape, Machines, Bouncing) are the other modes of the same device, in the list at the lower right. Songs that use them sound as they did.
 
 ## The idea in one minute

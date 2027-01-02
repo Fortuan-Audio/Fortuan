@@ -1,5 +1,7 @@
 # Pitch Correction: a plain-language guide
 
+![Pitch Correction in Fortuan](img/pitch-correction.webp)
+
 Pitch Correction is a real-time auto-tuner that listens to a single voice or monophonic instrument, detects the note being sung or played, and gently or firmly pulls it onto your chosen **Key** and **Scale** — or onto any custom set of notes you click on the screen. Inside, a **YIN pitch detector** (`70 Hz` to `1000 Hz`, roughly `C♯1` to `B4`) feeds a stereo **phase vocoder** (`2048`-sample windows with `4×` overlap-add) that shifts pitch smoothly while optionally keeping your natural vocal tone intact (**Preserve formants**). It runs in both **421Thalamus** and the **web engine**, adds **`2048` samples of latency** (`~43 ms` at `48 kHz`, automatically aligned with other tracks by Delay Compensation), and sits in **Pitch & voice** (in the track **＋ Add effect** menu) and **Tone & colour** (in the Effects browser).
 
 *(Want fixed pitch transposition up to `±24` semitones and independent formant sculpting? Use [Pitch & Formant](pitch-and-formant.md). Want Melodyne-style note-blob editing, choir harmonies, or full vocal character changes? Use [Voice](voice.md). Want to hum or sing directly into a key-locked synth? Use [Sing Synth](sing-synth.md). Want to check pitch visually without changing the audio? Use [Tuner](tuner.md).)*

@@ -33,8 +33,8 @@ Code: `native/app/devices/`. Check: `build/fortuan_native_devices_test --out DIR
 - Glide in steps of the key: a check in the right-click menu of the Glide dial (instrument setting `gkey`), for every
   instrument that has one (`glideDial`). The engine's one place is `inst::KeyGlide` (native/instruments/instrument.h); the notes
   come from `core/song_notes.h`. Starlings are left out: their glide is the flight of the birds.
-- The dice (`dice.*`, `dice_window.*`): right-click an instrument, Dice…. How far, a lock for each group of dials (the
-  sections of the panel), Roll. `rolls()` holds back levels, tuning, mixes, and what decides whether it sounds at all. The locks are
+- The dice (`dice.*`, `dice_window.*`): right-click an instrument, Randomize…. Amount in percent, a lock for each group of dials (the
+  sections of the panel), Randomize. `rolls()` holds back levels, tuning, mixes, and what decides whether it sounds at all. The locks are
   kept per kind of instrument while the app runs. One roll is one undo step.
 - Checks: `tests/sound_dials_checks.h`, `tools/native-lab/np_padslide_check.py`.
 
@@ -849,6 +849,12 @@ device goes to another track.
   own pattern is the list `pat` ([1/64 notes from the start, percent]); without one the engine plays four echoes and the
   picture shows those. The choice `mode` and the button `empty` (`"@kill"`: `DevicePanel::act` counts `kill` up, each new number
   empties the loop) come from `tools/native-lab/fx_controls_more.py`. `presetLike` looks past `kill`.
+- Echo Tape's panel (2 Jan 2027, Roast Room round 14: "70 dials for one echo"): two tabs in place of seven. Main has what its
+  presets change most, in the order the sound goes: Machine, Time, Repeats, Tape, Tone, Space, Output. More has what is set once.
+  The Time group is another one in each way of working (`{mode=Two,Bounce}`), so nothing stands there that does nothing. The 32
+  dials of the heads are one table on a tab that is there only in Eight heads. No key, range or default changed.
+- New in a design line for it, free for every device (design.h): `@clock Time` (a picture before a group's title, coloured by
+  what it sets), `#Heads` with `'words` (a table of bars), `{key=word} Name >` (a tab that waits for a setting).
 - Echo Tape's mode `Heads` (dev_echotape.h, `readHeads`): eight heads read one loop, dials `hp1..8` (place, percent of the loop
   `patlen`), `hl1..8` (level, 0 = lifted), `ht1..8` (darker or thinner), `hs1..8` (side); the choice `hfb` says whether the whole
   loop or what the heads play comes round again. A mode change makes a 10 ms gap, because the lines are read elsewhere.
@@ -1008,7 +1014,11 @@ device goes to another track.
   other side's file and run them again. Checks: `alfiltcheck`, `grid_verb_check`.
 
 ## Limiter (type `mlim`, `fx_pics_limiter.cpp`, `rest/limiter_scan.cpp`, 28 Dec 2026)
-- A device of its own: no limiter is a mode of another one (Ilja's pick, 28 Dec 2026). The Clipper (`clip`) stays apart. Engine:
+- One **Limiter** in the lists (Roast Room r11, 2 Jan 2027; before that each stood alone): its switch in the lower right corner
+  goes Standard (`mlim`), Light (`slim`), Classic (`limit`). Types, dials and engines stay, so old songs sound as before.
+  Every joined effect is listed like this (`Catalog::inner`: each mode but the first stands inside). Their presets, a star or a
+  tag, and a search for their own names still find them (`Catalog::listed`). Lists with no switch to reach a mode (Push,
+  Serpent, Rack, clip effects, the command search) have them all. The Clipper (`clip`) stays apart. Engine:
   `engine/core/dev_limiter.h`, the four stages in `limiter_core.h`, the characters Velvet, Glass, Ember and Flint in
   `limiter_char.h`, Zita, ADClip and Calf in `limiter_algos.h`. Dials and presets: `tools/native-lab/limiter_catalog.py`
   writes them into `catalog.json`. Layout: `design.cpp` (tabs Main and Stages).
@@ -1036,7 +1046,7 @@ device goes to another track.
   (`heldByMaster` in `files/files.cpp`), unless the export also changes the level.
 
 ## Simple Limiter (type `slim`, 28 Dec 2026)
-- A device of its own. The Limiter of older songs (`limit`) is another one, named Classic Limiter. It keeps its type, dials and engine (`dev_dynamics.h`), so old songs sound as before.
+- The Limiter's Light mode. The Limiter of older songs (`limit`) is its Classic mode, named Classic Limiter. It keeps its type, dials and engine (`dev_dynamics.h`), so old songs sound as before.
 - `SimpleLim` in `dev_limiter.h`: the Peaks and Ceiling stages of the big one (its quick version), 2 ms late. Loudness,
   Ceiling, Release and True peak; six presets under Tracks. Saved like any effect.
 - The picture is the wall alone (`fx_pics_limiter.cpp`): one colour for what is taken, "takes N dB", a dot for Loudness and

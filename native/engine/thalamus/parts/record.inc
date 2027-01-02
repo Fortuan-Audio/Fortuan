@@ -85,7 +85,7 @@ struct HearRing {
 // how long ago the input's samples were played, in its frames
 static al::link::NetIn NETIN;                                       // sound from the network as an input (mix/np_link_audio.h)
 static double inLate() { return NETIN.on() ? NETIN.lateFrames() : (double)E.input.latencyFrames; }
-static void inStop() { NETIN.stop(); E.input.stop(); }
+static void inStop() { HG.physicalInput.store(false, std::memory_order_release); NETIN.stop(); E.input.stop(); }
 static void onInput(void*, const float* const* in, int ch, int frames) {
     AL_RT_SCOPE;
     const int64_t nowNs = steadyNs();
@@ -321,10 +321,13 @@ static std::string inputCmd(const Msg& m) {
     std::string err;
     gRetroIn = false;
     { std::lock_guard<std::mutex> l(gEar.m); if (!gEarWant || gEarUid != m.str("uid") || gInUid != gEarUid) gEar.cut(); }
+    HG.physicalInput.store(false, std::memory_order_release);
     NETIN.stop();
     if (net) { E.input.stop(); if (!netStart(err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); } }
     else if (inAsk(), !E.input.start(dev, onInput, nullptr, err)) { E.inOn = false; return "\"ok\":false,\"error\":" + jstr(err); }
     gInUid = m.str("uid");
+    HG.inputGen.fetch_add(1, std::memory_order_release);
+    HG.physicalInput.store(!net && !comp, std::memory_order_release);
     if (gEarWant && gInUid == gEarUid) { std::lock_guard<std::mutex> l(gEar.m); if (const uint64_t c = gEar.channels()) gEar.on = gEar.set(gEar.sec, E.input.rate, c); }   // the sound from before Record goes on
     if (retroInput() && gInUid == gRetroUid) gRetroIn = NPR.set(NPR.sec(), E.input.rate);   // the sound buffer goes on, at this input's rate
     E.inOn = true; E.monCh = std::min(E.input.channels, (int)Eng::MONS);   // alengine 0.17: monitoring reads these
@@ -440,7 +443,7 @@ static std::string outboardCmd(const Msg& m, const std::string& re) {
 }
 // room correction (np_room.h says what the lines mean)
 static std::atomic<bool> gRoomQuit{false};
-static void latencyFresh() { const DeviceInfo d = outInfo(); E.outLat = (double)d.way() + NPK.leadFrames() + NPQ.leadFrames(); }
+static void latencyFresh() { const DeviceInfo d = outInfo(); E.outLat = (double)d.way() + NPK.leadFrames() + eqLead(); }
 static double dbOf(double v) { return std::round(200 * std::log10(std::max(1e-6, v))) / 10; }
 static std::string roomList(const std::vector<double>& v, size_t from = 0) { std::string t = "["; for (size_t i = from; i < v.size(); i++) t += (i > from ? "," : "") + jnum(std::round(v[i] * 100) / 100); return t + "]"; }
 static void roomFree() { NPW.listens = false; if (gRoomThread.joinable()) gRoomThread.join(); }   // whoever measures next has the thread
@@ -718,6 +721,27 @@ static std::string lineCmd(const Msg& m, bool each) {
     return "\"ok\":true,\"seconds\":" + jnum(((double)was.size() + 1) * al::follow::kSlot + .3);
 }
 static std::string cardLineCmd(const Msg& m) { return lineCmd(m, false); }
+// {"cmd":"headeq","bands":"[[type,hz,dB,q],...]","pre":-24..0}: headphone correction, both ears alike; no bands = none
+static std::string headEqCmd(const Msg& m) {
+    JValue a; std::string err; al::np::RoomSet set; al::np::RoomSet::Side s;
+    if (!parseJson(m.has("bands") ? m.str("bands") : "[]", a, err) || a.t != JValue::Array || a.a.size() > (size_t)al::np::RoomEq::MOST) return "\"ok\":false,\"error\":\"bands: up to 32 of [type, hz, dB, q]\"";
+    for (const JValue& b : a.a) {
+        if (b.t != JValue::Array || b.a.size() != 4) return "\"ok\":false,\"error\":\"bands: up to 32 of [type, hz, dB, q]\"";
+        const double t = b.a[0].num(-1), hz = b.a[1].num(0), db = b.a[2].num(99), q = b.a[3].num(0);
+        if (!(t >= 0 && t <= 2) || !(hz >= 10 && hz <= 24000) || !(db >= -24 && db <= 24) || !(q >= 0.1 && q <= 20)) return "\"ok\":false,\"error\":\"a band out of range\"";
+        s.bells.push_back({hz, db, q, (int)t});
+    }
+    const double pre = m.num("pre", 0); if (!(pre >= -24 && pre <= 0)) return "\"ok\":false,\"error\":\"pre is -24 to 0 dB\"";
+    if (!s.bells.empty()) set.side.push_back(s), set.trimDb = pre;
+    NPH.set(set, E.rate.load()); latencyFresh();
+    return "\"ok\":true,\"bands\":" + std::to_string(s.bells.size());
+}
+static std::string headToneCmd(const Msg& m) {   // np_head.h
+    if (!m.flag("on")) { NPHT.stop(); return "\"ok\":true,\"on\":false"; }
+    if (NPW.working.load()) return "\"ok\":false,\"error\":\"it is measuring\"";
+    NPHT.start(E.rate.load(), (int)m.num("band", 0), m.num("gain", 0), m.num("db", -32));
+    return std::string("\"ok\":true,\"on\":") + tf(NPHT.on());
+}
 static std::string roomEqCmd(const Msg& m) {   // np_room.h; no sides = no correction
     JValue a; std::string err; al::np::RoomSet set; set.trimDb = m.num("trim", 0); set.guardHz = m.num("guard", 0);
     if (!parseJson(m.has("sides") ? m.str("sides") : "[]", a, err) || a.t != JValue::Array || a.a.size() > (size_t)al::np::RoomEq::CHANNELS) return "\"ok\":false,\"error\":\"sides: up to 8 of {bells, gain, late, phase}\"";
@@ -728,7 +752,7 @@ static std::string roomEqCmd(const Msg& m) {   // np_room.h; no sides = no corre
         if (const JValue* q = x.get("late")) s.lateMs = q->num(0);
         if (!(s.gainDb >= -24 && s.gainDb <= 0) || !(s.lateMs >= 0 && s.lateMs <= al::np::RoomEq::kLatest)) return "\"ok\":false,\"error\":\"gain is -24 to 0 dB, late 0 to 100 ms\"";
         if (const JValue* q = x.get("bells")) for (auto& b : q->a) {
-            if (b.t != JValue::Array || b.a.size() != 3 || s.bells.size() >= (size_t)al::np::RoomEq::MOST) return "\"ok\":false,\"error\":\"bells: up to 24 of [hz, dB, q]\"";
+            if (b.t != JValue::Array || b.a.size() != 3 || s.bells.size() >= (size_t)al::room::kMostBells) return "\"ok\":false,\"error\":\"bells: up to 24 of [hz, dB, q]\"";
             const al::room::Bell v{b.a[0].num(0), b.a[1].num(0), b.a[2].num(0)};
             if (!(v.hz >= 10 && v.hz <= 22000) || !(std::fabs(v.db) <= 24) || !(v.q >= .1 && v.q <= 30)) return "\"ok\":false,\"error\":\"hz is 10 to 22000, dB -24 to 24, q 0.1 to 30\"";
             s.bells.push_back(v);
@@ -737,7 +761,7 @@ static std::string roomEqCmd(const Msg& m) {   // np_room.h; no sides = no corre
         set.side.push_back(std::move(s));
     }
     NPQ.set(set, E.rate.load()); latencyFresh();
-    return "\"ok\":true,\"sides\":" + std::to_string(set.side.size()) + ",\"laterMs\":" + jnum(E.rate.load() > 0 ? std::round(NPQ.leadFrames() / E.rate.load() * 1e4) / 10 : 0);
+    return "\"ok\":true,\"sides\":" + std::to_string(set.side.size()) + ",\"laterMs\":" + jnum(E.rate.load() > 0 ? std::round(eqLead() / E.rate.load() * 1e4) / 10 : 0);
 }
 // alengine 0.17 (task NB, input monitoring): {"cmd":"monitor","tracks":"[{\"id\":\"t3\",\"ch\":[0,1],\"mode\":\"in\"|\"auto\",
 // \"armed\":true}]","uid":"..."} the tracks that listen to the input (opened if needed, like record's); an empty list

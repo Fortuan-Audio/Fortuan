@@ -130,6 +130,8 @@ struct Project {
   std::string name, file, folder;
   double bpm = 120;
   int sigN = 4, sigD = 4;
+  int keyRoot = -1;          // the song's chosen key, 0 = C; -1 = none (written into a Live set)
+  std::string keyScale;      // its scale as a song writes it: "minor", "dorian"
   bool tempoRamp0 = true;    // a straight line from the start to the first change
   std::vector<FTempo> tempo; // changes after the start
   std::vector<FSig> sigs;

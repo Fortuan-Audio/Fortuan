@@ -1,5 +1,7 @@
 # Tide: a plain-language guide
 
+![Tide in Fortuan](img/tide.webp)
+
 Tide puts **waves of water** over your sound. The sound is split into bands from low to high, and the water runs over them: where the water stands high a band is heard, where it is low the band is quiet. It can also move every band between left and right, or carry the whole sound like a boat. The waves are worked out as real water: long waves travel faster than short ones, and rings from a stone run outward and come back from the bank.
 
 The same bar always has the same water. A loop sounds the same every time round, and an export sounds like what you heard.

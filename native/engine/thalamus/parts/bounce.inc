@@ -17,6 +17,29 @@ static bool wavFloatHeader(FILE* f, int sr, uint32_t frames) {
 // ONE render of the mixer. "bg":true: a render that steps aside: low thread priority, refused ("busy") while the song plays,
 // records, or keys were played in the last seconds, and given up as soon as somebody presses Play or a key, loads a project,
 // records or exports (bounceYield).
+// "only":"master" (Foresight, app/rest/foresight.h): the Master alone, and what each second of sound cost; no track is listened to,
+// so the pass is quick and its cost is the song's own. "last":true: it never stops another render in the background ("busy").
+static int64_t threadNs() {   // the time this thread really worked; Windows counts that in steps of 15 ms, too coarse
+#if defined(_WIN32)
+    return steadyNs();
+#else
+    timespec t{}; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
+#endif
+}
+struct MasterEar {
+    al::mm::Meter m; std::vector<float> cost; double rate; int64_t ns = 0; long long at = 0; const long long per;
+    explicit MasterEar(double sr) : m("@master", sr, std::make_shared<const al::mm::Plan>(sr)), rate(sr), per(std::llround(sr * al::mm::kCostSec)) {}
+    void quantum(const float* L, const float* R, int n, int64_t took) {
+        m.post(L, R, n); ns += took; at += n;
+        if (at >= per) { cost.push_back((float)(ns / 1e9 / (at / rate))); ns = 0; at = 0; }
+    }
+    bool write(const std::string& path, double seconds) {
+        if (at > per / 4) cost.push_back((float)(ns / 1e9 / (at / rate)));
+        al::mm::Result r; r.rate = rate; r.seconds = seconds; r.cost = std::move(cost); r.tracks.push_back(std::move(m.finish()));
+        r.tracks[0].mid.clear(); r.tracks[0].side.clear();
+        return al::mm::write(path, r);
+    }
+};
 struct MixEar : BusGraph::Measure {
     struct Node : Chain::Tap {
         std::unique_ptr<al::mm::Meter> m; const bool* on = nullptr;
@@ -60,7 +83,7 @@ static void bounceYield() {
 }
 // one file of an export: its own copy of the song. An export has one, or several stems at once ("more")
 struct BounceRun {
-    bool seal = false; long long seed = 1;
+    bool seal = false, masterOnly = false; long long seed = 1;
     BusGraph* G = nullptr; Eng::AutoSet* AS = nullptr; ParamTable* XT = nullptr; FILE* f = nullptr; long long f0 = 0, n = 0;
     std::string out, sk = "[]", amiss; double loadMs = 0, ms = 0; long long lat = 0; float peak = 0; uint64_t nonFinite = 0; bool ok = true, cancelled = false; DtlJob detail; std::string detailWhy;
     ~BounceRun() { if (f) fclose(f); delete G; delete AS; delete XT; }
@@ -75,22 +98,25 @@ static void bounceRender(BounceRun& r, int threads, bool bg, BounceShare& share)
     const int Q = G->quantum; r.lat = G->sourceDelay();
     std::vector<float> qL(Q), qR(Q), io; io.reserve(8192 * 2);
     long long skip = r.lat, done = 0, renderPos = r.f0;
-    std::unique_ptr<MixEar> ear; if (!f && !r.seal) ear.reset(new MixEar(*G, (double)n / G->sr));
+    std::unique_ptr<MixEar> ear; if (!f && !r.seal && !r.masterOnly) ear.reset(new MixEar(*G, (double)n / G->sr));
     std::unique_ptr<al::SealEar> sealer; if (r.seal) { sealer.reset(new al::SealEar(*G, (uint64_t)n)); sealer->on = false; }
+    std::unique_ptr<MasterEar> mear; if (r.masterOnly) mear.reset(new MasterEar(G->sr));
     long long quanta = 0; int use = threads;
     std::unique_ptr<al::NodePool> pool;
     if (threads > 1 && G->nodes.size() > 1) { al::NodePool::Hooks h; h.begin = [](int) { al::npsg::quiet() = true; }; pool.reset(new al::NodePool(threads, h)); }
     G->fullClipReplay = true;
     G->seek((size_t)r.f0);   // the graph's sources start 'lat' frames late (delay compensation): that much more is rendered and dropped
     if (XT) { int direct = 0; for (int s : XT->used) pvTake(XT, G, s, 1, direct); }   // task VE7: the export's table: its values into this graph (a graph target's becomes its base)
-    if (!ear && !sealer) { std::vector<uint8_t> moves(G->nodes.size(), 0); for (auto& L : AS->lanes) if (L.kind == PK_VOL && L.node >= 0) moves[(size_t)L.node] = 1; G->skipUnheard(moves, AS->ties); }
+    if (!ear && !sealer && !mear) { std::vector<uint8_t> moves(G->nodes.size(), 0); for (auto& L : AS->lanes) if (L.kind == PK_VOL && L.node >= 0) moves[(size_t)L.node] = 1; G->skipUnheard(moves, AS->ties); }
     while (done < n) {
         if (E.bounceCancel.load()) { r.cancelled = true; break; }
+        const bool heard = skip < Q; const int64_t c0 = mear ? threadNs() : 0;
         applyAutoSet(AS, G, renderPos, false, 0, nullptr, (double)(renderPos - r.f0) / G->sr);   // an export is pass 1 (BusNode::pass): the same song gives the same file, and its stems add up   // task SLF: Free modulators from the export's start
         if (ear) ear->on = skip < Q;   // the delay-compensation lead (whole quanta of it) is not measured
         if (sealer) sealer->on = skip < Q;
         if (pool && (quanta++ & 127) == 8) { G->sortJobs(); use = BusGraph::threadsFor(G->nsAll(), threads); }
         G->renderQuantum((size_t)renderPos, qL.data(), qR.data(), pool.get(), use);
+        if (mear && heard) mear->quantum(qL.data(), qR.data(), Q, threadNs() - c0);
         renderPos += Q; const long long was = done;
         if (ear && ear->on) ear->quantum(*G, qL.data(), qR.data(), Q);
         if (sealer && sealer->on) sealer->quantum(*G, qL.data(), qR.data(), Q);
@@ -106,6 +132,7 @@ static void bounceRender(BounceRun& r, int threads, bool bg, BounceShare& share)
         if (!bg && t - last > 200000000LL && share.said.compare_exchange_strong(last, t)) say("{\"ev\":\"bounce\",\"done\":" + jnum(std::round((double)all / (double)share.all * 1000) / 1000) + "}");
     }
     if (ear) r.ok = r.cancelled || ear->write(r.out, G->sr, (double)n / G->sr);
+    if (mear) r.ok = mear->write(r.out, (double)done / G->sr) || r.cancelled;   // stopped early: what was heard so far is kept
     if (sealer && !r.cancelled) {
         al::seal::Seal sl; sl.rate = G->sr; sl.frames = (uint64_t)n; sl.seed = r.seed; sealer->finish(*G, sl);
         const std::string bytes = al::seal::pack(sl); FILE* o = fopen(r.out.c_str(), "wb");
@@ -119,6 +146,7 @@ static std::string bounceStart(const Msg& m, const std::string& re) {
     const bool seal = !m.str("seal").empty(); const std::string measure = seal ? m.str("seal") : m.str("measure"); const bool bg = m.flag("bg");   // tasks NTE and W1-E: made while the song stands; whatever the user does next wins
     if (bg && (E.playing.load() || E.recRun.load() || E.monLive.load() || steadyNs() - E.liveLastNs.load() < 3000000000LL))
         return "\"ok\":false,\"playing\":true,\"busy\":true,\"error\":\"playing\"";
+    if (m.flag("last") && E.bouncing.load()) return "\"ok\":false,\"busy\":true,\"error\":\"busy\"";
     bounceYield();   // an earlier one in the background makes way
     if (exportInWay()) return "\"ok\":false,\"error\":\"an export is already running\"";
     if (E.bounceThread.joinable()) E.bounceThread.join();
@@ -133,6 +161,9 @@ static std::string bounceStart(const Msg& m, const std::string& re) {
     std::vector<std::unique_ptr<BounceRun>> runs;
     auto load = [&](const std::string& scene, const std::string& outp, bool hasAuto, const std::string& autoText) -> std::string {
         auto t0 = std::chrono::steady_clock::now();
+#ifdef AL_WITH_VST3
+        struct Offline { Offline() { vst3Offline(true); } ~Offline() { vst3Offline(false); } } offline;   // the song keeps its plug-ins
+#endif
         std::unique_ptr<BusGraph> g(new BusGraph());
         std::vector<std::string> skipped; std::string err; size_t sceneFrames = 0;
         SceneOpts o; o.lenient = true; o.sr = rate; o.quantum = 128; o.skipped = &skipped; o.cache = &E.audioCache;
@@ -171,7 +202,7 @@ static std::string bounceStart(const Msg& m, const std::string& re) {
         if (n <= 0 || n > 0x1fffffffLL) { delete AS; delete XT; return "\"ok\":false,\"error\":\"the export is too long for one WAV file\""; }
         FILE* f = measure.empty() ? fopen(outp.c_str(), "wb") : nullptr;
         if (measure.empty() && (!f || !wavFloatHeader(f, (int)g->sr, (uint32_t)n))) { if (f) fclose(f); delete AS; delete XT; return "\"ok\":false,\"error\":" + jstr("cannot write " + outp); }
-        std::unique_ptr<BounceRun> r(new BounceRun()); r->G = g.release(); r->AS = AS; r->XT = XT; r->f = f; r->f0 = f0; r->n = n; r->out = outp; r->amiss = amiss; r->loadMs = loadMs; r->seal = seal; r->seed = (long long)m.num("seed", 1); r->detail = std::move(dj);
+        std::unique_ptr<BounceRun> r(new BounceRun()); r->G = g.release(); r->AS = AS; r->XT = XT; r->f = f; r->f0 = f0; r->n = n; r->out = outp; r->amiss = amiss; r->loadMs = loadMs; r->seal = seal; r->masterOnly = !seal && !measure.empty() && m.str("only") == "master"; r->seed = (long long)m.num("seed", 1); r->detail = std::move(dj);
         r->sk = "["; for (size_t i = 0; i < skipped.size(); i++) r->sk += (i ? "," : "") + jstr(skipped[i]); r->sk += "]";
         runs.push_back(std::move(r)); return "";
     };
@@ -187,7 +218,8 @@ static std::string bounceStart(const Msg& m, const std::string& re) {
     // playback stops (a VST3 plug-in is shared by the playing project and this copy: never both at once): the 5 ms fade,
     // then the device's thread is taken off the project and put back on it stopped (silence, the graph not touched)
     if (E.playing.load()) { E.stopReq = true; for (int i = 0; i < 400 && E.playing.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(1)); std::this_thread::sleep_for(std::chrono::milliseconds(12)); }
-    E.bounceShares = !measure.empty(); E.bounceBg = bg; E.bounceCancel = false; E.bouncing = true;
+    bool plugs = false; for (auto& r : runs) { for (auto& nd : r->G->nodes) plugs |= nd.plug; if (al::Chain* c = r->G->masterChain.get()) for (size_t k = 0; k < c->size(); k++) plugs |= c->slot(k).type == "vst3"; }
+    E.bounceAlone = !plugs; E.bounceShares = !measure.empty() && plugs; E.bounceBg = bg; E.bounceCancel = false; E.bouncing = true;
     if (!bg) { const int was = E.source.load(); quiesce(); E.playing = false; E.stopReq = false; E.fade = 0; E.source = was; E.outPub = -1; }
     if (E.bounceThread.joinable()) E.bounceThread.join();
     E.bounceThread = std::thread([runs = std::make_shared<std::vector<std::unique_ptr<BounceRun>>>(std::move(runs)), re, bg]() {
@@ -208,7 +240,7 @@ static std::string bounceStart(const Msg& m, const std::string& re) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
         bool ok = true, cancelled = false; std::string failed, files; const double sr = R[0]->G->sr;
         for (auto& r : R) { cancelled |= r->cancelled; if (!r->ok && failed.empty()) failed = r->out; ok = ok && r->ok; }
-        for (auto& r : R) { if (cancelled || !ok) unlink(r->out.c_str()); files += (files.empty() ? "" : ",") + jstr(r->out); delete r->G; r->G = nullptr; E.bounces++; }
+        for (auto& r : R) { if ((cancelled && !r->masterOnly) || !ok) unlink(r->out.c_str()); files += (files.empty() ? "" : ",") + jstr(r->out); delete r->G; r->G = nullptr; E.bounces++; }
         const BounceRun& a = *R[0];
         E.bouncing = false;
         if (cancelled) say(re + "\"ok\":false,\"cancelled\":true,\"error\":\"cancelled\"}");

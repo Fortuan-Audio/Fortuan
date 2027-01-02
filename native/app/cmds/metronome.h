@@ -9,12 +9,13 @@
 // metronomes (bars that stay silent, to test one's own time).
 //
 // This file is the part without a window: the settings as one struct, the sounds, the clicks of a song and of a count-in
-// as the engine's 'click' and 'cin' lines (native/engine/mix/pw_click.h, np_cin.h), and tap tempo. The menu is
+// as the engine takes them (thal::click, thal::countIn; native/engine/mix/pw_click.h, np_cin.h), and tap tempo. The menu is
 // arrange/metro_pop.cpp; the settings' rows are in frame/settings_more.cpp; more_commands.cpp joins them.
 #pragma once
 #include <string>
 #include <vector>
 
+#include "song/engine.h"
 #include "song/tempo.h"
 
 namespace fn {
@@ -52,13 +53,13 @@ Metro metroFrom(const frame::Prefs& p);
 // one sound of `kind` at `hz`, its peak at `amp` (mono, at `rate`). "click" is the click the app always had.
 std::vector<float> metroSound(const std::string& kind, double hz, double amp, double rate = 48000);
 
-// the engine's 'click' line: every click from beat 0 to endBeat (whole bars). Without `m` the usual metronome.
-std::string clickLine(double endBeat, double gain, const song::TempoMap* tempo = nullptr, const song::SigMap* sigs = nullptr, const Metro* m = nullptr);
+// the clicks for the engine: every one from beat 0 to endBeat (whole bars). Without `m` the usual metronome.
+song::Engine::Clicks clicksOf(double endBeat, double gain, const song::TempoMap* tempo = nullptr, const song::SigMap* sigs = nullptr, const Metro* m = nullptr);
 
-// A count-in of `bars` bars of n/d at bpm: how long it is, and the engine's 'cin' line for its clicks ("" with
+// A count-in of `bars` bars of n/d at bpm: how long it is, and its clicks, in seconds before the start (none with
 // clicks off: a silent count-in)
-struct CountIn { double ms = 0; std::string line; };
-CountIn countInLine(const Metro& m, int bars, int n, int d, double bpm, bool clicks);
+struct CountIn { double ms = 0; song::Engine::Clicks clicks; };
+CountIn countInOf(const Metro& m, int bars, int n, int d, double bpm, bool clicks);
 
 // Tap tempo: the tempo of the last taps (up to eight, so one late tap moves it little). A pause of three seconds, or
 // a tap far off the others, starts anew.
@@ -69,8 +70,6 @@ struct TapTempo {
   int count(double t) const { return !at.empty() && t - at.back() <= kPause ? (int)at.size() : 0; }
   static constexpr double kPause = 3.0;  // 20 BPM is a tap every three seconds
 };
-
-std::string b64(const std::vector<float>& x);  // float32, little endian, as the engine reads its sounds
 
 }  // namespace cmds
 }  // namespace fn

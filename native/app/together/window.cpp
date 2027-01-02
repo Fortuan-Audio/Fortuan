@@ -11,6 +11,7 @@
 #include "rest/rest.h"
 #include "rest/rest_util.h"
 #include "together/together.h"
+#include "tidy/window.h"
 
 namespace fn {
 namespace together {
@@ -98,7 +99,13 @@ class TogetherWindow : public rest::Sheet {
     View* b = body->add<View>();
     b->row().wrap().gap(6);
     Together* T = &fT;
-    Button* go = b->add<Button>("Choose folder…", [this, T] { fA.host().openFolderDialog([T](std::string p) { T->start(p); }); });
+    AppCore* A = &fA;
+    Button* go = b->add<Button>("Choose folder…", [this, T, A] {  // first: does the song go out cleaned up?
+      openDialog(*window(), "Clean up first?", "Names, colours and order for the others. Your own layout is kept", {"Share As It Is", "Clean Up"}, [T, A](int i) {
+        if (i == 1) tidy::open(*A);
+        else if (i == 0) A->host().openFolderDialog([T](std::string p) { T->start(p); });
+      });
+    });
     go->setOn(true);
     go->tip = fA.arrangement() && fA.arrangement()->song() ? "A folder all of you have. This song gets a folder of its own in it" : "Open song first";
     go->setEnabled(!fT.busy() && fA.arrangement() && fA.arrangement()->song());
@@ -125,7 +132,16 @@ class TogetherWindow : public rest::Sheet {
       b->shrink(0);
       b->tip = "Changes of the others. Your version stays in Time Machine";
     }
-    Button* send = top->add<Button>("Send", [this] { fT.send(); });
+    Button* send = top->add<Button>("Send", [this] {
+      if (tidy::cleanShowing(fA)) return fT.send();
+      Together* T = &fT;
+      AppCore* A = &fA;
+      openDialog(*window(), "Send clean layout?", "My layout is showing. Others would get its names and order", {"As It Is", "Clean Layout"}, [T, A](int i) {
+        if (i < 0) return;
+        if (i == 1) tidy::showClean(*A);
+        T->send();
+      });
+    });
     send->setOn(n > 0);
     send->shrink(0);
     send->setEnabled(!fT.busy() && !fT.needsNewer());

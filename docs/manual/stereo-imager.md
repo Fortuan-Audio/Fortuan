@@ -1,5 +1,7 @@
 # Stereo Imager: a plain-language guide
 
+![Stereo Imager in Fortuan](img/stereo-imager.webp)
+
 Stereo Imager splits a sound into four frequency bands and lets you narrow, centre, or widen each band on its own — so you can lock the sub and kick dead-centre in mono for club systems while opening up synth mids, guitars, pads, and shimmering highs across the stereo field. Under the hood, phase-aligned Linkwitz–Riley crossovers split the signal into four clean bands, separate each band into **Mid** (what sits in the centre) and **Side** (what sits out left and right), scale the width and Mid/Side balance, and recombine them with **zero latency** in both 421Thalamus and the web engine (with smooth 10 ms knob gliding and 20 ms crossover gliding in 421Thalamus). It sits in **Stereo & utility** in the Effects browser, **Utility** in the track **＋ Add effect** menu, and as a one-click **Stereo Imager** button on [Fractal](fractal.md)'s `After` tab, and can be placed on any track, group, return, or the **Master** chain.
 
 *(Want to adjust the width of an entire track with one control? Use the **Width** slider and **Mono** button right on the track strip. Want to turn a pure mono synth or vocal into stereo first? Place [Chorus / Flanger](chorus.md), [Echo Tape](echo-tape.md), or [Hall](hall.md) **before** Stereo Imager — Stereo Imager widens existing stereo differences rather than inventing new ones from mono.)*

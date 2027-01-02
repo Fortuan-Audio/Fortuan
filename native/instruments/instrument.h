@@ -215,6 +215,15 @@ public:
     bool asleep() const { return nHeld_ == 0 && quiet_ >= (long)(kRestSec * sr_); }
     void stir() { quiet_ = 0; }
     bool ctl(int kind, int num, double v) { quiet_ = 0; return control(kind, num, v); }   // how the engine sends a controller
+    // Modulation beside a knob's value (a CLAP plug-in): what the graph's modulators add is said by itself, the knob stays where it is.
+    // modKind: 0 no such thing for this key, 1 the whole instrument, 2 every note by itself. noteAges: the notes that sound, seconds since
+    // each began and since it was let go (-1: held). modulate: all = for the whole instrument; each: for those notes, in that order, what is in
+    // `all` counted in (null: no note has its own); first: what a note begins with. Audio thread, before every quantum while it is modulated.
+    struct NoteAge { double on = 0, off = -1; };
+    static constexpr int kNoteAges = 32;
+    virtual int modKind(const std::string& key) const { (void)key; return 0; }
+    virtual int noteAges(NoteAge* o) const { (void)o; return 0; }
+    virtual void modulate(const std::string& key, double all, const double* each, double first) { (void)key; (void)all; (void)each; (void)first; }
     static std::atomic<bool>& restOn() { static std::atomic<bool> on{!std::getenv("AL_REST_OFF")}; return on; }
     // task NB, live notes: a controller for the next process() call (audio thread). kind 1 a MIDI controller (num 1 the
     // mod wheel, 64 sustain; v 0..1), 2 pitch bend (v -1..1), 3 channel pressure (v 0..1). True when the instrument takes

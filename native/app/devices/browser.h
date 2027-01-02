@@ -54,6 +54,7 @@ class DeviceCard : public ui::View {
   void paint(SkCanvas* c, const ui::Ctx& x) override;
   bool pointer(const PointerEvent& e, SkPoint p) override;
   std::string describe() const override { return fD.name; }
+  void speak(ui::Spoken& s) const override { s.role = ui::Role::Button; s.chosen = selected; s.enabled = !soon(); }
 
  private:
   const DeviceDef& fD;

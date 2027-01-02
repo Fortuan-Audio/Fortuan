@@ -50,19 +50,47 @@ jobs:
           set -o pipefail
           C=$(find build-apart -type f \( -name al-apart-check -o -name al-apart-check.exe \) | head -1); P=$(find build-apart -name 'Fortuan Trouble.clap' | head -1)
           "$C" "$P" ${{ matrix.on == 'own' && 'nowindows' || '' }} | tee out/trouble.txt
+      - name: On a helper computer (both ends on this one)
+        if: success() || failure()
+        run: |
+          set -o pipefail
+          C=$(find build-apart -type f \( -name al-apart-check -o -name al-apart-check.exe \) | head -1); P=$(find build-apart -name 'Fortuan Trouble.clap' | head -1)
+          "$C" "$P" helper | tee out/helper.txt
       - name: Time
         if: success() || failure()
         run: |
           C=$(find build-apart -type f \( -name al-apart-check -o -name al-apart-check.exe \) | head -1); P=$(find build-apart -name 'Fortuan Trouble.clap' | head -1)
           "$C" "$P" time | tee out/time.txt
+      - name: ARA, with Celemony's test plug-in   # the mini tries its own ARA plug-ins below
+        if: matrix.on != 'own' && (success() || failure())
+        env:
+          ARA_SDK_COMMIT: a2b1aac1d1d5c4eed387db85a9c0cdb7d460254c   # the same as native-ui.yml
+        run: |
+          set -o pipefail
+          for d in /opt/homebrew/bin /usr/local/bin; do [ -d "$d" ] && export PATH="$d:$PATH"; done
+          T="$RUNNER_TEMP"; [ "$RUNNER_OS" = Windows ] && T=$(cygpath -m "$T"); rm -rf "$T/ARA_SDK" "$T/build-ara"
+          git clone --quiet https://github.com/Celemony/ARA_SDK.git "$T/ARA_SDK"
+          git -C "$T/ARA_SDK" checkout --quiet "$ARA_SDK_COMMIT" && git -C "$T/ARA_SDK" submodule update --quiet --init --recursive --depth 1
+          G=(); if [ "$RUNNER_OS" = macOS ]; then   # its CMake files want Xcode there
+            xcodebuild -version > /dev/null 2>&1 || { echo "no Xcode here: left out"; exit 0; }
+            SDK="$(dirname "$(xcrun --sdk macosx --show-sdk-path)")/MacOSX$(xcrun --sdk macosx --show-sdk-version).sdk"   # it asks for a name with the version in it
+            G=(-G Xcode -DCMAKE_OSX_SYSROOT="$SDK" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=- -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_STYLE=Manual)
+          fi
+          cmake -S "$T/ARA_SDK/ARA_Examples" -B "$T/build-ara" ${G[@]+"${G[@]}"} -DCMAKE_BUILD_TYPE=Release -DARA_VST3_SDK_DIR="$T/vst3sdk" -DARA_SETUP_DEBUGGING=OFF > out/cmake-ara.txt 2>&1 || { tail -40 out/cmake-ara.txt; exit 1; }
+          cmake --build "$T/build-ara" --config Release --target ARATestPlugInVST3 --parallel 4 > out/build-ara.txt 2>&1 || { tail -40 out/build-ara.txt; exit 1; }
+          P=$(find "$T/build-ara" -name ARATestPlugIn.vst3 | head -1); C=$(find build-apart -type f \( -name al-apart-check -o -name al-apart-check.exe \) | head -1)
+          [ -n "$P" ] || { echo "no test plug-in"; exit 1; }
+          if [ "$RUNNER_OS" = Linux ]; then mkdir -p "$T/ara/A.vst3/Contents/x86_64-linux" && cp "$P" "$T/ara/A.vst3/Contents/x86_64-linux/A.so" && P="$T/ara/A.vst3"; fi
+          "$C" "$P" ara 2> out/ara-err.txt | tee out/ara.txt || { tail -20 out/ara-err.txt; exit 1; }
+          if grep -A2 ARA_ASSERT out/ara-err.txt; then echo "::error title=ARA::a call against ARA's rules"; exit 1; fi
       - name: The Mac mini's own plug-ins (none is named, no window opens)
-        if: matrix.on == 'own'
+        if: matrix.on == 'own' && (success() || failure())
         run: |
           C=$(find build-apart -type f -name al-apart-check | head -1); P=$(find build-apart -name 'Fortuan Trouble.clap' | head -1)
           # plug-ins write what they like (paths, ids): only this program's own lines are kept, the log is public
           R=0; "$C" "$P" real > "$RUNNER_TEMP/real.txt" 2>&1 || R=$?
           if [ $R -gt 1 ]; then echo "ended with $R"; sleep 8; python3 -I tools/native-lab/crash_frames.py al-apart-check 4 | tee out/crash.txt; fi
-          grep -E '^( +(not|inside): |[0-9]+ plug-ins of this computer|all good|NOT OK)' "$RUNNER_TEMP/real.txt" | tee out/real.txt; rm -f "$RUNNER_TEMP/real.txt"
+          grep -E '^( +(not|inside|ara): |[0-9]+ (ARA )?plug-ins of this computer|all good|NOT OK)' "$RUNNER_TEMP/real.txt" | tee out/real.txt; rm -f "$RUNNER_TEMP/real.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         if: always()
         with:

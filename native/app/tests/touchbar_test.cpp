@@ -815,7 +815,7 @@ void testService() {
   fs::create_directories(keys);
   std::ofstream(keys + "/max_brightness") << 1000;
   std::ofstream(keys + "/brightness") << 250;
-  tbar::T1Options o{sock, dark, sys, "touch '" + left + "'"};
+  tbar::T1Options o{sock, dark, sys, "touch '" + left + "'", -1};
   r.app->setTouchBar(tbar::makeT1Strip(o));
   r.settle(.1);
   Service s(sock);
@@ -880,6 +880,44 @@ void testService() {
     until(r, [] { return false; }, .3);
     std::lock_guard<std::mutex> l(s.mu);
     check(s.acts.back().back() == 88, "a step starts from how bright it is: " + std::to_string(s.acts.back().back()) + " %");
+  }
+  {  // a button lights under the finger while the window is busy
+    const int x = (int)r.mid("Play"), at = 30 * 2170 + x;
+    until(r, [] { return false; }, .1);
+    uint32_t was;
+    { std::lock_guard<std::mutex> l(s.mu); was = s.glass[(size_t)at]; }
+    s.touch({{7, (float)x, 30}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));  // nobody calls the app
+    { std::lock_guard<std::mutex> l(s.mu); check(s.glass[(size_t)at] != was, "a button lights without the app"); }
+    s.touch({});
+    until(r, [] { return false; }, .2);
+    r.A->stop();
+    check(until(r, [&] { return sameGlass(r, s); }), "and the glass is the bar's picture again");
+    s.touch({{8, (float)x, 30}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    s.touch({{8, (float)x, 30}, {9, (float)x + 4, 30}});  // a second finger on the same button
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    s.touch({{9, (float)x + 4, 30}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    s.touch({});
+    until(r, [] { return false; }, .2);
+    r.A->stop();
+    check(until(r, [&] { return sameGlass(r, s); }), "two fingers on one button leave no light behind");
+  }
+  {  // the glass is timed once after the start, and Help > Performance report says it
+    const auto said = [&] { std::string t; for (auto& l : r.app->touchBar()->report()) t += l + "\n"; return t; };
+    r.app->setTouchBar(nullptr);
+    until(r, [] { return false; }, .05);
+    const int before = s.frames;
+    o.sweepAfter = .2;
+    r.app->setTouchBar(tbar::makeT1Strip(o));
+    check(until(r, [&] { return s.frames >= before + 48; }), "both sizes are sent again to be timed");
+    until(r, [] { return false; }, .1);
+    const std::string t = said();
+    std::printf("%s", t.c_str());
+    check(t.find("whole -") == std::string::npos && t.find("button -") == std::string::npos && t.find("ms (worst") != std::string::npos, "the report has both times");
+    check(sameGlass(r, s), "and nothing of it is seen");
+    o.sweepAfter = -1;
   }
   s.drop = true;
   const int had = s.hellos;

@@ -1,5 +1,7 @@
 # Canvas: a plain-language guide
 
+![Canvas in Fortuan](img/canvas.webp)
+
 Canvas is a **sheet you paint sound on**. Left to right is time, up and down is pitch, bright is loud. A line runs over the picture, and every one of its
 192 rows is a pure tone of its own. Paint a line and you hear a note; paint a slope and it glides; paint a cloud and it is a cloud.
 

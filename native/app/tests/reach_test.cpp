@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "arrange/arrange.h"
+#include "rest/rest_util.h"
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
 #include "frame/frame.h"
@@ -191,6 +192,10 @@ int main(int argc, char** argv) {
     grows(r);
     r.app->showArrangement(true);
     r.app->newSong("");
+    rest::openBlind(*r.app, -1, "", "Compressor", 3);  // opens only after a measurement, so no command shows it
+    r.settle(.3);
+    r.look("Blind test");
+    r.closeAll();
     settingsPages(r);
     std::vector<std::string> ids;
     for (const auto& c : r.app->frame().cmds.all())

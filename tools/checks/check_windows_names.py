@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""No variable called near or far where Windows' own header is read.
+
+windows.h turns the words near and far into nothing, so `float near = 1;` builds on Mac and Linux and stops the Windows
+build, which is found out an hour later (twice: pull requests 2090 and 2152). This follows the #include lines of every
+source file the Windows app is made of and names each use in a file that reaches windows.h. Takes a second.
+
+  python3 tools/checks/check_windows_names.py [folder]"""
+import os, re, sys
+from functools import lru_cache
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+SKIP = ('third_party', 'linux', 'mac', 'build')
+SYSTEM = re.compile(r'^(windows|winsock2?|ws2tcpip|objbase|shlobj|shellapi|d3d\w*|dxgi\w*|mmsystem|mmdeviceapi|audioclient)\.h$', re.I)
+INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]', re.M)
+WORD = re.compile(r'(?<![\w])(near|far)(?![\w])')
+CODE = re.compile(r'//[^\n]*|/\*.*?\*/|R"(\w*)\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])+\'', re.S)
+
+
+def text(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return f.read()
+
+
+def check(root):
+    places = [os.path.join(root, 'native', p) for p in ('app', 'engine', '', 'instruments', 'model', 'perform', 'third_party')]
+
+    @lru_cache(None)
+    def find(name, folder):
+        for d in [folder, *places]:
+            p = os.path.normpath(os.path.join(d, name))
+            if os.path.isfile(p):
+                return p
+
+    reach, heads = {}, {}
+
+    def includes(path):
+        if path not in heads:
+            heads[path] = INCLUDE.findall(text(path))
+        return heads[path]
+
+    def reaches(path):
+        """Goes through everything the file includes, once each."""
+        if path in reach:
+            return reach[path]
+        seen, todo = {path}, [path]
+        while todo:
+            p = todo.pop()
+            for name in includes(p):
+                if SYSTEM.match(os.path.basename(name)):
+                    reach[path] = True
+                    return True
+                q = find(name, os.path.dirname(p))
+                if q and q not in seen:
+                    seen.add(q)
+                    todo.append(q)
+        reach[path] = False
+        return False
+
+    out = []
+    for d, folders, files in os.walk(os.path.join(root, 'native')):
+        folders[:] = [f for f in folders if f not in SKIP and os.path.join(d, f) != os.path.join(root, 'native', 'tests')]  # not in the Windows app
+        for f in files:
+            p = os.path.join(d, f)
+            if not f.endswith(('.cpp', '.c', '.h')):
+                continue
+            t = text(p)
+            if not WORD.search(t):
+                continue
+            code = CODE.sub(lambda m: '\n' * m[0].count('\n') or ' ', t)
+            if re.search(r'#\s*undef\s+near', code) or not WORD.search(code) or not reaches(p):
+                continue
+            for i, line in enumerate(code.split('\n'), 1):
+                m = WORD.search(line)
+                if m:
+                    out.append(f'{os.path.relpath(p, root)}:{i}: "{m[1]}" means nothing on Windows: give it another name')
+    return out
+
+
+if __name__ == '__main__':
+    found = check(os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else ROOT)
+    print('\n'.join(found) or 'windows names: nothing found')
+    sys.exit(1 if found else 0)

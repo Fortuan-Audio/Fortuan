@@ -1,5 +1,7 @@
 # Convolution Reverb: a plain-language guide
 
+![Convolution Reverb in Fortuan](img/convolution-reverb.webp)
+
 Convolution Reverb places any sound inside a realistic **Room**, **Hall**, **Plate**, **Chamber**, **Cathedral**, **Spring**, **Ambient bloom**, or **Tiled bathroom** using an impulse response — a detailed acoustic fingerprint of how a space rings over time — or lets you load your own audio impulse response file (`.wav`, `.aiff`, `.flac`, `.mp3`). Unlike an algorithmic reverb (which builds a tail from feedback delay networks), convolution gives you a smooth, natural, non-metallic tail with crisp early reflections tailored to each space, plus optional **True stereo** cross-channel imaging. It runs in both **421Thalamus** and the web engine with **zero reported latency**, and sits in **Space & time** (in the track Add Effect menu) and **Delay & space** (in the Effects browser).
 
 *(Want an algorithmic reverb with built-in Shimmer, infinite Freeze, and Ducking? Use [Hall](hall.md). Want swirling tape echoes? Use [Echo Tape](echo-tape.md). Want long pads pulled into a darkening gravitational collapse? Use [Black Hole](black-hole.md).)*

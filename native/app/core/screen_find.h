@@ -23,13 +23,14 @@ struct ScreenInfo {           // what the platform knows of the screen under the
   bool laptop = false;        // the computer's own screen
   bool lcd = false;           // the system is sure that it is an LCD
   bool resampled = false;     // the system enlarges or shrinks the finished picture
+  std::string sharp;          // the resolution at which it does not, as the system's own settings call it: "1440 x 900"
 };
 
 struct Readout {              // an EDID, read
   bool ok = false;
   std::string code, name;
   int px = 0, py = 0;         // the screen's own pixels
-  float mmW = 0, mmH = 0;
+  float mmW = 0, mmH = 0;     // 0 = not said, or a size that cannot be
   float rx = 0, ry = 0, gx = 0, gy = 0, bx = 0, by = 0;  // its colours (CIE xy)
   int tech = 0;               // 1 LCD, 2 OLED, 0 not said
 };
@@ -38,6 +39,8 @@ Readout readEdid(const std::vector<uint8_t>& e);
 enum class Sure { No, Likely, Yes };  // Likely: only its colours say so
 struct ScreenKind { ui::ScreenDots dots = ui::ScreenDots::Unknown; Sure sure = Sure::No; std::string name; };
 ScreenKind screenKind(const ScreenInfo& s);
+// pixels in a real millimetre, or 0 where the system's size and the screen's own cannot be believed
+double density(const ScreenInfo& s);
 int knownScreens();
 std::string codeOf(uint32_t maker, uint32_t model);  // the numbers a system gives: "SAME030"
 

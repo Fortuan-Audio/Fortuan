@@ -223,7 +223,34 @@ void drawSampleLine(SkCanvas* c, const Ctx& x, const SkRect& b, const SampleLine
     drawText(c, x, t, r - 40, cy, 38, x.th.fs1, lit ? ink : x.th.accent);
     nameW -= 42;
   }
-  drawText(c, x, s.name, nx, cy, nameW - 8, x.th.fs2, l.selected || x.th.flat ? ink : x.th.lab);
+  const SkColor nameCol = l.selected || x.th.flat ? ink : x.th.lab;
+  if (!l.twin || l.twin->where.empty()) drawText(c, x, s.name, nx, cy, nameW - 8, x.th.fs2, nameCol);
+  else {  // the name, then its folder; the same sound in two folders wears two sheets and an amber tag on both rows
+    auto wide = [&](const std::string& t, float px) {
+      TextStyle st;
+      st.size = px;
+      st.maxLines = 1;
+      return x.text.layout(t, st, 2000)->getLongestLine();
+    };
+    const bool same = l.twin->same, roomy = nameW >= 260;
+    const std::string tag = same ? (roomy ? "Same sample \xC2\xB7 " : "2\xC3\x97 ") + l.twin->where : l.twin->where;
+    const float pad = same ? 22 : 0, want = std::ceil(wide(tag, x.th.fs1)) + pad + 2;
+    const float name = std::min(std::ceil(wide(s.name, x.th.fs2)) + 2, std::max(40.f, nameW - 8 - std::min(want, nameW * 0.62f) - 8));
+    drawText(c, x, s.name, nx, cy, name, x.th.fs2, nameCol);
+    const float tx = nx + name + 8, tw = std::min(want, nameW - 8 - name - 8);
+    if (same && tw > pad) {
+      const SkColor amber = lit ? ink : x.th.warn;
+      p.setColor(withAlpha(amber, 0.16f));
+      c->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(tx, cy - 8, tw, 16), 4, 4), p);
+      p.setColor(amber);
+      p.setStyle(SkPaint::kStroke_Style);
+      p.setStrokeWidth(1.2f);
+      c->drawRect(SkRect::MakeXYWH(tx + 8, cy - 5, 7, 8), p);  // the back sheet
+      p.setStyle(SkPaint::kFill_Style);
+      c->drawRect(SkRect::MakeXYWH(tx + 5, cy - 2, 7, 8), p);  // the front one
+      drawText(c, x, tag, tx + pad - 2, cy, tw - pad, x.th.fs1, amber);
+    } else if (!same) drawText(c, x, tag, tx, cy, tw, x.th.fs1, lit ? quiet : x.th.mut);
+  }
   if (l.fit.ok) { p.setColor(lit ? ink : x.th.ok); c->drawCircle(x0 + 27, cy, 2.5f, p); }
 }
 
@@ -241,7 +268,12 @@ class SampleRow : public View {
   const Sample& sample() const { return fS; }
   bool selected = false;
   SkRect signBox() const { return sampleSignBox(bounds(), 0); }
-  void paint(SkCanvas* c, const Ctx& x) override { drawSampleLine(c, x, bounds(), {fS, fFit, fB->heard(), fCompact, selected, hovered(), fScore, 0, fBySound}); }
+  Twin twin;
+  void beside(Twin t) {  // the tooltip keeps the path and says what the tag means
+    twin = std::move(t);
+    if (twin.same) tip = "Same sample twice, in two folders  \xC2\xB7  " + fS.path;
+  }
+  void paint(SkCanvas* c, const Ctx& x) override { drawSampleLine(c, x, bounds(), {fS, fFit, fB->heard(), fCompact, selected, hovered(), fScore, 0, fBySound, &twin}); }
   bool pointer(const PointerEvent& e, SkPoint at) override {
     if (fHeld && e.kind != PointerEvent::Down) {  // held and moved: it is dragged onto a track
       if (e.kind == PointerEvent::Move) fMoving = fMoving || std::hypot(e.x - fDown.x(), e.y - fDown.y()) > 6;
@@ -651,6 +683,13 @@ void SampleBrowser::showFolder(const std::string& given) {
   if (fColumns && fView == dev::BrowseView::Columns) fColumns->openPath({lastOf(dir)});
 }
 
+void SampleBrowser::markTwins() {
+  std::vector<const Sample*> list;
+  for (auto* r : fRows) list.push_back(&r->sample());
+  auto t = twins(list);
+  for (size_t i = 0; i < fRows.size(); ++i) fRows[i]->beside(std::move(t[i]));
+}
+
 void SampleBrowser::rebuildList() {
   fList->clearChildren();
   fRows.clear();
@@ -708,6 +747,7 @@ void SampleBrowser::rebuildList() {
       fList->add<Label>("Add a folder of samples with + Folder.", 2, Label::Mut);
     }
   }
+  markTwins();
   for (auto* r : fRows) r->selected = r->sample().path == fSel;
   footer();
   if (tree || own) {}
@@ -728,6 +768,7 @@ void SampleBrowser::rebuildList() {
       if (near.size() > 6) near.erase(near.begin() + 6, near.end());
       if (!near.empty()) fList->add<Label>("Similar Names", 1, Label::Mut);
       for (auto& [n, m] : near) fRows.push_back(fList->add<SampleRow>(m, this, -1, fits(m.a, song), fCompact));
+      markTwins();
       for (auto* r : fRows) r->selected = r->sample().path == fSel;
     }
   }

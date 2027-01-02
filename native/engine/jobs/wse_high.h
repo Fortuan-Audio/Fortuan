@@ -105,6 +105,7 @@ static Map bend(const double *map, int nMap, const std::vector<Onset> &ons, floa
 		}
 		add(map[2 * i], map[2 * i + 1]);
 	}
+	if (r.m.size() < 4) return m0;   // markers too close to bend between: Map needs two points
 	return r;
 }
 // Signalsmith through a time map: the same driving loop as wseRender, run to the very end on the zero padding after the clip.

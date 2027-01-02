@@ -122,6 +122,8 @@ void AppCore::wireUpdates() {
   };
   io.appSize = [app] {
     double b = 0;
+    std::error_code one;
+    if (fs::is_regular_file(fs::u8path(app), one)) return (double)fs::file_size(fs::u8path(app), one);  // the AppImage
     const auto name = fs::u8path(app).filename();
     if (name.extension() != ".app" && name != "Fortuan Native") return b;  // Windows: a folder with other files in it
     std::error_code ec, e2;
@@ -130,6 +132,7 @@ void AppCore::wireUpdates() {
     return b;
   };
   io.whyNot = [app] { return frame::whyNotReplaceable(app); };
+  io.tellOnly = frame::fromPackage(app);
   io.notNow = [this]() -> std::string {
     if (fFiles2->taking()) return "Stop recording first.";
     if (fB1->running()) return "Wait until benchmark is done.";

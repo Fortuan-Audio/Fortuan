@@ -20,6 +20,7 @@ struct ScaleVotes { std::string best, last; int votes = 0; };  // best = the las
 ScaleVotes scaleVotes(const Prefs& p, const std::string& question);  // "IC", "IW", "LN", "WV", "DH", "MX", "GV" and follow-ups
 void scaleVote(Prefs& p, const std::string& question, const std::string& code, double size);  // code "" = not sure
 void applyScalePicks(const Prefs& p);  // what was picked, in use
+int scaleOpen(const Prefs& p);  // questions the Scaling Lab still asks
 void openScaleLab(AppFrame& f, Host& host, ui::Window& w);
 void addScaleLab(AppFrame& f, Host& host, ui::Window& w);
 }  // namespace fn::frame

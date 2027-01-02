@@ -489,6 +489,10 @@ void PluginHost::loaded(std::function<void(std::vector<Loaded>, std::string)> do
         x.vendor = e.get("vendor");
         auto* i = e.find("instrument");
         x.inst = i && i->boolean();
+        x.path = e.get("path");
+        x.uid = e.get("uid");
+        auto* h = e.find("helper");
+        x.helper = h && h->boolean();
         if (!x.key.empty()) out.push_back(x);
       }
     done(out, "");
@@ -654,6 +658,7 @@ void PluginHost::event(const std::string& line) {
     if (onState && !e.get("state").empty()) onState(key, e.get("state"), own);
     return;
   }
+  if (ev == "plug" && e.get("k") == "here") { if (onHere) onHere(e.get("path") + "|" + e.get("uid"), e.get("why")); return; }  // the helper computer was not there
   if (ev == "plug" && (e.get("k") == "crash" || e.get("k") == "back" || e.get("k") == "gone")) {
     const std::string k = e.get("k");
     const auto* m = e.find("mine");

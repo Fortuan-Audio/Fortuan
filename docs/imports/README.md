@@ -71,6 +71,8 @@ each device came, or check the result **by ear against the other program**. Thos
 - Sounds: looked for where the file says, then beside the set, then by name anywhere in the set's project folder (so a
   moved or copied project still finds them). WAV, AIFF, FLAC, MP3, OGG, M4A. They are stored inside the song.
 - **VST3 plug-ins**: the same plug-in is loaded with the state Live saved, when it is installed here.
+- Effects: EQ Eight, EQ Three, Compressor, Glue Compressor, Limiter, Gate, Utility, Reverb, Delay, Echo, Saturator, Redux,
+  Auto Filter, Chorus-Ensemble, Phaser-Flanger, Drum Buss, Multiband Dynamics (how close: "How a rule is matched by ear").
 - Racks: an Instrument or Effect Rack plays its first chain; a Drum Rack becomes a kit of 16 pads with its samples.
 
 ### Not carried yet (the report says so each time)
@@ -92,6 +94,30 @@ items with their takes, fades and speed, notes, volume, pan, send and plug-in li
 Audio Unit plug-ins and a VST2 whose VST3 is installed, with their settings. ReaEQ becomes Pro EQ. Not carried: the pan of one item, JS
 effects, its other own effects.
 
+## Cubase (31 Dec 2026, `imports/cpr_read.cpp`)
+
+File > Import > Cubase Project reads `.cpr` (Cubase and Nuendo 5 and later).
+
+Carried: tempo and tempo changes, signatures, markers and the cycle, audio, instrument, MIDI, group, effect and folder
+tracks, parts and events, notes, controllers, recordings (also in musical mode), event gain and fades, faders, pans,
+mutes, solos, group routing, sends, VST3 inserts and instruments with their settings, automation of volume, pan and mute.
+
+Not carried: Cubase's own effects and instruments, automation of sends and plug-in knobs, event volume curves, inserts
+on a send's way, VariAudio and other edits inside a recording, tempo ramps (they play as steps).
+
+Checked against Cubase 15's own exports of two test songs: pans, faders, mono and stereo sounds, sends and groups null at
+-129 dB, fades and automation ramps at -50 to -86 dB. A mono recording gets 3 dB less on its clip, as Cubase plays it.
+
+## Logic Pro (31 Dec 2026, `imports/logic_read.cpp`)
+
+File > Import > Logic Pro Project reads the `.logicx` folder (the alternative saved last). The object layout is the one
+published by Evilander/logic2ableton (MIT).
+
+Carried: tempo, signatures, markers, tracks in the arrangement's order, MIDI and audio regions, loops, take folders (the
+chosen take), notes, recordings, faders, pans, mutes, solos and buses.
+
+Not carried yet: plug-ins, instruments and their settings, sends, automation, fades, flex, tracks with no region.
+A panned mono recording sits a little differently (Logic's mono pan law is not applied).
 ## FL Studio, Studio One, Pro Tools (31 Dec 2026)
 
 File > Import > FL Studio Project…, Studio One Song… and Pro Tools Session…; a drop on the window and the Files tab too.
@@ -113,8 +139,8 @@ and copied, so an imported song keeps the sound of its own mixer (song key `panL
 | Ableton Live | sine, 3 dB up at a side | 40 dB along the dial, below -18 dB a curve; Bezier curves | cubic S with skew and slope | 4 ms in and out, crossed where two clips touch |
 | Bitwig Studio | balance, 1.64 at a side | straight on the cube root of the level | S (sine) | none |
 | REAPER | balance, straight | straight, or straight on its fader; bent lines are Bezier curves | seven shapes, each with a curve | none |
-| Logic Pro (measured, no reader yet) | stereo: the other side squared, whole steps of 64; mono: 3 dB up at a side | (v / 90) squared, v 0 to 127 | t / (t + (1 - t) k), k = 1 + curve / 10 | |
-| Cubase (measured, no reader yet) | balance, straight; a mono sound 3 dB down | dial d: 0.5 (d / 0.570306) squared up to 0.5, straight to 1 at 0.789087, straight to 2 at 1 | straight from the handles | |
+| Logic Pro | stereo: the other side squared, whole steps of 64; mono: 3 dB up at a side | (v / 90) squared, v 0 to 127 | t / (t + (1 - t) k), k = 1 + curve / 10 | |
+| Cubase | balance, straight; a mono sound 3 dB down | dial d: 0.5 (d / 0.570306) squared up to 0.5, straight to 1 at 0.789087, straight to 2 at 1 | straight from the handles | |
 
 The song is as loud as there: the room Settings leaves above (6 dB) comes back at the Master.
 Left over against the program's own export: pan, level and sends below -60 dB, fades below -110 dB (Live). REAPER: pan, level and
@@ -209,15 +235,28 @@ A rule is only "Close" on paper until it is measured. The check for one device:
    into a table per device; the rule's formulas are tuned until they are as small as the two designs allow.
 4. The pair of files stays in the repository as a test, so a later change cannot make a rule worse.
 
-This needs Ableton Live on a machine the work can reach. It is not installed on the Mac mini (checked 26 Dec 2026), so
-no rule has been matched by ear yet: the formulas come from the file's units and from public tables (DawVert's
-`ableton_univ` table as a reference for units).
+**Measured on 2 January 2027** against Live 13 (beta 13.0b29) on the owner's Mac mini: one test sound (clicks, a sweep,
+noise, drum hits, a chord; 44.1 kHz) through each device at two settings, each track exported by Live. Dry tracks match
+exactly. The recordings are on that Mac, not in the repository, so step 4 is not done: a later change is not checked by itself.
+
+Level: Fortuan minus Live. Spectrum: mean difference over thirds of an octave. Both in dB, at the two settings.
+
+| Live device | Fortuan plays | Level | Spectrum | Still different |
+| --- | --- | --- | --- | --- |
+| Saturator (Analog Clip) | Clipper | 0.0 / -0.3 | 0.0 / 0.4 | its curved types are not measured |
+| Redux | Bitcrusher | 0.0 / -0.1 | 0.3 / 0.2 | |
+| EQ Three | Pro EQ | -0.4 / -0.2 | 0.7 / 0.8 | |
+| Echo (filters, ping-pong) | Echo delay | +0.4 / -1.9 | 0.7 / 1.2 | reverb and modulation not carried |
+| OTT preset | OTT | +0.7 / 0.0 | 1.2 / 0.4 | other Multiband Dynamics settings are not measured |
+| Drum Buss | Strip | +0.1 / +0.5 | 1.5 / 1.4 | |
+| Chorus-Ensemble | Chorus | +0.3 / -1.1 | 1.5 / 1.4 | narrower in Live than ours; Ensemble not measured |
+| Auto Filter (low-pass) | Auto Filter | -0.1 / +1.0 | 2.1 / 3.0 | Live's LFO is stereo, ours is not; other types not measured |
+| Phaser-Flanger (Phaser) | Phaser | +0.6 / -4.5 | 2.2 / 4.6 | with much feedback ours is quieter; Flanger and Doubler not measured |
 
 ## Own ideas, in the order they are worth doing
 
 1. **Listening tests per device** (above). The only way to earn the word "closest".
-2. **More rules**, by how often devices appear in real sets: Auto Filter, Saturator, EQ Three, Chorus-Ensemble,
-   Phaser-Flanger, Echo, Ping Pong / Simple Delay, Redux, Drum Buss, Auto Pan, Overdrive, Multiband Dynamics (OTT).
+2. **More rules**, by how often devices appear in real sets: Auto Pan, Overdrive, Simple Delay.
 3. **Live's synths**: Operator to FM6, Wavetable and Analog to Fortuan's nearest synths, with oscillators, filter and
    envelopes carried. Until a rule exists, an option to **render the track in Ableton** is not possible from here, so
    the stand-in stays honest in the report.

@@ -495,13 +495,12 @@ void AxolotlCard::paintOverlay(SkCanvas* c, const Ctx& x) {
   // name's baseline, the name right after the end line, the dots under the baseline; the pair is centred
   const SkFont name = x.text.inter(700, 17);
   const float base = b.bottom() - 29, lu = 17 * 0.727f / 390, gap = 5;   // Inter's capitals: 0.727 of its size; the pill is 390 tall
-  const float logoW = (867 - 69.8f) * lu, left = b.centerX() - (logoW + gap + utf8::width(name, "Fortuan")) / 2;
+  const float logoW = (ui::logoSize(390 * lu).end - 69.8f) * lu, left = b.centerX() - (logoW + gap + utf8::width(name, "Fortuan")) / 2;
   ui::LogoLook logo;
   logo.cut = kCard;
   logo.dots = true;
   logo.unit = lu;
-  logo.line = 42;   // a small picture takes a heavier line
-  const SkPoint mid{left + (logo.mid - 69.8f) * lu, base - (707 - 609.55f) * lu};
+  const SkPoint mid{left + (474 - 69.8f) * lu, base - (707 - 609.55f) * lu};
   ui::drawFortuanLogo(c, SkRect::MakeLTRB(mid.fX - 1, mid.fY - 1, mid.fX + 1, mid.fY + 1), logo);
   utf8::draw(c, "Fortuan", left + logoW + gap, base, name, p);
   const SkFont ver = x.text.inter(400, 10);

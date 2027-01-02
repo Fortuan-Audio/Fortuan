@@ -138,6 +138,19 @@ int main() {
         const double f = strongest(L, 210, 245, b0, b1);
         check("settings from init() only: plays and corrects (Hz)", finite(L) && std::fabs(f - 233.08) < 1.5, f);
     }
+    {   // ---- sing it once: the learned notes lead the correction, by the song's beat (120 bpm: beat 4 = 2 s) ----
+        for (const char* live : {"false", "true"}) {
+            const auto v3 = sung(227, 4, .2);
+            run(VP({{"corr", "100"}, {"spd", "0"}, {"live", live}, {"part", "\"0,4,57;4,4,59\""}}), L, R, v3, 128);
+            const double f1 = strongest(L, 205, 260, (size_t)(.8 * SR), (size_t)(1.6 * SR)), f2 = strongest(L, 205, 260, (size_t)(2.8 * SR), (size_t)(3.6 * SR));
+            check(std::string("learned part, live ") + live + ": the first note leads (Hz)", std::fabs(f1 - 220) < 2, f1);
+            check(std::string("learned part, live ") + live + ": the next one by its beat (Hz)", std::fabs(f2 - 246.94) < 2.5, f2);
+        }
+        run(VP({{"corr", "100"}, {"spd", "0"}, {"part", "\"40,4,57\""}}), L, R, v, 128);
+        { const double f = strongest(L, 210, 245, b0, b1); check("learned part, outside its notes: the scale as before (Hz)", std::fabs(f - 233.08) < 1.5, f); }
+        run(VP({{"ch", "\"woman\""}, {"amt", "0"}}), L, R, v, 128);
+        { const double f = strongest(L, 210, 245, b0, b1); check("new voice at 0: the singer's own pitch (Hz)", std::fabs(f - 227) < 1.5, f); }
+    }
     {   // ---- low delay (live) ----
         const auto q = VP({{"corr", "100"}, {"spd", "0"}, {"live", "true"}});
         for (double hz : {90.0, 227.0, 600.0}) {
@@ -154,16 +167,97 @@ int main() {
         int lag = 0; double best = -1e9;
         for (int d = 0; d < 1500; d++) { double c = 0; for (size_t i = 24000; i < 36000; i++) c += (double)L[i] * nz[i - d]; if (c > best) { best = c; lag = d; } }
         check("live: noise comes out within 6 ms (ms)", lag * 1000.0 / SR < 6, lag * 1000.0 / SR);
+        {   // while it shifts, the reading wanders: uneven loudness shows how late the voice really is (worst of a low and a middle voice)
+            double worst = 0;
+            for (double hz : {90.0, 110.0, 227.0}) for (const char* pitch : {"1", "-3", "5"}) {
+                auto u = sung(hz, 6, .2); uint32_t sd = 7; double g = 1; size_t next = 0;
+                for (size_t i = 0; i < u.size(); i++) { if (i >= next) { sd ^= sd << 13; sd ^= sd >> 17; sd ^= sd << 5; g = g > .6 ? .25 : 1; next = i + 2400 + sd % 4800; } u[i] *= (float)g; }
+                run(VP({{"pitch", pitch}, {"live", "true"}}), L, R, u, 128);
+                const size_t W = (size_t)(SR / hz), from = 48000, to = u.size() - 4800;
+                auto env = [&](const std::vector<float>& x) { std::vector<double> e(x.size()); double s = 0; for (size_t i = 0; i < x.size(); i++) { s += std::fabs(x[i]); if (i >= W) s -= std::fabs(x[i - W]); e[i] = s / W; } double m = 0; for (size_t i = from; i < to; i++) m += e[i]; m /= to - from; for (double& v2 : e) v2 -= m; return e; };
+                const auto a = env(u), b = env(L); int at = 0; double top = -1e30;
+                for (int d = 0; d < 1500; d++) { double c = 0; for (size_t i = from; i < to; i++) c += b[i] * a[i - d]; if (c > top) { top = c; at = d; } }
+                worst = std::max(worst, at * 1000.0 / SR);
+            }
+            check("live, shifting: the voice is at most 11 ms late (ms)", worst < 11, worst);
+        }
         check("live: tells the graph 4 ms (samples)", vox::Voice::fastLatOf(SR) == 192, (double)vox::Voice::fastLatOf(SR));
         run(VP({{"live", "true"}}), L, R, v, 128); double md = 0; for (size_t i = 400; i < v.size(); i++) md = std::max(md, (double)std::fabs(L[i] - v[i - 192]));
         check("live, nothing to change: the input 4 ms late (max diff)", md == 0, md);
-        // a man's voice cannot be done this way: the same bits as without live
-        run(VP({{"ch", "\"man\""}}), L, R, v, 128); run(VP({{"ch", "\"man\""}, {"live", "true"}}), L2, R2, v, 128);
-        check("live with a character: the full voices, same bits", diffSum(L, L2) == 0, diffSum(L, L2));
+        // the voice's shape held apart: a vowel with one clear resonance at 1 kHz
+        auto vowel = sung(150, 3, .12); { double y1 = 0, y2 = 0; const double rr = std::exp(-M_PI * 120 / SR), c = 2 * rr * std::cos(2 * M_PI * 1000 / SR);
+            for (float& x : vowel) { const double y = x * .12 + c * y1 - rr * rr * y2; y2 = y1; y1 = y; x = (float)y; } }
+        // the pitch heard and where the resonance is (the harmonics' weighted middle between 500 and 2500 Hz)
+        auto shapeAt = [&](const std::vector<float>& x, double f0) { double s = 0, sw = 0; for (double f = f0 * std::ceil(500 / f0); f < 2500; f += f0) { const double a = harm(x, f, b0, b1); s += a * a * f; sw += a * a; } return s / std::max(1e-18, sw); };
+        const double dryAt = shapeAt(vowel, 150);
+        struct Case { const char* n; std::map<std::string, std::string> o; double ratio, lo, hi; };
+        for (const Case& k : std::vector<Case>{{"pitch +12", {{"pitch", "12"}}, 2, .85, 1.2}, {"woman", {{"ch", "\"woman\""}}, 2, 1.07, 1.35},
+                                               {"man", {{"ch", "\"man\""}}, 1, .9, 1.1}, {"deep", {{"ch", "\"deep\""}}, 1, .74, .93},
+                                               {"formant +6", {{"fm", "6"}}, 1, 1.1, 1.6}, {"giant", {{"ch", "\"giant\""}}, .5, .65, .88}}) {
+            auto o = k.o; o["live"] = "true"; run(VP(o), L, R, vowel, 128);
+            const double f0 = 150 * k.ratio, f = strongest(L, f0 * .9, f0 * 1.1, b0, b1), at = shapeAt(L, f0) / dryAt, lv = db(rms(L, b0, b1)) - db(rms(vowel, b0, b1));
+            const std::string n = std::string("live ") + k.n;
+            check(n + ": on its pitch (Hz)", finite(L) && std::fabs(f - f0) < f0 * .012, f);
+            check(n + ": the resonance where it belongs (times the dry)", at > k.lo && at < k.hi, at);
+            check(n + ": level (dB vs dry)", std::fabs(lv) < 6, lv);
+            check(n + ": no click (largest step / peak)", maxStep(L, b0, b1) < peak(L) * .8, maxStep(L, b0, b1) / peak(L));
+        }
+        { std::vector<float> noise((size_t)SR); uint32_t sd = 5; for (float& x : noise) { sd ^= sd << 13; sd ^= sd >> 17; sd ^= sd << 5; x = (float)((sd / 4294967296.0 - .5) * .2); }
+          run(VP({{"ch", "\"woman\""}, {"live", "true"}}), L, R, noise, 128); const double lv = db(rms(L, 24000, 48000)) - db(rms(noise, 24000, 48000));
+          check("live with a character: breath and s sounds keep their level (dB vs dry)", finite(L) && std::fabs(lv) < 4, lv); }
+        run(VP({{"ch", "\"man\""}, {"live", "true"}, {"nv", "8"}, {"harm", "\"triad\""}, {"fsp", "1.2"}, {"corr", "100"}}), L, R, v, 128);
+        check("live choir with a character: finite, sound, no burst when the voice starts (peak / input's)", finite(L) && finite(R) && rms(L, b0, b1) > 1e-3 && peak(L) < 2.6 * peak(v), peak(L) / peak(v));
+        run(VP({{"pitch", "19"}}), L, R, v, 128); run(VP({{"pitch", "19"}, {"live", "true"}}), L2, R2, v, 128);
+        check("live beyond an octave: the full voices, same bits", diffSum(L, L2) == 0, diffSum(L, L2));
         run(VP({{"corr", "100"}, {"spd", "20"}, {"nv", "4"}, {"det", "15"}, {"dbl", "60"}, {"live", "true"}}), L, R, v, 128);
         check("live with doubles: finite, left and right differ", finite(L) && finite(R) && diffSum(L, R) / L.size() > .01, diffSum(L, R) / L.size());
         run(VP({{"corr", "100"}, {"spd", "0"}}), L, R, v, 128, [&](vox::Voice& d, size_t i) { if (i == 72000 / 128 * 128) d.set(jv(q)); });
         check("live switched on while singing: no click (largest step)", maxStep(L, 70000, 76000) < 1.6 * maxStep(L, b0, b1), maxStep(L, 70000, 76000) / maxStep(L, b0, b1));
+    }
+    {   // ---- learns your notes: somebody sings a phrase again and again, off by up to 65 cents; which notes are they pulled to? ----
+        static const int phrase[] = {57, 60, 62, 64, 62, 60, 57, 55, 57, 64, 67, 64}; const int NN = 12, ROUNDS = 8;
+        struct Sung { std::vector<float> x; std::vector<int> note; std::vector<double> off; };
+        auto take = [&](uint32_t seed, int rounds, double most) {
+            Sung S; uint32_t r = seed; auto rnd = [&] { r ^= r << 13; r ^= r >> 17; r ^= r << 5; return r / 4294967296.0; }; double ph = 0;
+            for (int q = 0; q < rounds * NN; q++) {
+                const double off = std::max(-most, std::min(most, .32 * std::sqrt(-2 * std::log(rnd() + 1e-9)) * std::cos(2 * M_PI * rnd()))), hz = 440 * std::exp2((phrase[q % NN] + off - 69) / 12); const int n = (int)(.28 * SR);
+                for (int i = 0; i < n; i++) { ph += hz / SR; ph -= std::floor(ph); double b = 0; for (int h = 1; h <= 10; h++) b += std::sin(2 * M_PI * h * ph) / h; const double g = std::min(1.0, std::min(i, n - i) / (.008 * SR)); S.x.push_back((float)(.2 * g * b)); }
+                S.note.push_back(phrase[q % NN]); S.off.push_back(off);
+            }
+            return S;
+        };
+        // wrong: how often the note it is pulled to is not the one that was meant, in rounds [from, to)
+        auto wrong = [&](const Sung& S, const std::string& set, bool sung, const std::string& name, int from, int to, int block, std::vector<double>* seen = nullptr) {
+            RenderContext c; c.sampleRate = SR; vox::Voice d(c); d.init(jv(set)); if (!name.empty()) d.named(name);
+            std::vector<float> l((size_t)block), rr((size_t)block); const int n = (int)(.28 * SR); long bad = 0, all = 0; RenderContext::sung() = sung;
+            for (size_t i = 0; i + (size_t)block <= S.x.size(); i += (size_t)block) {
+                d.process(&S.x[i], &S.x[i], l.data(), rr.data(), block); const size_t at = i + (size_t)block - 1; const int q = (int)(at / (size_t)n), in = (int)(at % (size_t)n);
+                double m = 0; for (auto& k : d.meters()) if (k.first == "m") m = k.second;
+                if (seen) seen->push_back(m);
+                if (q < (int)S.note.size() && q / NN >= from && q / NN < to && in > .07 * SR && in < .26 * SR) { all++; bad += m != 0 && (int)m != S.note[(size_t)q]; }
+            }
+            RenderContext::sung() = false; return 100.0 * bad / std::max(1L, all);
+        };
+        const auto base = VP({{"corr", "100"}, {"spd", "0"}, {"live", "true"}}), on = base.substr(0, base.size() - 1) + ",\"sense\":true}";
+        double plain = 0, first = 0, later = 0;
+        for (uint32_t seed : {11u, 222u, 3333u, 44444u}) {
+            const Sung S = take(seed * 7919, ROUNDS, .65);
+            plain += wrong(S, base, true, "", 2, ROUNDS, 128) / 4; first += wrong(S, on, true, "a:" + std::to_string(seed), 0, 1, 128) / 4; later += wrong(S, on, true, "b:" + std::to_string(seed), 2, ROUNDS, 128) / 4;
+        }
+        printf("info sung off by up to 65 cents, pulled to a wrong note: without learning %.1f %%, first time %.1f %%, from the third time on %.1f %%\n", plain, first, later);
+        check("learns your notes: from the third time on at most a third of the wrong notes (%)", plain > 3 && later < plain / 3, later);
+        {   const Sung S = take(99, 2, .65); std::vector<double> a, b; wrong(S, base, false, "", 0, 2, 128, &a); wrong(S, on, false, "", 0, 2, 128, &b); check("learns your notes: a song that plays, nothing kept: as before", a == b, (double)a.size());
+            auto s1 = noteSense("keep", true); wrong(S, on, false, "keep", 0, 2, 128); check("learns your notes: what plays from the song is not learned from", s1->empty(), 0);
+            wrong(S, on, true, "keep", 0, 2, 128); const std::string mem = s1->text(); check("learns your notes: what is sung is", mem.size() == 144, (double)mem.size());
+            const auto with = on.substr(0, on.size() - 1) + ",\"mem\":\"" + mem + "\"}"; std::vector<double> p1, p2, p3;
+            wrong(S, with, false, "play", 0, 2, 128, &p1); wrong(S, with, false, "", 0, 2, 128, &p2); check("learns your notes: playback and an export take the same notes", p1 == p2, (double)p1.size());
+            wrong(S, with, false, "", 0, 2, 32, &p3); long d = 0; for (size_t i = 0; i < p2.size() && i * 4 + 3 < p3.size(); i++) d += p2[i] != p3[i * 4 + 3]; check("learns your notes: the same at any buffer size", d == 0, (double)d); }
+        {   // somebody who means another note gets it: clean notes, never sung in that order before
+            auto s1 = noteSense("free", true); const Sung L1 = take(5, 6, .2); wrong(L1, on, true, "free", 0, 6, 128);
+            Sung S; double ph = 0; static const int other[] = {57, 61, 63, 58, 56, 65, 66, 59}; const int n = (int)(.28 * SR);
+            for (int q = 0; q < 8; q++) { const double hz = 440 * std::exp2((other[q] + (q & 1 ? .28 : -.28) - 69) / 12); for (int i = 0; i < n; i++) { ph += hz / SR; ph -= std::floor(ph); double b = 0; for (int h = 1; h <= 10; h++) b += std::sin(2 * M_PI * h * ph) / h; S.x.push_back((float)(.2 * b * std::min(1.0, std::min(i, n - i) / (.008 * SR)))); } S.note.push_back(other[q]); }
+            const double w = wrong(S, on, true, "free", 0, 1, 128); check("learns your notes: a new note sung within 28 cents is never taken away (%)", w == 0, w); }
+        {   NoteSense q; for (int i = 0; i < 1000; i++) q.heard(60, 62); check("learns your notes: counts stay small", q.at(60, 62) <= 15 && q.pull(60, 62) <= NoteSense::PULL && q.pull(60, 62) > .2, q.pull(60, 62)); q.take("zzz"); check("learns your notes: a damaged text is nothing", q.empty(), 0); }
     }
     // ---- cost ----
     {

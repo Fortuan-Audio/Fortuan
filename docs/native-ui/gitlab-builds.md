@@ -21,3 +21,6 @@ Each app runs its self-test. Linux uses Ubuntu 22.04 (glibc 2.35) and checks the
 under Xvfb with Mesa. Windows and Mac test replacing an older copy from the ZIP.
 Mac checks both architectures and the ad hoc signature. A missing Metal device gives
 a warning. The jobs skip the long test suites and publish nothing.
+
+`own-system` makes the Fortuan OS image of the newest release once its Linux package is out, and does nothing when the image
+is there (tools/own-system/README.md, "On the release page"). It publishes by itself, like the three `publish-` jobs.

@@ -32,6 +32,9 @@ inline bool plugSane(const float* const* out, int channels, int frames) {
     return ok;
 }
 
+// How late a plug-in says it is, in frames: none is ever twenty seconds late, and a wrong number would make buffers of gigabytes
+inline int plugLate(double frames) { return frames > 0 && frames < 1 << 20 ? (int)frames : 0; }
+
 // ---- text --------------------------------------------------------------------------------------------------
 // Narrow and no-break spaces become spaces, the minus sign and dashes a hyphen-minus, and so on (the same table as the
 // app's own text since 0.5). Letters outside ASCII (an accented name) stay as they are, in UTF-8; whoever writes the

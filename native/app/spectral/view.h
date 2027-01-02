@@ -14,15 +14,28 @@
 #include "frame/commands.h"
 #include "frame/json.h"
 #include "spectral/edits.h"
+#include "spectral/layers.h"
 #include "spectral/repair.h"
 
 namespace fn::ui { class ArrangeScreen; }
 
 namespace fn::spectral {
 
+// a clip's sound as the view works with it: what the recording is, and how it lies in the clip
+struct ClipSource {
+  std::string recording;               // its buffer ("" = the model knows none: no layers)
+  std::shared_ptr<const Chans> raw;    // the recording
+  double sr = 48000, spb = 24000;      // of the clip's audio (raw has the same rate)
+  std::function<Chans(Chans)> laid;    // the recording as the clip plays it (warped); none = as it is. Any thread
+  RawMap map;
+};
+
 class SpectralModel {
  public:
   virtual ~SpectralModel() = default;
+  // the same as clipAudio with the recording behind it, and the sounds of its layers
+  virtual bool clipSource(const std::string& id, ClipSource& out);
+  virtual LoadFn layerSound(const std::string& id) { (void)id; return [](const std::string&) { return nullptr; }; }
   virtual std::string selectedAudioClip() const = 0;  // "" = no audio clip selected
   virtual std::string clipName(const std::string& id) const { return id; }
   // the clip's whole audio buffer (time 0 = the buffer's start, as the edits' beats), its rate, samples per beat
@@ -38,6 +51,7 @@ class SpectralModel {
   virtual double gainDb(const std::string& id) const { (void)id; return 0; }
   virtual void preview(const Chans& buf, double sr) = 0;  // Hear the selection
   virtual void previewStop() {}
+  virtual void closed() {}  // the view is closed: what was kept for it may go
 };
 
 class SpectralEditor;  // the open window (one at a time)
@@ -76,6 +90,11 @@ SkPoint editorAt(SpectralEditor* e, double beat, double hz);     // where that i
 void editorSongChanged(SpectralModel* m);                        // the open window reads the clip again (undo)
 // "Notes" in the window: opens the clip's Pitch Editor (empty = the button is off)
 std::function<void(const std::string& clipId)>& notesHook();
+// "Unmix…" in the window: takes the clip apart into layers (ai/screens.cpp; empty = the button is not there)
+std::function<void(const std::string& clipId)>& unmixHook();
+// the layer the window's tools work on ("" = the whole clip), and a move of the selection to a layer
+void editorSetLayer(SpectralEditor* e, const std::string& key);
+bool editorMove(SpectralEditor* e, const std::string& to);
 
 void registerCommands(frame::Registry& r, ui::Window& w, std::function<SpectralModel*()> model);
 // App wiring: one call from AppCore (the model over the arrangement's song)

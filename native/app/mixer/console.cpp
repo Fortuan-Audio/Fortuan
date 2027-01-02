@@ -855,6 +855,7 @@ void MixerStrip::paintConsole(SkCanvas* c, const Ctx& x, Lit& lit) {
       fill.fRight = bar.left() + bar.width() * (float)std::clamp(lv, 0.0, 1.0);
       if (fill.width() > 0.5f) c->drawRRect(SkRRect::MakeRectXY(fill, std::min(rad, fill.width() / 2), std::min(rad, fill.width() / 2)), fillP(mix(shownCol(R.color), pageC(kRow), 0.5f)));
       lit.edge(bar, rad);  // the P beside it shines on it
+      if (fThrownTo == R.id && now() - fThrownT < 0.45) c->drawRRect(SkRRect::MakeRectXY(bar, rad, rad), fillP(shownCol(R.color)));  // just thrown into
       const bool held = fDrag == Send && fDragIndex == i && fLiveSend >= 0;
       if (held) drawTxt(c, x, std::to_string((int)std::lround(lv * 100)) + "%", bar.left() + 4, bar.centerY() + 3.3f, 9, ink, bar.width() - 6, false, true);
       else drawFit(c, x, R.name, bar.left() + 4, bar.centerY() + 3.3f, 9, 8, lv > 0 ? ink : lab, bar.width() - 6);
@@ -879,7 +880,7 @@ void MixerStrip::paintConsole(SkCanvas* c, const Ctx& x, Lit& lit) {
     else std::snprintf(a, sizeof a, "-");
     const float big = fLoud.width() < 96 ? 16 : 20, aw = txtW(x, a, big, true, true);
     drawTxt(c, x, a, fLoud.left(), fLoud.top() + 17, big, th.ink, fLoud.width() - 14, false, true, true);
-    const char* unit = fLoud.left() + aw + 4 + txtW(x, "LUFS now", 9, false, true) <= fLoud.right() ? "LUFS now" : "LUFS";
+    const char* unit = fLoud.left() + aw + 4 + txtW(x, "LUFS-S", 9, false, true) <= fLoud.right() ? "LUFS-S" : "LUFS";
     if (fLoud.left() + aw + 4 + txtW(x, unit, 9, false, true) <= fLoud.right()) drawTxt(c, x, unit, fLoud.left() + aw + 4, fLoud.top() + 17, 9, lab, 60, false, true);
     const bool hot = fP->peakOf("@master") > 1;  // the clip light: red once the Master went over 0 dB, until it is clicked
     c->drawCircle(fLoud.right() - 5, fLoud.top() + 6, 3, fillP(hot ? 0xffff3b3b : pageC(0xff2c2e36)));
@@ -963,7 +964,7 @@ void MixerStrip::paintConsole(SkCanvas* c, const Ctx& x, Lit& lit) {
     struct Tick { double db; const char* t; };
     const bool finer = fOpen == MixerPanel::kSecLevel && !brief;  // the opened level: every 6 dB
     // small, and faint until the channel is pointed at or selected (Settings > Mixer > dB numbers)
-    const SkColor quiet = o.numbers == MixerOpts::kFaint && !sel && !hovered() && !fOpen ? mix(lab, levelBlock(), 0.12f) : lab;  // still readable (roast r1-dim)
+    const SkColor quiet = o.numbers == MixerOpts::kFaint && !sel && !hovered() && !fOpen ? mix(lab, levelBlock(), 0.88f) : lab;  // still readable (roast r1-dim)
     for (Tick k : {Tick{6, "+6"}, Tick{0, "0"}, Tick{-6, "-6"}, Tick{-12, "-12"}, Tick{-18, "-18"}, Tick{-24, "-24"}, Tick{-40, "-40"}}) {
       if (!nums || (brief && k.db == -40) || (!finer && (k.db == -6 || k.db == -18))) continue;
       if (o.numbers == MixerOpts::kThree && !finer && k.db != 0 && k.db != -12 && k.db != -40) continue;

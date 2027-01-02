@@ -509,4 +509,30 @@ void openSlicer(AppCore& app, const std::string& id) {
   if (auto b = soundOf(app, id)) openSheet(app, "slicer", std::make_unique<Slicer>(app, id, b));
 }
 
+std::string learnPart(AppCore& app, const std::string& trackId) {
+  song::Song* S = songOf(app);
+  if (!S) return "";
+  std::vector<std::pair<double, std::string>> found;
+  for (const auto& t : S->tracks) {
+    if (t.id != trackId) continue;
+    for (const auto& k : t.clips) {
+      if (k.midi || k.mute) continue;
+      auto b = soundOf(app, k.id);
+      if (!b) continue;
+      const double spb = 60 / S->bpm;
+      const auto part = b->slice((size_t)(k.off * spb * b->sr), (size_t)(k.len * spb * b->sr));
+      for (const HeardNote& n : audioNotes(hear(part.ch, part.sr, spb, k.len), A2mSettings())) {
+        char line[64];
+        std::snprintf(line, sizeof line, "%.3f,%.3f,%d", k.start + n.s, n.l, n.p);
+        found.push_back({k.start + n.s, line});
+      }
+    }
+  }
+  std::sort(found.begin(), found.end());
+  std::string out;
+  for (const auto& [at, line] : found) out += (out.empty() ? "" : ";") + line;
+  app.ui().notify(found.empty() ? "Sing part once onto this track first" : "Part learned: " + std::to_string(found.size()) + " notes. Mute take, then sing", 3);
+  return out;
+}
+
 }  // namespace fn::rest

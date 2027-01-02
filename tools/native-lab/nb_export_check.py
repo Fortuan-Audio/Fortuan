@@ -133,12 +133,12 @@ E.cmd(cmd="project", path=sp)
 # and the background mode ("bg") that steps aside for Play, a key and a project load
 def read_measure(path):
     d = open(path, "rb").read(); at = [8]
-    assert d[:8] == b"FNMIXM02"
+    assert d[:8] == b"FNMIXM03"
     def take(fmt):
         v = struct.unpack_from("<" + fmt, d, at[0]); at[0] += struct.calcsize("<" + fmt); return v
     def text(): n = take("Q")[0]; at[0] += n; return d[at[0] - n:at[0]].decode()
     def vec(c): n = take("Q")[0]; return take("%d%s" % (n, c))
-    r = {"seconds": take("d")[0], "rate": take("d")[0], "tracks": {}}
+    r = {"seconds": take("d")[0], "rate": take("d")[0], "cost": vec("f"), "tracks": {}}
     for _ in range(take("Q")[0]):
         t = {"id": text(), "slots": []}
         for _ in range(take("Q")[0]): t["slots"].append((text(), text(), take("f")[0], take("d")[0]))

@@ -513,6 +513,18 @@ class Song {
   static bool undoInFile;  // Settings > Project: the undo history goes into the song file, this many steps of it
   static int undoKeep;
   bool saveCopy(const std::string& path, std::string& err, bool history = true) const;  // the same file, but the song stays where and as it is (autosave)
+  // the same file made by another thread: everything it needs is taken along here (shared, nothing big is copied), then write() may run
+  // beside whatever happens to the song. Plug-ins and ARA are not asked for their newest settings (beforeWrite), so nothing stops for it
+  struct CopyJob {
+    fm::Value song;
+    fm::pf::Song file;
+    bool hasFile = false;
+    fm::pf::SaveInfo info;
+    fm::pf::History history;
+    bool withHistory = false;
+    bool pack(std::string& bytes, fm::pf::PieceCache& pieces, std::string& err);
+  };
+  CopyJob copyJob() const;
   bool saveCopyOf(const fm::Value& song, const std::string& path, std::string& err, bool history = false) const;  // another state of this song, with its sounds
   // ---- one song, several people (app/together): what came from the others, laid into the song and all its undo steps. f gets each
   // state with the song's own clips on the tracks (a Live page that is shown comes back after it) and gives it back changed
@@ -1255,13 +1267,14 @@ class Song {
   // ---- undo names: label() names the next Mixer step, amendNext() merges it into the newest
   void label(const std::string& l) { fLabel = l; }
   void amendNext(bool on = true) { fAmend = on; }
+  void reopenStep() { fStore.reopenStep(); }  // after endGesture(): what the gesture taught joins its step (song/hands.cpp)
   // task NGP5 (macros): the undo steps made since there were `steps` become one step named `label`
   bool squashSince(size_t steps, const std::string& label);  // the next change merges into the newest undo step (a slider drag)
   const fm::Store& history() const { return fStore; }
   double vcaGain(const Track& t) const;  // what the track's volume is multiplied by live: its VCA level and its fair match (1 = none)
   // Fair compare: a device switched off with its level matched lifts or lowers its track by what it was adding. Only what
   // you hear: not in the file, not in exports, not in undo, and gone as soon as the device is on again (from anywhere).
-  struct Fair { std::string fx; double gain = 1; };
+  struct Fair { std::string fx; double gain = 1; bool hidden = false; };  // hidden: the effect is off for the ear only (blind test, rest/blind_fx.cpp)
   std::unordered_map<std::string, Fair> fair;  // by track id
   // The channel panel's "=": the versions A and B of a track's devices as loud as the track without them, so Dry, A and B
   // are judged by their sound. Only what you hear, like a fair compare. db: what each version is turned by, measured while it

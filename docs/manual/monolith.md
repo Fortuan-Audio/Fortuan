@@ -1,5 +1,7 @@
 # Monolith: a plain-language guide
 
+![Monolith in Fortuan](img/monolith.webp)
+
 Monolith is a **dual-resonator physical-modelling synthesizer** built around a classic acoustic idea: an **Exciter** (a struck mallet **Impact** plus a shaped **Noise** source with its own envelope and delay) sets two very different physical bodies ringing — an 8-band tuned **Modal** resonator (bells, tines, marimba bars, glass, gongs, or your own custom overtones) and a waveguide **Object** (**String**, closed **Tube**, **Plate**, **Membrane**, **Box**, or **Spring**) — either side by side (**`Parallel`**) or wired one into the other (**`Modal → Object`**, like a metal bar mounted on a wooden box, or **`Object → Modal`**, like a plucked string singing through glass chimes).
 
 Monolith runs identically (sample-for-sample) in both **421Thalamus** and the **web engine**, adds **zero latency**, and lives under **Physical** in the **Instruments** browser (Command Palette: **`Add a Monolith track (the physical instrument)`**).

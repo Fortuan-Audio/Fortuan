@@ -328,6 +328,12 @@ LoudWindow::LoudWindow(LoudModel& m, bool pinned, std::function<void()> onSpectr
   (void)rs;
   numbers();
 }
+void LoudModel::foretell(const std::string& t) {
+  if (t == fForetold) return;
+  fForetold = t;
+  if (window) window->numbers();
+}
+
 LoudWindow::~LoudWindow() { if (!fAlive.expired() && fM.window == this) fM.window = nullptr; }
 
 SkRect LoudWindow::graphRect() const { return fPinned ? SkRect::MakeLTRB(2, 38, kW - 2, kPinH - 2) : SkRect::MakeLTRB(8, 66, kW - 8, 162); }
@@ -339,7 +345,7 @@ std::string LoudWindow::message() const { return fHead ? fHead->text() + " " + f
 void LoudWindow::numbers() {
   const LoudTarget& T = fM.target();
   const float tp = dB(fM.tpMax);
-  std::string now = loudNumber(fM.S) + "|" + loudNumber(fM.I) + "|" + (tp > -89 ? fixed1(tp) : "") + "|" + T.id +
+  std::string now = fM.foretold() + "|" + loudNumber(fM.S) + "|" + loudNumber(fM.I) + "|" + (tp > -89 ? fixed1(tp) : "") + "|" + T.id +
                     (LoudModel::settle && fM.plusMinus() >= 0 ? "|" + std::to_string(std::lround(fM.plusMinus() * 100)) : "");
   if (now == fShown) return;
   fShown = now;
@@ -349,7 +355,7 @@ void LoudWindow::numbers() {
   const float d = fM.I - T.lufs;
   std::string h, t;
   if (fM.I <= kNone) {
-    t = "Play the song to measure. Integrated loudness is the number streaming services compare with their target.";
+    t = fM.foretold().empty() ? "Play the song to measure. Integrated loudness is the number streaming services compare with their target." : fM.foretold() + " Found without playing it.";
   } else if (std::fabs(d) <= 1) {
     h = "On target.";
     t = "Whole song so far measures " + fixed1(fM.I) + " LUFS, within 1 dB of " + trimmed(T.lufs) + ".";

@@ -331,7 +331,7 @@ void installFinders(AppCore& app) {
   // devices to add
   R.finders.push_back([ap](const std::string& q, std::vector<Found>& out) {
     for (bool inst : {false, true})
-      for (auto& g : dev::Catalog::get().groups(inst))
+      for (auto& g : dev::Catalog::get().groups(inst, false, false, true))
         for (const dev::DeviceDef* d : g.items) {
           const int sc = scoreOf(q, d->name);
           if (sc < 0) continue;
@@ -514,6 +514,8 @@ void installKeys(AppCore& app) {
   if (const frame::Json* j = app.frame().session.extra.find("recentCommands"))
     for (auto& v : j->a) last.push_back(v.s);
   if (!last.empty()) R.setRecent(last);
+  R.often.from(app.frame().session.extra.find("oftenCommands"));
+  frame::oftenSettings().from(app.frame().session.extra.find("oftenSettings"));
   R.install(app.ui());
 }
 

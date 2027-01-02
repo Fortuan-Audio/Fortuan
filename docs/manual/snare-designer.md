@@ -1,5 +1,7 @@
 # Snare Designer: a plain-language guide
 
+![Snare designer in Fortuan](img/snare-designer.webp)
+
 Snare Designer is Fortuan's **synthesized snare drum instrument**. Instead of digging through folders of fixed snare samples and struggling to re-tune the shell or shorten the wires, you sculpt every part of the hit directly — the two-tone drum **Body** and **Pitch drop**, the snare-wire **Snap** and **Rattle**, the stick **Click**, warm **Drive**, velocity-sensitive darkening (**Vel to cutoff**), and 4-take **Variation** so fast rolls stay alive. Every hit is **auto-levelled** to a consistent peak (`−0.45 dBFS`) so shaping the tone never blasts your meters. It has **zero latency**, runs in both **421Thalamus** and the **web engine**, ships with **23 presets** across 9 groups, and lives under **Drums & percussion** in the **Instruments** browser.
 
 *(Building a full drum groove? See [Clap Designer](clap-designer.md) for layering synthesized claps, [Kick Designer](kick-designer.md) for standalone kicks, [Drum kit](drum-kit.md) for a 16-pad drum machine and beat slicer, and [Mouth Kit](mouth-kit.md) for triggering drums from your microphone. For adding punch, weight, and glue to your drum bus, see [Drum Bus](drum-bus.md), [Transient Shaper](transient-shaper.md), and [Glue Compressor](glue-compressor.md).)*

@@ -6,6 +6,7 @@
 // is not there yet, one file each. Fortuan only adds files to out/; the helper page Fortuan Link takes them to the web,
 // writes in.json anew and then deletes them, so a pick is never only in flight.
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ class LabFolder {
   bool changed();                           // since the last call
   double linkAge() const;                   // seconds since Fortuan Link was last at work, -1 = never
   static std::string mime(const std::string& path);
+  static std::function<void(const std::string&)> onPut;  // told of every pick put (rest/pick_send.h)
 
  private:
   std::string fDir, fStamp;

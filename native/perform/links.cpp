@@ -222,6 +222,22 @@ Learned learn(const Section& s, const std::vector<Hit>& hits, int cols, int rows
     if (agree[i][(size_t)got[i]] < .3) got[i] = -1;
   }
 
+  // Two sounds that always come together (kick and bass) can't be told apart by hits, and a little timing noise would decide. Then
+  // the place does: the lower pad (left before right) gets the drum, kick first
+  auto rank = [&](int j) { const Voice& v = vs[(size_t)j]; return std::make_tuple(v.kind < 0 || v.kind > 3, v.kind, v.stem, v.note); };
+  for (bool swapped = true; swapped;) {
+    swapped = false;
+    for (size_t i = 0; i < pads.size(); ++i)
+      for (size_t k = i + 1; k < pads.size(); ++k) {
+        const int a = got[i], b = got[k];
+        if (a < 0 || b < 0 || vs[(size_t)a].whole || vs[(size_t)b].whole || !(rank(b) < rank(a))) continue;
+        // nothing tells them apart: the hits fit both alike, and no shape speaks for one of the two pads only
+        auto alike = [&](size_t p) { return std::fabs(worth[p][(size_t)a] - worth[p][(size_t)b]) < 1e-9; };
+        auto both = [&](int v) { return std::fabs(m[i][(size_t)v] * worth[k][(size_t)v] - m[k][(size_t)v] * worth[i][(size_t)v]) < 1e-9; };
+        if (on[(size_t)a] == on[(size_t)b] && alike(i) && alike(k) && both(a) && both(b)) std::swap(got[i], got[k]), swapped = true;
+      }
+  }
+
   // the moments each pad took: a vote per hit; one sound of its own goes before a whole stem
   struct Claim { std::map<size_t, int> by; };  // pad row -> votes
   std::map<std::pair<size_t, size_t>, Claim> claims;  // voice, event

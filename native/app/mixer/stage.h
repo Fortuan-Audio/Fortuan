@@ -134,7 +134,7 @@ class StagePane : public View {
     float lv = 0, shown = 0;             // its level, and as it was drawn last
     // on the screen
     bool seen = false;
-    SkPoint q{0, 0}, foot{0, 0};
+    SkPoint q{0, 0}, foot{0, 0}, off{0, 0};  // off: how far it stands aside for the sounds on the same spot
     bool footSeen = false;
     float rad = 0, depth = 0;
     SkRect box = SkRect::MakeEmpty(), disc = SkRect::MakeEmpty(), label = SkRect::MakeEmpty();

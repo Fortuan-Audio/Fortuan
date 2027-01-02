@@ -1,5 +1,7 @@
 # Multiband Dynamics: a plain-language guide
 
+![Multiband Dynamics in Fortuan](img/multiband-dynamics.webp)
+
 Multiband Dynamics is a **three-band frequency-split or Mid / Side compressor** with live per-band gain-reduction meters. In **3-band** mode it splits your audio cleanly at two adjustable crossover frequencies (**Low**, **Mid**, **High**) using flat-summing Linkwitz–Riley 24 dB/octave filters, so you can tighten a booming sub without pumping the hi-hats, tame harsh upper mids without dulling the bass, or glue a full mix gently across the whole spectrum. Switch **Mode** to **Mid / Side** and it instead compresses the mono centre (**Mid**) and the stereo edges (**Side**) independently — ideal for locking a kick and bass down the middle while keeping wide pads and reverbs under control. It runs in both 421Thalamus and the web engine with **no delay** (**Look-ahead**, `0 to 10 ms`, catches the first milliseconds of a hit too; other tracks are kept in time) and sits in the **Dynamics** group of both the Effects browser and the track Add Effect menu.
 
 *(Want a quick, single-band compressor with a transfer curve? Use [Compressor](compressor.md). Want aggressive three-band upward + downward electronic squash with a parallel Depth dial? Use [OTT](ott.md). Want a focused sibilance tamer between 2 and 14 kHz? Use [De-Esser](de-esser.md). Want to widen or narrow four stereo bands without compression? Use [Stereo Imager](stereo-imager.md). Want a brickwall peak ceiling? Use [Limiter](limiter.md).)*

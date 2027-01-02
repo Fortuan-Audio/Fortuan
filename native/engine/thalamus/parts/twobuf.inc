@@ -193,6 +193,25 @@ static int plResolve() {
     return n;
 }
 
+// An edited song takes over between two blocks of the card (Ilja, 31 Dec 2026: the sound never stands still and waits). The old song
+// plays until the new one is ready; then the command thread waits here for a block that has just ended and leaves room for the swap
+// (0.07 ms as a rule, E.swapNs says what it took) before the next one. A song so heavy that its blocks leave no such room: right after
+// one ends. A swap that is still not done when the next block comes is a block that the shield fills (renderBlock); nothing waits for it.
+static void swapMoment() {
+    if (shieldPatient()) return;
+    const int64_t t0 = steadyNs();
+    for (;;) {
+        const double period = E.cbFrames.load(std::memory_order_relaxed) / std::max(8000.0, E.rate.load(std::memory_order_relaxed)) * 1e9;
+        const int64_t last = E.cbAtNs.load(std::memory_order_relaxed), now = steadyNs();
+        if (!E.isOpen.load() || !last || now - last > 3 * period + 5e6 || now - t0 > 12 * period) return;   // no card is running, or it never fits
+        if (!E.inRender.load()) {
+            if (last + period - now >= std::min(0.6 * period, std::max(150e3, 3.0 * E.swapNs))) return;
+            if (now - t0 > 4 * period && now - E.cbOutNs.load(std::memory_order_relaxed) < 40000) return;
+        }
+        std::this_thread::yield();
+    }
+}
+
 // Takes the device's thread off every source and waits until it has left render (review C1). Sequentially
 // consistent on both sides: either render saw source 0, or this sees inRender 1 and waits. No sleep guesses.
 static void quiesce() {

@@ -1093,7 +1093,7 @@ bool Song::clearOutput(int track, bool live) {
 }
 
 bool Song::archiveTrack(int track) {
-  fm::Tx t = fStore.begin("Archive track");
+  fm::Tx t = tx("Archive track", false);  // amendNext(): a part of Clean Up Project's one step
   const Value& R = t.root();
   Value T = R.get("tracks");
   if (track < 0 || track >= (int)T.size()) return false;

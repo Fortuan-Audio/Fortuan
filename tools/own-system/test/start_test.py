@@ -607,10 +607,12 @@ if 'update' in do and not a.deb:
         c = subprocess.run(['mtype', '-i', f'{path}@@1M', '::loader/entries/fortuan-a.conf'], check=True, capture_output=True, text=True).stdout
         open(path + '.c', 'w').write(re.sub(r'^options (.*?)\s*$', r'options \1 fortuan.check=update plymouth.ignore-serial-consoles console=tty0 console=ttyS0', c, flags=re.M))
         subprocess.run(['mcopy', '-o', '-i', f'{path}@@1M', path + '.c', '::loader/entries/fortuan-a.conf'], check=True); os.remove(path + '.c')
-    def release(name, version, file, digest=None, size=None):
+    def release(name, version, file, digest=None, size=None, holds=None):
         d = digest or subprocess.run(['sha256sum', file], check=True, capture_output=True, text=True).stdout.split()[0]
         json.dump({'tag_name': f'fortuan-{version}-build1', 'assets': [{'name': 'Fortuan-OS-MacBook.img.xz', 'size': size or os.path.getsize(file), 'digest': 'sha256:' + d,
-                   'browser_download_url': f'file:///run/fortuan/release/{os.path.basename(file)}'}]}, open(f'{rel}/{name}.json', 'w'))
+                   'browser_download_url': f'file:///run/fortuan/release/{os.path.basename(file)}'}]
+                   + ([{'name': 'Fortuan-OS-MacBook.version', 'browser_download_url': f'file:///run/fortuan/release/{name}.version'}] if holds else [])}, open(f'{rel}/{name}.json', 'w'))
+        if holds: open(f'{rel}/{name}.version', 'w').write(f'{holds} sha256:{d}\n')
         return d
     t = f'{out}/new.img'; shutil.copy(image, t); options(t)
     with open(f'{rel}/good.xz', 'wb') as o: subprocess.run(['xz', '-T0', '-0', '-c', t], stdout=o, check=True)
@@ -619,7 +621,7 @@ if 'update' in do and not a.deb:
     r = subprocess.run(['debugfs', '-w', '-f', '-', f'{t}?offset={start}'], input=f'rm system/a.squashfs\nwrite {out}/junk system/a.squashfs\n', text=True, capture_output=True); os.remove(f'{out}/junk')
     with open(f'{rel}/broken.xz', 'wb') as o: subprocess.run(['xz', '-T0', '-0', '-c', t], stdout=o, check=True)
     os.remove(t)
-    d = release('good', '2.0', f'{rel}/good.xz'); release('broken', '1.5', f'{rel}/broken.xz'); release('same', '1.0', f'{rel}/good.xz', d)
+    d = release('good', '2.0', f'{rel}/good.xz', holds='2.0'); release('stale', '2.0', f'{rel}/good.xz', holds='1.0'); release('broken', '1.5', f'{rel}/broken.xz'); release('same', '1.0', f'{rel}/good.xz', d)
     release('wrong', '2.0', f'{rel}/good.xz', '0' * 64); release('huge', '2.0', f'{rel}/good.xz', d, 900 * 10**9)
     disk = f'{out}/release.img'
     with open(disk, 'wb') as f: f.truncate(sum(os.path.getsize(f'{rel}/{x}') for x in os.listdir(rel)) * 11 // 10 + (64 << 20))
@@ -633,6 +635,7 @@ if 'update' in do and not a.deb:
         for l in re.findall(r'LOG ((?:look|get): .*)', text): print('      ' + l.strip()[:230])
         check(said.get('same') == '10', 'the version that is there already is not offered again')
         check(said.get('huge') == '10', 'a download that does not fit is refused before it starts')
+        check(said.get('stale') == '10', "a release that still carries the image of the one before is not downloaded", said.get('stale'))
         check(said.get('wrong') == '10' and said.get('wrong-lines') == 'fortuan_a_conf', 'a damaged download changes nothing', said.get('wrong-lines'))
         check(said.get('back-none') == '10', 'no version before: going back is refused')
         check(said.get('step-2') == 'a' and said.get('cut-lines') == 'fortuan_a_conf', 'the power gone halfway: the version before starts, alone in the list', said.get('cut-lines'))

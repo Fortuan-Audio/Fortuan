@@ -52,10 +52,10 @@ def shot(html, w, h, scale, name, clear=False):
 
 
 os.makedirs(OUT, exist_ok=True)
-side = f'''<svg width="164" height="314" viewBox="0 0 164 314"><defs><linearGradient id="q" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3284"/><stop offset="1" stop-color="#0f133d"/></linearGradient></defs>
-<rect width="164" height="314" fill="url(#q)"/>{wall(TOP, 4, 5, 39, 40, "#a9b4ff", .72)}{wall(BOTTOM, 4, 229, 39, 40, "#a9b4ff", .6)}</svg>'''
+side = f'''<svg width="164" height="314" viewBox="0 0 164 314">
+<rect width="164" height="314" fill="#1b2060"/>{wall(TOP, 4, 5, 39, 40, "#a9b4ff", .72)}{wall(BOTTOM, 4, 229, 39, 40, "#a9b4ff", .6)}</svg>'''
 logo = lambda x, y, s: re.sub('<svg ', f'<svg style="position:absolute;left:{x}px;top:{y}px;width:{s}px;height:{s}px" ', LOGO, count=1)
-bare = lambda t: re.sub(r'<(?:rect|ellipse)[^<>]*url\(#(?:l1|b1)\)[^<>]*/>', '', t)   # the cartouche alone, without its tile and glow
+bare = lambda t: re.sub(r'<rect width="1024" height="1024"[^<>]*/>', '', t)   # the cartouche alone, without its tile
 word = lambda y, w: f'<div style="position:absolute;left:0;top:{y}px;width:{w}px;text-align:center;color:#fff;font-weight:700;font-size:20px;letter-spacing:-.2px">Fortuan</div>'
 for p in (100, 125, 150, 175, 200):
     mark = bare(logo(27, 92, 110))
@@ -63,6 +63,6 @@ for p in (100, 125, 150, 175, 200):
     shot(re.sub('<svg ', '<svg style="width:58px;height:58px" ', LOGO, count=1), 58, 58, p / 100, f'small-{p}.png', clear=True)
 MAC = os.path.join(HERE, '..', 'mac', 'pkg', 'resources')
 OUT = MAC
-card = f'''<svg style="position:absolute;left:14px;top:246px" width="150" height="158" viewBox="0 0 150 158"><defs><linearGradient id="q" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3284"/><stop offset="1" stop-color="#0f133d"/></linearGradient></defs>
-<rect width="150" height="158" rx="16" fill="url(#q)"/>{wall([TOP[0]], 9, 8, 33, 34, "#a9b4ff", .8)}{wall([["beetle", "cat", "anubis", "triceratops"]], 9, 116, 33, 34, "#a9b4ff", .7)}</svg>'''
+card = f'''<svg style="position:absolute;left:14px;top:246px" width="150" height="158" viewBox="0 0 150 158">
+<rect width="150" height="158" rx="16" fill="#1b2060"/>{wall([TOP[0]], 9, 8, 33, 34, "#a9b4ff", .8)}{wall([["beetle", "cat", "anubis", "triceratops"]], 9, 116, 33, 34, "#a9b4ff", .7)}</svg>'''
 shot(card + bare(logo(36, 272, 106)), 620, 418, 2, 'background.png', clear=True)

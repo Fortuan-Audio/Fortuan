@@ -99,6 +99,14 @@ const Pic kPics[] = {
     {"preview", Family::View, "M2.5 3H13.5V13H2.5ZM9 3V13M10.8 5.6H11.8M10.8 7.8H11.8"},
     {"sort", Family::Plain, "M4.8 3V13M2.6 10.8L4.8 13L7 10.8M9 4H13.6M9 8H12.4M9 12H11.2"},
     {"wand", Family::Add, "M3 13L10 6M11.5 2.5V4.5M10.5 3.5H12.5M13 7V8.6M12.2 7.8H13.8M7 2.8V4M6.4 3.4H7.6"},
+    // the groups of a device (devices/design.h, "@name"): a reel of tape, what is cut away, left and right, echoes that fade, heads on a tape, what comes down
+    {"reel", Family::Sound, "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M6.6 8a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0M8 2.5V5M3.3 10.8L5.4 9.5M12.7 10.8L10.6 9.5"},
+    {"band", Family::Sound, "M2 12.5L5 4.5H11L14 12.5"},
+    {"sides", Family::Sound, "M6 4.5L2.5 8L6 11.5M10 4.5L13.5 8L10 11.5M8 3V13"},
+    {"echoes", Family::Sound, "M3 3V13M6.5 5V13M10 7.5V13M13.5 10.5V13"},
+    {"heads", Family::Sound, "M2 11.5H14M3.5 4H5.5V9H3.5ZM7 4H9V9H7ZM10.5 4H12.5V9H10.5Z"},
+    {"duck", Family::Sound, "M2 4H4.5C5.5 4 5.5 12 7 12C9 12 10 4 14 4"},
+    {"smear", Family::Sound, "M3 8h.01M6 5h.01M6.5 10.5h.01M9 7.5h.01M10 12h.01M10.5 4h.01M13 9h.01"},
     // kinds of microphone (Ilja, 27 Dec 2026: "icons for each microphone"), used by room correction
     {"mic.measure", Family::Sound, "M8 1.67v4.33M7.2 6h1.6l1.2 2.33v5a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-5zM6 11.67h4"},
     {"mic.omni", Family::Sound, "M5.67 1.67h4.67v12.67h-4.67zM5.67 5.33h4.67M5.67 2.87h4.67M5.67 4.13h4.67"},

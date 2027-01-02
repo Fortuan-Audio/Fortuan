@@ -150,6 +150,7 @@ struct Echo : Processor {
         fresh = false;
         const double dif = clampd(p.nnNum("diff", 0), 0, 100) / 100, duck = clampd(p.nnNum("duck", 0), 0, 100) / 100;
         const double ca = std::exp(-1 / (.003 * sr)), cr = std::exp(-1 / (.25 * sr)), cg = std::exp(-1 / (.002 * sr));
+        const double dry = clampd(p.nnNum("dry", 100), 0, 100) / 100;   // the sound beside the repeats; below 100 in imported songs only
         for (int i = 0; i < n; i++) {
             const double D = tm.tick(), g = fb.tick(), m0 = wet.tick();
             const bool gr = gv.on; if (gr) gv.tick(D);
@@ -203,8 +204,8 @@ struct Echo : Processor {
             if (gr) { inl += g * zl; inr += g * zr; }
             d[0].push(sat::soft(inl * 0.8) / 0.8); d[1].push(sat::soft(inr * 0.8) / 0.8);   // linear below about -2 dBFS
             if (colour) chordEcho.colourAt(*this, sr, i, hl, hr);
-            oL[i] = (float)(L[i] + m * hl);
-            oR[i] = (float)(R[i] + m * hr);
+            oL[i] = (float)(dry * L[i] + m * hl);
+            oR[i] = (float)(dry * R[i] + m * hr);
         }
     }
     std::vector<std::pair<std::string, double>> meters() const override { return {{"delayFrames", tm.v}}; }
@@ -284,11 +285,12 @@ struct Duck : Processor {
     int addedLatency() const override { return laFrames() + (spectral() ? spec.N : 0); }
     int maxAddedLatency() const override { return addedLatency(); }
     int lookAhead() const override { return addedLatency(); }
+    int ahead() const override { return laFrames(); }
     void processSpec(const float* L, const float* R, float* oL, float* oR, int n) {
         const double sr = c.sampleRate, kg = dbToGain(clampd(p.nnNum("gain", 0), -24, 24)), thL = dbToGain(clampd(p.nnNum("th", -30), -80, 0));
         const double atS = std::max(1.0, clampd(p.nnNum("at", 1), 0, 200) * sr / 1000), hdS = clampd(p.nnNum("hd", 30), 0, 2000) * sr / 1000, rlS = clampd(p.nnNum("rl", 200), 5, 5000) * sr / 1000;
         const double pw = std::exp2(clampd(p.nnNum("cv", 0), -100, 100) / 100 * 1.5), amt = clampd(p.nnNum("amt", 70), 0, 100) / 100;
-        const bool listen = p.truthy("ls"); const int M = spec.N - 1; la.to(laFrames());
+        const bool listen = p.truthy("ls"); const int M = spec.N - 1; la.to(sees ? 0 : laFrames());
         const float* kL = keyL ? keyL + keyPos : nullptr; const float* kR = keyR ? keyR + keyPos : nullptr;
         hearKey(kL, kR, n);
         if (!inSpec) { inSpec = true; spec.reset(); for (auto& x : dl) x.reset(); }   // nothing old in front of what comes now
@@ -327,7 +329,7 @@ struct Duck : Processor {
         const bool listen = p.truthy("ls");
         depth.set(amt); if (first) { depth.snap(amt); first = false; }
         const double up = atS <= 0 ? 1.0 : 1.0 / (atS * sr), down = 1.0 / (rlS * sr);
-        la.to(laFrames());
+        la.to(sees ? 0 : laFrames());
         const float* kL = keyL ? keyL + keyPos : nullptr; const float* kR = keyR ? keyR + keyPos : nullptr;
         hearKey(kL, kR, n);
         double maxGr = 0;

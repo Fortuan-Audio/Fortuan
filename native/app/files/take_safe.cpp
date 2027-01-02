@@ -14,6 +14,7 @@
 
 #include "files/run_lock.h"
 #include "../../common/wav64.h"
+#include "files/run_lock.h"
 #include "frame/store.h"
 #include "json.h"
 #include "pf421.h"

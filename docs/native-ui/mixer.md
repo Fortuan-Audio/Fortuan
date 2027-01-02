@@ -43,6 +43,8 @@ Full redraw 16-23 ms (CPU raster; GPU is far less). Playing frame median 1.1-1.3
 - **Cables**: drag from a strip's Out part onto another strip: onto a group or bus it re-routes the output, with Alt
   onto a return it makes a send. The cable is drawn over the strips while dragging.
   A click on a Ducker's cable opens the Ducker's own window (`MixerPanel::openDuck`), on every other cable the cable's small window.
+- **VCA strips** (`mixer/vca_strip.cpp`, roast r14-dark): behind the channels, one per VCA, in every view but Focus and Stage. They and the
+  window move it through `vcaDb` and `vcaMute`. The tool windows are not modal (`toolWin`); after every move `toolsLook` wakes them.
 - **VCA faders** (header VCA, palette "VCA faders"): `S.vca [{id,n,db,mute}]`, members carry `t.vca`. The scene
   multiplies member volume by the VCA gain; moving the VCA slider sends live params.
 - **Snapshots** (header Snapshots): save/recall/update/delete, with ticks for levels, pan, mute and solo, sends,
@@ -175,7 +177,7 @@ Code: `mixer/levels.cpp` (layout, numbers, drawing) and the widths in `mixer.cpp
 - A channel: number and name (thin channels get two rows of name under the number), the highest peak (amber near 0 dB, red over it;
   click = again, Shift = all), the bars with a dB scale, gain reduction, the average level, the volume (drag it), M, S and record.
   Channels that are not heard (muted, or another one is soloed) are dimmed. All bars have the same top and bottom, the Master's too.
-- The Master: LUFS now, of the whole song, range, true peak, distance to the loudness target (click = another target), left/right match.
+- The Master: LUFS-S (short-term, now), of the whole song, range, true peak, distance to the loudness target (click = another target), left/right match.
 - Average = the RMS 421Thalamus measures (`Meter::rms`), smoothed over 0.8 s; it stays after a stop, as the peaks and the song's LUFS do.
 - Cost: bars go through the one meter pass; the numbers change at most four times a second and redraw their own boxes only.
 - Sends, effects, faders, pan and a return's Throw button are in the normal view.
@@ -395,6 +397,9 @@ Ilja's picks of 23 Dec 2026 (rounds 4 to 6). Code: `mixer/compare.cpp`; the titl
   the same only quieter, the measuring never sees its own turn-down, and the song, exports and bounces are untouched. It is
   released while the reference sounds and when the Mixer closes. With Settings > Audio > Bit perfect nothing may stand
   behind the Master, so nothing is turned down (`matchCan`).
+- **Blind test rounds** (roast r14-blind): the cover has two cards. The number plays that mix, the button under it answers "which
+  one is better?", and `blindShuffle` draws anew which mix is behind which number and which one is on. After seven rounds
+  `blindResult`: 7 = you hear it, 6 = probably, less = not for sure.
 - **Blind test**: A and B become 1 and 2 in an order drawn by chance, the channels are covered (`BlindCover`), the bar and
   the ⚙ menu stop saying which mix is on, and the notices too. Switching it off (or closing the bar, or the Mixer) says
   which was which.
@@ -419,13 +424,13 @@ Ilja's picks of 23 Dec 2026 (rounds 4 to 6). Code: `mixer/compare.cpp`; the titl
   within 3.2 s after a reference sounded); the stopped measurement replaces it. Only with neither is -14 LUFS assumed (in 1.845 it always was:
   a mix at -31 LUFS got a reference 17 dB too loud).
 - **The Mixer's own history** (`MixerPanel::history`, the title's clock button): a list of the Mixer's moves, newest first,
-  each as a line that says what moved ("Kick -1.9 → -2.9 dB", "Bass muted", "3 faders together +1.5 dB", "Mix B on"). It
+  each as a line that says what moved ("Kick -1.9 → -2.9 dB", "Bass muted", "3 faders together +1.5 dB"). It
   follows volume, pan, mute, solo, sends, send before/after the fader and effects on/off, not effect settings. The same
   control moved again within a second stays one line; back where it was leaves no line. A click on a line puts the Mixer
   back as it stood then, as one undo step, and keeps the later lines (they are pale). The arrangement's undo and redo walk
-  the same lines (`noteStep(nullptr, true)` looks for a state it knows). 80 lines, this session only, a new song starts anew.
-  The first state is taken when the Mixer opens and before a switch, and a switch is a line even while the two mixes are
-  still equal (B right after a song is opened: in 1.845 that switch left no line).
+  the same lines (`noteStep(true)` looks for a state it knows). 80 lines, this session only, a new song starts anew.
+  The first state is taken when the Mixer opens and before a switch. A switch of the mix leaves no line (it is listening);
+  the next line says what moved from the mix that came on (`fHistBase`, `Step::from`).
 - The X closes the Mixer through `ArrangeScreen::toggleMixer`, like the Mixer button in the transport bar,
   so that button goes out.
 - The loudness of the mix that is not on belongs to what that mix holds (`MixerPanel::mixHeardLook`): Copy takes the

@@ -540,8 +540,10 @@ void drawBarPicture(SkCanvas* c, const BarPicture& p, const SkRect& box, SkColor
   c->translate(box.centerX() - p.width * k / 2, box.centerY() - 12 * k);
   c->scale(k, k);
   const SkRect all = SkRect::MakeLTRB(-3, -3, p.width + 3, 27);
-  c->saveLayer(&all, nullptr);
-  p.draw(c, ink, t);
+  SkPaint whole;  // a see-through ink dims the finished picture, not each shape of it
+  whole.setAlphaf(SkColorGetA(ink) / 255.f);
+  c->saveLayer(&all, &whole);
+  p.draw(c, SkColorSetA(ink, 255), t);
 }
 
 // ============================================================================================ choosing one

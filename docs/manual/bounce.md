@@ -1,5 +1,7 @@
 # Bounce: a plain-language guide
 
+![Bounce in Fortuan](img/bounce.webp)
+
 Bounce is Fortuan's **bouncing-ball physical-modelling instrument**. Every note you play drops a virtual ball; each time the ball lands, it strikes a tuned resonating surface — **Wood** (marimba bar), **Glass**, **Metal** (glockenspiel steel bar), **String** (24-partial plucked string), or **Drum** (10-mode drum skin) — with loudness and brightness following the speed of each impact. Let balls fall naturally under **Gravity** and **Friction**, or lock them to your song's tempo for **steady pulses**, **dotted-eighth echoes**, **halving ratchets**, **cascading two-thirds rolls**, **one-bar drum fills**, and drifting **Auto** rain and wind-chime textures. Bounce runs with **zero latency** in both **421Thalamus** and the **web engine**, ships with **19 built-in presets**, and lives under **Synths** in the **Instruments** browser.
 
 *(For a MIDI effect that turns the same bouncing-ball physics into MIDI notes, scales, melodies, chords, and drawable walls for any instrument, see [Bouncy Notes](bouncy-notes.md); for a bouncing-ball multi-tap audio delay, see [Bounce Delay](bounce-delay.md); for single-hit struck bars, drums, and mallets, see [Percussion](percussion.md) and [Resonant Matter](resonant-matter.md); for space after Bounce, see [Hall](hall.md), [Space reverb](space-reverb.md), and [Blur](blur.md).)*

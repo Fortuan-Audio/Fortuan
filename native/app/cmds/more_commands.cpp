@@ -23,6 +23,7 @@
 #include "arrange/rename_many.h"
 #include "arrange/song_overview.h"
 #include "core/app_core.h"
+#include "core/sound_page.h"
 #include "devices/catalog.h"
 #include "devices/dock.h"
 #include "devices/song_link.h"
@@ -204,20 +205,20 @@ int addInstrumentTrack(AppCore& app, const std::string& type, const Value& inst)
   return addInstrumentTrack(app, type, "Add an instrument track", [&](Value& t) { t = fm::objWith(t, fm::key("inst"), inst); });
 }
 
-bool addEffect(AppCore& app, int track, const std::string& type) {
+bool addEffect(AppCore& app, int track, const std::string& type, const Value* set) {
   const dev::DeviceDef* d = dev::Catalog::get().fx(type);
   song::Song* S = songOf(app);
   if (d && d->offered && S && app.arrangement()->masterSelected() && track == app.arrangement()->selTrack) {  // the Master is the one selected
     const Value F = S->value().get("mfx");
     std::vector<Value> xs;
     for (size_t i = 0; i < F.size(); ++i) xs.push_back(F.at(i));
-    xs.push_back(dev::newFx(*d, "fx" + fm::edits::newId()));
+    xs.push_back(set ? *set : dev::newFx(*d, "fx" + fm::edits::newId()));
     if (!S->setTrackDevices(-1, "fx", fm::makeArr(std::move(xs)), false)) return false;
     app.arrangement()->edited(true);
     return true;
   }
   if (!d || !d->offered || !S || track < 0 || track >= (int)S->tracks.size()) return false;
-  Value fx = dev::newFx(*d, "fx" + fm::edits::newId());
+  Value fx = set ? *set : dev::newFx(*d, "fx" + fm::edits::newId());
   bool ok = S->editTrack(track, "Add effect", [&](Value& t) {
     std::vector<Value> xs;
     Value F = t.get("fx");
@@ -321,8 +322,8 @@ void installMoreCommands(AppCore& app) {
     if (p.text("midi.countWhen") == "rec" && !ap->fileServices().recording()) return 0;  // only before a recording
     const int bars = std::clamp(std::atoi(p.text("midi.countBars").c_str()), 1, 4);
     const song::SigPt& sig = a->song()->sigs.at(a->cursor());  // the bar and the tempo where it starts
-    const CountIn c = countInLine(metroFrom(p), bars, sig.n, sig.d, a->song()->tempo.bpmAt(a->cursor()), p.flag("midi.clickCount"));
-    if (!c.line.empty()) a->engine().send(c.line, nullptr);
+    const CountIn c = countInOf(metroFrom(p), bars, sig.n, sig.d, a->song()->tempo.bpmAt(a->cursor()), p.flag("midi.clickCount"));
+    if (!c.clicks.at.empty()) a->engine().countIn(c.clicks);
     return c.ms;
   };
   // Tap tempo: the menu of the metronome and of the tempo, the key, a controller. Every tap after the first sets the tempo;
@@ -959,21 +960,23 @@ void installMoreCommands(AppCore& app) {
     song::Song* s = a->song();
     const bool rec = ap->fileServices().recording();
     const bool on = ap->frame().prefs.flag("midi.metronome") && ap->frame().prefs.flag(rec ? "midi.clickRec" : "midi.clickPlay");
-    if (!on) { if (force) a->engine().send("{\"cmd\":\"click\",\"on\":false}", nullptr); st->clickEnd = -1; return; }
+    if (!on) { if (force) a->engine().click({}); st->clickEnd = -1; return; }
     const double end = s ? std::ceil((std::max(s->allEnd, s->loopB) + 64) / 64) * 64 : 256;
     const Metro m = metroFrom(ap->frame().prefs);
-    std::string line = clickLine(end, m.gain(), s ? &s->tempo : nullptr, s ? &s->sigs : nullptr, &m);
-    const size_t key = std::hash<std::string>()(line);  // the song's length, tempo changes, time signatures and the click's own settings
+    song::Engine::Clicks c = clicksOf(end, m.gain(), s ? &s->tempo : nullptr, s ? &s->sigs : nullptr, &m);
+    size_t key = std::hash<double>()(c.gain);  // the song's length, tempo changes, time signatures and the click's own settings
+    auto mix = [&key](size_t h) { key ^= h + 0x9e3779b97f4a7c15ull + (key << 6) + (key >> 2); };
+    for (double x : c.at) mix(std::hash<double>()(x));
+    for (uint8_t x : c.level) mix(x);
+    for (auto& x : c.sound) mix(std::hash<std::string_view>()(std::string_view((const char*)x.data(), x.size() * sizeof(float))));
     if (!force && end == st->clickEnd && key == st->clickKey) return;
     st->clickEnd = end;
     st->clickKey = key;
-    a->engine().send(line, nullptr);
+    a->engine().click(std::move(c));
   };
   F.prefs.observe([sendClick, ap](const std::string& id) {
     if (id == "midi.clickVolume") {  // the level alone: no new set of clicks
-      char g[64];
-      std::snprintf(g, sizeof g, "{\"cmd\":\"click\",\"gain\":%.3f}", metroFrom(ap->frame().prefs).gain());
-      ap->arrangement()->engine().send(g, nullptr);
+      ap->arrangement()->engine().clickGain(metroFrom(ap->frame().prefs).gain());
     } else if (id == "midi.metronome" || (id.rfind("midi.click", 0) == 0 && id != "midi.clickAdvanced")) sendClick(true);
     if (id.rfind("midi.", 0) == 0) if (ui::ArrangeScreen* a = ap->arrangement()) a->metroSync();
   });
@@ -1000,7 +1003,13 @@ void installMoreCommands(AppCore& app) {
     for (const std::string& id : p.changedIds())
       if ((id.rfind("midi.click", 0) == 0 && id != "midi.clickAdvanced") || id == "midi.countWhen" || id == "midi.tapWhole") p.reset(id);
   };
-  ap->fileServices().onRecording = [sendClick, ap] { ap->arrangement()->recordingAudio = ap->fileServices().recording(); ap->arrangement()->frameStateChanged(); sendClick(true); };
+  ap->fileServices().onRecording = [sendClick, ap] {
+    const bool recording = ap->fileServices().recording();
+    ap->arrangement()->recordingAudio = recording;
+    if (ap->sound()) ap->sound()->howlRecording(recording);
+    ap->arrangement()->frameStateChanged();
+    sendClick(true);
+  };
   auto prevSong = A->onSongChanged;
   A->onSongChanged = [prevSong, sendClick] { if (prevSong) prevSong(); sendClick(false); };
   if (F.prefs.flag("midi.metronome")) sendClick(true);

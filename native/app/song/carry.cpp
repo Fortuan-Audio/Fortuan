@@ -105,6 +105,49 @@ Value holdRamps(Value clip) {
   }
   return clip;
 }
+
+// what began before the repeated part and still sounds where the carry starts (a riser, a drone) has nothing to repeat: it
+// is held, its clip grows to `until`. Held::None: the track has no such note. Held::Left: it has one, but its sound is drawn
+// over the note's length (the FX synth's note kinds), so a longer note would change the build: nothing is changed
+enum class Held { None, On, Left };
+bool sweepsItsNote(const Value& inst) {
+  if (!inst.isObj() || inst.get("preset").str() != "sfx") return false;
+  const std::string k(inst.get("kind").str());
+  for (const char* n : {"", "riser", "uplift", "tension", "downer", "dive", "revcrash", "sweep", "vowel", "multi"})
+    if (k == n) return true;
+  return false;
+}
+Held holdOn(RangeWork& w, int t, double from, double until) {
+  auto held = [&](const Value& c, const Value& n) {
+    const double s = startOf(c) - num(c.get("off")) + num(n.get("s"));
+    return s >= startOf(c) - kEps && s < from - kEps && s + num(n.get("l")) >= from - 0.25;
+  };
+  auto sounding = [&](const Value& c) { return !muted(c) && c.get("notes").isArr() && startOf(c) < from - kEps && endOf(c) >= from - 0.25; };
+  bool any = false;
+  for (const Value& c : w.clips(t))
+    for (size_t i = 0; sounding(c) && i < c.get("notes").size(); ++i) any = any || held(c, c.get("notes").at(i));
+  if (!any) return Held::None;
+  if (sweepsItsNote(w.root.get("tracks").at((size_t)t).get("inst"))) return Held::Left;
+  w.clear({from, until, {t}, {}});
+  for (Value& c : w.clips(t)) {
+    if (!sounding(c)) continue;
+    const Value ns = c.get("notes");
+    const double at = startOf(c) - num(c.get("off"));
+    std::vector<Value> out;
+    bool found = false;
+    for (size_t i = 0; i < ns.size(); ++i) {
+      Value n = ns.at(i);
+      const double s = at + num(n.get("s"));
+      if (s >= from - kEps) continue;  // it was not heard: a longer clip must not bring it in
+      if (held(c, n)) { n = with(n, "l", Value::num(until - s)); found = true; }
+      out.push_back(n);
+    }
+    if (!found) continue;
+    c = with(with(c, "notes", fm::makeArr(std::move(out))), "len", Value::num(until - startOf(c)));
+    if (c.find("rg")) c = fm::objWithout(fm::objWithout(c, K("rg")), K("rgL"));  // longer than one repeat now
+  }
+  return Held::On;
+}
 }  // namespace
 
 double carryUntil(const Song& s, double b) {
@@ -136,6 +179,16 @@ bool carryOn(RangeWork& w, const RangeSel& r, double until, bool rise, CarryDone
     if (from - a < bar - kEps) from = b;
     const double unit = unitOf(was, a, from, bar);
     if (unit <= kEps) continue;
+    if (notesIn(was, from - unit, from).empty()) {
+      const Held held = holdOn(w, t, from, until);
+      if (held == Held::Left) { ++done.left; continue; }
+      if (held == Held::On) {
+        done.from = std::min(done.from, from);
+        done.gap = done.gap || from < b - kEps;
+        ++done.tracks;
+        continue;
+      }
+    }
     const RangeSel source{from - unit, from, {t}, {}};
     RangeData piece = w.take(source);
     if (piece.rows.empty() || piece.rows[0].clips.empty()) continue;
@@ -160,7 +213,10 @@ bool carryOn(RangeWork& w, const RangeSel& r, double until, bool rise, CarryDone
     done.unit = std::max(done.unit, unit);
     ++done.tracks;
   }
-  if (!done.tracks) { done.why = "Nothing plays on the marked tracks in this part."; return false; }
+  if (!done.tracks) {
+    done.why = done.left ? "This effect lasts as long as its note, so it was left as it is." : "Nothing plays on the marked tracks in this part.";
+    return false;
+  }
 
   for (const std::string& pid : r.pids) {
     const std::vector<Pt> lane = w.lane(pid);
@@ -195,6 +251,7 @@ std::string carrySaid(const Song& s, const CarryDone& d, double b, bool rise) {
   std::string out = n(d.tracks, "track keeps", "tracks keep") + " going for " + n((int)std::lround((d.until - b) / bar), "bar", "bars");
   if (d.gap) out += ", with no gap before it";
   if (d.lanes) out += ". " + n(d.lanes, "knob", "knobs") + (rise ? (d.lanes == 1 ? " keeps moving, then holds" : " keep moving, then hold") : (d.lanes == 1 ? " stays" : " stay") + std::string(" where the build ended"));
+  if (d.left) out += ". " + n(d.left, "effect", "effects") + " left as " + (d.left == 1 ? "it is" : "they are");
   return out + ".";
 }
 

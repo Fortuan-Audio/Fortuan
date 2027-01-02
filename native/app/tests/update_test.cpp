@@ -376,6 +376,44 @@ int main(int argc, char** argv) {
     check(!swapRunning(U(set)) && !fs::exists(ups / "swap") && !fs::exists(ups / "open"), "a mark that a power cut left does not keep the app shut");
   }
 
+#if defined(__linux__)
+  // ---- Linux: the app is one file, the AppImage, and the download is the new one itself
+  {
+    const fs::path file = out / "bin" / "fortuan", res = out / "one.json", seen = fs::u8path(opened);
+    put(file, "an older AppImage");
+    fs::remove(seen);
+    check(whyNotReplaceable(U(file)).empty(), "AppImage: may be replaced");
+    Shop one(out / "single", self, version, build);
+    check(one.ready() && one.payload.empty(), "AppImage: downloaded, checked, allowed to run and tried out");
+    one.u.installNow();
+    check(closeOldApp(self, out, one.payload, U(file), U(res), one.u.manifest().label()) == 0, "AppImage: the swap waits for the old app");
+    check(wait([&] { return fs::exists(seen); }), "AppImage: the new one opens");
+    const UpdateResult r1 = takeUpdateResult(U(res));
+    check(r1.found && r1.ok && get(file) == get(self) && (fs::status(file).permissions() & fs::perms::owner_exec) != fs::perms::none,
+          "AppImage: the file is the new one and may run " + r1.error);
+    put(fs::u8path(U(file) + ".update-old"), "left");
+    removeSwapLeftovers(U(file));
+    check(!fs::exists(fs::u8path(U(file) + ".update-old")) && !fs::exists(fs::u8path(U(file) + ".update-new")), "AppImage: nothing is left beside it");
+    // which copy this is
+    const fs::path mount = out / "mount", image = out / "Fortuan.AppImage", link = out / "link";
+    put(mount / "usr/lib/fortuan/fortuan", "x");
+    put(image, "y");
+    fs::create_symlink(image, link);
+    const std::string exe = U(mount / "usr/lib/fortuan/fortuan");
+    check(linuxApp(exe, U(link), U(mount), false) == U(fs::canonical(image)), "AppImage: the file behind a link is replaced");
+    check(linuxApp(U(self), U(image), U(mount), false).empty(), "an APPIMAGE from another program is left alone");
+    check(linuxApp(exe, U(image), U(mount), true).empty(), "Snap: its store updates it");
+    check(fromPackage("/usr/bin") && !fromPackage(U(out)) && !whyNotReplaceable("/usr/bin").empty(), "a package is only told");
+  }
+  {  // the manifest: Linux reads its own block only
+    bool ok = false;
+    const std::string mac = "\"url\":\"m\",\"size\":1,\"sha256\":\"" + std::string(64, 'a') + "\"";
+    check(!Manifest::parse(Json::parse("{\"version\":\"9.0\"," + mac + "}", &ok), "linux-x64").valid, "no Linux block: nothing is offered");
+    check(Manifest::parse(Json::parse("{\"version\":\"9.0\"," + mac + ",\"linux\":{\"url\":\"l\",\"size\":2,\"sha256\":\"" + std::string(64, 'b') + "\"}}", &ok), "linux-x64").url == "l",
+          "Linux takes the AppImage");
+  }
+#endif
+
   std::string err;
   // a file that cannot be written: the old app stays whole
   {

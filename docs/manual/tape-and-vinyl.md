@@ -1,5 +1,7 @@
 # Tape & Vinyl: a plain-language guide
 
+![Tape & Vinyl in Fortuan](img/tape-and-vinyl.webp)
+
 Tape & Vinyl makes a sound come off a tape reel, a cassette or a record: the pitch wobbles, there is noise, the lows lift and the top wears away. There is no echo in it.
 
 You find it in the effects browser under **Colour & distortion**, and as **Insert > Tape & Vinyl**.

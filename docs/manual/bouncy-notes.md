@@ -1,5 +1,7 @@
 # Bouncy Notes: a plain-language guide
 
+![Bouncy Notes in Fortuan](img/bouncy-notes.webp)
+
 Bouncy Notes is Fortuan's **physics-driven MIDI note generator** for instrument tracks. Every note in a MIDI clip drops a ball onto a keyboard; each time the ball bounces, it plays a note — naturally speeding up and fading out like a real rubber ball coming to rest, or locking to the song's beat for ratchets, dotted-eighth echoes, scale melodies, polyrhythmic rain, and full chord progressions. You can even **draw up to 8 walls** directly in the picture to deflect balls onto new pitches without disturbing their rhythm. Bouncy Notes has **zero audio latency**, passes audio untouched, and generates identical notes in both **421Thalamus** and the **web engine**.
 
 *(Want a standalone bouncing-ball **instrument** that strikes Wood, Glass, Metal, String, or Drum surfaces directly? See [Bounce](bounce.md). Want a bouncing-ball audio delay? See [Bounce Delay](bounce-delay.md). Want a 16-step rhythmic arpeggio? Use [Arpeggiator](arpeggiator.md). Want one-finger chords on live keyboard input? Use [Chord](chord.md). Want scale locking, humanisation, probability, or pitching MIDI echoes? Use [MIDI Toolkit](midi-toolkit.md).)*

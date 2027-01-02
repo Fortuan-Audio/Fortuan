@@ -179,7 +179,7 @@ std::string dbText(double v) { char b[32]; snprintf(b, sizeof b, "%+.1f dB", v);
 void addDeviceMenu(AppCore& app, int ci) {
   AppCore* ap = &app;
   std::vector<ui::MenuItem> groups;
-  for (const auto& g : dev::Catalog::get().groups(false)) {
+  for (const auto& g : dev::Catalog::get().groups(false, false, false, true)) {
     ui::MenuItem gi; gi.label = g.name;
     for (const dev::DeviceDef* d : g.items) {
       if (!rackDeviceOk(d->type)) continue;

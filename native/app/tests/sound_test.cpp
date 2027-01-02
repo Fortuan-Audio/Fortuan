@@ -468,7 +468,7 @@ int main(int argc, char** argv) {
   P.set("audio.balance", Json(-50.0)); P.set("audio.dcBlock", Json(true)); P.set("audio.ceiling", Json("-6"));
   s = r.ask("{\"cmd\":\"listen\",\"mode\":\"stereo\",\"bal\":-50,\"dc\":true,\"ceil\":-6}");
   const double want = s.getNum("word");
-  A->engine().send("{\"cmd\":\"listen\"}", nullptr);
+  r.ask("{\"cmd\":\"listen\"}");  // (answered: a line of text goes its own way, the app's call does not wait for it)
   P.set("audio.balance", Json(-49.0)); P.set("audio.balance", Json(-50.0));
   s = r.ask("{\"cmd\":\"listenstate\"}");
   check(s.getNum("word") == want && s.getNum("ceil") == -600, "Balance, DC and the limiter's level reach the listening stage");

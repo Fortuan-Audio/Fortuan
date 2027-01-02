@@ -1,5 +1,7 @@
 # Chop: a plain-language guide
 
+![Chop in Fortuan](img/chop.webp)
+
 Chop cuts what you just played into small pieces and lays them after it, higher or lower. Every repeat is cut and moved again, so the row climbs or sinks.
 
 You find it in the effects browser under **Time & glitch**, and as **Insert > Chop**. The pieces follow the song's grid.

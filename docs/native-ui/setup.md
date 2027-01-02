@@ -13,6 +13,18 @@ itself is stood anew at once.
   the middle (the app was quit) comes back at the next start, unless a song is brought back.
 - A start with a song to open (or one brought back) does not open it.
 
+## Welcome pages (first start only, 2 Jan 2027)
+
+Before the questions, up to three pages (`Setup::kWho`, `kKnow`, `kHear`):
+
+1. "Made music on a computer before?" Never / A little / Yes, I use a DAW. Nothing is picked for you. "Yes" goes straight
+   to the questions; the answer is kept in `you.level`.
+2. "What do you already know?" Play an instrument, read music, comfortable with computers, DJ (`you.knows`).
+3. "Press a pad. Do you hear it?" Eight drum pads, also on the letter keys. "No sound" shows the output choice and Test.
+
+"I hear it" skips the four questions: compact header, example song kept, and the tutorial "Your first sound"
+(`lm.firstSound`) starts. "Set up again…" never shows these pages.
+
 ## The first start
 
 - The app lies over a small example song (`setup/example.cpp`), counted as a new song nobody touched.

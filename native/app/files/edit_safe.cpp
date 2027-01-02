@@ -422,7 +422,9 @@ bool bringBack(const fs::path& dir, const std::string& kept, const Value& all, d
     p.audio = sounds.at(i);
     p.name = std::string(p.audio.get("part").str());
     if (p.name.rfind("audio/", 0) != 0 || there.count(std::string(p.audio.get("id").str()))) continue;
-    if (!fm::pf::readFile(str(dir / u8(fm::pf::baseOf(p.name))), p.bytes)) continue;  // the clip stays, its sound is not here
+    std::string raw;
+    if (!fm::pf::readFile(str(dir / u8(fm::pf::baseOf(p.name))), raw)) continue;  // the clip stays, its sound is not here
+    p.bytes = std::move(raw);
     info.parts.push_back(std::move(p));
   }
   if (b.apart) b.path.clear();

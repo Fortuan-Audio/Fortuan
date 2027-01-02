@@ -178,6 +178,8 @@ void theApp(const std::string& out) {
   check(ana.named("Choose folder…") && ana.named("Join…"), "the window offers a folder");
   ana.shot("1-start");
   ana.press("Choose folder…");
+  check(ana.named("Share As It Is") && ana.named("Clean Up"), "asked first: clean up, or share as it is");
+  ana.press("Share As It Is");
   ana.done();
   const std::string box = ana.drop + "/Tide Together";
   std::error_code ec;  // one folder, however it is spelled (Windows joins with a backslash)

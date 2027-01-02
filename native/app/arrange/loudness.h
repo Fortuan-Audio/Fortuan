@@ -46,6 +46,8 @@ class LoudModel {
   std::function<void()> onReset;                     // the engine starts the integrated measurement again
 
   void step(double now, const song::Meter* master, bool playing);  // the arrangement's meter step (30 a second)
+  void foretell(const std::string& t);  // what Foresight knows of the whole song, "" = nothing yet
+  const std::string& foretold() const { return fForetold; }
   void reset();   // integrated loudness, range, peak maximum and history start again
   std::vector<MenuItem> targetMenu();
 
@@ -55,6 +57,7 @@ class LoudModel {
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);  // the arrangement can go before the bar with the button
 
  private:
+  std::string fForetold;
   void push(float m, float s);
   void reckon();                // plusMinus()
   std::vector<uint32_t> fBlocks = std::vector<uint32_t>(800);  // how many momentary readings of each 0.1 LU from -70 up, since the reset

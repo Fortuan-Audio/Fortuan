@@ -9,12 +9,15 @@
 #include <cmath>
 
 #include "arrange/arrange.h"
+#include "arrange/box_fill.h"
 #include "arrange/draw_util.h"
 #include "arrange/map_panel.h"
 #include "arrange/song_overview.h"
 #include "core/ui/anim.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkRRect.h"
+#include "include/effects/SkGradientShader.h"
+#include "include/effects/SkImageFilters.h"
 #include "video/film_row.h"
 
 namespace fn::ui {
@@ -25,8 +28,14 @@ constexpr float kLineRest = 0.7f;       // how strong they are while the pointer
 constexpr float kLineHot = 1;           // and while it is on the picture or a drag runs
 constexpr float kLit = 2;               // the side a press would take, inward, in the accent colour
 constexpr float kCornerArm = 8;         // the mark at a corner that a press would take: two arms this long, as thick as kLit
-constexpr float kOutsideDark = 0.2f;    // the rest of the song is this much darker
-constexpr float kInsideLift = 0.11f;    // and what is in the box this much lighter
+// the fills (box_fill.h): how much darker the rest of the song is, and what lies over the inside
+constexpr float kOutsideDark = 0.2f;    // White (as until 1.872), Shade and Loupe
+constexpr float kInsideLift = 0.11f;    // White: what is in the box this much lighter
+constexpr float kInsideDark = 0.38f;    // Dark (Ilja, 2 Jan 2027: "the inside should be darker"): the rest stays as it is
+constexpr float kClearDark = 0.38f;     // Clear: the inside as it is, the rest this much darker
+constexpr float kGrey = 0.26f;          // Grey: a smoked pane, this much of a middle grey
+constexpr float kShade = 0.6f, kShadeW = 7;     // Shade: a soft shadow inward from the four sides, this strong at the line
+constexpr float kLoupe = 1.12f, kLoupeRim = 5;  // Loupe: this much larger while the pointer is on the picture, bent over this rim
 constexpr float kOffFoot = 1;           // clear of the picture's lowest line, or of the automation strip's
 constexpr float kGripW = 2, kGripH = 14;        // something to hold on its left and right side
 constexpr float kGripMinW = 14, kGripMinH = 24; // in a box larger than this
@@ -275,13 +284,48 @@ void ArrOverview::drawBox(SkCanvas* c, const Ctx& x) const {
   const Geo o = geo();
   const SkRect b = boxLines();
   const float w = bounds().width(), top = o.clipsA - 1, h = o.end;
-  const SkPaint dark = fillP(withAlpha(mapGround(x.th), kOutsideDark));
+  const BoxFill f = boxFill;
+  const float away = f == BoxFill::Dark || f == BoxFill::Colour ? 0.f : f == BoxFill::Clear ? kClearDark : f == BoxFill::Grey ? 0.1f : kOutsideDark;
+  SkPaint dark = fillP(withAlpha(mapGround(x.th), away));
+  if (f == BoxFill::Colour) {  // the rest of the song loses its colour, the box keeps it
+    dark.setColor(withAlpha(SK_ColorBLACK, 0.85f));
+    dark.setBlendMode(SkBlendMode::kSaturation);
+  }
   auto rect = [&](float l, float t, float r, float z, const SkPaint& p) { if (r > l && z > t) c->drawRect(SkRect::MakeLTRB(l, t, r, z), p); };
   rect(0, top, b.left(), h, dark);
   rect(b.right(), top, w, h, dark);
   rect(b.left(), top, b.right(), b.top(), dark);
   rect(b.left(), b.bottom(), b.right(), h, dark);
-  c->drawRect(b, fillP(withAlpha(x.th.ink, kInsideLift)));
+  if (f == BoxFill::Colour) {  // and a little darker, so that it also reads where nothing has colour
+    const SkPaint less = fillP(withAlpha(mapGround(x.th), 0.18f));
+    rect(0, top, b.left(), h, less);
+    rect(b.right(), top, w, h, less);
+    rect(b.left(), top, b.right(), b.top(), less);
+    rect(b.left(), b.bottom(), b.right(), h, less);
+  }
+  if (f == BoxFill::Dark) c->drawRect(b, fillP(withAlpha(SK_ColorBLACK, x.th.light ? 0.16f : kInsideDark)));  // colour: a dark glass in every theme
+  if (f == BoxFill::Grey) c->drawRect(b, fillP(withAlpha(SkColorSetRGB(128, 128, 132), kGrey)));  // colour: a neutral smoked pane
+  if (f == BoxFill::White) c->drawRect(b, fillP(withAlpha(x.th.ink, kInsideLift)));
+  if (f == BoxFill::Shade) {
+    const float d = std::min({kShadeW, b.width() / 2, b.height() / 2});
+    const SkColor cs[2] = {withAlpha(SK_ColorBLACK, kShade), SK_ColorTRANSPARENT};
+    auto fade = [&](SkPoint from, SkPoint to, SkRect r) {
+      const SkPoint pts[2] = {from, to};
+      SkPaint p;
+      p.setShader(SkGradientShader::MakeLinear(pts, cs, nullptr, 2, SkTileMode::kClamp));
+      c->drawRect(r, p);
+    };
+    fade({b.left(), 0}, {b.left() + d, 0}, SkRect::MakeLTRB(b.left(), b.top(), b.left() + d, b.bottom()));
+    fade({b.right(), 0}, {b.right() - d, 0}, SkRect::MakeLTRB(b.right() - d, b.top(), b.right(), b.bottom()));
+    fade({0, b.top()}, {0, b.top() + d}, SkRect::MakeLTRB(b.left(), b.top(), b.right(), b.top() + d));
+    fade({0, b.bottom()}, {0, b.bottom() - d}, SkRect::MakeLTRB(b.left(), b.bottom() - d, b.right(), b.bottom()));
+  }
+  if (f == BoxFill::Loupe && (hovered() || fGrab != Grab::None) && b.width() > 3 * kLoupeRim && b.height() > 3 * kLoupeRim) {  // only under the pointer: at rest nothing is shifted
+    const sk_sp<SkImageFilter> lens = SkImageFilters::Magnifier(b, kLoupe, kLoupeRim, SkSamplingOptions(SkFilterMode::kLinear), nullptr, b);
+    SkAutoCanvasRestore ar(c, true);
+    c->clipRect(b);
+    c->saveLayer(SkCanvas::SaveLayerRec(&b, nullptr, lens.get(), 0));
+  }
   const bool hot = hovered() || fGrab != Grab::None;
   const float k = pixelScale(), n = std::max(1.f, std::round(kLine * k)) / k, z = std::max(1.f, std::round(kLit * k)) / k;  // whole pixels
   const SkPaint line = fillP(withAlpha(x.th.ink, hot ? kLineHot : kLineRest)), lit = fillP(x.th.accent);

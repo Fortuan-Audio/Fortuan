@@ -1,5 +1,7 @@
 # Chorus / Flanger: a plain-language guide
 
+![Chorus / Flanger in Fortuan](img/chorus.webp)
+
 Chorus / Flanger is a four-in-one stereo modulation effect: **Chorus** for warm 80s doubling, **Ensemble** for lush 3-voice string-machine swirl, **Flanger** for resonant jet sweeps and metallic combs, and **Dimension** for subtle 4-voice studio widening. It includes tempo-synced or free LFO rates, **Sine** and **Triangle** sweep shapes, positive and negative **Feedback**, stereo **Width**, and **Wet low cut / high cut** tone filters so you can widen leads and pads while keeping the bass clean and mono. It runs with zero latency in both 421Thalamus and the web engine and sits in the **Modulation** group of both the Effects browser and the track Add Effect menu.
 
 *(Want swirling all-pass phase notches instead of delay-line sweeps? Use Phaser. Want tempo-locked volume, filter, or pan patterns? Use LFO Shaper. Want a dedicated mono-bass / 4-band stereo width tool without pitch movement? Use Stereo Imager.)*

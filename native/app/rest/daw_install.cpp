@@ -92,11 +92,14 @@ void installBridgePlugins() {
   const fs::path vst = home / ".vst3", clap = home / ".clap";
 #endif
 #endif
-  std::thread([from, vst, clap] {
+  // kept and joined when the app closes, so the copy is never cut off half done
+  static struct Copy { std::thread t; ~Copy() { if (t.joinable()) t.join(); } } copy;
+  if (copy.t.joinable()) return;
+  copy.t = std::thread([from, vst, clap] {
     std::error_code e;
     if (fs::exists(from / "FortuanBridge.vst3", e)) put(from / "FortuanBridge.vst3", vst / "FortuanBridge.vst3");
     if (fs::exists(from / "Fortuan Bridge.clap", e)) put(from / "Fortuan Bridge.clap", clap / "Fortuan Bridge.clap");
-  }).detach();
+  });
 }
 
 }  // namespace fn::rest

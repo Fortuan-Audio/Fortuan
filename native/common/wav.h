@@ -51,6 +51,7 @@ inline bool wavRead(const std::string& path, Wav& w, std::string& err) {   // pi
     struct C { FILE* f; ~C() { fclose(f); } } closer{f};
     wav64::Info i;
     if (const char* e = wav64::find(f, i)) { err = e; return false; }
+    if (i.sr < 1000 || i.sr > 3072000) { err = "the WAV file's sample rate cannot be used"; return false; }
     if (i.fmt != 3 || i.bits != 32) { err = "only 32-bit float WAV is supported"; return false; }
     w.ch = i.ch; w.sr = (int)i.sr;
     w.data.resize((size_t)(i.len / 4));

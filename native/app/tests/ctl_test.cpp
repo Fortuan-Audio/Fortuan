@@ -69,6 +69,19 @@ struct Fake : Model {
   int addedKind = -1;
   float lv[10] = {-60, -30, -12, -3, -120, -120, -120, -120, -120, -120};
 
+  CGrow growClip;  // Grow: the one clip of track 0, and what was written to it
+  int growWrites = 0;
+  CGrow growRead(int track, const std::string& clip) override { return track == 0 && (clip.empty() || clip == growClip.clip) ? growClip : CGrow(); }
+  bool growWrite(const std::string& clip, const std::vector<perform::grow::Knob>& knobs, const perform::grow::Child& v, const std::string& saved) override {
+    if (clip != growClip.clip) return false;
+    ++growWrites;
+    growClip.now.notes = v.notes;
+    for (size_t i = 0; i < knobs.size() && i < v.knobs.size(); ++i)
+      for (auto& k : growClip.now.knobs) if (k.id == knobs[i].id) k.v = v.knobs[i];
+    growClip.saved = saved;
+    return true;
+  }
+
   Fake() {
     for (int i = 0; i < 10; i++) {
       CTrack t;
@@ -932,6 +945,87 @@ static void pushLeaderChecks() {
         "disconnecting the first same-model Push leaves the second controller's cable id intact");
 }
 
+// Grow on the pads (ctl/grow_pads.h, push1_grow.cpp): from the MIDI message to what is written into the clip
+static void growPadsChecks() {
+  Fake model;
+  model.growClip.clip = "c1";
+  model.growClip.name = "Riff";
+  perform::grow::Clip& g = model.growClip.now;
+  g.len = 8, g.root = 0, g.mask = 0xAB5;
+  for (int i = 0; i < 16; ++i) g.notes.push_back({i * .5, .4, 60 + (i % 4) * 4 - (i % 4 == 2), .8f, ""});
+  g.knobs = {{"fx:cut", perform::grow::Role::Tone, .5f}};
+  const auto origin = g.notes;
+  auto same = [](const std::vector<perform::grow::Note>& a, const std::vector<perform::grow::Note>& b) {
+    if (a.size() != b.size()) return false;
+    for (auto& x : a)
+      if (std::none_of(b.begin(), b.end(), [&](const perform::grow::Note& y) { return x.p == y.p && std::fabs(x.s - y.s) < 1e-3 && std::fabs(x.v - y.v) < 1e-3; })) return false;
+    return true;
+  };
+  double now = 1;
+  auto vm = std::make_unique<VirtualMidi>();
+  VirtualMidi& m = *vm;
+  Hub hub(std::move(vm), model, nullptr, [&] { return now; });
+  m.plug({"in:p1", "Ableton Push Live Port", "Ableton", true, false}, {"out:p1", "Ableton Push Live Port", "Ableton", false, false});
+  Push1* p = hub.push();
+  check(p != nullptr, "grow: a Push");
+  if (!p) return;
+  auto cc = [&](int n, int v) { m.inject("in:p1", {0xB0, (uint8_t)n, (uint8_t)v}); };
+  auto press = [&](int n) { cc(n, 127); cc(n, 0); };
+  auto pad = [&](int i) { m.inject("in:p1", {0x90, (uint8_t)(36 + i), 100}); m.inject("in:p1", {0x80, (uint8_t)(36 + i), 0}); now += .2; hub.tick(); };
+  auto shifted = [&](int n) { cc(p1::Shift, 127); press(n); cc(p1::Shift, 0); };
+  shifted(p1::Double);
+  check(p->growOn(), "Shift + Double opens Grow");
+  check(p->lcd()[2].find("Near") != std::string::npos && p->lcd()[0].find("Identity") != std::string::npos, "Grow: the display names the growers and dials");
+  check(p->pad(0) != 0 && p->pad(8) != 0, "Grow: the original and the variations are lit");
+  pad(8 + 24);  // a Near variation, four steps up
+  check(!same(model.growClip.now.notes, origin) && !model.growClip.saved.empty(), "a pad writes its variation into the clip");
+  const auto varied = model.growClip.now.notes;
+  pad(3);
+  check(same(model.growClip.now.notes, origin) && std::fabs(model.growClip.now.knobs[0].v - .5f) < 1e-4, "any bottom pad brings the clip back as it was");
+  pad(8 + 24);
+  check(same(model.growClip.now.notes, varied), "a pad plays the same again");
+  model.growClip.now.notes.pop_back();  // changed by hand while that pad plays
+  const auto tweaked = model.growClip.now.notes;
+  pad(0);
+  check(same(model.growClip.now.notes, origin), "the original is not touched by a change to a variation");
+  pad(8 + 24);
+  check(same(model.growClip.now.notes, tweaked), "your own change stays with its pad");
+  // while the song plays a pad waits for the next bar
+  model.play_ = true, model.beat_ = 1;
+  const int writes = model.growWrites;
+  pad(0);
+  check(model.growWrites == writes, "playing: the pad waits");
+  model.beat_ = 4.1;
+  now += .2;
+  hub.tick();
+  check(model.growWrites == writes + 1 && same(model.growClip.now.notes, origin), "playing: it starts at the next bar");
+  model.play_ = false;
+  // Live: with kept pads only those are offered; dials leave the pads alone
+  cc(p1::Select, 127); pad(8 + 24); cc(p1::Select, 0);
+  press(p1::Row1 + 7);
+  check(p->pad(8 + 24) != 0 && p->pad(8 + 1) == 0 && p->pad(0) != 0, "Live: the kept pad and the original only");
+  press(p1::Row1 + 6);
+  check(p->pad(8 + 1) != 0, "Build: all pads again");
+  cc(p1::Select, 127); pad(8 + 24); cc(p1::Select, 0);
+  pad(0);
+  pad(8 + 24);
+  check(same(model.growClip.now.notes, tweaked), "unmarking a pad does not throw away your own change");
+  cc(p1::Select, 127); pad(8 + 24); cc(p1::Select, 0);
+  // it is there next time
+  shifted(p1::Double);
+  check(!p->growOn(), "Shift + Double leaves Grow");
+  shifted(p1::Double);
+  pad(8 + 24);
+  check(same(model.growClip.now.notes, tweaked), "kept pads come back with the clip");
+  press(p1::Note);
+  check(!p->growOn(), "Note leaves Grow");
+  // changed while Grow was closed, with a variation in the clip: the clip as it was is still there
+  model.growClip.now.notes.pop_back();
+  shifted(p1::Double);
+  pad(0);
+  check(same(model.growClip.now.notes, origin), "a change made outside Grow does not take the original away");
+}
+
 int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IOLBF, 1 << 16);
   pushLeaderChecks();
@@ -945,6 +1039,8 @@ int main(int argc, char** argv) {
     songPadsChecks(fresh, out, [](bool ok, const std::string& what) { check(ok, what); });
     if (std::getenv("FN_PAD_SONG")) return gFails ? 1 : 0;
   }
+
+  growPadsChecks();
 
   Fake model;
   double now = 100;
@@ -1023,7 +1119,7 @@ int main(int argc, char** argv) {
   check(!model.notes.back().on && model.notes.back().p == 36, "release: note off");
   {
     std::string target = "t0";
-    hub.pushPins = [&](const std::string&) -> std::optional<std::vector<std::string>> { return std::vector<std::string>{target}; };
+    hub.cablePins = [&](const std::string&) -> std::optional<std::vector<std::string>> { return std::vector<std::string>{target}; };
     model.sel = 1;
     DirectRoute melodic;
     p->direct(melodic);
@@ -1036,7 +1132,7 @@ int main(int argc, char** argv) {
     p->direct(drums);
     check(p->mode() == Push1::Mode::Drum && !drums.pushHarmony && drums.pads && drums.pads->at(36 + 32).empty(),
           "Push pinned to drums keeps its step rows when a synth is selected");
-    hub.pushPins = {};
+    hub.cablePins = {};
   }
   m.inject("in:p1", {0xB0, p1::OctUp, 127});
   m.inject("in:p1", {0xB0, p1::OctUp, 0});

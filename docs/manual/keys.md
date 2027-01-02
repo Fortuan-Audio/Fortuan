@@ -1,5 +1,7 @@
 # Keys: a plain-language guide
 
+![Keys in Fortuan](img/keys.webp)
+
 Four old stage keyboards in one light instrument. Pick one under **Keyboard**: the picture and the dials change with it.
 
 ## Organ

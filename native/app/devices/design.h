@@ -25,6 +25,11 @@
 //   "$Listen: c:listen c:@compare c:@diff" = the listening buttons, in one strip along the device's foot. "@compare" switches the
 //   effect off at the same loudness, "@diff" is Delta, which then leaves the side rail. Only where a device has more than
 //   Difference to listen with. All of it: docs/native-ui/control-language.md.
+//   "@clock Time" = a group with a small picture before its title (core/ui/menu_icons.cpp), coloured by what it sets: times,
+//   frequencies and levels in the colour of their kind, all else in the device's. After every other mark of the group.
+//   "#Heads: '_ '1 '2 / 'Place hp1 hp2" = a table: bars with their number alone. A word after ' is written as it is (_ = a
+//   space): the first of a row is the row's name, a row of words alone is the heads of the columns.
+//   "{mode=Heads} Heads > ..." = a tab that is there only while that setting is so.
 //   The groups are packed into columns that use the card's whole height; the first column starts under the presets, the
 //   others beside them (Ilja, 23 Dec 2026: compact, no empty room, around the preset button).
 // A control the line forgets is not lost: it lands in a last group "More" (and designProblems() names it, so a test fails).

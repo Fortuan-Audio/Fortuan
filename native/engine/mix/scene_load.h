@@ -444,6 +444,22 @@ inline bool loadScene(const SceneDoc& doc, BusGraph& g, size_t& frames, std::vec
             }
             if (opt.lenient && !deviceRegistry().count(d["type"].str())) { if (opt.skipped) opt.skipped->push_back("device " + d["type"].str()); return true; }
             if (opt.lenient && d["on"].t == JValue::Bool && !d["on"].b) return true;
+            // Cortex as an effect: its models that are files ("mafile" to "mdfile", next to the scene) as absolute paths, as for the
+            // instrument (dev_cortex.h)
+            if (d["type"].str() == "cortex" && d["p"].t == JValue::Object) {
+                JValue cd = d;
+                for (auto& kv : cd.o) if (kv.first == "p") {
+                    for (const char* k : {"ma", "mb", "mc", "md"}) {
+                        const JValue& f = d["p"][std::string(k) + "file"];
+                        if (f.t != JValue::String || f.s.empty()) continue;
+                        JValue s; s.t = JValue::String; s.s = sceneRel(dir, f.s);
+                        kv.second.o.emplace_back(std::string(k) + "path", s);
+                    }
+                }
+                const bool ok = put(*ch, cd, sceneDevSig(d), made);
+                g.ctx.appRandom = nullptr;
+                return ok;
+            }
             const bool ok = put(*ch, d, sceneDevSig(d), made);
             g.ctx.appRandom = nullptr;
             if (!ok) return false;
@@ -710,6 +726,7 @@ inline bool loadScene(const SceneDoc& doc, BusGraph& g, size_t& frames, std::vec
             b.slotIds.assign(b.chain->size(), std::string());
             for (size_t k = 0; k < b.fxMap.size() && k < n["fx"].a.size(); k++) { const int sl = b.fxMap[k]; const JValue& v = n["fx"].a[k]["id"];
                 if (sl >= 0 && (size_t)sl < b.slotIds.size()) b.slotIds[sl] = v.t == JValue::String ? v.s : v.t == JValue::Number ? (std::floor(v.num(0)) == v.num(0) && std::fabs(v.num(0)) < 9e15 ? std::to_string((long long)v.num(0)) : std::to_string(v.num(0))) : std::string(); }
+            for (size_t k = 0; k < b.slotIds.size(); k++) if (!b.slotIds[k].empty()) b.chain->slot(k).dev->proc().named(b.id + ":" + b.slotIds[k]);
         }
         if (b.chain) b.read(*b.chain);   // who its devices listen to (ears.h)
         if (n["inst"].t == JValue::Object && n["inst"]["ksrc"].str() == "MIDI track" && n["inst"]["ksrcT"].t == JValue::String) b.instNoteSrc = n["inst"]["ksrcT"].s;

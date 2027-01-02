@@ -837,6 +837,7 @@ void openGroove(AppCore& app) {
   ui::Window& w = app.ui();
   Sheet* s = openSheet(app, "groove", std::make_unique<GrooveWindow>(hostOf(app)));
   (void)w; (void)s;
+  if (GrooveWindow* g = theWindow()) g->refresh();  // the list's height needs the letters' size, known once it is on the screen
 }
 
 void installGroove(AppCore& app) {

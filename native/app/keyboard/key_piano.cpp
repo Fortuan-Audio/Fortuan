@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "mixer/cables.h"
 #include "arrange/arrange.h"
 #include "arrange/draw_util.h"
 #include "arrange/frame_bars.h"
@@ -505,6 +506,7 @@ std::vector<std::string> KeyPiano::targets() const {
   std::vector<std::string> r;
   song::Song* S = fA->song();
   if (!S) return r;
+  if (auto pins = ui::TrackCableRail::playTargets(*fA, "computer-keys")) return *pins;  // cabled: there and nowhere else
   auto inst = [](const song::Track& t) { return !t.bus && !t.group && t.kind != "audio"; };
   for (auto& t : S->tracks) if (fA->armed(t.id) && inst(t)) r.push_back(t.id);
   if (r.empty()) {
@@ -518,8 +520,22 @@ std::vector<std::string> KeyPiano::targets() const {
   return r;
 }
 
+SkPoint KeyPiano::aKey() const {
+  const Body* b = static_cast<const Body*>(fBody);
+  const SkRect w = b->winRect();
+  SkPoint best{w.centerX(), w.centerY()};
+  float closest = 1e9f;
+  for (const Body::Hit& k : b->hits()) {
+    if (k.blk || k.off == Body::kUp || k.off == Body::kDown) continue;
+    const float d = std::hypot(k.r.centerX() - w.width() / 2, k.r.centerY() - w.height() / 2);
+    if (d < closest) closest = d, best = {w.left() + k.r.centerX(), w.top() + k.r.centerY()};
+  }
+  return best;
+}
+
 void KeyPiano::press(int id, int pitch, float vel, bool chord) {
   release(id);
+  ++presses;
   const song::PlayingFrom player(song::computerPlayer);
   Held h{id, {}, chord && keys() != 2 ? kp::chordNotes(cfg, std::clamp(pitch, 0, 127)) : std::vector<int>{std::clamp(pitch, 0, 127)}};
   PianoRoll* R = fA->pianoRoll();
@@ -530,7 +546,7 @@ void KeyPiano::press(int id, int pitch, float vel, bool chord) {
       if (R && R->isOpen() && R->trackId == t) R->notePlayed(p, vel, true);
       h.notes.push_back({t, p});
     }
-  if (h.notes.empty() && window()) window()->notify("Add an instrument track to play it with the keyboard.", 0);
+  if (h.notes.empty() && window()) window()->notify(ui::TrackCableRail::playTargets(*fA, "computer-keys") ? "Computer keys cable is off" : "Add an instrument track to play it with the keyboard.", 0);
   fHeld.push_back(std::move(h));
   fBody->invalidate();
 }

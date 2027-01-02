@@ -1374,12 +1374,12 @@ void testFloating(const std::string& out) {
     check(arch.right() <= H.right() + 1 && arch.top() >= T.top() && arch.top() > modes.bottom() && arch.bottom() < T.top() + ui::ArrangeScreen::kBand, "the archive at the top right over the tracks");
     const SkRect dev = D->foldButton()->winRect();
     check(dev.left() < panelOf(D).left() + 12 && dev.bottom() <= panelOf(D).top() + 1, "the Devices button at the left, over the track's strip");
-    {  // the buttons on the first track go up with it, over the ruler, and so do the track headers
+    {  // the buttons on the first track go up with it and under the ruler, and so do the track headers
       const float g0 = at("top.snap").top(), h0 = arch.top();
       A->scrollBy(0, 10);
       a.settle(0.3);
       check(std::fabs(A->archiveButton()->winRect().top() - h0 + 10) < 0.6f, "the header buttons and the archive scroll with the first track");
-      check(std::fabs(at("view.arrange").top() - modes.top() + 10) < 0.6f, "so do Arrange, Clips and Live");
+      check(at("view.arrange") == modes, "Arrange, Clips and Live stay on the ruler");
       check(at("top.snap").top() == g0, "Grid and the tools stay where they are");
       {
         SkBitmap moved, fresh;
@@ -1396,9 +1396,9 @@ void testFloating(const std::string& out) {
       A->scrollBy(0, 20);
       a.settle(0.3);
       a.png("float-over.png");
-      {  // on their way up they lie over the ruler and answer there
+      {  // on their way up they go under the ruler: what is above its foot is the ruler's
         const SkRect ar = A->archiveButton()->winRect();
-        check(ar.top() < R.bottom() - 10 && in({ar.centerX(), ar.top() + 4}, A->archiveButton()), "the header buttons and the archive go over the ruler");
+        check(ar.top() < R.bottom() - 10 && !in({ar.centerX(), ar.top() + 4}, A->archiveButton()), "the header buttons and the archive go under the ruler");
       }
       A->scrollBy(0, 60);
       a.settle(0.3);
@@ -1406,10 +1406,10 @@ void testFloating(const std::string& out) {
       check(in({at("top.snap").centerX(), T.top() + 3}, A->timeline()) && in({H.left() + 60, T.top() + 3}, A->headers()), "scrolled up, clips and track headers go all the way to the ruler");
       {
         const float rowTop = T.top() + A->rowTop(0) - A->view().y0;
-        check(rowTop < R.top() && in({H.left() + 60, R.top() + 8}, A->headers()) && in({H.left() + 60, R.bottom() - 4}, A->headers()), "the track headers go on over the ruler");
+        check(rowTop < R.top() && !in({H.left() + 60, R.top() + 8}, A->headers()) && !in({H.left() + 60, R.bottom() - 4}, A->headers()) && A->headers()->winArea().top() >= R.bottom() - 0.5f, "the track headers go on under the ruler");
         check(in({H.right() + 60, R.top() + 8}, A->ruler()) && in({H.right() + 60, R.bottom() - 4}, A->ruler()), "over the clips the ruler stays");
       }
-      check(A->archiveButton()->winRect().bottom() < R.top() && at("view.arrange").bottom() < R.top(), "the header buttons, the archive, Arrange, Clips and Live are gone behind the top bar");
+      check(A->archiveButton()->winRect().bottom() < R.top() && at("view.arrange") == modes && in({modes.centerX(), modes.centerY()}, A->findControl("view.arrange")->view), "the header buttons and the archive are gone up, Arrange, Clips and Live are still there");
       a.app->frame().cmds.run("view.live");
       a.settle(0.3);
       const bool keyed = A->mode() == ui::ArrangeScreen::Mode::Live && at("view.arrange") == modes;
@@ -1815,7 +1815,7 @@ void testChainPlus(const std::string& out) {
     check(Q && Q->list()->count() > 40, "between two effects it has every effect");
     if (Q) Q->setQuery("limiter");
     a.settle();
-    check(add("limit") && types(0) == "nlatch nrep nstrum comp limit comp", "an effect is added between the two: " + types(0));
+    check(add("mlim") && types(0) == "nlatch nrep nstrum comp mlim comp", "an effect is added between the two: " + types(0));
   }
   const size_t steps = a.song()->history().undoSteps().size();
   a.song()->undo();
@@ -1830,7 +1830,7 @@ void testChainPlus(const std::string& out) {
   press(plus("add effect here")[0]);
   D->browser()->setQuery("limiter");
   a.settle();
-  check(add("limit") && types(1) == "limit comp", "it adds before the first effect: " + types(1));
+  check(add("mlim") && types(1) == "mlim comp", "it adds before the first effect: " + types(1));
   (void)shown;
   // part 2: the four devices are in the list, Harmonize gets the chord lane, the Step Sequencer has its own tabs
   a.app->key({true, false, Key::Escape, 0});
@@ -2096,14 +2096,14 @@ void testCloseRow(const std::string& out) {
     D->openBrowser(false);
     a.settle(0.6);
     const auto Q = cards();
-    const SkRect lim = card("limit"), rep = card("nrep");
+    const SkRect lim = card("mlim"), rep = card("nrep");
     const SkPoint before1{Q[3].left() + 30, Q[3].centerY()}, first{Q[1].left() + 30, Q[1].centerY()};
     check(!lim.isEmpty() && !rep.isEmpty(), "the browser shows a limiter and the note repeats");
     hold(lim.center(), before1);
     check(gapOf() == 2, "a device out of the browser opens the place it lands in, " + std::to_string(gapOf()));
     a.png("drag-browser.png");
     drop(before1);
-    check(C->spots().size() == 5 && C->panel(C->spots()[2].id) && C->panel(C->spots()[2].id)->def().type == "limit", "and lands there: " + ids());
+    check(C->spots().size() == 5 && C->panel(C->spots()[2].id) && C->panel(C->spots()[2].id)->def().type == "mlim", "and lands there: " + ids());
     check(D->browserOpen(), "the browser stays open");
     D->showDevice("");
     a.settle(0.6);
@@ -3123,8 +3123,8 @@ int main(int argc, char** argv) {
       a.png("change.png");
       D->browser()->setQuery("limiter");
       a.settle();
-      press(card("limit"));
-      check(a.fx(0).at(0).get("type").str() == "limit" && a.fx(0).size() == 2 && D->changing(), "one click puts that effect in the old one's place, the browser stays");
+      press(card("mlim"));
+      check(a.fx(0).at(0).get("type").str() == "mlim" && a.fx(0).size() == 2 && D->changing(), "one click puts that effect in the old one's place, the browser stays");
       a.app->key({true, false, Key::Escape, 0});
       a.settle();
       check(!D->browserOpen() && a.fx(0).at(0).get("id").str() == "f1" && a.param(0, 0, "freq").num() == 800, "Escape brings the old effect back with its settings");
@@ -3135,10 +3135,10 @@ int main(int argc, char** argv) {
       check(a.fx(0).at(0).get("type").str() != "filter", "an arrow key tries the next one");
       D->browser()->setQuery("limiter");
       a.settle();
-      press(card("limit"));
+      press(card("mlim"));
       a.app->key({true, false, Key::Enter, 0});
       a.settle();
-      check(!D->browserOpen() && a.fx(0).at(0).get("type").str() == "limit" && a.song()->history().undoSteps().size() == steps + 1, "Enter keeps it: one undo step for the whole visit");
+      check(!D->browserOpen() && a.fx(0).at(0).get("type").str() == "mlim" && a.song()->history().undoSteps().size() == steps + 1, "Enter keeps it: one undo step for the whole visit");
       a.app->frame().cmds.run("edit.undo");
       a.settle();
       check(a.fx(0).at(0).get("id").str() == "f1" && a.param(0, 0, "freq").num() == 800, "Undo brings the first effect back");

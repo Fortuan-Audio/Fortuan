@@ -87,7 +87,7 @@ private:
 
 class RoomEq {
 public:
-    static constexpr int MOST = 24, CHANNELS = 8; static constexpr double kLatest = 100;   // bells and channels; ms
+    static constexpr int MOST = 32, CHANNELS = 8; static constexpr double kLatest = 100;   // bells and channels; ms
     ~RoomEq() { delete next.exchange(nullptr); delete trash.exchange(nullptr); delete cur; if (old != &none) delete old; }
     // who asks for it, never the device's thread
     void set(const RoomSet& s, double rate) { std::lock_guard<std::mutex> g(m); want = s; build(rate); }
@@ -151,7 +151,10 @@ private:
                 Channel q; const bool has = S == 1 || (size_t)k < S; static const RoomSet::Side flat; const RoomSet::Side& s = has ? want.side[S == 1 ? 0 : (size_t)k] : flat;
                 q.g = std::pow(10.0, (want.trimDb + s.gainDb) / 20);
                 if (has && want.guardHz > 0) for (double Q : {0.5412, 1.3066}) q.q.push_back(dsp::Biquad::highpass(want.guardHz, Q, rate));
-                for (const room::Bell& b : s.bells) if (b.db != 0 && q.q.size() < (size_t)MOST + 2) q.q.push_back(dsp::Biquad::trueBell(std::min(b.hz, rate * 0.45), b.q, b.db, rate));
+                for (const room::Bell& b : s.bells) if (b.db != 0 && q.q.size() < (size_t)MOST + 2) {
+                    const double f = std::min(b.hz, rate * 0.45);
+                    q.q.push_back(b.type == 1 ? dsp::Biquad::lowShelf(f, b.q, b.db, rate) : b.type == 2 ? dsp::Biquad::highShelf(f, b.q, b.db, rate) : dsp::Biquad::trueBell(f, b.q, b.db, rate));
+                }
                 size_t wait = (size_t)std::llround(std::clamp(s.lateMs, 0.0, kLatest) / 1000 * rate);
                 if (s.phase.size() >= 3) q.fir = std::make_unique<RoomFir>(room::phaseFir(s.phase, rate), block); else if (phase) wait += mid;
                 q.line.assign(wait, 0.f); c->ch.push_back(std::move(q));
