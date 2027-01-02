@@ -622,7 +622,7 @@ void ArrChordRow::paint(SkCanvas* c, const Ctx& x) {
     if (r.width() > 14) {
       c->save();
       c->clipRect(r);
-      const std::string nm = pr::chordName(k.r, k.q);
+      const std::string nm = pr::chordName(k.r, k.q) + (k.u ? "?" : "");
       const float tx = std::max(r.left(), 0.f) + 7, tw = textW(x, nm, 10);
       textAt(c, x, nm, tx, H - 7, 10, th.ink);
       if (r.width() > 64) textAt(c, x, pr::roman(k7, k), tx + tw + 7, H - 7, 10, th.mut);

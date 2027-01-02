@@ -225,6 +225,7 @@
     {"Fill arrangement", "Fill Arrangement"},
     {"Fill empty pads from key", "Fill Empty Pads From Key"},
     {"Fill from chord set “", "Fill From Chord Set “"},
+    {"Find chords in song", "Find Chords in Song"},
     {"Find it by itself", "Find It by Itself"},
     {"Find similar", "Find Similar"},
     {"Fine step", "Fine Step"},

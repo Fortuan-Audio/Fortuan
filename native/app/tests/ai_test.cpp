@@ -20,6 +20,7 @@
 #include "samples/sound_model.h"
 #include "ai/ai.h"
 #include "ai/chat_parts.h"
+#include "edits.h"
 #include "ai/gen_maker.h"
 #include "ai/studio.h"
 #include "ai/team.h"
@@ -589,6 +590,77 @@ void talkTest() {
 }
 
 }  // namespace
+
+// ---------------------------------------------------------------- the song's chords and style, read from its tracks
+static void songReadTests() {
+  struct N { double s, l; int p; };
+  auto trk = [](const char* name, const char* preset, const std::vector<N>& ns, double len) {
+    std::vector<pr::Note> v;
+    for (auto& n : ns) { pr::Note x; x.s = n.s; x.l = n.l; x.p = n.p; x.v = .8f; v.push_back(x); }
+    fm::Value clip = fm::emptyObj(), inst = fm::emptyObj(), t = fm::emptyObj();
+    auto put = [](fm::Value& o, const char* k, fm::Value x) { o = fm::objWith(o, fm::key(k), x); };
+    put(clip, "id", fm::Value::str(fm::edits::newId()));
+    put(clip, "start", fm::Value::num(0));
+    put(clip, "len", fm::Value::num(len));
+    put(clip, "notes", song::Song::notesValue(v));
+    put(inst, "preset", fm::Value::str(preset));
+    put(t, "id", fm::Value::str(fm::edits::newId()));
+    put(t, "name", fm::Value::str(name));
+    put(t, "inst", inst);
+    put(t, "clips", fm::makeArr({clip}));
+    return t;
+  };
+  auto open = [](song::Song& s, double bpm, std::vector<fm::Value> tracks) {
+    fm::Value o = fm::objWith(fm::emptyObj(), fm::key("bpm"), fm::Value::num(bpm));
+    o = fm::objWith(o, fm::key("tracks"), fm::makeArr(std::move(tracks)));
+    return s.openValue(o, "read");
+  };
+  // Am F C G, one a bar, then a bar of bare fifths, then a silent bar, then Am
+  std::vector<N> pad, bass, drums;
+  const std::vector<std::vector<int>> ch = {{57, 60, 64}, {53, 57, 60}, {60, 64, 67}, {55, 59, 62}};
+  const int root[4] = {33, 29, 36, 31};
+  for (int b = 0; b < 4; ++b) {
+    for (int p : ch[(size_t)b]) pad.push_back({b * 4.0, 4, p});
+    for (int q = 0; q < 16; ++q) if (q % 4) bass.push_back({b * 4 + q * .25, .25, root[b]});
+  }
+  pad.push_back({16, 4, 57});
+  pad.push_back({16, 4, 64});
+  for (int p : ch[0]) pad.push_back({24, 4, p});
+  for (int i = 0; i < 28; ++i) drums.push_back({(double)i, .25, 36});
+  for (int i = 0; i < 28; ++i) drums.push_back({i + .5, .25, 42});
+  song::Song s;
+  check(open(s, 145, {trk("Pad", "keys", pad, 28), trk("Bass", "sub", bass, 28), trk("Drums", "drums", drums, 28)}), "a song to read opens");
+  const auto c = gen::songChords(s);
+  std::string said;
+  for (auto& k : c) said += pr::chordName(k.r, k.q) + (k.u ? "?" : "") + "@" + std::to_string((int)k.b) + " ";
+  std::printf("   chords: %s\n", said.c_str());
+  check(c.size() == 6 && said == "Am@0 F@4 C@8 G@12 " + pr::chordName(c[4].r, c[4].q) + "?@16 Am@24 ", "the song's chords: four heard clearly, bare fifths marked, the silent bar empty: " + said);
+  check(s.setChords(c, "x") && s.chords().size() == c.size() && s.chords()[4].u && !s.chords()[0].u, "the ? is kept with the song's chord lane");
+  auto style = gen::styleFor(s);
+  check(style.genre == "Psytrance" && style.why == "145 BPM, psy bass", "145 with a psy bass: " + style.genre + " / " + style.why);
+  song::Song h;
+  open(h, 124, {trk("Drums", "drums", drums, 28), trk("Bass", "sub", {{.5, .4, 33}, {1.5, .4, 33}, {2.5, .4, 33}, {3.5, .4, 33}, {4.5, .4, 33}, {5.5, .4, 33}, {6.5, .4, 33}, {7.5, .4, 33}}, 8)});
+  style = gen::styleFor(h);
+  check(style.genre == "House" && style.why == "124 BPM, kick on every beat", "124 with a kick on every beat: " + style.genre + " / " + style.why);
+  check(gen::songChords(*std::make_unique<song::Song>()).empty(), "an empty song has no chords");
+  open(h, 174, {trk("Drums", "drums", {{0, .25, 36}, {2.5, .25, 36}, {4, .25, 36}, {6.5, .25, 36}}, 8)});
+  style = gen::styleFor(h);
+  check(style.genre == "Drum & bass" && style.why == "174 BPM, broken beat", "174 broken: " + style.genre + " / " + style.why);
+  open(h, 90, {trk("Log drum", "sub", {{0, 1, 33}}, 4)});
+  style = gen::styleFor(h);
+  check(style.genre == "Amapiano", "a name in the song says its style: " + style.genre + " / " + style.why);
+  if (const char* p = std::getenv("FN_READ_SONG")) {  // by hand: what a real song gets
+    std::string err;
+    song::Song r;
+    if (r.open(p, err)) {
+      const auto st = gen::styleFor(r);
+      std::printf("   %s: %s (%s)\n   chords:", p, st.genre.c_str(), st.why.c_str());
+      for (auto& k : gen::songChords(r)) std::printf(" %s%s@%g+%g", pr::chordName(k.r, k.q).c_str(), k.u ? "?" : "", k.b / 4 + 1, k.l / 4);
+      std::printf("\n");
+      for (auto& t : r.tracks) { size_t n = 0; for (auto& x : t.clips) n += x.notes.size(); std::printf("     track %s: %zu notes\n", t.name.c_str(), n); }
+    } else std::printf("   cannot open: %s\n", err.c_str());
+  }
+}
 
 // ---------------------------------------------------------------- the Generate window (gen_maker, generate_window)
 static void generateTests(const fs::path& root, const std::string& out) {
@@ -1561,6 +1633,8 @@ int main(int argc, char** argv) {
     check(!std::memcmp(hd, "MThd", 4), "MIDI file header");
   }
 
+  songReadTests();
+  if (std::getenv("FN_READ_SONG")) return gFails ? 1 : 0;
   generateTests(root, out);
 
   // ---- Sing to notes
