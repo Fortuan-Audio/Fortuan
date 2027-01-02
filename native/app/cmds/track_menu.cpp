@@ -453,6 +453,7 @@ struct Menu {
       if (S()->editTracks({ti}, label, [&](Value& x) { x = fm::objWith(x, fm::key(key), v); })) A()->edited(true);
     };
     std::vector<MenuItem> v;
+    Value v0;
     switch (part) {
       case ui::HpFreeze: if (!unfreezeTracks(*ap, {ti})) freezeAsk(*ap, {ti}); return;
       case ui::HpByp:
@@ -460,6 +461,12 @@ struct Menu {
         ap->ui().notify(now ? "Effects back on." : "Effects on " + name + " are off for now: listen, then click again.", 0);
         return;
       case ui::HpPhase: flip("Track phase", "phase", Value::boolean(!now)); return;
+      case ui::HpMagnet:  // the same switch as in the devices dock
+        if (!ap->devicesDock() || !ap->devicesDock()->write) return;
+        v0 = S()->trackValue(ti).get("kmag");
+        ap->devicesDock()->write(ti, "kmag", fm::objWith(v0.isObj() ? v0 : fm::scene::magnetDefaults(), fm::key("on"), Value::boolean(!now)), true);
+        ap->ui().notify(now ? "Key Magnet off on " + name + ": notes play as you press them." : "Key Magnet on: " + name + " follows the chords.", 0);
+        return;
       case ui::HpMono: flip("Track width", "width", Value::num(now ? 100 : 0)); return;
       case ui::HpColor: {
         v.push_back(head("Colour of " + name));

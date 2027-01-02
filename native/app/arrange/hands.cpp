@@ -289,7 +289,7 @@ bool ArrHeaders::onControl(int t, int l, SkPoint p) const {
   }
   for (int i = 0; i < 8; ++i) if (in(buttonRect(t, i))) return true;
   if (in(volRect(t)) || in(panRect(t)) || in(outRect(t)) || (fS->fSong->tracks[(size_t)t].group && in(foldRect(t)))) return true;
-  if (fS->hdrGrid(t)) for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono}) if (in(gridRect(t, k))) return true;
+  if (fS->hdrGrid(t)) for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono, HpMagnet}) if (in(gridRect(t, k))) return true;
   for (const SkRect& r : versionRects(t).chip) if (in(r)) return true;
   return false;
 }

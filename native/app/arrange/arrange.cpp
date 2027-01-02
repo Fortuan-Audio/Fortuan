@@ -25,6 +25,7 @@
 #include "arrange/channels_rise.h"
 #include "arrange/warp_bar.h"
 #include "pianoroll/piano_roll.h"
+#include "scene.h"
 #include "arrange/draw_util.h"
 #include "arrange/live_signs.h"
 #include "arrange/live_row.h"
@@ -3055,22 +3056,29 @@ SkRect ArrHeaders::outRect(int t) const {
   const float r = mon.left() > 0 ? mon.left() - 4 : bounds().width() - kLevelRoom;
   return r - l < 26 ? SkRect::MakeEmpty() : SkRect::MakeLTRB(l, lanes.top(), r, lanes.bottom());
 }
-// The extra signs after the lanes button (Settings > Look > Tracks): Effects off and Phase. Empty = not shown here.
+// The extra signs after the lanes button: Effects off, Phase (Settings > Look > Tracks) and Key Magnet, on a track that has its
+// settings (new tracks with pitched notes, or once switched on). Key Magnet gives way where the output would lose its name. Empty = not shown here.
 SkRect ArrHeaders::extraRect(int t, int part) const {
   if (stageLook.tracks || !flatLook() || fS->hdrGrid(t) || isThin(t) || !fS->hdrShow[ArrangeScreen::HdrButtons]) return SkRect::MakeEmpty();
-  if (!(part == HpByp ? TrackLook::fxOff : part == HpPhase && TrackLook::phase)) return SkRect::MakeEmpty();
+  if (!(part == HpByp ? TrackLook::fxOff : part == HpPhase ? TrackLook::phase : part == HpMagnet && magnetSign(t))) return SkRect::MakeEmpty();
   const SkRect lanes = buttonRect(t, 6);
   float l = lanes.right() + 3;
   if (const Versions v = versionRects(t); !v.chip.empty()) l = v.chip.back().right() + 4;
-  if (part == HpPhase && TrackLook::fxOff) l += 16 + 2;
+  if (part != HpByp && TrackLook::fxOff) l += 16 + 2;
+  if (part == HpMagnet && TrackLook::phase) l += 14 + 2;
   const SkRect mon = buttonRect(t, 7);
   const float w = part == HpByp ? 16 : 14, end = mon.left() > 0 ? mon.left() - 3 : bounds().width() - kLevelRoom;
-  return l + w > end ? SkRect::MakeEmpty() : SkRect::MakeXYWH(l, lanes.top(), w, 15);
+  return l + w + (part == HpMagnet ? 5 + 27 : 0) > end ? SkRect::MakeEmpty() : SkRect::MakeXYWH(l, lanes.top(), w, 15);
+}
+bool ArrHeaders::magnetSign(int t) const {
+  if (!fS->fSong || t < 0 || t >= (int)fS->fSong->tracks.size()) return false;
+  const fm::Value T = fS->fSong->trackValue(t);
+  return T.get("kmag").isObj() && fm::scene::magnetPitched(T.get("inst"));
 }
 float ArrHeaders::signsEnd(int t) const {
   float l = buttonRect(t, 6).right();
   if (const Versions v = versionRects(t); !v.chip.empty()) l = v.chip.back().right();
-  for (int part : {HpByp, HpPhase}) if (const SkRect r = extraRect(t, part); !r.isEmpty()) l = r.right();
+  for (int part : {HpByp, HpPhase, HpMagnet}) if (const SkRect r = extraRect(t, part); !r.isEmpty()) l = r.right();
   return l;
 }
 // Freeze: in the empty foot of the number strip, shown while the pointer is on the track or while the track is frozen

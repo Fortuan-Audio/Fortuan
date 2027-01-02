@@ -53,6 +53,7 @@
 #include "mixer/mixer.h"
 #include "mixer/blind.h"
 #include "pianoroll/piano_roll.h"
+#include "scene.h"
 #include "song/auto_random.h"
 #include "song/shape.h"
 #include "core/safe_text.h"
@@ -2649,6 +2650,7 @@ HdrState ArrangeScreen::hdrState(int ti, int part) const {
     case HpSends: s.na = ret; s.on = std::any_of(t.sends.begin(), t.sends.end(), [](auto& q) { return q.second > 0; }); break;
     case HpPhase: { const fm::Value v = raw().get("phase"); s.on = v.isBool() && v.boolean(); break; }
     case HpMono: { const fm::Value v = raw().get("width"); s.on = v.isNum() && v.num() == 0; break; }
+    case HpMagnet: { const fm::Value T = raw(); s.gone = !fm::scene::magnetPitched(T.get("inst")); s.na = s.gone; s.on = !s.gone && T.get("kmag").get("on").boolean(); break; }
     default: break;
   }
   return s;
@@ -3244,7 +3246,7 @@ void ArrHeaders::paintRow(SkCanvas* c, const Ctx& page, int i, Lit& lit) {
       s.lanes = (int)std::count_if(t.lanes.begin(), t.lanes.end(), [](const song::Lane& L) { return L.take < 0; });
       drawHdrPart(c, x, kPart[b - 3], buttonRect(i, b), s, 0, false, &lit);
     }
-    for (int part : {HpByp, HpPhase})  // Effects off and Phase (Settings > Look > Tracks)
+    for (int part : {HpByp, HpPhase, HpMagnet})  // Effects off, Phase (Settings > Look > Tracks) and Key Magnet
       if (const SkRect r = extraRect(i, part); !r.isEmpty()) drawHdrPart(c, x, part, r, fS->hdrState(i, part), 0, false, &lit);
     if (freezeShown(i)) drawHdrPart(c, x, HpFreeze, freezeRect(i), fS->hdrState(i, HpFreeze), 0, true, &lit);  // under the pointer, or frozen
     if (TrackLook::autoMode && t.autoArm) {  // how its moves are written
@@ -3359,7 +3361,7 @@ void ArrHeaders::paint(SkCanvas* c, const Ctx& x) {
     if (t.autoArm) lit.lamp(buttonRect(k, 5), kArmLit);
     if (const Versions v = versionRects(k); !v.chip.empty()) lit.lamp(v.chip[v.one ? 0 : (size_t)t.version], kLaneLit);
     if (!t.lanes.empty() && !hdrBare(th, HpLanes, true)) lit.lamp(buttonRect(k, 6), kLaneLit);
-    for (int part : {HpByp, HpPhase, HpFreeze}) {  // Effects off, Phase and Freeze on a header of the starting layout (extraRect, freezeRect)
+    for (int part : {HpByp, HpPhase, HpMagnet, HpFreeze}) {  // Effects off, Phase, Key Magnet and Freeze on a header of the starting layout (extraRect, freezeRect)
       const SkRect r = part == HpFreeze ? (freezeShown(k) ? freezeRect(k) : SkRect::MakeEmpty()) : extraRect(k, part);
       if (r.isEmpty()) continue;
       const HdrState s = fS->hdrState(k, part);
@@ -3367,7 +3369,7 @@ void ArrHeaders::paint(SkCanvas* c, const Ctx& x) {
     }
     if (const HdrLayout* L = stageLook.tracks ? nullptr : fS->hdrGrid(k)) {  // the extra buttons only a grid layout has (Ilja, 23 Dec 2026: phase was drawn on without its light)
       const HdrGrid g = HdrGrid::of(*L, SkRect::MakeXYWH(0, fS->fRowY[i] - fS->fV.y0, w, fS->rowHeight(k)), t.depth * 14.f);
-      for (int part : {HpFreeze, HpByp, HpOut, HpSends, HpPhase, HpMono}) {
+      for (int part : {HpFreeze, HpByp, HpOut, HpSends, HpPhase, HpMono, HpMagnet}) {
         if (!L->on[part]) continue;
         const SkRect r = g.rect(*L, part);
         if (r.isEmpty()) continue;
@@ -3849,7 +3851,7 @@ bool ArrHeaders::pointer(const PointerEvent& e, SkPoint p) {
       if (fS->onHdrPart && !fS->hdrState(ti, HpOut).na) fS->onHdrPart(ti, HpOut, {wr.left() + o.left(), wr.top() + o.bottom() + 2});
       return true;
     }
-    for (int k : {HpByp, HpPhase, HpFreeze}) {  // Effects off, Phase, and Freeze where it shows
+    for (int k : {HpByp, HpPhase, HpMagnet, HpFreeze}) {  // Effects off, Phase, Key Magnet, and Freeze where it shows
       const SkRect r = k == HpFreeze ? (freezeShown(ti) ? freezeRect(ti) : SkRect::MakeEmpty()) : extraRect(ti, k);
       if (r.isEmpty() || !r.makeOutset(1, 2).contains(p.x(), p.y())) continue;
       if (fS->onHdrPart && !fS->hdrState(ti, k).na) fS->onHdrPart(ti, k, {wr.left() + r.left(), wr.top() + r.bottom() + 2});
@@ -3857,7 +3859,7 @@ bool ArrHeaders::pointer(const PointerEvent& e, SkPoint p) {
       return true;
     }
     if (fS->hdrGrid(ti))  // the parts only a grid layout has
-      for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono}) {
+      for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono, HpMagnet}) {
         const SkRect r = gridRect(ti, k);
         if (r.isEmpty() || !r.makeOutset(1, 1).contains(p.x(), p.y())) continue;
         if (fS->onHdrPart && !fS->hdrState(ti, k).na) fS->onHdrPart(ti, k, {wr.left() + r.left(), wr.top() + r.bottom() + 2});

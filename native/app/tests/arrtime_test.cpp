@@ -13,6 +13,7 @@
 #include <set>
 #include <string>
 
+#include "song/magnet_take.h"
 #include "arrange/arrange.h"
 #include "arrange/section_name.h"
 #include "arrange/places.h"
@@ -170,6 +171,24 @@ void magnetTrackChecks(AppCore& app, const std::string& out) {
         recorded.at(1).get("p").num() == 65 && recorded.at(1).get("kmPlayed").at(1).num() == 64 &&
         reopened.sceneJson(48000, out).find("kmPlayed") != std::string::npos,
         "saving a take keeps the original keys and their engine attack pitches through scene preparation");
+  {  // a take goes between as it was heard and as its keys were pressed
+    const std::string id(s.trackValue(keys).get("clips").at(0).get("id").str());
+    const size_t before = s.history().undoSteps().size();
+    const auto how = [&](const song::Song& S, size_t n) { const fm::Value v = S.clipValue(id).get("notes").at(n).get("kmPlayed").at(2); return v.isNum() ? (int)v.num() : 0; };
+    auto take = song::magnetTake(s.clipValue(id));
+    check(take.notes == 2 && take.moved == 2 && take.as == song::TakeAs::Heard && !take.mixed, "a take is known by its notes, and plays as it was heard");
+    check(song::setMagnetTake(s, {id}, song::TakeAs::Pressed) == 1 && how(s, 0) == 1 && how(s, 1) == 1 && s.history().undoSteps().size() == before + 1 &&
+          song::setMagnetTake(s, {id}, song::TakeAs::Pressed) == 0, "As Pressed is one step for the whole clip, and none the second time");
+    song::Song again;
+    check(s.saveCopy(path, err, false) && again.open(path, err) && how(again, 0) == 1 && again.clipValue(id).get("notes").at(0).get("kmPlayed").at(1).num() == 60 &&
+          song::magnetTake(again.clipValue(id)).as == song::TakeAs::Pressed, "a 421 file keeps the choice and both notes");
+    check(s.undo() && song::magnetTake(s.clipValue(id)).as == song::TakeAs::Heard && s.clipValue(id).get("notes").at(0).get("kmPlayed").size() == 2, "Undo brings the heard take back");
+    check(song::writeHeard(s, {id}) == 1 && s.clipValue(id).get("notes").at(0).get("p").num() == 60 && !song::magnetTake(s.clipValue(id)).notes &&
+          s.undo() && s.clipValue(id).get("notes").at(0).get("p").num() == 61 && song::magnetTake(s.clipValue(id)).notes == 2,
+          "Write Heard Notes makes them the clip's own, and Undo gives the pressed keys back");
+    check(!song::recallsTakes(fm::Value()) && song::recallsTakes(s.trackValue(keys).get("kmag")), "only a track with Key Magnet on plays a take's heard notes");
+    check(s.saveCopy(path, err, false), "the song for the next check is as it was");
+  }
   const size_t count = s.tracks.size();
   check(app.placeTracks(path, {"old"}, 0) && s.tracks.size() == count + 1 &&
         s.trackValue(0).get("kmag").isNull(), "adding an old pitched track from another song keeps Key Magnet off");

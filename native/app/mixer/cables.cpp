@@ -738,6 +738,7 @@ namespace {
 // the cables run right of them
 constexpr float kTop = 28, kSourceX = 112, kSongY = 55, kPushY = 73, kInputY = 111, kSourceStep = 18, kLaneGap = 7;
 constexpr int kRailLanes = 11;
+constexpr float kListHead = 22, kListRow = 18;
 constexpr SkColor kGold = 0xffffc94d, kViolet = 0xffc58bff;   // colour: a cable keeps its colour in every theme, it says what runs through it
 
 Value field(const Value& object, const char* name, Value value) {
@@ -792,6 +793,17 @@ void simplifyStroke(const std::vector<SkPoint>& stroke, size_t a, size_t b, std:
   simplifyStroke(stroke, a, furthest, points);
   points.push_back({std::round(stroke[furthest].x() / 8) * 8, std::round(stroke[furthest].y() / 8) * 8});
   simplifyStroke(stroke, furthest, b, points);
+}
+
+std::string fitName(const Ctx& x, std::string name, float room) {  // a long name ends in ..., never mid letter
+  SkFont f = x.text.ui();
+  f.setSize(10);
+  if (utf8::width(f, name) <= room) return name;
+  while (!name.empty() && utf8::width(f, name + "\xE2\x80\xA6") > room) {
+    do name.pop_back(); while (!name.empty() && ((unsigned char)name.back() & 0xC0) == 0x80);
+    if (!name.empty() && (unsigned char)name.back() >= 0xC0) name.pop_back();
+  }
+  return name + "\xE2\x80\xA6";
 }
 
 SkColor cableColour(Cable::Kind kind) { return kind == Cable::Magnet ? kGold : kViolet; }
@@ -1200,6 +1212,7 @@ void TrackCableRail::paint(SkCanvas* c, const Ctx& x) {
   if (fTidy.valid()) wakeAt(x.now + 0.05);
   const auto* s = fScreen->song();
   if (!s || b.width() < 70 || b.height() < 20) return;
+  if (fLook == Look::List) { paintList(c, x); return; }
 
   const float edge = b.right() - 3;
   const float lastLane = edge - 5, firstLane = std::max(kSourceX + 6, lastLane - (kRailLanes - 1) * kLaneGap);
@@ -1335,16 +1348,7 @@ void TrackCableRail::paint(SkCanvas* c, const Ctx& x) {
     c->drawPath(p, bridge.line);
   }
 
-  auto fit = [&](std::string name, float room) {  // a long name ends in ..., never mid letter
-    SkFont f = x.text.ui();
-    f.setSize(10);
-    if (utf8::width(f, name) <= room) return name;
-    while (!name.empty() && utf8::width(f, name + "\xE2\x80\xA6") > room) {
-      do name.pop_back(); while (!name.empty() && ((unsigned char)name.back() & 0xC0) == 0x80);
-      if (!name.empty() && (unsigned char)name.back() >= 0xC0) name.pop_back();
-    }
-    return name + "\xE2\x80\xA6";
-  };
+  auto fit = [&](std::string name, float room) { return fitName(x, std::move(name), room); };
   if (!(fHide & (1 << Cable::Magnet))) txt(c, x, "MAGNET \xC2\xB7 FOLLOW", 5, kSongY - 13, 9, kGold);
   if (!(fHide & (1 << Cable::Play))) txt(c, x, "PLAY \xC2\xB7 KEYBOARDS", 5, kInputY - 13, 9, kViolet);
   float lowest = kInputY - kSourceStep;
@@ -1389,6 +1393,94 @@ void TrackCableRail::paint(SkCanvas* c, const Ctx& x) {
     c->drawPath(p, cableP(cableColour(d.link.cable.kind), d.link.cable.kind, 1));
   }
   c->restore();
+}
+
+// The list: "Song -> Keys", first who follows which harmony, then which keyboard plays what, in the order of the tracks
+float TrackCableRail::listTall() const {
+  float h = kListRow;  // Add Cable
+  for (auto kind : {Cable::Magnet, Cable::Play}) {
+    if (fHide & (1 << kind)) continue;
+    h += kListHead + kListRow * std::max<int>(1, (int)std::count_if(fLinks.begin(), fLinks.end(), [&](const Link& l) { return l.cable.kind == kind; }));
+  }
+  return h;
+}
+
+void TrackCableRail::paintList(SkCanvas* c, const Ctx& x) {
+  const SkRect b = bounds();
+  const auto* s = fScreen->song();
+  fSources.clear();
+  fListTop = std::clamp(fListTop, 0.f, std::max(0.f, listTall() - (b.bottom() - kTop)));
+  c->save();
+  c->clipRect(SkRect::MakeLTRB(0, kTop, b.right(), b.bottom()));
+  float y = kTop - fListTop;
+  for (auto kind : {Cable::Magnet, Cable::Play}) {
+    if (fHide & (1 << kind)) continue;
+    txt(c, x, kind == Cable::Magnet ? "MAGNET \xC2\xB7 FOLLOW" : "PLAY \xC2\xB7 KEYBOARDS", 5, y + 15, 9, cableColour(kind));
+    y += kListHead;
+    bool any = false;
+    for (const Link& link : fLinks) {
+      if (link.cable.kind != kind) continue;
+      any = true;
+      const float mid = y + kListRow / 2;
+      y += kListRow;
+      if (mid < kTop || mid > b.bottom()) continue;
+      const int t = fScreen->trackRowOf(link.cable.target);
+      const bool dim = link.off || link.missing;
+      if (fSelected == link.cable || (t >= 0 && fScreen->trackShown(t)))
+        c->drawRect(SkRect::MakeLTRB(2, mid - kListRow / 2 + 1, b.right() - 2, mid + kListRow / 2 - 1), fillP(withAlpha(x.th.ink, 0.07f)));
+      const SkColor ink = dim ? x.th.lab : x.th.ink;
+      txt(c, x, fitName(x, link.cable.source.empty() ? "Song" : sourceName(link.cable), 78), 5, mid + 3.5f, 10, ink);
+      SkPaint line = cableP(dim ? withAlpha(cableColour(kind), .55f) : cableColour(kind), kind);
+      if (dim) {
+        constexpr float dash[] = {4, 3};
+        line.setPathEffect(SkDashPathEffect::Make(SkSpan<const SkScalar>(dash, 2), 0));
+      }
+      SkPath p;
+      p.moveTo(88, mid);
+      p.lineTo(103, mid);
+      c->drawPath(p, line);
+      txt(c, x, fitName(x, t >= 0 ? s->tracks[t].name : "Missing track", b.right() - 114), 109, mid + 3.5f, 10, ink);
+      fDrawn.push_back({link, {{0, mid}, {b.right(), mid}}});
+    }
+    if (!any) { txt(c, x, "None", 5, y + kListRow / 2 + 3.5f, 10, x.th.lab); y += kListRow; }
+  }
+  fAddRow = SkRect::MakeLTRB(2, std::max(kTop, y), b.right() - 2, std::max(kTop, y + kListRow));
+  txt(c, x, "+ Add Cable", 5, y + kListRow / 2 + 3.5f, 10, x.th.ink);
+  c->restore();
+}
+
+void TrackCableRail::addMenu(SkPoint win) {
+  const auto* s = fScreen->song();
+  if (!s || !window()) return;
+  const size_t serial = fSongSerial;
+  std::vector<MenuItem> items;
+  auto source = [&](Cable::Kind kind, const std::string& id, const std::string& name) {
+    MenuItem from{name};
+    from.typed = true;
+    for (int t = 0; t < (int)s->tracks.size(); ++t) {
+      const auto& to = s->tracks[t];
+      if (to.id == id || !(kind == Cable::Magnet ? magnetTrack(s, t) : cableTrack(s, t))) continue;
+      const TrackCable cable{kind, id, to.id};
+      MenuItem item{to.name, [this, serial, cable] { if (fSongSerial == serial) connect(cable); }};
+      item.typed = item.check = true;
+      item.checked = item.disabled = std::any_of(fLinks.begin(), fLinks.end(), [&](const Link& l) { return !l.automatic && !l.off && l.cable == cable; });
+      from.kids.push_back(std::move(item));
+    }
+    if (!from.kids.empty()) items.push_back(std::move(from));
+  };
+  auto head = [&](const char* name) { MenuItem h{name}; h.head = true; items.push_back(std::move(h)); };
+  head("Magnet: Track Follows");
+  source(Cable::Magnet, {}, "Song");
+  source(Cable::Magnet, al::magnet::pushSource, "Push");
+  for (const auto& k : fKeyboards) if (k.push) source(Cable::Magnet, al::magnet::pushSourceFor(k.id), k.name);
+  for (int t = 0; t < (int)s->tracks.size(); ++t) if (magnetTrack(s, t)) source(Cable::Magnet, s->tracks[t].id, s->tracks[t].name);
+  if (items.size() == 1) items.clear();
+  const size_t n = items.size();
+  head("Play: Keyboard Plays");
+  for (const auto& k : fKeyboards) source(Cable::Play, k.id, k.name);
+  if (items.size() == n + 1) items.pop_back();
+  if (items.empty()) { window()->notify("Add an instrument track first", 0); return; }
+  openMenu(*window(), std::move(items), win);
 }
 
 // The key, under the sources: what the two colours, the dots and a dashed line mean (Ilja, 2 Jan 2027)
@@ -1449,7 +1541,7 @@ int TrackCableRail::sourceAt(SkPoint p) const {
 
 int TrackCableRail::cableAt(SkPoint p) const {
   if (!bounds().contains(p.x(), p.y()) || p.y() < kTop) return -1;
-  float best = 6, end = std::numeric_limits<float>::infinity();
+  float best = fLook == Look::List ? kListRow / 2 + .1f : 6, end = std::numeric_limits<float>::infinity();
   int found = -1;
   for (int i = 0; i < (int)fDrawn.size(); ++i) {
     const auto& path = fDrawn[i].path;
@@ -1465,19 +1557,21 @@ int TrackCableRail::cableAt(SkPoint p) const {
 Cursor TrackCableRail::cursorAt(SkPoint p, uint32_t) const {
   if (fPencil || sourceAt(p) >= 0) return Cursor::Pen;
   if (fCablePress && fCablePress->moved) return Cursor::Grabbing;
-  if (cableAt(p) >= 0) return Cursor::Point;
+  if (cableAt(p) >= 0 || (fLook == Look::List && fAddRow.contains(p.x(), p.y()))) return Cursor::Point;
   return Cursor::Arrow;
 }
 
 std::string TrackCableRail::hintAt(SkPoint p) const {
   if (const int i = sourceAt(p); i >= 0)
     return fSources[i].name + (fSources[i].kind == Cable::Play ? " · Drag onto a track: it plays that track" : " · Drag onto a track: it follows this harmony");
-  if (const int i = cableAt(p); i >= 0) return sourceName(fDrawn[i].link.cable) + " · Click to open, drag to move";
+  if (const int i = cableAt(p); i >= 0) return sourceName(fDrawn[i].link.cable) + (fLook == Look::List ? " · Click to open" : " · Click to open, drag to move");
+  if (fLook == Look::List && fAddRow.contains(p.x(), p.y())) return "Click: choose a source, then a track";
   return {};
 }
 
 bool TrackCableRail::scroll(const ScrollEvent& e, SkPoint p) {
-  if (p.x() < kSourceX + 7 && p.y() >= kInputY - 8 && !fPencil && fKeyboards.size() > 1) {
+  if (fLook == Look::List) { fListTop -= e.dy * (e.precise ? 1.f : 40.f); invalidate(); }
+  else if (p.x() < kSourceX + 7 && p.y() >= kInputY - 8 && !fPencil && fKeyboards.size() > 1) {
     fFirstKeyboard = std::clamp(fFirstKeyboard + (e.dy < 0 ? 1 : e.dy > 0 ? -1 : 0), 0, (int)fKeyboards.size() - 1);
     moved();
   } else fScreen->timeline()->wheelPan(0, e.dy, e.precise);
@@ -1503,6 +1597,7 @@ bool TrackCableRail::pointer(const PointerEvent& e, SkPoint p) {
           if (distanceTo(p, d.path[j], d.path[j + 1]) < 5) { fCablePress->segment = j; break; }
       }
     } else if (e.button == 1) options({e.x, e.y});
+    else if (fLook == Look::List && fAddRow.contains(p.x(), p.y())) addMenu({e.x, e.y});
     return true;
   }
   if (fCablePress) {
@@ -1661,9 +1756,9 @@ void TrackCableRail::options(SkPoint win) {
     toggle(kKinds[kind].name, !(fHide & (1 << kind)), [this, kind] { fHide ^= 1 << kind; invalidate(); });
   toggle("All Cables Bright", fBright, [this] { fBright = !fBright; invalidate(); });
   items.push_back({"-"});
-  const std::pair<Look, const char*> styles[] = {{Look::Square, "Square"}, {Look::Curved, "Curved"}, {Look::Tags, "Tags Only"}};
+  const std::pair<Look, const char*> styles[] = {{Look::Square, "Square"}, {Look::Curved, "Curved"}, {Look::Tags, "Tags Only"}, {Look::List, "List"}};
   for (const auto& [look, name] : styles)
-    toggle(name, look == fLook, [this, look] { fLook = look; invalidate(); });
+    toggle(name, look == fLook, [this, look] { cancel(); fLook = look; fDrawn.clear(); invalidate(); });
   if (!fKeyboards.empty()) {
     MenuItem sources{"Scroll to Keyboard"};
     for (const auto& k : fKeyboards) {

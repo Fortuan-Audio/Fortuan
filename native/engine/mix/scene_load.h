@@ -127,9 +127,11 @@ inline void sceneClipNotes(const JValue& clips, double fpb, bool npOk, std::vect
             const double endBeat = std::min(cs + ns - off + nl, cs + cl);   // cut at the clip's end
             NoteEv on; on.frame = std::lround((cs + ns - off) * fpb); on.on = 1; on.pitch = (int)nt["p"].num(60); on.vel = nt["v"].num(0.8);
             const auto& take = nt["kmPlayed"].a;
-            if (take.size() == 2 && take[0].num(-1) == on.pitch) {
+            if (take.size() >= 2 && take[0].num(-1) == on.pitch) {   // [pressed, sounded, how]: app/song/magnet_take.h
                 const double heard = take[1].num(-1);
-                if (heard >= 0 && heard <= 127 && heard == (int)heard) on.takePitch = (int)heard;
+                const int how = take.size() > 2 ? (int)take[2].num(0) : 0;
+                if (how == 1) { on.takePitch = on.pitch; on.asPressed = true; }
+                else if (how != 2 && heard >= 0 && heard <= 127 && heard == (int)heard) on.takePitch = (int)heard;
             }
             on.pair = ++pair;
             noteChance(nt, on.luck);

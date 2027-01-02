@@ -35,6 +35,7 @@
 #include "pianoroll/piano_roll.h"
 #include "rest/seal.h"
 #include "scene.h"
+#include "song/magnet_take.h"
 #include "song/shape.h"
 #include "song/song.h"
 
@@ -411,6 +412,16 @@ void installMoreCommands(AppCore& app) {
   });
   C("clip.mute", "Mute / unmute selected clip", "Edit", "mute clip", S([](ui::ArrangeScreen* a, song::Song* s) {
       if (s->muteClips(a->selected())) a->edited(true);
+    }));
+  C("clip.magnetTake", "Key Magnet take: as heard / as pressed", "Edit", "key magnet take flip played pressed corrected original heard undo correction", S([](ui::ArrangeScreen* a, song::Song* s) {
+      const auto sel = a->selected();
+      song::MagnetTake take;
+      for (const auto& id : sel) if (take = song::magnetTake(s->clipValue(id)); take.notes) break;
+      if (!take.notes) { a->window()->notify(sel.empty() ? "Select a clip recorded with Key Magnet on" : "This clip was not recorded with Key Magnet on", 0); return; }
+      const auto to = take.as == song::TakeAs::Heard ? song::TakeAs::Pressed : song::TakeAs::Heard;
+      if (!song::setMagnetTake(*s, sel, to)) return;
+      a->edited(true);
+      a->window()->notify(to == song::TakeAs::Pressed ? "Plays keys you pressed" : "Plays notes as you heard them", 0);
     }));
   C("clip.rename", "Rename selected clip", "Edit", "rename name clip", S([](ui::ArrangeScreen* a, song::Song* s) {
       if (ui::renameSelection(a, true)) return;  // several: one window for all of them

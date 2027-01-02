@@ -148,7 +148,7 @@ class TrackCableRail : public View {
   };
   using Trunk = std::pair<Cable::Kind, std::string>;
   using Lanes = std::map<Trunk, int>;
-  enum class Look { Square, Curved, Tags };
+  enum class Look { Square, Curved, Tags, List };
   std::vector<Link> links() const;
   std::vector<Source> plugs() const;
   std::string sourceName(const TrackCable& cable) const;
@@ -160,6 +160,9 @@ class TrackCableRail : public View {
   // the track a cable let go here would connect, -2 = none; row: that track's row, in window coordinates
   int dropTrack(SkPoint win, SkRect& row) const;
   void legend(SkCanvas* c, const Ctx& x, float top) const;
+  void paintList(SkCanvas* c, const Ctx& x);  // the same links in words, one row each
+  float listTall() const;
+  void addMenu(SkPoint win);                   // the list's way to make a link: a source, then a track
   void inspect(const Link& link, SkPoint win);
   void options(SkPoint win);
   bool change(const TrackCable& cable, std::optional<bool> on, bool create = false, const char* source = nullptr);
@@ -183,6 +186,8 @@ class TrackCableRail : public View {
   size_t fSongSerial = 0;
   int fFirstKeyboard = 0, fHide = 0;
   Look fLook = Look::Square;
+  float fListTop = 0;      // how far the list is scrolled
+  SkRect fAddRow = SkRect::MakeEmpty();
   bool fBright = false;
 };
 

@@ -49,6 +49,8 @@ namespace fn::ui {
 struct TrackCableRailTest {
   static const auto& drawn(const TrackCableRail& rail) { return rail.fDrawn; }
   static const auto& links(const TrackCableRail& rail) { return rail.fLinks; }
+  static void list(TrackCableRail& rail, bool on) { rail.fLook = on ? TrackCableRail::Look::List : TrackCableRail::Look::Square; rail.invalidate(); }
+  static SkPoint addRow(const TrackCableRail& rail) { return rail.fAddRow.center(); }
 };
 }  // namespace fn::ui
 
@@ -3408,6 +3410,28 @@ int main(int argc, char** argv) {
       };
       checkPlayPorts(5, false);
       checkPlayPorts(8, true);
+      {  // the plain list: every link in words, a row opens the same menu as its cable
+        TrackCableRailTest::list(*rail, true);
+        settle(0.2);
+        shot("cables-list");
+        const auto& rows = TrackCableRailTest::drawn(*rail);
+        check(!rows.empty() && rows.size() == TrackCableRailTest::links(*rail).size(), "the list has a row for every link");
+        bool apart = true;
+        for (size_t i = 1; i < rows.size(); ++i) apart &= rows[i].path[0].y() - rows[i - 1].path[0].y() >= 18;
+        check(apart && rows.front().link.cable == songHarmony, "... one under another, harmony first");
+        auto at = [&](SkPoint p) { return SkPoint{railWin.left() + p.x() * rail->winScale(), rail->winRect().top() + p.y() * rail->winScale()}; };
+        auto press = [&](SkPoint p) { pointer(PointerEvent::Down, p); pointer(PointerEvent::Up, p); settle(0.1); };
+        const ui::View* before = app.ui().topLayer();
+        press(at({40, rows.front().path[0].y()}));
+        check(app.ui().topLayer() && app.ui().topLayer() != before, "a click on a row opens its menu");
+        app.ui().closeLayersAbove(nullptr);
+        press(at(TrackCableRailTest::addRow(*rail)));
+        check(app.ui().topLayer() && app.ui().topLayer() != before, "Add Cable opens the sources");
+        shot("cables-list-add");
+        app.ui().closeLayersAbove(nullptr);
+        TrackCableRailTest::list(*rail, false);
+        settle(0.2);
+      }
       A->setCollapsed(collapsed);
       A->setAutoZoom(autoZoom);
       settle(0.2);

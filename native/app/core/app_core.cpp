@@ -312,7 +312,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     song::Song* s = fArr->song();
     if (!s || !s->setTrackDevices(isMasterAt(t) ? -1 : t, k, std::move(v), false)) return;
     if (std::string_view(k) == "kmag") {
-      if (auto input = fMagnetInputs.find(fDevices->trackId()); input != fMagnetInputs.end()) input->second.canReject = false;
+      if (auto input = fMagnetInputs.find(std::string(s->trackValue(t).get("id").str())); input != fMagnetInputs.end()) input->second.canReject = false;
     }
     if (reload && usesProjectKey(*s) && !s->value().get("prKey").isObj()) putKey(*s, fArr->pianoRoll()->root, fArr->pianoRoll()->scaleKey());
     fArr->edited(reload);

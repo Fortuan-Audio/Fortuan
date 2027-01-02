@@ -110,9 +110,9 @@ Cursor ArrHeaders::cursorAt(SkPoint p, uint32_t) const {
   if (lane >= 0 && in(trimRect(t, lane))) return in(trimNumber(t, lane)) ? Cursor::Text : Cursor::SizeH;
   if (lane >= 0) return in(laneButton(t, lane, 0).makeOutset(2, 2)) || in(laneButton(t, lane, 1).makeOutset(2, 2)) ? Cursor::Point : Cursor::None;
   if (buttonAt(t, p) >= 0 || versionAt(t, p) >= 0) return Cursor::Point;
-  if (fS->hdrGrid(t)) for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono}) if (in(gridRect(t, k))) return Cursor::Point;
+  if (fS->hdrGrid(t)) for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono, HpMagnet}) if (in(gridRect(t, k))) return Cursor::Point;
   if (S->tracks[t].group && in(foldRect(t).makeOutset(3, 3))) return Cursor::Point;
-  if (in(extraRect(t, HpByp)) || in(extraRect(t, HpPhase)) || (freezeShown(t) && in(freezeRect(t)))) return Cursor::Point;
+  if (in(extraRect(t, HpByp)) || in(extraRect(t, HpPhase)) || in(extraRect(t, HpMagnet)) || (freezeShown(t) && in(freezeRect(t)))) return Cursor::Point;
   if (in(outRect(t)) || in(stripRect(t))) return Cursor::Point;
   return in(volRect(t)) || in(panRect(t)) ? Cursor::SizeH : Cursor::None;
 }

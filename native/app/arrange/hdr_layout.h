@@ -24,7 +24,7 @@ namespace fn::ui {
 
 enum HdrPart {
   HpStrip, HpIcon, HpTitle, HpLevel, HpMute, HpSolo, HpVol, HpPan, HpArm, HpEdit, HpRead, HpWrite, HpLanes,
-  HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono, HpMon, HpCount
+  HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono, HpMon, HpMagnet, HpCount
 };
 const char* hdrKey(int part);    // the web app's names ("strip", "icon", ...)
 const char* hdrLabel(int part);
@@ -111,7 +111,7 @@ struct HdrGrid {
 struct HdrState {
   std::string name, number;
   SkColor color = 0xff7a8bff;
-  bool gone = false;              // this track has no such part (the input monitor of an instrument track)
+  bool gone = false;              // this track has no such part (the input monitor of an instrument track, the Key Magnet of drums)
   bool half = false;              // the input monitor on Auto
   bool on = false, na = false, mute = false, group = false, frozen = false;
   bool right = false;             // the colour strip stands at the right edge

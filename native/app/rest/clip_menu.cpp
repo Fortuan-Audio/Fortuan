@@ -25,6 +25,7 @@
 #include "json.h"
 #include "pianoroll/note_ops.h"
 #include "pianoroll/piano_roll.h"
+#include "song/magnet_take.h"
 #include "rest/analysis.h"
 #include "rest/audio_notes.h"
 #include "rest/casts.h"
@@ -1043,6 +1044,21 @@ std::vector<MenuItem> build(AppCore* ap, const std::string& id, std::vector<Menu
         S->squashSince(steps, d > 0 ? "Transpose +1 octave" : "Transpose -1 octave");
         A->edited(true);
       });
+    if (const song::MagnetTake take = song::magnetTake(S->clipValue(id)); take.notes) {
+      Menu k;
+      const auto ids = sel.empty() ? std::vector<std::string>{id} : sel;
+      auto as = [&](const char* label, song::TakeAs to, const char* tip) {
+        MenuItem& it = k.add(label, [ap, A, ids, to] { if (song::setMagnetTake(*songOf(*ap), ids, to)) A->edited(true); }, tip);
+        it.check = true;
+        it.checked = !take.mixed && take.as == to;
+      };
+      as("As Heard", song::TakeAs::Heard, "Notes as they sounded while recording");
+      as("As Pressed", song::TakeAs::Pressed, "Keys you really pressed");
+      as("Follow Settings Now", song::TakeAs::Now, "Key Magnet decides again: change Strength and listen");
+      k.sep();
+      k.add("Write Heard Notes", [ap, A, ids] { if (song::writeHeard(*songOf(*ap), ids)) A->edited(true); }, "Heard notes replace pressed ones in this clip");
+      m.sub("Key Magnet take", std::move(k)).tip = std::to_string(take.moved) + " of " + std::to_string(take.notes) + " notes were corrected";
+    }
     joinNext();
     bounceEntries();
     m.add("Export as MIDI file…", [ap] { ap->frame().cmds.run("project.exportMidi"); }, "", "=project.exportMidi");

@@ -2707,7 +2707,8 @@ class ArrHeaders : public View {
   std::string peakShort(int track) const;  // "-3", "" = nothing sounded yet
   SkRect outRect(int track) const;         // where the track goes, at the end of the small signs; empty = no room
   // what Settings > Look > Tracks adds to a header (Ilja, 27 Dec 2026); empty = not shown on this track
-  SkRect extraRect(int track, int part) const;  // HpByp (Effects off) and HpPhase, after the lanes button
+  SkRect extraRect(int track, int part) const;  // HpByp (Effects off), HpPhase and HpMagnet, after the lanes button
+  bool magnetSign(int track) const;             // it has Key Magnet's settings and an instrument they can be for
   float signsEnd(int track) const;              // the right end of the small signs
   SkRect freezeRect(int track) const;           // Freeze, in the foot of the number strip
   bool freezeShown(int track) const;            // only under the pointer, or while the track is frozen

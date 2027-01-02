@@ -73,6 +73,7 @@ struct NoteEv {
     mutable uint64_t heldGeneration = 0;
     mutable const NoteEv *heldPrev = nullptr, *heldNext = nullptr;
     int takePitch = -1;
+    bool asPressed = false; // a take played as its keys were pressed: no chord moves it either
     long prefixEnd = LONG_MIN; // latest note end through this event, for bounded chase candidate scans
     long keyEnd = LONG_MAX; // clip key-up before a recorded sustain pedal extends the note
     bool always() const { return luck.always(); }
@@ -2940,6 +2941,7 @@ inline bool BusNode::spendHeldWork() {
 }
 
 inline int BusNode::chasePitch(const NoteEv& e, uint64_t epoch, long frame) {
+    if (e.asPressed) return e.pitch;
     const auto& g = *magnetGraph;
     int pitch = replayPitch(e, epoch);
     if (!heldEnabled() || magnetBypass || !e.pairedPitch()) return pitch;
@@ -3049,14 +3051,14 @@ inline int BusNode::clipAttack(const NoteEv& e, uint64_t epoch, magnet::Counts& 
         };
         if (preparedPitch >= 0 || (heldEnabled() && !spendHeldWork())) {
             if (preparedPitch >= 0) p = preparedPitch;
-            e.adapts = magnetPitched && !magnetBypass && magnet::adaptsHeld(kmag.pull);
+            e.adapts = magnetPitched && !e.asPressed && !magnetBypass && magnet::adaptsHeld(kmag.pull);
         } else {
             if (phrase.silentCount) {
                 auto pitches = owners;
                 for (size_t i = 0; i < pitches.size(); ++i) pitches[i] += phrase.silent[i];
                 p = choose(pitches);
             } else p = choose(owners);
-            e.adapts = magnetPitched && magnet::adaptsHeld(phrase.settings);
+            e.adapts = magnetPitched && !e.asPressed && magnet::adaptsHeld(phrase.settings);
         }
     }
     e.heard = p;

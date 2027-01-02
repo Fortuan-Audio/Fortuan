@@ -201,6 +201,17 @@ static void magnetHeldClips() {
     ok(same(chases("move"), chased, 0) && chases("stop").empty(),
        "chasing clips after a chord edge starts the moved pitch and leaves stopped notes silent");
 
+    auto take = [](const char* km) { return std::string(R"({"p":62,"s":0,"l":0.025)") + km + "}"; };
+    const std::vector<Got> pressed{{0, 62, .8, true}, {600, 62, 0, false}};
+    ok(same(render(take(R"(,"kmPlayed":[62,60,1])"), settings("move")), pressed, 0) &&
+       same(render(take(R"(,"kmPlayed":[62,60,1])"), settings("stop")), pressed, 0),
+       "a take set to As Pressed plays its keys, and no chord moves or stops them");
+    const auto again = render(take(R"(,"kmPlayed":[62,67,2])"), settings("ring"));
+    ok(!again.empty() && again[0].p != 67 && same(again, render(take(""), settings("ring")), 0),
+       "a take set to Follow Now is decided again like a written note");
+    ok(same(render(take(R"(,"kmPlayed":[62,67])"), settings("ring")), {{0, 67, .8, true}, {600, 67, 0, false}}, 0),
+       "a take plays as it sounded until something else is chosen");
+
     SceneDoc doc;
     std::string err;
     size_t frames = 0;

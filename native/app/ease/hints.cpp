@@ -24,6 +24,7 @@
 #include "include/core/SkFont.h"
 #include "mixer/mixer.h"
 #include "pianoroll/piano_roll.h"
+#include "song/magnet_take.h"
 #include "yoga/Yoga.h"
 #include "core/safe_text.h"
 
@@ -338,7 +339,7 @@ int ArrHeaders::buttonAt(int t, SkPoint p) const {
     if (dx + dy < bd) { bd = dx + dy; best = i; }
   }
   if (best >= 0 && bd > 1 && fS->hdrGrid(t))  // the parts only a grid layout has
-    for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono}) if (in(gridRect(t, k).makeOutset(1, 1))) return -1;
+    for (int k : {HpFreeze, HpByp, HpOut, HpSends, HpColor, HpPhase, HpMono, HpMagnet}) if (in(gridRect(t, k).makeOutset(1, 1))) return -1;
   return best;
 }
 
@@ -386,11 +387,12 @@ std::string ArrHeaders::hintAt(SkPoint p) const {
                                             : " · Drag · Double-click: centre · Right-click: split stereo pan");
   if (fS->hdrGrid(t)) {
     static const std::pair<int, const char*> kGrid[] = {{HpFreeze, "Freeze"}, {HpByp, "Effects on or off"}, {HpOut, "Output"}, {HpSends, "Sends"},
-                                                        {HpColor, "Track colour"}, {HpPhase, "Turn phase around"}, {HpMono, "Mono"}};
+                                                        {HpColor, "Track colour"}, {HpPhase, "Turn phase around"}, {HpMono, "Mono"}, {HpMagnet, "Key Magnet on or off"}};
     for (auto [k, w] : kGrid) if (in(gridRect(t, k))) return w;
   }
   if (in(extraRect(t, HpByp))) return "Effects on or off";
   if (in(extraRect(t, HpPhase))) return "Turn phase around";
+  if (in(extraRect(t, HpMagnet))) return fS->hdrState(t, HpMagnet).on ? "Key Magnet · Notes follow chords · Click: off" : "Key Magnet · Notes play as pressed · Click: on";
   if (freezeShown(t) && in(freezeRect(t))) return S->tracks[t].frozen ? "Frozen · Click: unfreeze" : "Freeze · Plays from a recording, needs less processor";
   if (in(loadRect(t).makeOutset(0, 2))) return "Load · How much of one processor core this track needs while it plays";
   if (in(countRect(t))) return std::to_string(deviceCount(t)) + (deviceCount(t) == 1 ? " device" : " devices");
@@ -503,6 +505,10 @@ std::string PrCanvas::plainHint(SkPoint p) const {
   }
   if (hit >= 0) {
     if (const char end = noteEnd(hit, p, 0)) return end == 'r' ? "Drag: change the note's length, or on to the next note: they join · Alt: off the grid" : "Drag: change the note's length · Alt: off the grid";
+    const pr::Note& n = fR->notes[(size_t)hit];
+    const song::Song* S = fR->screen()->song();
+    if (const int heard = song::heardElsewhere(n.raw, n.p), t = S ? S->trackIndex(fR->trackId) : -1; heard >= 0 && t >= 0 && song::recallsTakes(S->trackValue(t).get("kmag")))
+      return "Recorded with Key Magnet, heard as " + pr::noteName(heard) + " (gold) · Clip's right-click menu: as heard or as pressed";
     if (hit < (int)fR->sel.size() && fR->sel[(size_t)hit]) return "Drag: move · Wheel: nudge off the grid · Double-click: slide point · Shift: copy, or wheel by grid steps · Mod: off the grid · Mod+Alt: velocity · Right-click: delete or menu";
     return "Drag: move · Double-click: slide point · Shift: copy, or add to selection · Mod: off the grid · Mod+Alt: velocity · Right-click: delete or menu";
   }

@@ -46,6 +46,7 @@ const Info kInfo[HpCount] = {
     {"phase", "Invert phase", "Flip the track's polarity, for example to fix a thin double-miked drum"},
     {"mono", "Mono", "Sum track to mono"},
     {"mon", "Input monitor", "Hear what comes into an audio track while you record"},
+    {"magnet", "Key Magnet", "Notes follow the song's chords, or play as you press them"},
 };
 using Cell = HdrLayout::Cell;
 constexpr int kC = HdrLayout::kCols, kR = HdrLayout::kRows;
@@ -124,7 +125,7 @@ HdrLayout HdrLayout::preset(const std::string& mode) {
   put(HpEdit, 0, 2); put(HpRead, 1, 2); put(HpWrite, 2, 2); put(HpLanes, 3, 2); put(HpMon, 8, 2);
   if (mode == "all") {
     put(HpFreeze, 5, 2); put(HpByp, 6, 2); put(HpOut, 7, 2); put(HpSends, 8, 2);
-    put(HpColor, 0, 3); put(HpPhase, 1, 3); put(HpMono, 2, 3); put(HpMon, 3, 3);
+    put(HpColor, 0, 3); put(HpPhase, 1, 3); put(HpMono, 2, 3); put(HpMon, 3, 3); put(HpMagnet, 4, 3);
   }
   return L;
 }
@@ -394,6 +395,7 @@ SkColor hdrOnColor(int part) {
     case HpFreeze: return 0xff3b9fd8;
     case HpByp: case HpPhase: return 0xffe0a03b;
     case HpOut: case HpSends: case HpMono: return 0xff4c6fd8;
+    case HpMagnet: return 0xffffc94d;  // colour: the gold of its cables
     default: return 0;
   }
 }
@@ -403,7 +405,7 @@ bool hdrBare(const Theme& th, int part, bool on) {
   if (TrackLook::calm() && (part == HpRead || part == HpLanes || part == HpOut || part == HpSends || part == HpMono)) return !on;  // on: a box in its own colour
   switch (part) {
     case HpEdit: case HpRead: case HpLanes: case HpOut: case HpSends: case HpMono: case HpColor: return true;
-    case HpWrite: case HpFreeze: case HpByp: case HpPhase: case HpMon: return !on;
+    case HpWrite: case HpFreeze: case HpByp: case HpPhase: case HpMon: case HpMagnet: return !on;
     case HpMute: case HpSolo: case HpArm: return th.onTrack && !on;  // on a track's colour: only the letter until it is on (Ilja, 27 Dec 2026)
     default: return false;
   }
@@ -620,6 +622,23 @@ void drawHdrPart(SkCanvas* c, const Ctx& x, int part, SkRect r, const HdrState& 
     case HpSends: face(hdrOnColor(HpSends), s.on); poly({{5, -5}, {5, -0.5f}, {2, 2.5f}, {-5, 2.5f}}); poly({{-2, -0.5f}, {-5, 2.5f}, {-2, 5.5f}}); break;
     case HpColor: face(0, false); c->drawRRect(SkRRect::MakeRectXY(SkRect::MakeLTRB(cx - 5 * u, cy - 5 * u, cx + 5 * u, cy + 5 * u), 2, 2), fillP(th.onTrack ? th.ink : s.color)); break;
     case HpPhase: face(hdrOnColor(HpPhase), s.on); lp.setColor(s.on ? 0xff101114 : ink); c->drawCircle(cx, cy, 4 * u, lp); poly({{-4.5f, 4.5f}, {4.5f, -4.5f}}); break;
+    case HpMagnet: {  // a horseshoe: gold while the track follows
+      face(hdrOnColor(HpMagnet), s.on);
+      lp.setColor(s.on && !s.na ? 0xff101114 : ink);  // colour: dark on gold, as on the other lit buttons
+      lp.setStrokeWidth(small ? 1.8f : 2.4f);
+      lp.setStrokeCap(SkPaint::kButt_Cap);
+      SkPathBuilder shoe;
+      shoe.moveTo(P(-3.2f, -4.5f));
+      shoe.lineTo(P(-3.2f, 0.5f));
+      shoe.arcTo(SkRect::MakeLTRB(cx - 3.2f * u, cy - 2.7f * u, cx + 3.2f * u, cy + 3.7f * u), 180, -180, false);
+      shoe.lineTo(P(3.2f, -4.5f));
+      c->drawPath(shoe.detach(), lp);
+      lp.setStrokeWidth(small ? 0.8f : 1);  // its two poles
+      lp.setColor(s.on && !s.na ? hdrOnColor(HpMagnet) : th.flat ? th.panel2 : pageC(0xff24272c));
+      poly({{-4.8f, -2.2f}, {-1.6f, -2.2f}});
+      poly({{1.6f, -2.2f}, {4.8f, -2.2f}});
+      break;
+    }
     case HpMon: {  // headphones: lit orange = heard now (In, or Auto while it listens), an orange outline and an A = Auto that waits
       const SkColor orange = 0xfff0962f;
       face(orange, s.on);

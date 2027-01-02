@@ -21,6 +21,7 @@
 #include "pianoroll/note_calm.h"
 #include "pianoroll/pic_look.h"
 #include "pianoroll/piano_roll.h"
+#include "song/magnet_take.h"
 
 namespace fn::ui {
 
@@ -217,6 +218,16 @@ void PrCanvas::drawNotes(SkCanvas* c, const Ctx& x, float gb, bool bright) {
           else meshMuted(m, r, withAlpha(t.color, 0.6f));  // the window: dashes, a click on its tab makes them notes
           ++ghostsDrawn;
         }
+      }
+  }
+  if (song::Song* S = fR->screen()->song(); S && part < 0 && !fR->drums()) {  // a Key Magnet take: gold dashes where a key sounded
+    const int at = S->trackIndex(fR->trackId);
+    if (at >= 0 && song::recallsTakes(S->trackValue(at).get("kmag")))
+      for (const pr::Note& n : N) {
+        const int h = n.m ? -1 : song::heardElsewhere(n.raw, n.p);
+        if (h < 0) continue;
+        const SkRect r = SkRect::MakeXYWH(xOf(n.s), yOf(h) + 1, std::max(3.f, float(n.l * ppb) - 1), rowH - 2);
+        if (r.right() >= KEYW && r.left() <= W && r.bottom() >= RUL && r.top() <= gb) meshMuted(m, r, 0xffffc94d);  // colour: Key Magnet's gold
       }
   }
   struct Seen { int i; SkRect r; bool sel, bent; };

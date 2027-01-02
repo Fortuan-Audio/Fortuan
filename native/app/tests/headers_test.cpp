@@ -13,6 +13,7 @@
 #include <string>
 #include <thread>
 
+#include "scene.h"
 #include "core/ui/win_tab.h"
 #include "arrange/track_look.h"
 #include "arrange/arrange.h"
@@ -898,6 +899,39 @@ int main(int argc, char** argv) {
         S->tracks[t].fx = was;
         hd->invalidate();
         settle(0.1);
+      }
+      {  // Key Magnet's sign: on a track that has its settings, in one place whether on or off
+        check(hd->extraRect(t, HpMagnet).isEmpty(), "a track without Key Magnet has no sign of it, so old songs look as they did");
+        int k = -1;  // the first track with notes to lock whose row has room
+        for (int i = 0; i < (int)S->tracks.size() && k < 0; ++i)
+          if (!S->tracks[i].hidden && !S->tracks[i].group && !S->tracks[i].bus && !A->hdrGrid(i) && i != t && S->trackValue(i).get("kmag").isNull() && S->trackValue(i).get("fxByp").isNull() &&
+              fm::scene::magnetPitched(S->trackValue(i).get("inst")) && hd->outRect(i).width() >= 49) k = i;
+        check(k >= 0, "a track with notes to lock and room in its row");
+        if (k >= 0) {
+          auto magnet = [&] { return S->trackValue(k).get("kmag"); };
+          const float y0 = A->view().y0;
+          A->view().y0 = std::max(0.f, A->rowTop(k) - 60);
+          A->viewChanged();
+          S->setTrackDevices(k, "kmag", fm::scene::magnetDefaults(), false);
+          hd->invalidate();
+          settle(0.2);
+          const SkRect km = hd->extraRect(k, HpMagnet), o = hd->outRect(k);
+          check(!km.isEmpty() && km.left() >= hd->extraRect(k, HpByp).right() && !o.isEmpty() && o.left() >= km.right(), "Key Magnet's sign stands after Effects off and leaves the output its place");
+          const bool was = magnet().get("on").boolean();
+          const size_t steps = S->history().undoSteps().size();
+          shot("flat-key-magnet");
+          click(in(hd, mid(km)));
+          settle(0.1);
+          check(magnet().get("on").boolean() == !was && S->history().undoSteps().size() == steps + 1 && hd->extraRect(k, HpMagnet) == km, "a click switches it, as one step, and the sign stays where it was");
+          shot("flat-key-magnet-2");
+          check(S->undo() && magnet().get("on").boolean() == was, "... and Undo switches it back");
+          S->undo();
+          check(magnet().isNull(), "... and once more takes Key Magnet off the track");
+          A->view().y0 = y0;
+          A->viewChanged();
+          hd->invalidate();
+          settle(0.2);
+        }
       }
       ev(PointerEvent::Move, {W - 5.f, H - 5.f});
       settle();
