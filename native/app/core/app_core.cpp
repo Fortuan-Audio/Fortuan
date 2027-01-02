@@ -673,6 +673,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     magnetProject(s);
     if (!s) return;
     themeTrack();
+    if (fSpeakers) fSpeakers->apply();  // which track goes to which speaker
     if (fSet) fSet->screenChanged();
     if (fCtl) fCtl->hub().appChangedSoon();
     if (fFaces && fFacesOf != s->plugsOpened()) { fFaces->forget(); fBased.clear(); fFacesOf = s->plugsOpened(); }
@@ -1242,6 +1243,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fArr->mixer()->onBlind = [this](bool on) {  // the strip beside the devices shows the track's volume, pan, mute and solo
     if (dev::TrackStrip* s = fDevices ? fDevices->strip() : nullptr) s->setCovered(on);
   };
+  fArr->mixer()->speakerItems = [this](int t) { return fSpeakers ? fSpeakers->items(t) : std::vector<ui::MenuItem>(); };
   fArr->mixer()->sendListen = [this] { sendListen(); return !fFrame->prefs.flag("audio.bitPerfect"); };
   fArr->mixer()->checkOn = [this](ui::MixerStrip::Part p) {
     return p == ui::MixerStrip::Dim ? fDim : fFrame->prefs.flag(p == ui::MixerStrip::Mono ? "audio.monoCheck" : "audio.swapLR");

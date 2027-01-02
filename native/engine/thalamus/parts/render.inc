@@ -562,6 +562,7 @@ static void renderBlock(float** out, int frames) {
             NPX.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
             KEYD.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
         }
+        SWT.out(out[0], out[1], frames);   // what the speakers are given, for the microphone that listens along
         NPK.run(out[0], out[1], frames, rate, speakerSweep ? nullptr : src == 4 ? NPB.done(NPO.now.load(std::memory_order_relaxed) * guard) : nullptr, speakerSweep);   // other sound cards beside this one, speakers, buses (np_cards.h)
     }
     twinEnd(out, frames);   // spare computer: silent until the other one stops

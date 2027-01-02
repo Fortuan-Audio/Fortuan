@@ -25,6 +25,7 @@
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
 #include "core/sound_page.h"
+#include "core/show_ear.h"
 #include "core/speaker_set.h"
 #include "core/ui/widgets.h"
 #include "frame/frame.h"
@@ -506,10 +507,10 @@ int main(int argc, char** argv) {
     a.click(mid(a.find("Which one?")->winRect()));
     check(s.note().empty(), "which one is it: no complaint  " + s.note());
     s.lineUp();
-    check(s.lining(), "a line-up begins");
+    check(s.busy(), "a line-up begins");
     a.settle(0.3);
     a.png("speakers-4-lining.png");
-    check(a.until([&] { return !s.lining(); }, 14) && s.note() == "Microphone does not hear Right", "the cable hears only the first, and the other is named: " + s.note());
+    check(a.until([&] { return !s.busy(); }, 14) && s.note() == "Microphone does not hear Right", "the cable hears only the first, and the other is named: " + s.note());
     s.addOne(place::Bass);
     s.addOne(place::BackLeft);
     s.addOne(place::BackRight);
@@ -518,6 +519,35 @@ int main(int argc, char** argv) {
     a.settle(0.3);
     check(!s.error(s.setup().speakers[4].id).empty() || s.outputs().size() > 2, "an output that is not there: " + s.error(s.setup().speakers[4].id));
     a.png("speakers-5-five.png");
+    // one track to one speaker
+    {
+      song::Song* q = a.app->arrangement()->song();
+      a.run("track.newAudio");
+      const int t = a.app->arrangement()->selTrack;
+      auto items = s.items(t);
+      check(items.size() == 8 && items[0].checked && items[2].label == "1  Genelec 8030" && items[7].label == "Pair in Front 1 + 2", "the output menu names every speaker and the pair: " + std::to_string(items.size()));
+      if (items.size() > 2) items[2].run();
+      a.settle(0.2);
+      check(q->tracks[(size_t)t].speaker == "1" && s.sentTo(0) == q->tracks[(size_t)t].name, "it goes to speaker 1 alone, and its row says so");
+      std::string got;
+      a.app->arrangement()->engine().send("{\"cmd\":\"speakerroutes\"}", [&](const std::string& j) { got = j; });
+      a.until([&] { return !got.empty(); }, 2);
+      check(got.find("\"bus\":0") != std::string::npos, "the engine has the route: " + got);
+      q->undo();
+      a.app->arrangement()->edited(true);
+      a.settle(0.2);
+      check(q->tracks[(size_t)t].speaker.empty() && s.sentTo(0).empty(), "undo: with the rest of the song again");
+    }
+    // a curve for each speaker: what is kept goes to the engine again, and it rests while room correction is on
+    s.edit([](SpeakerSetup& k) { k.speakers[0].cuts = {{80, -3, 2}, {300, -1.5, 4}}; k.speakers[0].curved = true; });
+    a.settle(0.2);
+    {
+      std::string got;
+      a.app->arrangement()->engine().send("{\"cmd\":\"speakerroom\"}", [&](const std::string& j) { got = j; });
+      a.until([&] { return !got.empty(); }, 2);
+      check(got.find("[[80,-3,2],[300,-1.5,4]]") != std::string::npos, "the engine has the curve: " + got);
+    }
+    a.png("speakers-6-curve.png");
     a.app->frame().prefs.set("audio.bitPerfect", frame::Json(true));
     a.settle(0.3);
     check(!s.why().empty(), "Bit-perfect is on: they rest, and it says why");
@@ -525,6 +555,28 @@ int main(int argc, char** argv) {
     a.settle(0.3);
     a.run("audio.speakers");
     check(!a.find("speakers in the room"), "the command shuts the window");
+    // ---- the microphone that listens along (docs/native-ui/listening-mic.md)
+    ShowEar& e = a.app->ear();
+    a.run("live.listenAlong");
+    check(a.find("difference from soundcheck") && !e.on() && !e.hasCheck(), "Listening microphone opens, off, without a soundcheck");
+    a.click(mid(a.find("Listen along")->winRect()));
+    check(a.until([&] { return e.on() && e.peak() > -119; }, 6) && e.state() == "Waits for music", "switched on, it waits for music: " + e.state());
+    a.click(mid(a.find("Take soundcheck")->winRect()));
+    check(a.until([&] { return e.waits(); }, 3), "the soundcheck waits for music, too");
+    {
+      std::string check22 = "[", bands = "[";
+      for (int k = 0; k < ShowEar::kBands; ++k) check22 += (k ? ",[-20,1]" : "[-20,1]"), bands += std::string(k ? "," : "") + (k < 3 ? "null" : k > 16 ? "-7.5" : "0.6");
+      e.event(frame::Json::parse("{\"ev\":\"showwatch\",\"state\":\"watching\",\"peak\":-22,\"check\":" + check22 + "]}"));
+      check(e.hasCheck() && e.state() == "As at soundcheck", "a soundcheck comes: it is kept");
+      const std::string w = "[{\"id\":\"treble\",\"db\":-7.5,\"hz\":5000}]";
+      e.event(frame::Json::parse("{\"ev\":\"showwatch\",\"state\":\"watching\",\"peak\":-22,\"compares\":true,\"level\":-0.4,\"bands\":" + bands + "],\"warnings\":" + w + ",\"fresh\":" + w + "}"));
+      a.settle(0.3);
+      check(e.now().size() == 1 && e.said()[0].what == "Treble is 8 dB weaker than at soundcheck" && !e.bands()[0].sure && e.bands()[20].db < -7, "a warning in words: " + e.said()[0].what);
+      a.png("ear-1.png");
+    }
+    a.click(mid(a.find("Listen along")->winRect()));
+    check(!e.on(), "and off");
+    a.run("live.listenAlong");
 #endif
   }
 #ifndef _WIN32

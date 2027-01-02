@@ -70,6 +70,7 @@ class RoomFix;
 class HeadFix;
 class SoundCards;
 class SpeakerSet;
+class ShowEar;
 namespace clipfx { class ClipFx; class ClipDock; }
 
 class SetList;
@@ -177,6 +178,8 @@ class AppCore {
   SoundCards& cards() { return *fCards; }      // several sound cards at once
   SoundCards* cardsIf() { return fCards.get(); }
   SpeakerSet& speakers() { return *fSpeakers; }  // your speakers, where they stand and what each plays
+  ShowEar& ear() { return *fEar; }  // a microphone that listens along during a show
+  ShowEar* earIf() { return fEar.get(); }
   SpeakerSet* speakersIf() { return fSpeakers.get(); }
   RoomFix* roomIf() { return fRoom.get(); }    // null while the app closes
   HeadFix& head() { return *fHead; }           // headphone correction
@@ -655,6 +658,7 @@ class AppCore {
   rest::DetailRun* fDetail = nullptr;    // renders the Detail devices of the song
   rest::AutoFreeze* fFreeze = nullptr;  // Settings > Performance: freeze heavy tracks in the background (a view of the window)
   std::unique_ptr<SoundCards> fCards;  // several sound cards (core/sound_cards.cpp)
+  std::unique_ptr<ShowEar> fEar;  // core/show_ear.cpp
   std::unique_ptr<SpeakerSet> fSpeakers;  // your speakers (core/speaker_set.cpp)
   std::unique_ptr<RoomFix> fRoom;     // room correction (core/room_fix.cpp)
   std::unique_ptr<HeadFix> fHead;

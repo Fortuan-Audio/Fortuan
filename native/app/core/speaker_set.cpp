@@ -14,10 +14,12 @@
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
 #include "core/sound_page.h"
+#include "core/ui/widgets.h"
 #include "frame/frame.h"
 #include "frame/json.h"
 #include "frame/settings.h"
 #include "song/engine.h"
+#include "song/song.h"
 
 namespace fn {
 using frame::Json;
@@ -26,7 +28,7 @@ std::string file(AppCore& a) { return a.host().settingsDir() + "/speakers.json";
 std::string num(double v, int places) { char t[40]; std::snprintf(t, sizeof t, "%.*f", places, v); return t; }
 bool yes(const Json& j, const char* k) { const Json* q = j.find(k); return q && q->boolean(); }
 double within(const Json& j, const char* k, double none, double lo, double hi) { const double v = j.getNum(k, none); return std::isfinite(v) ? std::clamp(v, lo, hi) : none; }
-const char* const kJobs[] = {"left", "right", "both", "backLeft", "backRight", "bass"};
+const char* const kJobs[] = {"left", "right", "both", "backLeft", "backRight", "bass", "alone"};
 // a speaker's curve, within what the engine takes: at most six cuts, 3 dB each, 6 dB together
 std::vector<std::array<double, 3>> cutsOf(const Json& L) {
   std::vector<std::array<double, 3>> v;
@@ -96,7 +98,7 @@ void SpeakerSet::load() {
             place::Speaker p;
             p.kind = place::kind(k.get("kind")).id;
             const std::string job = k.get("job");
-            for (int i = 0; i < 6; ++i) if (job == kJobs[i]) p.job = (place::Job)i;
+            for (int i = 0; i < 7; ++i) if (job == kJobs[i]) p.job = (place::Job)i;
             p.at = {within(k, "x", 1, 0, s.room.w), within(k, "y", 0.4, 0, s.room.d), within(k, "z", 1.2, 0, 30)};
             p.turn = within(k, "turn", 0, -180, 180);
             p.stays = yes(k, "stays");
@@ -172,7 +174,7 @@ void SpeakerSet::remove() {
 
 // ---- speakers
 std::string SpeakerSet::jobName(place::Job j) {
-  static const char* const names[] = {"Left", "Right", "Left and right", "Behind, left", "Behind, right", "Bass"};
+  static const char* const names[] = {"Left", "Right", "Left and right", "Behind, left", "Behind, right", "Bass", "Only tracks sent to it"};
   return names[j];
 }
 std::string SpeakerSet::title(int i) const {
@@ -252,14 +254,14 @@ void SpeakerSet::edit(const std::function<void(SpeakerSetup&)>& f, bool keep) {
   place::Room& r = s.room;
   const auto in = [&](place::Spot& p, double edge) { p.x = std::clamp(p.x, edge, r.w - edge); p.y = std::clamp(p.y, edge, r.d - edge); };
   in(r.seat, 0.3);
-  const bool sat = place::far(was.seat, r.seat) > 1e-6;
+  const bool sat = place::apart(was.seat, r.seat) > 1e-6;
   bool other = was.w != r.w || was.d != r.d || was.h != r.h;  // no move: nothing to take back
-  bool same = was.speakers.size() == r.speakers.size() && place::far(was.seat, r.seat) < 1e-6 && was.w == r.w && was.d == r.d && was.h == r.h;
+  bool same = was.speakers.size() == r.speakers.size() && place::apart(was.seat, r.seat) < 1e-6 && was.w == r.w && was.d == r.d && was.h == r.h;
   for (size_t i = 0; i < r.speakers.size(); ++i) {
     in(r.speakers[i].at, 0.14);
     other = other || was.speakers[i].kind != r.speakers[i].kind || was.speakers[i].job != r.speakers[i].job || was.speakers[i].stays != r.speakers[i].stays;
-    if (sat || place::far(was.speakers[i].at, r.speakers[i].at) > 1e-6) s.speakers[i].heard = false, s.speakers[i].stale = s.speakers[i].curved;  // measured where it stood before
-    same = same && place::far(was.speakers[i].at, r.speakers[i].at) < 1e-6 && was.speakers[i].turn == r.speakers[i].turn;
+    if (sat || place::apart(was.speakers[i].at, r.speakers[i].at) > 1e-6) s.speakers[i].heard = false, s.speakers[i].stale = s.speakers[i].curved;  // measured where it stood before
+    same = same && place::apart(was.speakers[i].at, r.speakers[i].at) < 1e-6 && was.speakers[i].turn == r.speakers[i].turn;
   }
   if (!same || other) fRefused.clear();
   if (other) fBefore.clear();
@@ -304,7 +306,7 @@ double SpeakerSet::loudest(int i) const {
   const SpeakerSetup::One& o = setup().speakers[(size_t)i];
   if (o.sens <= 0 || o.watts <= 0) return 0;
   const double power = o.amp > 0 ? o.amp : o.watts;  // full scale drives the amplifier as far as it goes
-  return place::loudest(o.sens, power, place::far(setup().room.speakers[(size_t)i].at, setup().room.seat), limit() + o.trim);
+  return place::loudest(o.sens, power, place::apart(setup().room.speakers[(size_t)i].at, setup().room.seat), limit() + o.trim);
 }
 const std::string& SpeakerSet::error(const std::string& id) const {
   static const std::string none;
@@ -315,18 +317,30 @@ const std::string& SpeakerSet::error(const std::string& id) const {
 void SpeakerSet::apply(bool again) {
   if (busy()) return;
   const SpeakerSetup& s = setup();
-  std::string l;
+  std::string l, routes;
   if (fOn && why().empty()) {
     const double level = limit();
+    const std::vector<std::string> to = places();
+    if (const song::Song* song = fA.arrangement()->song())
+      for (const song::Track& t : song->tracks) if (const auto at = std::find(to.begin(), to.end(), t.speaker); at != to.end() && t.kind != "return" && !(t.out.empty() && !t.grp.empty()))
+        routes += (routes.empty() ? "{\"track\":" : ",{\"track\":") + Json(t.id).dump() + ",\"bus\":" + std::to_string(at - to.begin()) + "}";
     for (size_t i = 0; i < s.speakers.size(); ++i) {
       const SpeakerSetup::One& o = s.speakers[i];
       if (fAside && bass(s, i)) continue;
       for (const SoundCards::Card& c : fA.cards().cards()) if (!o.card.empty() && c.uid == o.card && c.uid != fA.cards().leader() && !c.on) fA.cards().setOn(c.uid, true);
-      static const double share[6][2] = {{1, 0}, {0, 1}, {0.5, 0.5}, {0.5, 0}, {0, 0.5}, {0.5, 0.5}};  // those behind you 6 dB softer: a stereo song stays in front
+      static const double share[7][2] = {{1, 0}, {0, 1}, {0.5, 0.5}, {0.5, 0}, {0, 0.5}, {0.5, 0.5}, {0, 0}};  // those behind you 6 dB softer: a stereo song stays in front
       const double* q = share[s.room.speakers[i].job], db = std::clamp(level + o.trim, -60.0, 0.0);
       l += (l.empty() ? "{\"id\":" : ",{\"id\":") + Json(o.id).dump() + ",\"uid\":" + Json(o.card).dump() + ",\"ch\":" + std::to_string(o.out) + ",\"l\":" + num(q[0], 2) + ",\"r\":" + num(q[1], 2) +
-           ",\"db\":" + num(db, 2) + ",\"top\":" + num(db, 2) + ",\"ms\":" + num(o.later, 3) + "}";
+           ",\"db\":" + num(db, 2) + ",\"top\":" + num(db, 2) + ",\"ms\":" + num(o.later, 3);
+      std::string b;
+      for (size_t k = 0; k < to.size(); ++k) if (const Sent w = sent(to[k]); w.l == (int)i || w.r == (int)i)
+        b += (b.empty() ? "{\"b\":" : ",{\"b\":") + std::to_string(k) + (w.l == w.r ? ",\"l\":0.5,\"r\":0.5}" : w.l == (int)i ? ",\"l\":1,\"r\":0}" : ",\"l\":0,\"r\":1}");
+      l += b.empty() ? "}" : ",\"buses\":[" + b + "]}";
     }
+  }
+  if (routes != fRoutes || (again && !routes.empty())) {
+    fRoutes = routes;
+    fA.arrangement()->engine().send("{\"cmd\":\"speakerroutes\",\"list\":" + Json("[" + routes + "]").dump() + "}", nullptr);
   }
   if (l == fSent && !again) { sendCurves(); return; }
   if (l.empty() && !fSentAny) return;
@@ -346,6 +360,62 @@ void SpeakerSet::take(const std::string& answer) {
   if (v == fErrors) return;
   fErrors = std::move(v);
   if (onChanged) onChanged();
+}
+
+// ---- a track to one speaker
+SpeakerSet::Sent SpeakerSet::sent(const std::string& where) const {
+  const int n = (int)setup().speakers.size(), a = std::atoi(where.c_str()) - 1;
+  const size_t plus = where.find('+');
+  const int b = plus == std::string::npos ? a : std::atoi(where.c_str() + plus + 1) - 1;
+  return a >= 0 && a < n && b >= 0 && b < n ? Sent{a, b} : Sent{};
+}
+std::vector<std::string> SpeakerSet::places() const {
+  std::vector<std::string> v;
+  if (const song::Song* s = fA.arrangement()->song())
+    for (const song::Track& t : s->tracks) if (v.size() < 4 && !t.speaker.empty() && sent(t.speaker).l >= 0 && std::find(v.begin(), v.end(), t.speaker) == v.end()) v.push_back(t.speaker);
+  return v;
+}
+std::string SpeakerSet::sentTo(int i) const {
+  std::string v;
+  const auto to = places();
+  if (const song::Song* s = fA.arrangement()->song())
+    for (const song::Track& t : s->tracks) if (const Sent w = sent(t.speaker); (w.l == i || w.r == i) && std::find(to.begin(), to.end(), t.speaker) != to.end()) v += (v.empty() ? "" : ", ") + t.name;
+  return v;
+}
+std::vector<ui::MenuItem> SpeakerSet::items(int track) {
+  std::vector<ui::MenuItem> v;
+  song::Song* s = fA.arrangement()->song();
+  if (!s || track < 0 || track >= (int)s->tracks.size() || setup().speakers.empty()) return v;
+  const song::Track& t = s->tracks[(size_t)track];
+  const auto to = places();
+  const bool inside = t.out.empty() && !t.grp.empty();
+  const auto add = [&](const std::string& name, const std::string& where) {
+    ui::MenuItem m;
+    m.label = name;
+    m.check = true;
+    m.checked = t.speaker == where;
+    m.disabled = !where.empty() && !m.checked && (inside || (to.size() >= 4 && std::find(to.begin(), to.end(), where) == to.end()));
+    if (m.disabled) m.sub = inside ? "It is in a group: send the group" : "Four places at most in a song";
+    m.run = [this, track, where] {
+      song::Song* q = fA.arrangement()->song();
+      if (!q) return;
+      q->setSpeaker(track, where);
+      fA.arrangement()->edited(false);
+      if (!where.empty() && !fOn) fA.ui().notify("Speakers are off. Until they are on, this track plays with the rest", 0);
+    };
+    v.push_back(std::move(m));
+  };
+  add("With Rest of Song", "");
+  v.push_back({"-"});
+  const auto& L = setup().speakers;
+  for (size_t i = 0; i < L.size(); ++i) add(std::to_string(i + 1) + "  " + title((int)i), std::to_string(i + 1));
+  const auto pair = [&](place::Job a, place::Job b, const char* name) {
+    const int l = place::first(setup().room, a), r = place::first(setup().room, b);
+    if (l >= 0 && r >= 0) add(std::string(name) + " " + std::to_string(l + 1) + " + " + std::to_string(r + 1), std::to_string(l + 1) + "+" + std::to_string(r + 1));
+  };
+  pair(place::Left, place::Right, "Pair in Front");
+  pair(place::BackLeft, place::BackRight, "Pair Behind You");
+  return v;
 }
 
 // ---- a curve for each speaker
@@ -488,10 +558,10 @@ void SpeakerSet::event(const Json& j) {
     // a subwoofer: as late as its place on the map asks, as loud as the others on average
     double trim = 0, when = 0;
     int n = 0;
-    for (size_t i = 0; i < s.speakers.size(); ++i) if (s.speakers[i].heard && !bass(s, i)) trim += s.speakers[i].trim, when += s.speakers[i].later + place::far(s.room.speakers[i].at, s.room.seat) / 0.343, ++n;
+    for (size_t i = 0; i < s.speakers.size(); ++i) if (s.speakers[i].heard && !bass(s, i)) trim += s.speakers[i].trim, when += s.speakers[i].later + place::apart(s.room.speakers[i].at, s.room.seat) / 0.343, ++n;
     for (size_t i = 0; n && i < s.speakers.size(); ++i) if (bass(s, i)) {
       s.speakers[i].trim = trim / n;
-      s.speakers[i].later = std::clamp(when / n - place::far(s.room.speakers[i].at, s.room.seat) / 0.343, 0.0, 500.0);
+      s.speakers[i].later = std::clamp(when / n - place::apart(s.room.speakers[i].at, s.room.seat) / 0.343, 0.0, 500.0);
       fNote = "Lined up. Subwoofer set from your map, not measured: the sweep holds too little deep bass";
     }
   } else {
@@ -542,12 +612,12 @@ std::vector<std::string> SpeakerSet::notes() const {
     if (r.speakers[(size_t)l].kind != r.speakers[(size_t)q].kind) v.push_back("Left and right are different kinds. Two alike give a steadier picture");
   }
   // what the microphone heard against the map: a speaker that computes sounds further away than it stands
-  double near = 1e9;
-  for (size_t i = 0; i < s.speakers.size(); ++i) if (s.speakers[i].heard) near = std::min(near, place::far(r.speakers[i].at, r.seat) - s.speakers[i].further);
+  double nearest = 1e9;
+  for (size_t i = 0; i < s.speakers.size(); ++i) if (s.speakers[i].heard) nearest = std::min(nearest, place::apart(r.speakers[i].at, r.seat) - s.speakers[i].further);
   double most = 0.25;
   std::string odd;
   for (size_t i = 0; i < s.speakers.size(); ++i) if (s.speakers[i].heard) {
-    const double off = s.speakers[i].further + near - place::far(r.speakers[i].at, r.seat);
+    const double off = s.speakers[i].further + nearest - place::apart(r.speakers[i].at, r.seat);
     if (std::fabs(off) > most) most = std::fabs(off), odd = title((int)i) + " sounds " + cm(off) + (off > 0 ? " further" : " nearer") + " than on the map. Check the map, or it computes inside";
   }
   if (!odd.empty()) v.push_back(odd);

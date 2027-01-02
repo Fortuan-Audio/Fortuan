@@ -96,6 +96,7 @@ static void onInput(void*, const float* const* in, int ch, int frames) {
     NPX.in(in, ch, frames, nowNs);   // the delay measurement listens
     KEYD.in(in, ch, frames, nowNs);
     NPW.in(in, ch, frames);   // and the room correction's
+    SWT.in(in, ch, frames);   // the microphone that listens along
     NPK.in(in, ch, frames);   // and the lining up of several cards
     if (LTC.follow.load(std::memory_order_relaxed)) ltcHear(in, ch, frames, nowNs, E.input.rate, inLate());   // audio time code
     if (NPK.calibrating.load(std::memory_order_relaxed)) return;   // keep the probe out of input monitoring and Capture
@@ -739,6 +740,7 @@ static std::string lineCmd(const Msg& m, bool each) {
     return "\"ok\":true,\"seconds\":" + jnum(((double)was.size() + 1) * al::follow::kSlot + .3);
 }
 #include "speaker_room.inc"
+#include "showwatch.inc"
 
 static std::string cardLineCmd(const Msg& m) { return lineCmd(m, false); }
 // {"cmd":"headeq","bands":"[[type,hz,dB,q],...]","pre":-24..0[,"cross":0..0.45]}: headphone correction, both ears alike, and crossfeed (RoomCross); none of them = none
@@ -829,7 +831,7 @@ static std::string monitorCmd(const Msg& m, bool addOk = false) {   // task NP 2
 }
 // nobody hears, records or monitors the input any more: it closes. Capture's sound buffer gets its own device back.
 static void inputIdle() {
-    if (gHear.on.load() || LTC.follow.load() || E.monWant.load() || E.recArmed.load() || E.recRun.load() || !E.inOn.load()) return;
+    if (SWT.on.load() || gHear.on.load() || LTC.follow.load() || E.monWant.load() || E.recArmed.load() || E.recRun.load() || !E.inOn.load()) return;
     if (gEarWant) {   // an armed track's last seconds are kept
         if (gInUid == gEarUid) return;
         Msg on; on.v["on"] = "true"; if (!gEarUid.empty()) on.v["uid"] = gEarUid; inputCmd(on); return;

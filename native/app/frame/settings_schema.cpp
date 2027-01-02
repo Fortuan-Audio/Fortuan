@@ -362,6 +362,7 @@ std::vector<SettingTab> build() {
     T("live.lowLatency", "Low latency while Live is on", true, "Low latency mode goes on and off with Live", "live delay perform stage"),
     T("live.clipDials", "Clip dials", true, "Four dials beside each track's Hold, for the clip that plays. Right-click one to choose its knob", "live performance knobs macro envelopes"),
     T("room.on", "Room correction", false, "Only what you hear, never an export. Measure the room first", "live venue acoustics speakers microphone equalizer"),
+    A("live.listenAlong", "Listening microphone…", "Warns when speakers sound different than at soundcheck. Changes nothing", "Open…", "show watch room crowd live engineer mic"),
     A("room.correct", "Measure room…", "With a microphone where you listen", "Open…", "room correction venue acoustics calibrate"),
     T("head.on", "Headphone correction", false, "Only what you hear, never an export", "headphones earphones equalizer by ear"),
     T("head.cross", "Crossfeed", false, "Headphones: a little of each side in the other ear, as with speakers. Never in an export", "headphones bauer bs2b stereo width speakers ears"),

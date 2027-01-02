@@ -344,6 +344,7 @@ Made from the list in native/app/core/menu_bar.cpp, do not edit by hand: `fortua
   - Previous Song of Set `set.prev`
   - Room Correction… `room.correct`
   - Speakers… `audio.speakers`
+  - Listening Microphone… `live.listenAlong`
   - Hold Selected Track in Its Part `live.hold`
   - Let Go of Every Held Track `live.release`
   - Copy This Part Beside Song `live.copy`

@@ -17,6 +17,7 @@
 namespace fn {
 class AppCore;
 namespace frame { struct Json; }
+namespace ui { struct MenuItem; }
 
 struct SpeakerSetup {
   static constexpr double kSafe = -12;    // dB: where a new speaker starts
@@ -88,6 +89,10 @@ class SpeakerSet {
   void apply(bool again = false);
   void event(const frame::Json& j);       // {"ev":"speakerline"}, {"ev":"speakerroom"}
 
+  // a track or a group to one speaker alone, or to a pair (docs/native-ui/speaker-setups.md, stage 2): four places at most in a song
+  std::vector<ui::MenuItem> items(int track);
+  std::string sentTo(int i) const;        // the tracks that go to this speaker, "" = none
+
   static std::string jobName(place::Job j);
   std::string title(int i) const;         // its name, or its job
   struct Output { std::string card, name; int out = 0; };
@@ -102,6 +107,9 @@ class SpeakerSet {
   void take(const std::string& answer);
   bool ready(std::string& input);         // a microphone may listen now; input: which, for the command
   void sendCurves();
+  struct Sent { int l = -1, r = -1; };    // both the same: one speaker gets left and right together
+  Sent sent(const std::string& where) const;  // "3" or "3+4"; l < 0: there is no such speaker here
+  std::vector<std::string> places() const;  // what the song asks for, in its order, the first four that are there
   void fetchCurves();                     // what was just measured
   void free(SpeakerSetup::One& s) const;  // gives it an output nobody has
   AppCore& fA;
@@ -113,7 +121,7 @@ class SpeakerSet {
   std::vector<place::Room> fBefore;
   // fAside: subwoofers wait while the others are lined up
   std::vector<std::pair<std::string, std::string>> fErrors;
-  std::string fSent, fNote, fCurvesSent;
+  std::string fSent, fNote, fCurvesSent, fRoutes;
 };
 
 void openSpeakersWindow(AppCore& app);    // open = it closes

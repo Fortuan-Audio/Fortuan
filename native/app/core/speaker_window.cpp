@@ -125,15 +125,15 @@ class MapView : public ui::View {
     const place::Move m = fS.advice();
     place::Room to = place::moved(r, m);
     if (m && !pulling) ghosts(c, t, r, to, m);
-    if (pulling && fGhost.speakers.size() == r.speakers.size()) for (size_t i = 0; i < r.speakers.size(); ++i) if (fGhostMove.what != place::Move::Turn && place::far(fWas.speakers[i].at, fGhost.speakers[i].at) > 0.01) box(c, fGhost.speakers[i], dashed(withAlpha(t.ok, 0.9f), 1.4f));
+    if (pulling && fGhost.speakers.size() == r.speakers.size()) for (size_t i = 0; i < r.speakers.size(); ++i) if (fGhostMove.what != place::Move::Turn && place::apart(fWas.speakers[i].at, fGhost.speakers[i].at) > 0.01) box(c, fGhost.speakers[i], dashed(withAlpha(t.ok, 0.9f), 1.4f));
     if (!pulling) fWas = r, fGhost = to, fGhostMove = m;
     // the seat: a head and its shoulders, looking at the front wall
     const bool sits = pulling && fDrag != Seat;
-    const SkColor person = withAlpha(pulling && fDrag == Seat && near(r.seat, fGhost.seat, fGhostMove.what == place::Move::Seat) ? t.ok : t.ink, sits ? 0.45f : 1);
+    const SkColor person = withAlpha(pulling && fDrag == Seat && nearby(r.seat, fGhost.seat, fGhostMove.what == place::Move::Seat) ? t.ok : t.ink, sits ? 0.45f : 1);
     c->drawArc(SkRect::MakeXYWH(seat.x() - 15, seat.y() - 9, 30, 24), 190, 160, false, stroke(person, 2.2f));
     c->drawCircle(seat, 7, fillP(person));
     for (size_t i = 0; i < r.speakers.size(); ++i) {
-      const bool mine = (int)i == chosen, right = pulling && mine && fDrag == Speaker && near(r.speakers[i].at, fGhost.speakers[i].at, place::far(fWas.speakers[i].at, fGhost.speakers[i].at) > 0.01);
+      const bool mine = (int)i == chosen, right = pulling && mine && fDrag == Speaker && nearby(r.speakers[i].at, fGhost.speakers[i].at, place::apart(fWas.speakers[i].at, fGhost.speakers[i].at) > 0.01);
       const SkColor col = withAlpha(right ? t.ok : !fS.error(s.speakers[i].id).empty() && fS.on() ? t.warn : t.accent, pulling && !(mine && fDrag != Seat) ? 0.3f : mine ? 1 : 0.65f);
       box(c, r.speakers[i], fillP(col));
       const std::string n = std::to_string(i + 1);
@@ -150,7 +150,7 @@ class MapView : public ui::View {
       const SkColor line = withAlpha(t.lab, pulling ? 0.9f : 0.45f), ink = pulling ? t.ink : t.lab;
       const float wall = left ? a.x() : b.x(), out = left ? p.x() - 20 : p.x() + 20;
       if (std::fabs(out - wall) > 2 && (out > wall) == left) c->drawLine(wall, p.y(), out, p.y(), dashed(line, 1));
-      const std::string side = metres(left ? q.at.x : r.w - q.at.x), up = metres(q.at.y), you = metres(place::far(q.at, r.seat));
+      const std::string side = metres(left ? q.at.x : r.w - q.at.x), up = metres(q.at.y), you = metres(place::apart(q.at, r.seat));
       textAt(c, x, side, left ? std::max(bounds().left() + 3, wall - textW(x, side, 11) - 5) : std::min(bounds().right() - textW(x, side, 11) - 3, wall + 5), p.y() + 4, 11, ink);
       if (p.y() - 20 > a.y()) c->drawLine(p.x(), a.y(), p.x(), p.y() - 20, dashed(line, 1));
       textAt(c, x, up, p.x() - textW(x, up, 11) / 2, a.y() - 8 - (std::fabs(p.x() - bounds().centerX()) < 60 ? 11 : 0), 11, ink);
@@ -165,7 +165,7 @@ class MapView : public ui::View {
 
  private:
   enum What { None, Speaker, Seat, Turn };
-  static bool near(const place::Spot& p, const place::Spot& q, bool wanted) { return wanted && place::far(p, q) < 0.05; }
+  static bool nearby(const place::Spot& p, const place::Spot& q, bool wanted) { return wanted && place::apart(p, q) < 0.05; }
   What what(SkPoint p, int* who = nullptr) const {
     const auto& r = fS.setup().room;
     if (chosen >= 0 && chosen < (int)r.speakers.size() && r.speakers[(size_t)chosen].kind != "sub" && SkPoint::Distance(p, handle(chosen)) < 11) return Turn;
@@ -194,7 +194,7 @@ class MapView : public ui::View {
   }
   void ghosts(SkCanvas* c, const ui::Theme& t, const place::Room& r, const place::Room& to, const place::Move& m) const {
     for (size_t i = 0; i < r.speakers.size(); ++i) {
-      if (place::far(r.speakers[i].at, to.speakers[i].at) < 0.01 && r.speakers[i].turn == to.speakers[i].turn) continue;
+      if (place::apart(r.speakers[i].at, to.speakers[i].at) < 0.01 && r.speakers[i].turn == to.speakers[i].turn) continue;
       box(c, to.speakers[i], dashed(t.ok, 1.4f));
       if (m.what != place::Move::Turn) arrow(c, at(r.speakers[i].at), at(to.speakers[i].at), stroke(t.ok, 1.8f));
     }
@@ -372,7 +372,7 @@ class SpeakerSheet : public rest::Sheet {
     fUp = number(l, "Height", "Floor to its tweeter", 0, 30, "m", 2, 0.05, 72, [this](double v) { change(fNow, [&](SpeakerSetup::One&, place::Speaker& p) { p.at.z = v; }); });
     fTurn = number(l, "Turn", "0 = straight into room, above 0 = to the right", -180, 180, "°", 0, 1, 66, [this](double v) { change(fNow, [&](SpeakerSetup::One&, place::Speaker& p) { p.turn = v; }); });
     fLoud = fOne->add<ui::Label>("", 1, ui::Label::Mut);
-    fLoud->lines(2);
+    fLoud->lines(3);
     fCut = fOne->add<CutView>(fS);
 
     ui::View* best = row(body);
@@ -412,7 +412,7 @@ class SpeakerSheet : public rest::Sheet {
     if (n > fCount && fCount >= 0) fMap->chosen = fCount;  // the one that was just added
     fCount = n;
     fNow = fMap->chosen = std::clamp(fMap->chosen, 0, std::max(0, n - 1));
-    const auto put = [](ui::NumberField* f, double v, double near) { if (!f->editing() && std::fabs(f->value() - v) > near) f->setValue(v); };
+    const auto put = [](ui::NumberField* f, double v, double nearest) { if (!f->editing() && std::fabs(f->value() - v) > nearest) f->setValue(v); };
     fName->setText(cut(s.name));
     put(fWide, r.w, 0.004); put(fDeep, r.d, 0.004); put(fHigh, r.h, 0.004); put(fLevel, s.level, 0.04);
     fSits->setOn(r.seatStays);
@@ -438,6 +438,7 @@ class SpeakerSheet : public rest::Sheet {
       const double top = fS.loudest(fNow);
       std::string w = top > 0 ? say("Up to about %.0f dB at your seat, worked out from these numbers", top) : "With watts and sensitivity: how loud it can get at your seat";
       if (o.later > 0 || o.trim < 0) w += say("\nLined up: %.1f ms later", o.later) + say(", %.1f dB", o.trim);
+      if (const std::string t = fS.sentTo(fNow); !t.empty()) w += "\nAlone here: " + t;
       set(fLoud, w);
     }
     const place::Move m = fS.advice();
@@ -491,7 +492,7 @@ class SpeakerSheet : public rest::Sheet {
     v.push_back({"Pair Behind You", [this] { fS.addOne(place::BackLeft); fS.addOne(place::BackRight); }});
     v.push_back({"Subwoofer", [this] { fS.addOne(place::Bass); }});
     v.push_back({"-"});
-    for (place::Job j : {place::Left, place::Right, place::Both, place::BackLeft, place::BackRight}) v.push_back({"One: " + SpeakerSet::jobName(j), [this, j] { fS.addOne(j); }});
+    for (place::Job j : {place::Left, place::Right, place::Both, place::BackLeft, place::BackRight, place::Alone}) v.push_back({"One: " + SpeakerSet::jobName(j), [this, j] { fS.addOne(j); }});
     menu(fAdd, std::move(v));
   }
   void kinds() {
@@ -503,7 +504,7 @@ class SpeakerSheet : public rest::Sheet {
   void jobs() {
     std::vector<ui::MenuItem> v;
     const int i = fNow;
-    for (int j = 0; j < 6; ++j) v.push_back(item(SpeakerSet::jobName((place::Job)j), fS.setup().room.speakers[(size_t)i].job == j, [this, i, j] { change(i, [&](SpeakerSetup::One&, place::Speaker& p) { p.job = (place::Job)j; }); }));
+    for (int j = 0; j < 7; ++j) v.push_back(item(SpeakerSet::jobName((place::Job)j), fS.setup().room.speakers[(size_t)i].job == j, [this, i, j] { change(i, [&](SpeakerSetup::One&, place::Speaker& p) { p.job = (place::Job)j; }); }));
     menu(fJob, std::move(v));
   }
   void outputs() {

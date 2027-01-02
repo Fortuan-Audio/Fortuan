@@ -74,7 +74,7 @@ def check_output():
         active = {c for c, row in enumerate(rows)
                   if any(abs(x) > 1e-4 for x in row[start:start + window])}
         if active:
-            if not groups or start - groups[-1][0] > rate // 2:
+            if not groups or start - groups[-1][1] > rate // 2:
                 groups.append([start, start, set()])
             groups[-1][1] = start
             groups[-1][2].update(active)

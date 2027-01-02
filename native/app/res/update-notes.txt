@@ -1,3 +1,6 @@
+v1.881 [new! Live] Listening microphone. Take a soundcheck, then it listens along and warns when speakers sound different: duller, quieter, more bass. It changes nothing.
+v1.881 [new Sound] A curve for each speaker. Measure them one after the other: each gets its own small cuts, 3 dB at most.
+v1.881 [new Mixer] One track on one speaker. A channel's output menu names your speakers. Another room plays it with the rest.
 v1.881 [new! Sound] Speakers. Draw your room, drag every speaker to where it stands and say what it is. Fortuan plays each its part on its own output and says what to move. In the Live menu.
 v1.881 [new Sound] Speakers start quiet. Nothing gets above -12 dB until you raise it, and a strong amplifier on a small speaker is held back.
 v1.880 [new Clips] Other Ways. Mark a part and hear it differently: back later, thinner, jumps or swapped hits. Your own stays.

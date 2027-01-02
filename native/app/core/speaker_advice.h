@@ -36,12 +36,12 @@ inline const Kind& kind(const std::string& id) {
   return kinds()[0];
 }
 
-enum Job { Left, Right, Both, BackLeft, BackRight, Bass };  // Both: left and right together
+enum Job { Left, Right, Both, BackLeft, BackRight, Bass, Alone };  // Both: left and right together; Alone: only tracks that are sent to it
 struct Spot { double x = 0, y = 0, z = 1.2; };
 struct Speaker { std::string kind = "monitor"; Job job = Left; Spot at; double turn = 0; bool stays = false; };  // turn: degrees from straight into the room, above 0 towards the right wall
 struct Room { double w = 4, d = 4.5, h = 2.5; Spot seat{2, 2, 1.2}; bool seatStays = false; std::vector<Speaker> speakers; };
 
-inline double far(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); }
+inline double apart(const Spot& a, const Spot& b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); }
 // where it stands as you see it: 0 = straight ahead, above 0 to your right, 180 behind you
 inline double bearing(const Room& r, const Spot& s) { return std::atan2(s.x - r.seat.x, r.seat.y - s.y) * 180 / kPi; }
 // the turn that aims it at the seat
@@ -53,6 +53,7 @@ constexpr int kTones = 46;
 constexpr double toneHz(int i) { return 35 + 5.0 * i; }  // 35 to 260 Hz
 // one speaker heard at the seat, for each tone, 1 = in the open at 1 m
 inline void hear(const Room& r, const Speaker& s, std::complex<double>* out) {
+  if (s.job == Alone) { std::fill(out, out + kTones, 0.0); return; }  // nothing of the song itself
   constexpr double kBack = 0.88;  // how much of a bass wave a house's wall sends back
   constexpr double k0 = 2 * kPi * toneHz(0) / 343, step = 2 * kPi * 5 / 343;
   double back[16], re[kTones] = {}, im[kTones] = {};
@@ -90,7 +91,7 @@ inline Heard hearAll(const Room& r) {
 inline double uneven(const Room& r, const Heard& h) {
   if (r.speakers.empty()) return 0;
   double low = 1e9;
-  for (const Speaker& s : r.speakers) low = std::min(low, kind(s.kind).low);
+  for (const Speaker& s : r.speakers) if (s.job != Alone) low = std::min(low, kind(s.kind).low);
   double v[kTones];
   int from = 0;
   while (from < kTones - 8 && toneHz(from) < low * 1.1) ++from;  // what no speaker plays is nobody's fault
@@ -123,14 +124,14 @@ inline double shape(const Room& r) {
     const Spot &a = r.speakers[(size_t)l].at, &b = r.speakers[(size_t)q].at;
     bad += 0.12 * over((bearing(r, b) - bearing(r, a)) / 2 - 30, 4);       // 60 degrees between them
     bad += 0.06 * over(bearing(r, b) + bearing(r, a), 3);                  // you look at their middle
-    bad += 0.05 * over((far(a, r.seat) - far(b, r.seat)) * 100, 2);        // the same way to you
+    bad += 0.05 * over((apart(a, r.seat) - apart(b, r.seat)) * 100, 2);        // the same way to you
     bad += 1.0 * over(a.x - (r.w - b.x), 0.15);                            // the same wall on both sides
   }
   for (const Speaker& s : r.speakers) {
     const double b = bearing(r, s.at), want = s.job == BackLeft ? -110 : s.job == BackRight ? 110 : 0;
     if (want != 0) bad += 0.03 * over(std::remainder(b - want, 360), 12);
     bad += 3 * std::max(0.0, kind(s.kind).behind - s.at.y) * (s.job == BackLeft || s.job == BackRight ? 0 : 1);
-    bad += 4 * std::max(0.0, 0.8 - far(s.at, r.seat)) * (s.job == Bass ? 0 : 1);
+    bad += 4 * std::max(0.0, 0.8 - apart(s.at, r.seat)) * (s.job == Bass ? 0 : 1);
   }
   bad += 2 * std::max(0.0, 0.5 - (r.d - r.seat.y));
   return bad;
@@ -224,6 +225,7 @@ inline void arrange(Room& r) {
       case BackLeft: s.at = {r.w / 2 - wide, std::min(r.d - 0.2, r.seat.y + wide * 0.36), 1.4}; break;
       case BackRight: s.at = {r.w / 2 + wide, std::min(r.d - 0.2, r.seat.y + wide * 0.36), 1.4}; break;
       case Bass: s.at = {r.w * 0.25, 0.3, 0.25}; break;
+      case Alone:
       case Both: s.at = {std::min(r.w - 0.2, r.w / 2 + 0.3 * others++), y, 1.2}; break;
     }
     s.turn = std::round(aimed(r, s.at));

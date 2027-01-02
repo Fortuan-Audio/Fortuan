@@ -77,6 +77,12 @@ speakers". Menu Transport > Live, the Live menu, Settings > Audio, command `audi
 - **Line them up** is `speakerline`. Subwoofers rest meanwhile (the sweep starts at 60 Hz) and get their delay from the map.
 - It says: a cable that may be reversed, a speaker that sounds more than 25 cm further than on the map, left and right of different
   kinds or on two cards, one output used twice.
+- **One track to one speaker** (stage 2): the channel's output menu in the Mixer, One Speaker: each speaker by its number and name, or a
+  pair. Four places at most in a song. Kept with the song as the number (`t.spk`, "3" or "3+4"), so another room's third speaker takes it;
+  a room without one plays the track with the rest. A speaker can also play only what is sent to it.
+- **Measure curves**: stage 4 for every speaker, 12 dB under the limit. Each speaker's cuts are drawn under its numbers, the Curves switch
+  takes them away and back. Kept with the setup. They rest while Room correction is on (both would correct twice), and the window
+  says when something moved since.
 - Bit-perfect on, or another main output than it was made for: the speakers rest, and the window says why.
 
 ## Stage 4, speaker curves
@@ -119,7 +125,6 @@ Checks: `native/tests/speaker_eq_check.cpp` and `tools/native-lab/np_speaker_roo
 
 ## What is not there yet
 
-- A window for stage 2 (a track to a speaker): the engine's commands only.
 - A track inside a group cannot go alone. A routed track is missing in the master's meter and gets no limiter of its own: it is only
   held at full scale.
 - Not tried on a real card with more than two outputs (AMS-24: 1/2 = rear and headphones A, 3/4 = headphones B), on two real cards, on

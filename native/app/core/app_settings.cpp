@@ -36,6 +36,7 @@
 #include "rest/filter_test.h"
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
+#include "core/show_ear.h"
 #include "core/speaker_set.h"
 #include "core/sound_page.h"
 #include "core/ui/resources.h"
@@ -766,7 +767,8 @@ void AppCore::wireSettings() {
   rest::installFilterTest(*this);
   fCards = std::make_unique<SoundCards>(*this);
   fSpeakers = std::make_unique<SpeakerSet>(*this);
-  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") != "cardline") fSpeakers->event(j); else fCards->event(j); };
+  fEar = std::make_unique<ShowEar>(*this);
+  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") == "showwatch") fEar->event(j); else if (j.get("ev") != "cardline") fSpeakers->event(j); else fCards->event(j); };
   fSound->onRoom = [this](const frame::Json& j) {
     if (headIf() && headIf()->measuring()) headIf()->event(j);
     else fRoom->event(j);

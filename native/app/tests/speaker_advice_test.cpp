@@ -18,7 +18,7 @@ int main() {
   {
     const Room r = pair(4, 4.5);
     const double angle = bearing(r, r.speakers[1].at) - bearing(r, r.speakers[0].at);
-    check(std::fabs(angle - 60) < 1 && std::fabs(far(r.speakers[0].at, r.seat) - far(r.speakers[1].at, r.seat)) < 1e-9, "the start is an even triangle", angle);
+    check(std::fabs(angle - 60) < 1 && std::fabs(apart(r.speakers[0].at, r.seat) - apart(r.speakers[1].at, r.seat)) < 1e-9, "the start is an even triangle", angle);
     check(fits(r) && shape(r) < 0.3, "and it has nothing wrong", shape(r));
   }
   {  // in the open there is one way for the sound: 6 dB less for twice as far, and no dips
