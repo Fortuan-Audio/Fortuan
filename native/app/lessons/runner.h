@@ -123,6 +123,9 @@ class Runner {
   int fade = 0;             // 0 ring and hand, 1 ring, 2 nothing until they wait or ask (path.h)
   double since = 0;         // when the action began
   bool asked = false, byHand = false;  // help was asked for; the hand did it
+  double touched = 0;       // the last press or key (report.h: long pauses)
+  unsigned seen = 0;        // the ways of explaining seen at this action, a bit each
+  std::string seenWays() const;
   bool faded() const { return fade >= 2 && !asked && !ok && !alone && !hand.on && app.ui().now() - since < 8; }
   std::set<ui::View*> stood, opened;  // the windows that were open when it began; those that came since (only compared, never used)
   std::set<ui::View*> windows() const {

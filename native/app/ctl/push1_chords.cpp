@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "ctl/direct.h"
+#include "ctl/grow_pads.h"
 #include "ctl/push1.h"
 #include "ctl/song_pads.h"
 #include "keyboard/key_piano.h"
@@ -225,6 +226,7 @@ void Push1::releasePad(int note) {
 }
 
 void Push1::releasePads() {
+  if (fGrow) fGrow->letGo(fHub.now());
   while (!fPlayed.empty()) releasePad(fPlayed.begin()->first);
 }
 }  // namespace fn::ctl

@@ -286,6 +286,37 @@ void skillsTest(const std::string& dir, const std::string& out) {
     check(text(p("trans", "bl")) == "true" && p("clip", "os").str() == "4x" && text(p("limit", "tp")) == "true" && p("deess", "mode").str() == "split", "an effect added by the assistant works as a new one does");
   }
 
+  {  // "more of this": what sets the marked part apart is offered to carry on by itself
+    Edit e(start);
+    const int t = e.addInstrument("pad", "Riser");
+    e.addClip(t, 16, 8, "Riser", hits({0}, 2, 57, 2));
+    s->restore(e.build(), "Riser");
+    const std::string id = s->tracks[(size_t)t].id, pid = "t:" + id + ":vol";
+    fm::Value lane;
+    std::string err;
+    fm::json::read(("{\"" + pid + "\":[{\"b\":16,\"v\":0.2},{\"b\":24,\"v\":0.8},{\"b\":24.001,\"v\":0.2}]}").c_str(), lane, err);
+    Edit w(s->value());
+    w.setTop("pauto", lane);
+    s->restore(w.build(), "Riser volume");
+    r.app->arrangement()->edited(true);
+    const auto marked = ai->bridge.markedRange;
+    ai->bridge.markedRange = [t, pid](song::RangeSel& sel) { sel = {16, 24, {t}, {pid}}; return true; };
+    const std::string before = text(root());
+    const std::string said = ask("more of this");
+    check(said.find("Riser comes in") != std::string::npos && said.find("1 knob moves") != std::string::npos && said.find("Carry Riser") != std::string::npos, "more of this says what stands out: " + said);
+    auto last = [&] {
+      double end = 0;
+      for (const song::Clip& c : s->tracks[(size_t)t].clips) end = std::max(end, c.start + c.len);
+      return end;
+    };
+    check(std::fabs(last() - 32) < 1e-6, "A repeats the marked part once");
+    ask("hear B");
+    check(last() > 32 + 1e-6, "B carries the track that stands out on, without adding time");
+    ai->bridge.markedRange = marked;
+    while (text(root()) != before && r.app->arrangement()->undo()) {}
+    reset();
+  }
+
   {  // one song key everywhere: what was chosen wins over what the notes suggest
     const std::string guessed = ask("What key is this?");
     fm::Value k;
@@ -353,7 +384,7 @@ void skillsTest(const std::string& dir, const std::string& out) {
       const std::string said = a.messages().back().text;
       const size_t steps = s->store().undoSteps().size() - before;
       const bool local = said.find("Add an API key") == std::string::npos && said.find("no network") == std::string::npos;
-      const bool list = m.phrase.rfind("Ways", 0) == 0 || m.phrase.rfind("List", 0) == 0 || m.phrase.rfind("What", 0) == 0;
+      const bool list = m.phrase.rfind("Ways", 0) == 0 || m.phrase.rfind("List", 0) == 0 || m.phrase.rfind("What", 0) == 0 || m.phrase == "Stage check";  // it only reads
       std::string why;
       if (!local) why += " not answered";
       if (steps != (list ? 0u : 1u)) why += " " + std::to_string(steps) + " undo steps";
@@ -1608,7 +1639,27 @@ int main(int argc, char** argv) {
               helperFor("Write a techno beat", 0) == 4 && helperFor("A darker synth preset", 0) == 5,
           "team: each job's question finds its animal");
     check(helperFor("yes, do it", 3) == 3 && helperFor("What is the frequency?", 0) == 0, "team: a follow-up stays, a word inside a word does not count");
-    check(helperFor("check the live latency", 0) != 6, "team: a planned helper never answers");
+    check(helperFor("check the live latency", 0) == 6, "team: Anubis takes the stage question");
+    {  // all thirty, by Ilja's picks of 2 Jan 2027
+      std::set<std::string> names, jobs;
+      std::set<int> animals;
+      for (const Helper& h : team()) {
+        names.insert(h.name); jobs.insert(h.job); animals.insert((int)h.animal);
+        check(h.group >= 0 && h.group < (int)std::size(kGroups) && *h.fact && *h.does && (!h.soon), std::string("team: complete, ") + h.name);
+      }
+      check(team().size() == 30 && names.size() == 30 && jobs.size() == 30 && animals.size() == 30, "team: thirty, no name, job or animal twice");
+      auto whoFor = [](const char* q) { return std::string(team()[(size_t)helperFor(q, 0)].name); };
+      const std::pair<const char*, const char*> asks[] = {
+          {"Check the kick and bass phase", "Cetus"}, {"Compress the drum bus harder", "Clamp"}, {"Match my mix to a reference", "Chroma"},
+          {"Is anything clipping?", "Cobra"}, {"Detect the key of this loop", "Fennec"}, {"Remove the clicks and hum", "Ursa"},
+          {"Make a drum fill", "Picus"}, {"More swing on the shuffle", "Frog"}, {"Turn this into a loop", "Cycle"}, {"Start a new template", "Hippo"},
+          {"Chop this sample", "Lyra"}, {"Tune my vocal", "Arion"}, {"Morph one into the other", "Morpho"}, {"Arm a take with a count in", "Chelys"},
+          {"Add a crossfade", "Horus"}, {"Warp it to the grid", "Gallus"}, {"Route it to a bus with a send", "Weaver"},
+          {"Restore the earlier history", "Raven"}, {"Rename the stems", "Hive"}, {"What is the shortcut?", "Lepus"},
+          {"Map this knob to my controller", "Pegasus"}, {"Put video on the projector", "Peacock"}, {"Teach me sidechaining basics, explain how", "Mentor"},
+          {"That was subtle, humanize nothing", "Frog"}};
+      for (auto& [q, want] : asks) check(whoFor(q) == want, std::string("team: ") + q + " -> " + want + ", got " + whoFor(q));
+    }
     int moves = 0;
     as.moved = [&] { ++moves; };
     as.setKey("sk-ant-api03-" + std::string(40, 'a'));
@@ -1629,8 +1680,8 @@ int main(int argc, char** argv) {
     check(told(0, "Vesper") && told(2, "Ibis") && http.seen.size() == 3 && count(http.seen[1].body, "Answer as ") == 1, "team: the AI is told who answers when that changes");
     as.hold(4);
     check(as.held() == 0 && as.helper() == 0, "team: a second press lets go");
-    as.hold(6);
-    check(as.held() == 0, "team: a planned helper cannot be held");
+    as.hold((int)team().size());
+    check(as.held() == 0, "team: a place that is not there cannot be held");
   }
 
   // ---- the app's screens
@@ -1661,8 +1712,7 @@ int main(int argc, char** argv) {
     }
     for (const char* job : {"Ask", "Mix", "Master", "Arrange", "Write", "Sound"})
       check(r.find(ai->assistantView, std::string("helper ") + job) != nullptr, std::string("assistant: the team has ") + job);
-    ui::View* live = r.find(ai->assistantView, "helper Live (soon)");
-    check(live && !live->canFocus(), "assistant: Live shows as Soon and cannot be chosen");
+    check(r.find(ai->assistantView, "all helpers") && !r.find(ai->assistantView, "helper Controls"), "assistant: the row holds six, All holds every one");
     const SkRect chat = ai->assistantView->winRect();
     auto spot = [&] {  // where it shows: the area its overlay may draw in, window points
       return pic->overlayArea().makeOffset(chat.left(), chat.top());
@@ -1756,6 +1806,25 @@ int main(int argc, char** argv) {
       ai->assistant.hold(1);
       r.settle();
       check(r.find(ai->assistantView, "axolotl behind the chat") && r.find(ai->assistantView, "Teach me"), "assistant: a press again, and the axolotl is back");
+    }
+    {  // all thirty: the grid takes the chat's place, a press holds one and brings it into the row
+      auto press = [&](const char* what) {
+        ui::View* v = r.find(ai->assistantView, what);
+        check(v != nullptr, std::string("assistant: ") + what);
+        if (!v) return;
+        const SkRect b = v->winRect();
+        r.press({b.centerX(), b.centerY()});
+        r.settle();
+      };
+      press("all helpers");
+      check(r.find(ai->assistantView, "helper Controls") && r.find(ai->assistantView, "helper Low end"), "assistant: All shows every helper");
+      r.shot("assistant-all");
+      press("helper Low end");
+      check(ai->assistant.helper() == ai->assistant.held() && std::string(team()[(size_t)ai->assistant.held()].name) == "Cetus", "assistant: a press holds Cetus");
+      check(!r.find(ai->assistantView, "helper Controls") && r.find(ai->assistantView, "helper Low end") && r.find(ai->assistantView, "Hi, I'm Cetus."), "assistant: Cetus has a place in the row and greets");
+      r.shot("assistant-cetus");
+      ai->assistant.hold(ai->assistant.held());
+      r.settle();
     }
     if (!songPath.empty()) newParts(r, ai);
     r.closeAll();

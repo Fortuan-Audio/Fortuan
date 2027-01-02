@@ -478,6 +478,17 @@ void aSong(const fs::path& out) {
   check(own.find("<RootNote Value=\"4\" />") != std::string::npos && own.find("<Name Value=\"Dorian\" />") != std::string::npos, "the set says E Dorian, not C Major");
   own += " ";
   check(!asWeWroteIt(own), "a set that was saved since is not ours any more");
+  {  // the key comes back with the set, and a set nobody gave a key brings none
+    Project back, plain;
+    std::string e2;
+    Built made;
+    check(readAbleton(file, back, e2) && back.keyRoot == 4 && back.keyScale == "dorian", "the set's key is read: " + back.keyScale + " " + e2);
+    check(build(back, made, e2) && made.song.get("prKey").get("root").num() == 4 && made.song.get("prKey").get("scale").str() == "dorian", "and is the key of the song made from it");
+    Project none = u.project;
+    none.keyRoot = -1;
+    const std::string other = (home / "No key.als").string();
+    check(writeAbleton(none, other, e2) && readAbleton(other, plain, e2) && plain.keyRoot < 0, "a set nobody gave a key brings none " + e2);
+  }
   fs::rename(home, out / "Moved folder", ec);
   if (ec) { fs::remove_all(out / "Moved folder", ec); fs::rename(home, out / "Moved folder", ec); }
   Report rep;

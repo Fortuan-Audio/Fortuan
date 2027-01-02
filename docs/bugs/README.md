@@ -15,8 +15,8 @@ script found something new.**
 All of it is `.github/workflows/bug-watch.yml` on GitHub's free machines, with `tools/bugs/watch.mjs` and `pictures.py`.
 
 **Since 2 January 2027** GitHub starts no jobs, so the random clicks and pictures run as the GitLab job `bugs` (3 seeds). It only
-writes findings; the daily repair run starts it, takes the newest artifacts and makes the branches. Crash reports are not read
-until the GitLab job is given `WATCH_KEY`.
+writes findings; the daily repair run starts it, takes the newest artifacts and makes the branches. Crash reports are read by the GitLab job
+`reports`, which `tools/release-watch/conductor.py --start` runs every 6 hours, opening the branches itself.
 
 **From finding to repair**
 1. The script makes a branch `bug/<id>` with the finding: at most 2 waiting and 3 a day, the worst first. The rest waits.
@@ -37,5 +37,5 @@ GitHub's own clock is not relied on: the daily run starts the workflow by hand w
 **Approve pictures:** run the workflow with `approve` ticked; that night's set becomes the reference. The picked design is compared with
 the real app once, when it is built; after Ilja's yes the approved picture stands for it.
 
-**Set up once** (secrets, never in a file): `WATCH_KEY` in the Cloudflare server and in this repository's Actions secrets, the same
+**Set up once** (secrets, never in a file): `WATCH_KEY` in the Cloudflare server and in GitLab's CI/CD variables (hidden), the same
 random value; it can only read crash reports without people's words. `WATCH_URL` is in the workflow.

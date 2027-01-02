@@ -8,7 +8,7 @@ OLD = NOW - timedelta(days=30)
 
 
 def job(name, status, hours, commit='old'):
-    return {'name': name, 'status': status, 'created_at': (NOW - timedelta(hours=hours)).isoformat(), 'commit': {'id': commit}, 'web_url': 'u'}
+    return {'name': name, 'ref': 'main', 'status': status, 'created_at': (NOW - timedelta(hours=hours)).isoformat(), 'commit': {'id': commit}, 'web_url': 'u'}
 
 
 def names(start):
@@ -18,15 +18,15 @@ def names(start):
 class Conductor(unittest.TestCase):
     def test_what_never_ran_starts_and_is_named(self):
         start, work = c.judge([], 'new', OLD, NOW)
-        self.assertEqual(names(start), ['installed', 'songs', 'tests', 'bugs'])
-        self.assertEqual(len(work), 4)
+        self.assertEqual(names(start), ['installed', 'songs', 'tests', 'bugs', 'reports'])
+        self.assertEqual(len(work), 5)
 
     def test_nothing_changed_nothing_runs(self):
-        jobs = [job(n, 'success', 500, 'head') for n in c.CHECKS]
+        jobs = [job(n, 'success', 500, 'head') for n in c.CHECKS if n != 'reports'] + [job('reports', 'success', 1, 'head')]
         self.assertEqual(c.judge(jobs, 'head', OLD, NOW), ([], []))
 
     def test_a_new_release_starts_the_installed_check(self):
-        jobs = [job(n, 'success', 5, 'head') for n in c.CHECKS]
+        jobs = [job(n, 'success', 5 if n != 'reports' else 1, 'head') for n in c.CHECKS]
         self.assertEqual(names(c.judge(jobs, 'head', NOW - timedelta(hours=1), NOW)[0]), ['installed', 'songs'])
 
     def test_the_pause_grows_while_it_passes_and_resets_after_a_finding(self):
@@ -41,11 +41,25 @@ class Conductor(unittest.TestCase):
         self.assertTrue(any('"tests" failed' in w for w in work))
         self.assertIn('tests', names(c.judge([job('tests', 'failed', 1)], 'new', OLD, NOW)[0]))
 
+    def test_reports_are_read_by_the_clock_not_by_commits(self):
+        start = c.judge([job('reports', 'success', h, 'head') for h in (6, 12, 18)], 'head', OLD, NOW)[0]
+        self.assertIn('reports', names(start))
+        self.assertNotIn('reports', names(c.judge([job('reports', 'success', 2, 'head')], 'new', OLD, NOW)[0]))
+
     def test_tight_usage_keeps_only_the_protecting_ones(self):
-        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests'])
+        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests', 'reports'])
 
     def test_a_running_one_is_not_started_twice(self):
         self.assertNotIn('tests', names(c.judge([job('tests', 'running', 1)], 'new', OLD, NOW)[0]))
+
+    def test_promises_after_a_release_and_a_late_update(self):
+        evening = datetime(2027, 1, 9, 16, tzinfo=timezone.utc)   # 17:00 in Brussels
+        just = c.reminders(('v', evening - timedelta(hours=1), 'a'), 'a', evening)
+        self.assertEqual(len(just), 1)
+        self.assertIn('New release v', just[0])
+        late = c.reminders(('v', evening - timedelta(days=1), 'a'), 'b', evening)
+        self.assertIn('No release yet today', late[0])
+        self.assertEqual(c.reminders(('v', evening - timedelta(days=1), 'a'), 'a', evening), [])
 
 
 if __name__ == '__main__':

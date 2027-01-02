@@ -27,8 +27,9 @@ def from_nm(text, base):
 
 def mac(path, plat):
     arch = "arm64" if plat.endswith("arm64") else "x86_64"
-    return from_nm(run("xcrun", "nm", "-n", "-C", "-arch", arch, path), 0x100000000)
-
+    # off a Mac, LLVM's nm reads the released program too: names for a build that published none
+    nm = ["xcrun", "nm", "-arch", arch] if shutil.which("xcrun") else ["llvm-nm", "--arch=" + arch]
+    return from_nm(run(*nm, "-n", "-C", path), 0x100000000)
 
 def linux(path):
     first = re.search(r"^\s*LOAD\s+0x[0-9a-f]+\s+0x([0-9a-f]+)", run("readelf", "-lW", path), re.M)
