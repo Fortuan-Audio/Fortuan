@@ -1200,6 +1200,32 @@ int main(int argc, char** argv) {
     secs(2);
     // Messages
     ui::BellButton* K = A->bellButton();
+    {  // where notices stand (Ilja, 2 Jan 2027)
+      auto notes = [&] { std::vector<ui::View*> v; for (ui::View* l : W.layers()) if (W.isNotice(l)) v.push_back(l); return v; };
+      for (ui::View* l : notes()) W.closeLayer(l);
+      W.notify("Keyboard piano on: playing Instrument. Shift + M turns it off.", 0);
+      W.notify("Keyboard piano off: your keys are shortcuts again.", 0);
+      secs(0.4);
+      check(notes().size() == 1, "Notices: on, then off, is one notice");
+      W.notify("Metronome on", 0);
+      W.notify("Count-in on", 0);
+      secs(0.4);
+      std::vector<ui::View*> n = notes();
+      check(n.size() == 3, "Notices: other things stand by themselves");
+      const float under = K->winRect().bottom();
+      bool top = n.size() == 3;
+      for (ui::View* v : n) top = top && v->winRect().top() >= under && v->winRect().right() > W.size().width() - 20 && v->winRect().bottom() < W.size().height() / 2;
+      check(top, "Notices: at the top right, under the bell");
+      check(n.size() == 3 && n[2]->winRect().top() < n[1]->winRect().top() && n[1]->winRect().top() < n[0]->winRect().top(), "Notices: the newest on top, the older ones go down");
+      W.notify("Song file could not be saved: a test", ui::kMustSee);
+      secs(6);
+      n = notes();
+      const float foot = W.noteAvoidBottom > W.noteAvoidTop ? W.noteAvoidTop : W.size().height();  // the transport bar, if at the foot
+      check(n.size() == 1 && n[0]->winRect().bottom() > foot - 20 && n[0]->winRect().right() > W.size().width() - 20,
+            "Notices: what must be seen stands in the bottom right corner and stays");
+      for (ui::View* l : notes()) W.closeLayer(l);
+      r.app->frame().notices.clear();
+    }
     W.notify("A small confirmation", 1);
     check(!K->running(), "Messages: a confirmation does not ring");
     W.notify("Something to look at", 2);
