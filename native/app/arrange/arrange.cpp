@@ -1211,12 +1211,12 @@ void ArrangeScreen::viewChanged(Moved what) {
   if (fAutoHold) fAutoHold->scrollOff.fY = -fV.y0;
   // no layout: the timeline and the headers under them are drawn again below
   fRoamX0 = std::min(0.0, fV.x0);
-  if (what == Moved::Place) fTimeline->slid(); else fTimeline->invalidate();
+  if (what == Moved::Any) fTimeline->invalidate(); else fTimeline->slid(what == Moved::Zoom);
   fRuler->invalidate();
   // the headers go up and down with the tracks; sideways and in a zoom they stay as they are
   if (what == Moved::Any || fV.y0 != fHeadY || (fSong && fSong->liveOn)) {
     fHeadY = fV.y0;
-    fHeaders->invalidate();
+    if (what == Moved::Place) fHeaders->slid(); else fHeaders->invalidate();
     fTrackCables->moved();
     fHeaders->placeMeters();
   }

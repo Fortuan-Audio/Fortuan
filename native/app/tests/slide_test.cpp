@@ -261,6 +261,8 @@ int main(int argc, char** argv) {
       for (size_t j = 0; j < by.size() && j < 14; ++j) std::printf("         %6.3f ms %s\n", by[j].first, by[j].second.c_str());
     }
     if (must) check(st.kept - was.kept > N / 2, name + ": it slides");
+    const auto& hd = side[1].a()->headers()->slideStats();
+    if (hd.kept) std::printf("       track headers: %d slid, %d drawn whole since the start\n", hd.kept, hd.whole);
     check(worst <= W * H / 500, name + ": on the way it shows the same (" + std::to_string(worst) + " pixels well off at most)");
     if (side[1].a()->playing()) return;  // compared once it stands again
     settle(0.8);
