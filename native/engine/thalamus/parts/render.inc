@@ -416,7 +416,7 @@ static void renderBlock(float** out, int frames) {
     E.gapAt = -1; const int64_t askedNs = blockNs();
     struct Due { ~Due() { apartDue() = 0; } } due; apartDue() = blockDue(askedNs, frames);   // a slow plug-in does not hold up the others
     outb::hub().begin(frames, askedNs, E.rate.load(std::memory_order_relaxed), E.monWant.load(std::memory_order_relaxed) ? E.monRing.data() : nullptr, Eng::MONCAP, Eng::MONS, E.monCh.load(std::memory_order_relaxed), E.monW.load(std::memory_order_acquire));   // Outboards (core/dev_outboard.h)
-    NPK.begin();   // speakers (np_cards.h): a callback that ends early is silent on every output
+    NPK.begin(E.recArmed.load(std::memory_order_relaxed) || E.recRun.load(std::memory_order_relaxed), (float)NPL.ceilNow());   // speakers (np_cards.h): a callback that ends early is silent on every output
     { const int64_t ns = askedNs; E.cbInNs.store(ns, std::memory_order_relaxed); E.cbAtNs.store(ns, std::memory_order_relaxed); E.cbFrames.store(frames, std::memory_order_relaxed); }   // task OVS: the watchdog's 'ping' sees a callback that never ends
     E.inRender.store(1); gLtcStamp = LtcStamp(); gLtcStamp.askedNs = askedNs;
     int src = E.source.load(); bool cut = false;
@@ -538,20 +538,34 @@ static void renderBlock(float** out, int frames) {
     SPT.mix(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed));   // the Stage's test sound, at the same point (a relaxed load when it is off)
     {   // the sound card page (np_sound.h): each a relaxed load when it is off
         const double rate = E.rate.load(std::memory_order_relaxed);
-        NPW.out(out, 2, frames);
-        if (!E.playing.load(std::memory_order_relaxed)) NPHT.out(out, 2, frames, rate);   // matching headphones by ear, only while the song stands: before the corrections
-        if (PUL.out(out[0], out[1], frames)) {}   // the app's own source, as it is
-        else if (!NPW.on() || NPW.corrected()) { NPQ.process(out, 2, frames, rate, NPL.ceilNow()); NPH.process(out, 2, frames, rate, NPL.ceilNow()); }   // room correction (np_room.h): everything you hear, but not the test tone; a sweep only when it checks it
-        NPT.mix(out[0], out[1], frames, rate);
-        NPO.apply(out[0], out[1], frames, rate);
-        if (NPT.live.load(std::memory_order_relaxed)) {   // what leaves with the test tone, after everything (status "tonePeak")
-            float tp = E.tonePeak.load(std::memory_order_relaxed);
-            for (int i = 0; i < frames; i++) tp = std::max(tp, std::max(std::fabs(out[0][i]), std::fabs(out[1][i])));
-            E.tonePeak.store(tp, std::memory_order_relaxed);
+        const bool speakerSweep = NPK.sweeping.load(std::memory_order_acquire);
+        if (!speakerSweep && NPK.calibrating.load(std::memory_order_relaxed) &&
+            !E.playing.load(std::memory_order_relaxed) && !E.stopReq.load(std::memory_order_relaxed) &&
+            (src != 4 || E.fade == 0))
+            NPK.songStopped.store(true, std::memory_order_release);
+        if (speakerSweep) {
+            for (int c = 0; c < 2; ++c) std::fill_n(out[c], frames, 0.f);
+            if (!NPK.cancel.load(std::memory_order_relaxed) && !E.bouncing.load(std::memory_order_relaxed) &&
+                !E.recArmed.load(std::memory_order_relaxed) && !E.recRun.load(std::memory_order_relaxed))
+                NPW.out(out, 2, frames);
+            NPO.apply(out[0], out[1], frames, rate);
+        } else {
+            NPW.out(out, 2, frames);
+            if (!E.playing.load(std::memory_order_relaxed)) NPHT.out(out, 2, frames, rate);   // matching headphones by ear, only while the song stands: before the corrections
+            if (PUL.out(out[0], out[1], frames)) {}   // the app's own source, as it is
+            else if (!NPW.on() || NPW.corrected()) { NPQ.process(out, 2, frames, rate, NPL.ceilNow()); NPH.process(out, 2, frames, rate, NPL.ceilNow()); }   // room correction (np_room.h): everything you hear, but not the test tone; a sweep only when it checks it
+            NPT.mix(out[0], out[1], frames, rate);
+            NPO.apply(out[0], out[1], frames, rate);
+            if (NPT.live.load(std::memory_order_relaxed)) {   // what leaves with the test tone, after everything (status "tonePeak")
+                float tp = E.tonePeak.load(std::memory_order_relaxed);
+                for (int i = 0; i < frames; i++) tp = std::max(tp, std::max(std::fabs(out[0][i]), std::fabs(out[1][i])));
+                E.tonePeak.store(tp, std::memory_order_relaxed);
+            }
+            NPX.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
+            KEYD.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
         }
-        NPX.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
-        KEYD.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
-        NPK.run(out[0], out[1], frames, rate, src == 4 ? NPB.done(NPO.now.load(std::memory_order_relaxed) * guard) : nullptr);   // other sound cards beside this one, speakers, buses (np_cards.h)
+        SWT.out(out[0], out[1], frames);   // what the speakers are given, for the microphone that listens along
+        NPK.run(out[0], out[1], frames, rate, speakerSweep ? nullptr : src == 4 ? NPB.done(NPO.now.load(std::memory_order_relaxed) * guard) : nullptr, speakerSweep);   // other sound cards beside this one, speakers, buses (np_cards.h)
     }
     twinEnd(out, frames);   // spare computer: silent until the other one stops
     if (link) LNK.end(E.playing.load(std::memory_order_relaxed));

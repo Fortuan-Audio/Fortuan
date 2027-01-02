@@ -131,7 +131,7 @@ void matchVaried(Stems& a, const Section& s, const std::vector<Vary>& v) {
 void Stage::start(Set* s) {
   fSet = s;
   fBack.fill(false);
-  fHomeAt = -1;
+  fHomeAt = -1; fLeaveAt = -1;
   for (auto& x : fLane) x = {};
   fSplices = fHolds = fLost = fFrame = 0;
   fSpeed = 1;
@@ -148,6 +148,23 @@ void Stage::start(Set* s) {
     x.v[(size_t)x.now].in = 0; x.v[(size_t)x.now].own = true;
     if (++x.next == s->first[(size_t)t + 1]) x.next = s->first[(size_t)t], ++x.round;
   }
+}
+
+void Stage::leave(double at) { if (fSet) fLeaveAt = std::llround(at * fSet->fpb); }
+bool Stage::gone() const { return fLeaveAt >= 0 && std::all_of(fLane.begin(), fLane.begin() + (fSet ? (long)fSet->stems->stem.size() : 0), [](auto& x) { return x.left && std::none_of(x.v.begin(), x.v.end(), [](auto& v) { return v.on; }); }); }
+void Stage::enter(Set* s, double at) {
+  if (!s || !fSet) { start(s); return; }
+  const double was = (double)std::llround(at * fSet->fpb);
+  fHomeAt = fHomeAt < 0 ? -1 : std::max(0., fHomeAt - was);
+  fClock.from(was / fSet->fpb, 60 * s->stems->rate / s->fpb);
+  for (auto& x : fLast) x -= at;
+  fHit.fill({});
+  fSet = s;
+  fBias = nullptr;
+  fLeaveAt = -1;
+  s->table.restart();
+  for (auto& x : fLane) x = {};
+  for (size_t t = 0; t < s->stems->stem.size(); ++t) fLane[t].next = s->first[t];
 }
 
 void Stage::swap(Set* s) {
@@ -387,6 +404,7 @@ void Stage::lane(Lane& x, int stem, float* l, float* r, int n) {
     long long soon = n;
     Due* pad = nullptr;
     bool own = false;
+    if (x.left) break;
     for (auto& d : x.due) {
       if (!d.on) continue;
       const long long i = std::max<long long>(at, d.frame >= 0 ? d.frame - fFrame : std::llround((d.at - P) / fSpeed));
@@ -396,6 +414,14 @@ void Stage::lane(Lane& x, int stem, float* l, float* r, int n) {
     const double ref = (double)std::llround((double)x.round * turn() + (double)g.from);
     const long long i = std::max<long long>(at, std::llround((ref - P) / fSpeed) - lead);
     if (i < soon) soon = i, own = true;
+    if (fLeaveAt >= 0)
+      if (const long long e = std::max<long long>(at, std::llround(((double)fLeaveAt - P) / fSpeed) - lead); e <= soon && e < n) {  // the next part comes in as this goes out: what both have stays as it is
+        if ((int)e > at) keepUp(x, stem, P + at * fSpeed, (int)e - at), mix(x, stem, l, r, at, (int)e), at = (int)e;
+        for (auto& v : x.v) if (v.on && !v.outLen) v.out = 0, v.outLen = std::max(2, lead > 8 ? lead : (int)(kIn * fSet->stems->rate));
+        for (auto& d : x.due) d.on = false;
+        x.left = true; x.now = -1;
+        break;
+      }
     if (soon >= n) break;
     if ((int)soon > at) keepUp(x, stem, P + at * fSpeed, (int)soon - at), mix(x, stem, l, r, at, (int)soon), at = (int)soon;
     if (own) {

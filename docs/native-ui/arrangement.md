@@ -433,6 +433,13 @@ Ilja asked for the old web app's look back around the arrangement. `arrange/fram
 - `ArrangeScreen::viewChanged` takes what moved: `Moved::Place` (x0, y0), `Moved::Zoom` (that and ppb), else anything. With the first two the track
   headers are drawn only when the view went up or down, and the Map only where its box passed.
 - A view that keeps its own picture of the window's content calls `Window::hearChanges(this)` and is told in `View::changed`.
+- The kept picture itself is `SlidePic` (`arrange/slide_pic.{h,cpp}`), for any view that moves by whole pixels. `clear` = the view leaves gaps
+  through which something shows. What is drawn inside it must not ask for a new drawing: the headers set `LightEngine::hush`, because their lit
+  buttons move and would light everything beside them again in every frame.
+- The track headers keep a picture too: it slides when the view goes up or down, and stands still while the song scrolls sideways or zooms
+  behind it (`ArrHeaders::slid`, `still`).
+- From the second moved frame, in a zoom too, the devices and bars that float over the song are one finished picture (`Window::keepFloating`).
+  Only in the flat look, where nothing shows through them; let go at rest like the others.
 - Zooming is not stretched: it would blur the song to save about a millisecond.
 - Test: `fortuan_native_slide_test` (`ArrTimeline::slides = false` is the old way; `--gpu 1 --parts 1` says what each part of a frame takes).
 

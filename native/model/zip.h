@@ -154,6 +154,7 @@ public:
     // what is there so far, for a file that is written piece by piece (one with many sounds): the rest goes on behind it
     std::string take() { std::string r; r.swap(o_); gone_ += r.size(); return r; }
     bool has(std::string_view name) const { return names_.count(std::string(name)) != 0; }
+    size_t entryCount() const { return list_.size(); }
     // deflate: compress (method 8); otherwise stored. noZip64: plain header (the front group of spec item 1)
     bool add(std::string_view name, std::string_view data, bool deflate) {
         std::string c;

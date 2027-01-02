@@ -30,6 +30,14 @@ class FollowYou {
   }
   // the song at another speed, by a knob: from here on this is its own speed
   void speed(double bpm) { fNominal = std::clamp(bpm, 20., 400.) / 60; fHome = fRate = fSlow = fHeld = fNominal; fPlayer = fAt; }
+  // the same place, counted from a beat further on: what follows, in a part of the song that begins there
+  void from(double beat, double bpm) {
+    fAt -= beat; fPlayer -= beat;
+    fBar = (long long)std::floor(fAt / kBar);
+    const double k = std::clamp(bpm, 20., 400.) / 60 / fNominal;
+    if (std::fabs(k - 1) < 1e-6) return;
+    fNominal *= k; fHome *= k; fRate *= k; fSlow *= k; fHeld *= k; fSong *= k;
+  }
   void fader(float song) { fFollow = std::clamp(song, 0.f, 2.f); }
   void atBar(bool on) {
     if (on && !fAtBar) fHeld = fSong, fBar = (long long)std::floor(fAt / kBar);

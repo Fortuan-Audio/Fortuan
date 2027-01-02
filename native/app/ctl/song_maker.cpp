@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <complex>
 #include <cstdio>
 #include <filesystem>
@@ -178,18 +179,183 @@ void everywhere(size_t n, const std::function<void(size_t)>& f) {  // half of th
   for (auto& x : t) x.join();
 }
 
-struct Piece { int id = 0, stem = 0, note = -1; const char* kind = ""; double from = 0, to = 0, level = 0; long long at = 0; Two x; Hold hold; };
+struct Piece { int id = 0, stem = 0, note = -1; const char* kind = ""; double from = 0, to = 0, level = 0; long long at = 0; Two x; Hold hold; std::vector<int> notes; };
 struct Other { int id = 0, of = 0; const char* kind = ""; double amount = 0; Two x; Hold hold; };
 
+// 24 bits hold all that is heard in a quarter less room; a sound above full scale keeps its float
 bool save(const fs::path& to, const Two& x) {
-  clipfx::Buf b;
-  b.sr = SR;
-  for (auto& r : x) { b.ch.emplace_back(); for (double v : r) b.ch.back().push_back((float)(v / 32768)); }
-  const auto u = to.u8string();
-  return clipfx::writeWav(std::string(u.begin(), u.end()), b);
+  const bool one = x[0] == x[1];  // both sides alike: one is enough
+  const size_t ch = one ? 1 : 2, n = x[0].size();
+  double top = 0;
+  for (auto& r : x) for (double v : r) top = std::max(top, std::fabs(v));
+  const bool loud = !(top < 32767.99);
+  const uint32_t by = loud ? 4 : 3, data = (uint32_t)(n * ch * by);
+  std::string b;
+  b.reserve(45 + data);
+  auto put = [&](uint32_t v, int k) { for (int i = 0; i < k; ++i) b += (char)(v >> (8 * i) & 255); };
+  b += "RIFF"; put(36 + data + (data & 1), 4); b += "WAVEfmt "; put(16, 4); put(loud ? 3 : 1, 2); put((uint32_t)ch, 2);
+  put((uint32_t)SR, 4); put((uint32_t)SR * (uint32_t)ch * by, 4); put((uint32_t)ch * by, 2); put(by * 8, 2); b += "data"; put(data, 4);
+  for (size_t i = 0; i < n; ++i)
+    for (size_t c = 0; c < ch; ++c) {
+      const float f = (float)(x[c][i] / 32768);
+      uint32_t u = 0;
+      if (loud) std::memcpy(&u, &f, 4); else u = (uint32_t)(int32_t)std::lround(x[c][i] * 256);
+      put(u, (int)by);
+    }
+  if (data & 1) b += '\0';
+  std::ofstream f(to, std::ios::binary);
+  f.write(b.data(), (std::streamsize)b.size());
+  f.close();
+  return (bool)f;
 }
 std::string num(double v) { char b[40]; std::snprintf(b, sizeof b, "%.9g", v); for (char& c : b) if (c == ',') c = '.'; return b; }
 std::string text(const Hold& h) { return h.b > h.a ? "[" + std::to_string(h.a) + "," + std::to_string(h.b) + "," + num(h.alike) + "]" : "null"; }
+struct Line { std::string name; Two x; };                                            // one stem, in 16 bit steps
+struct Place { int stem = 0; double from = 0, to = 0; const char* kind = ""; int note = -1; std::vector<int> notes = {}; };  // beats; notes: known ones, else they are heard
+struct Ground { std::string name; double bpm = 120; int beats = 32; double pos = 0; int most = 9; };  // pos: the sample of beat 0; most: variations of a part
+struct InKey { unsigned scale = 0xfff; };                                                // bit 0 = C
+
+// half steps a sound may be moved by without leaving the key: an octave always, another step when every note of it stays in
+bool fits(const InKey& k, const std::vector<int>& notes, int st) {
+  return st % 12 == 0 || std::all_of(notes.begin(), notes.end(), [&](int n) { return k.scale >> (((n + st) % 12 + 12) % 12) & 1; });
+}
+
+// stems and the places of their parts -> the folder: every part, its variations, song.json. Everything a loop for the pads is
+bool cutUp(const std::vector<Line>& Q, const std::vector<Place>& places, const Ground& g, const InKey& key, const std::string& folder,
+           const std::function<void(double)>& say, const std::atomic<bool>& cancel, std::string& err) {
+  auto fail = [&](const char* t) { err = t; return false; };
+  const double beat = SR * 60 / g.bpm, bar = 4 * beat;
+  const int NB = g.beats;
+  auto sampleOf = [&](double b) { return (long long)std::llround(g.pos + b * beat); };
+  std::vector<Piece> P;
+  auto at = [&](double b) { return sampleOf(b) - LEAD; };
+  for (auto& x : places) {
+    Piece p;
+    p.id = (int)P.size(); p.stem = x.stem; p.kind = x.kind; p.from = x.from; p.to = x.to; p.at = at(x.from); p.note = x.note; p.notes = x.notes;
+    p.x = part(Q[(size_t)x.stem].x, p.at, at(x.to) - p.at);
+    p.level = db(rms(p.x));
+    P.push_back(std::move(p));
+  }
+  std::vector<std::vector<Other>> V(P.size());
+  std::vector<Row> look(P.size());
+  everywhere(P.size(), [&](size_t i) { look[i] = looks(P[i].x); });
+  std::array<double, XF> up{};
+  for (int i = 0; i < XF; ++i) up[(size_t)i] = std::pow(std::sin((double)i / (XF - 1) * kPi / 2), 2);
+  auto from2 = [&](const Two& o, long long k, double g) {  // from sample k on it begins again
+    Two y = o;
+    for (size_t c = 0; c < 2; ++c) for (long long i = k; i < (long long)o[c].size(); ++i) { const double w = i - k < XF ? up[(size_t)(i - k)] : 1; y[c][(size_t)i] = y[c][(size_t)i] * (1 - w) + o[c][(size_t)(i - k)] * g * w; }
+    return y;
+  };
+  std::atomic<size_t> done{0};
+  everywhere(P.size(), [&](size_t i) {
+    if (cancel) return;
+    Piece& p = P[i];
+    const Two& o = p.x;
+    const auto L = (long long)o[0].size();
+    const std::string kind = p.kind;
+    const bool kick = kind == "kick", drum = kind == "perc" || kind == "snare" || kind == "hat", bass = kind == "bass";
+    const Two& whole = Q[(size_t)p.stem].x;
+    if (!kick) p.hold = holdOf(o);
+    if (p.level > -30 && bass && p.note < 0) if (const auto [T, sure] = period(o); sure > .6) p.note = (int)std::lround(69 + 12 * std::log2(SR / T / 440));
+    ++done;
+    if (p.level < -38) return;
+    auto var = [&](Two v) {
+      if ((int)V[i].size() >= g.most) return;  // as loud as the part, no higher than it by much, its ends the song's
+      const double g = loud(o) / (loud(v) + 1e-9);
+      double top = 1, was = 1;
+      for (size_t c = 0; c < 2; ++c) for (size_t k = 0; k < (size_t)L; ++k) top = std::max(top, std::fabs(v[c][k] * g)), was = std::max(was, std::fabs(o[c][k]));
+      const double lim = g * std::min(1., 1.6 * was / top);
+      for (size_t c = 0; c < 2; ++c)
+        for (long long k = 0; k < L; ++k) { const long long e = std::min(k, L - 1 - k); const double w = e < XF ? up[(size_t)e] : 1; v[c][(size_t)k] = v[c][(size_t)k] * lim * w + o[c][(size_t)k] * (1 - w); }
+      Other y;
+      y.of = p.id; y.kind = p.kind; y.amount = apart(looks(v), look[i]);
+      if (!kick) y.hold = holdOf(v);
+      y.x = std::move(v);
+      V[i].push_back(std::move(y));
+    };
+    if (kick) {
+      const auto half = std::min((long long)std::llround(beat / 2), L / 2), q = half / 2;
+      var(from2(o, half, .8));
+      Two y = from2(o, half, .6);
+      for (size_t c = 0; c < 2; ++c) for (long long k = half + q; k < L; ++k) { const double w = std::min(1., (double)(k - half - q) / XF); y[c][(size_t)k] = y[c][(size_t)k] * (1 - w) + o[c][(size_t)(k - half - q)] * .85 * w; }
+      var(std::move(y));
+      Two dull = o;
+      for (auto& r : dull) both(pass(false, 220, .7071), r);
+      var(std::move(dull));
+    } else if (drum) {
+      const Piece* far1 = nullptr;
+      double d = -1;
+      for (auto& t : P) if (t.stem == p.stem && kind == t.kind && t.id != p.id && std::fabs(t.level - p.level) < 6) if (const double a = apart(look[(size_t)t.id], look[i]); a > d) d = a, far1 = &t;
+      if (far1) var(part(whole, far1->at, L));
+      var(from2(o, L / 2, 1));
+      Two r = o;
+      for (auto& c : r) std::reverse(c.begin(), c.end());
+      var(std::move(r));
+    } else if (bass && p.note >= 0) {
+      // a bass note whose wave can be followed is turned a period at a time; any other as the rest is
+      const auto [T, sure] = period(o);
+      for (int st : {12, 7, 5, -5}) {
+        if (st == 5 && (p.notes.empty() || fits(key, p.notes, 7))) continue;  // a fourth where no fifth is in the key
+        if (fits(key, p.notes, st)) var(sure > .6 ? bassAt(whole, p.at, L, std::pow(2, st / 12.), T) : pitched(whole, p.at, L, st));
+      }
+    } else if (!bass) {
+      for (int st : {12, 7, 5}) if (fits(key, p.notes, st) && (st != 5 || (!p.notes.empty() && !fits(key, p.notes, 7)))) var(pitched(whole, p.at, L, st));
+      var(part(whole, at(std::fmod(p.from + 2, NB)), L));
+    }
+    if (i % 8 == 0 && say) say(.65 + .3 * (double)done / (double)P.size());
+  });
+  if (cancel) return fail("Stopped");
+
+  // how different a variation is, 0 to 1 among those of its kind
+  int id = 1000;
+  for (const char* k : {"kick", "perc", "snare", "hat", "bass", "lead", "chord", "vocal", "fx"}) {
+    Row all;
+    for (auto& v : V) for (auto& o : v) if (std::string(o.kind) == k) all.push_back(o.amount);
+    if (all.empty()) continue;
+    std::sort(all.begin(), all.end());
+    const double top = all[(size_t)((double)(all.size() - 1) * .98)] + 1e-9;
+    for (auto& v : V) for (auto& o : v) if (std::string(o.kind) == k) o.amount = std::min(1., o.amount / top);
+  }
+
+  // into a folder beside the place, which then gets its name: never half a song
+  const fs::path to = fs::u8path(folder), tmp = fs::u8path(folder + ".part");
+  std::error_code ec;
+  fs::remove_all(tmp, ec);
+  fs::create_directories(tmp / "var", ec);
+  const long long pre = (long long)std::llround(bar), len = (long long)std::llround(NB * beat);
+  bool fine = !ec;
+  std::string stems, slices, vary;
+  for (size_t s = 0; s < Q.size(); ++s) {
+    fine &= save(tmp / (Q[s].name + ".wav"), part(Q[s].x, sampleOf(0) - pre, len + 2 * pre));
+    stems += std::string(s ? "," : "") + "{\"id\":\"" + Q[s].name + "\",\"file\":\"" + Q[s].name + ".wav\"}";
+  }
+  for (auto& p : P)
+    slices += std::string(p.id ? ",\n" : "") + "{\"id\":" + std::to_string(p.id) + ",\"stem\":\"" + Q[(size_t)p.stem].name + "\",\"from\":" + num(p.from) + ",\"to\":" + num(p.to) + ",\"note\":" +
+              std::to_string(p.note) + ",\"kind\":\"" + p.kind + "\",\"gain\":" + num(std::min(1., std::pow(10, (p.level + 6) / 20))) + ",\"hold\":" + text(p.hold) + "}";
+  for (auto& v : V)
+    for (auto& o : v) {
+      o.id = id++;
+      const std::string f = "var/v" + std::to_string(o.id) + ".wav";
+      fine &= save(tmp / f, o.x);
+      vary += std::string(vary.empty() ? "" : ",\n") + "{\"id\":" + std::to_string(o.id) + ",\"of\":" + std::to_string(o.of) + ",\"file\":\"" + f + "\",\"kind\":\"" + o.kind + "\",\"amount\":" + num(o.amount) + ",\"hold\":" + text(o.hold) + "}";
+    }
+  std::string name;
+  for (char c : g.name) if ((unsigned char)c >= 32 && c != '"' && c != '\\') name += c;
+  {
+    std::ofstream s(tmp / "song.json", std::ios::binary), w(tmp / "variations.json", std::ios::binary);
+    s << "{\"name\":\"" << name << "\",\"bpm\":" << num(g.bpm) << ",\"loop\":{\"samples\":" << len << ",\"preSamples\":" << pre << ",\"leadSamples\":" << LEAD << ",\"sr\":44100},\"sections\":[{\"id\":\"A\",\"from\":0,\"to\":"
+      << NB << "}],\"stems\":[" << stems << "],\"slices\":[" << slices << "]}";
+    w << "[" << vary << "]";
+    s.close(); w.close();
+    fine &= s.good() && w.good();
+  }
+  if (!fine) { fs::remove_all(tmp, ec); return fail("Disk is full or can't be written"); }
+  fs::remove_all(to, ec);
+  fs::rename(tmp, to, ec);
+  if (ec) return fail("Loop could not be put in its place");
+  if (say) say(1);
+  return true;
+}
 }  // namespace
 
 double songSpeed(const std::vector<float>& mono, double rate) {
@@ -361,134 +527,102 @@ bool makePadSong(const ai::Audio& song, const SongCut& cut, const std::string& f
   for (size_t c = 0; c < 2; ++c) for (size_t i = 0; i < (size_t)n; ++i) { Q[1][c][i] -= kick[c][i]; Q[3][c][i] -= drums[c][i] + bass[c][i]; }
   if (!told(.65)) return fail("Stopped");
 
-  // the parts
-  static const char* names[] = {"kick", "tops", "bass", "synth"};
-  std::vector<Piece> P;
-  auto at = [&](double b) { return sampleOf(b) - LEAD; };
-  auto add = [&](int s, double a, double b, const char* kind) {
-    Piece p;
-    p.id = (int)P.size(); p.stem = s; p.kind = kind; p.from = a; p.to = b; p.at = at(a);
-    p.x = part(Q[(size_t)s], p.at, at(b) - p.at);
-    p.level = db(rms(p.x));
-    P.push_back(std::move(p));
-  };
+  static const char* kinds[] = {"kick", "tops", "bass", "synth"};
+  std::vector<Place> parts;
   for (int b = 0; b < NB; ++b) {
-    add(0, b, b + 1, "kick");
-    for (int k = 0; k < 2; ++k) add(1, b + k * .5, b + k * .5 + .5, k ? "hat" : b % 2 ? "snare" : "perc");
-    for (int k = 0; k < 4; ++k) add(2, b + k * .25, b + k * .25 + .25, "bass");
-    for (int k = 0; k < 2; ++k) add(3, b + k * .5, b + k * .5 + .5, "lead");
+    parts.push_back({0, (double)b, b + 1., "kick"});
+    for (int k = 0; k < 2; ++k) parts.push_back({1, b + k * .5, b + k * .5 + .5, k ? "hat" : b % 2 ? "snare" : "perc"});
+    for (int k = 0; k < 4; ++k) parts.push_back({2, b + k * .25, b + k * .25 + .25, "bass"});
+    for (int k = 0; k < 2; ++k) parts.push_back({3, b + k * .5, b + k * .5 + .5, "lead"});
   }
-  std::vector<std::vector<Other>> V(P.size());
-  std::vector<Row> look(P.size());
-  everywhere(P.size(), [&](size_t i) { look[i] = looks(P[i].x); });
-  std::array<double, XF> up{};
-  for (int i = 0; i < XF; ++i) up[(size_t)i] = std::pow(std::sin((double)i / (XF - 1) * kPi / 2), 2);
-  auto from2 = [&](const Two& o, long long k, double g) {  // from sample k on it begins again
-    Two y = o;
-    for (size_t c = 0; c < 2; ++c) for (long long i = k; i < (long long)o[c].size(); ++i) { const double w = i - k < XF ? up[(size_t)(i - k)] : 1; y[c][(size_t)i] = y[c][(size_t)i] * (1 - w) + o[c][(size_t)(i - k)] * g * w; }
-    return y;
-  };
-  std::atomic<size_t> done{0};
-  everywhere(P.size(), [&](size_t i) {
-    if (cancel) return;
-    Piece& p = P[i];
-    const Two& o = p.x;
-    const auto L = (long long)o[0].size();
-    if (p.stem) p.hold = holdOf(o);
-    if (p.level > -30 && p.stem == 2) if (const auto [T, sure] = period(o); sure > .6) p.note = (int)std::lround(69 + 12 * std::log2(SR / T / 440));
-    ++done;
-    if (p.level < -38) return;
-    auto var = [&](Two v) {  // as loud as the part, no higher than it by much, its ends the song's
-      const double g = loud(o) / (loud(v) + 1e-9);
-      double top = 1, was = 1;
-      for (size_t c = 0; c < 2; ++c) for (size_t k = 0; k < (size_t)L; ++k) top = std::max(top, std::fabs(v[c][k] * g)), was = std::max(was, std::fabs(o[c][k]));
-      const double lim = g * std::min(1., 1.6 * was / top);
-      for (size_t c = 0; c < 2; ++c)
-        for (long long k = 0; k < L; ++k) { const long long e = std::min(k, L - 1 - k); const double w = e < XF ? up[(size_t)e] : 1; v[c][(size_t)k] = std::round(v[c][(size_t)k] * lim * w + o[c][(size_t)k] * (1 - w)); }
-      Other y;
-      y.of = p.id; y.kind = p.kind; y.amount = apart(looks(v), look[i]);
-      if (p.stem) y.hold = holdOf(v);
-      y.x = std::move(v);
-      V[i].push_back(std::move(y));
-    };
-    if (p.stem == 0) {
-      const auto half = (long long)std::llround(beat / 2), q = (long long)std::llround(beat / 4);
-      var(from2(o, half, .8));
-      Two y = from2(o, half, .6);
-      for (size_t c = 0; c < 2; ++c) for (long long k = half + q; k < L; ++k) { const double w = std::min(1., (double)(k - half - q) / XF); y[c][(size_t)k] = y[c][(size_t)k] * (1 - w) + o[c][(size_t)(k - half - q)] * .85 * w; }
-      var(std::move(y));
-      Two dull = o;
-      for (auto& r : dull) both(pass(false, 220, .7071), r);
-      var(std::move(dull));
-    } else if (p.stem == 1) {
-      const Piece* far1 = nullptr;
-      double d = -1;
-      for (auto& t : P) if (std::string(t.kind) == p.kind && t.id != p.id && std::fabs(t.level - p.level) < 6) if (const double a = apart(look[(size_t)t.id], look[i]); a > d) d = a, far1 = &t;
-      if (far1) var(part(Q[1], far1->at, L));
-      var(from2(o, L / 2, 1));
-      Two r = o;
-      for (auto& c : r) std::reverse(c.begin(), c.end());
-      var(std::move(r));
-    } else if (p.stem == 2 && p.note >= 0) {
-      const double T = period(o).first;
-      for (int st : {12, 7, -5}) var(bassAt(Q[2], p.at, L, std::pow(2, st / 12.), T));
-    } else if (p.stem == 3) {
-      for (int st : {12, 7}) var(pitched(Q[3], p.at, L, st));
-      var(part(Q[3], at(std::fmod(p.from + 2, NB)), L));
-    }
-    if (i % 8 == 0 && say) say(.65 + .3 * (double)done / (double)P.size());
-  });
-  if (cancel) return fail("Stopped");
-
-  // how different a variation is, 0 to 1 among those of its kind
-  int id = 1000;
-  for (const char* k : {"kick", "perc", "snare", "hat", "bass", "lead"}) {
-    Row all;
-    for (auto& v : V) for (auto& o : v) if (std::string(o.kind) == k) all.push_back(o.amount);
-    if (all.empty()) continue;
-    std::sort(all.begin(), all.end());
-    const double top = all[(size_t)((double)(all.size() - 1) * .98)] + 1e-9;
-    for (auto& v : V) for (auto& o : v) if (std::string(o.kind) == k) o.amount = std::min(1., o.amount / top);
-  }
-
-  // into a folder beside the place, which then gets its name: never half a song
-  const fs::path to = fs::u8path(folder), tmp = fs::u8path(folder + ".part");
-  std::error_code ec;
-  fs::remove_all(tmp, ec);
-  fs::create_directories(tmp / "var", ec);
-  const long long pre = (long long)std::llround(bar), len = (long long)std::llround(NB * beat);
-  bool fine = !ec;
-  std::string stems, slices, vary;
-  for (size_t s = 0; s < 4; ++s) {
-    fine &= save(tmp / (std::string(names[s]) + ".wav"), part(Q[s], sampleOf(0) - pre, len + 2 * pre));
-    stems += std::string(s ? "," : "") + "{\"id\":\"" + names[s] + "\",\"file\":\"" + names[s] + ".wav\"}";
-  }
-  for (auto& p : P)
-    slices += std::string(p.id ? ",\n" : "") + "{\"id\":" + std::to_string(p.id) + ",\"stem\":\"" + names[p.stem] + "\",\"from\":" + num(p.from) + ",\"to\":" + num(p.to) + ",\"note\":" +
-              std::to_string(p.note) + ",\"kind\":\"" + p.kind + "\",\"gain\":" + num(std::min(1., std::pow(10, (p.level + 6) / 20))) + ",\"hold\":" + text(p.hold) + "}";
-  for (auto& v : V)
-    for (auto& o : v) {
-      o.id = id++;
-      const std::string f = "var/v" + std::to_string(o.id) + ".wav";
-      fine &= save(tmp / f, o.x);
-      vary += std::string(vary.empty() ? "" : ",\n") + "{\"id\":" + std::to_string(o.id) + ",\"of\":" + std::to_string(o.of) + ",\"file\":\"" + f + "\",\"kind\":\"" + o.kind + "\",\"amount\":" + num(o.amount) + ",\"hold\":" + text(o.hold) + "}";
-    }
-  std::string name;
-  for (char c : cut.name) if ((unsigned char)c >= 32 && c != '"' && c != '\\') name += c;
-  {
-    std::ofstream s(tmp / "song.json", std::ios::binary), w(tmp / "variations.json", std::ios::binary);
-    s << "{\"name\":\"" << name << "\",\"bpm\":" << num(grid.bpm) << ",\"loop\":{\"samples\":" << len << ",\"preSamples\":" << pre << ",\"leadSamples\":" << LEAD << ",\"sr\":44100},\"sections\":[{\"id\":\"A\",\"from\":0,\"to\":"
-      << NB << "}],\"stems\":[" << stems << "],\"slices\":[" << slices << "]}";
-    w << "[" << vary << "]";
-    s.close(); w.close();
-    fine &= s.good() && w.good();
-  }
-  if (!fine) { fs::remove_all(tmp, ec); return fail("Disk is full or can't be written"); }
-  fs::remove_all(to, ec);
-  fs::rename(tmp, to, ec);
-  if (ec) return fail("Loop could not be put in its place");
-  if (say) say(1);
-  return true;
+  std::vector<Line> lines;
+  for (size_t k = 0; k < 4; ++k) lines.push_back({kinds[k], std::move(Q[k])});
+  return cutUp(lines, parts, {cut.name, grid.bpm, NB, pos}, {}, folder, say, cancel, err);
 }
 
+// where the parts of a track begin: at its notes, where it has some; a recording is cut on the grid
+static std::vector<Place> placesOf(const PadPart& p, int stem, int beats, std::vector<std::vector<int>>& chords) {
+  static constexpr const char* known[] = {"kick", "snare", "hat", "perc", "bass", "chord", "lead", "vocal", "fx"};
+  const char* kind = "fx";
+  for (auto* k : known) if (p.kind == k) kind = k;
+  const std::string k = kind;
+  const bool drum = k == "kick" || k == "snare" || k == "hat" || k == "perc";
+  std::vector<Place> out;
+  if (p.notes.empty() && !p.recorded) return out;  // nothing begins here: what still rings goes on by itself
+  if (p.notes.empty()) {
+    const double step = k == "kick" || k == "vocal" ? 1 : k == "bass" ? .25 : k == "fx" ? 4 : .5;
+    for (int i = 0; i * step < beats - 1e-9; ++i) out.push_back({stem, i * step, std::min<double>(beats, (i + 1) * step), kind});
+    return out;
+  }
+  auto notes = p.notes;
+  std::sort(notes.begin(), notes.end(), [](auto& a, auto& b) { return a.at < b.at; });
+  constexpr double near = .1, most = 4;  // beats: a strum is one part; a longer part begins again, it is the same sound that goes on
+  struct On { double at; std::vector<int> p; };
+  std::vector<On> on;
+  for (auto& n : notes) {
+    if (n.at >= beats - near / 2 || n.at + n.len <= 0 || (n.at < -near && n.at + n.len < near)) continue;
+    const double a = std::max(0., n.at);
+    if (on.empty() || a - on.back().at >= near) on.push_back({a, {}});
+    on.back().p.push_back(n.pitch);
+  }
+  for (auto& o : on) { std::sort(o.p.begin(), o.p.end()); o.p.erase(std::unique(o.p.begin(), o.p.end()), o.p.end()); }
+  if (on.empty()) return out;
+  if (on[0].at < near) on[0].at = 0;  // before a later first note nothing is hit: what still rings there goes on by itself
+  for (size_t i = 0; i < on.size(); ++i) {
+    const double to = i + 1 < on.size() ? on[i + 1].at : beats;
+    int note = -1;
+    if (!drum && on[i].p.size() == 1) note = on[i].p[0];
+    else if (!drum) {  // a chord is known by its number, above all notes
+      const auto c = std::find(chords.begin(), chords.end(), on[i].p);
+      note = kChordNote + (int)(c - chords.begin());
+      if (c == chords.end()) chords.push_back(on[i].p);
+    }
+    for (double a = on[i].at; a < to - 1e-9; a += most) {
+      const double e = to - a - most < near ? to : a + most;
+      out.push_back({stem, a, e, kind, note, drum ? std::vector<int>{} : on[i].p});
+      if (e == to) break;
+    }
+  }
+  return out;
+}
+
+bool makePadParts(const ai::Audio& mix, std::vector<PadPart> parts, const PadGround& g, const std::string& folder,
+                  const std::function<void(double)>& say, const std::atomic<bool>& cancel, std::string& err, std::vector<std::vector<int>>* known) {
+  auto fail = [&](const char* t) { err = t; return false; };
+  const double beat = SR * 60 / std::max(1., g.bpm);
+  const auto n = (long long)mix.frames();
+  if (g.bpm < 20 || g.bpm > 400 || g.beats < 1) return fail("Too short");
+  if (mix.ch.empty() || std::fabs(mix.sr - SR) > 1) return fail("Song must come at 44.1 kHz");
+  if (g.first < 4 * beat + LEAD + 2 || (double)n < g.first + (g.beats + 4) * beat + 2) return fail("Too short");
+  auto whole = [&](const ai::Audio& a) {
+    Two x;
+    for (size_t c = 0; c < 2; ++c) {
+      x[c].assign((size_t)n, 0);
+      if (a.ch.empty()) continue;
+      const float* p = c ? a.R() : a.L();
+      for (size_t i = 0; i < std::min((size_t)n, a.frames()); ++i) x[c][i] = (double)p[i] * 32768;  // not rounded: 32-bit files keep it all
+    }
+    return x;
+  };
+  Two rest = whole(mix);
+  const double all = rms(rest);
+  if (all < 1 && !known) return fail("Nothing sounds here");  // in a whole song a silent part is a part
+  std::vector<Line> lines;
+  std::vector<Place> places;
+  std::vector<std::vector<int>> mine, &chords = known ? *known : mine;
+  for (auto& p : parts) {
+    Two x = whole(p.sound);
+    p.sound = {};
+    const auto a = (long long)g.first, len = (long long)(g.beats * beat);
+    if (rms(part(x, a, len)) < 3 || (int)lines.size() >= 15) continue;  // silent here; what does not fit stays in the rest
+    for (size_t c = 0; c < 2; ++c) for (size_t i = 0; i < (size_t)n; ++i) rest[c][i] -= x[c][i];
+    for (auto& q : placesOf(p, (int)lines.size(), g.beats, chords)) places.push_back(std::move(q));
+    lines.push_back({p.name, std::move(x)});
+  }
+  if (lines.empty() && !known) return fail("No track plays here");
+  if (say) say(.65);
+  // what the tracks alone do not add up to: the Master's own work, sounds no track owns. No pad plays it, it runs along
+  if (rms(rest) >= .02 || lines.empty()) lines.push_back({"rest", std::move(rest)});
+  return cutUp(lines, places, {g.name, g.bpm, g.beats, g.first, g.most}, {g.scale}, folder, say, cancel, err);
+}
 }  // namespace fn::ctl

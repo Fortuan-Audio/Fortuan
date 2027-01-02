@@ -28,6 +28,7 @@
 #include "core/templates.h"
 #include "core/head_fix.h"
 #include "core/room_fix.h"
+#include "core/show_ear.h"
 #include "core/sound_cards.h"
 #include "core/speaker_set.h"
 #include "core/sound_page.h"
@@ -674,6 +675,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     magnetProject(s);
     if (!s) return;
     themeTrack();
+    if (fSpeakers) fSpeakers->apply();  // which track goes to which speaker
     if (fSet) fSet->screenChanged();
     if (fCtl) fCtl->hub().appChangedSoon();
     if (fFaces && fFacesOf != s->plugsOpened()) { fFaces->forget(); fBased.clear(); fFacesOf = s->plugsOpened(); }
@@ -1104,6 +1106,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fCtlModel->app.metroLevel = [this] { return fFrame->prefs.number("midi.clickVolume") / 100; };
   fCtlModel->app.setMetroLevel = [this](double v) { fFrame->prefs.set("midi.clickVolume", frame::Json(std::round(std::clamp(v, 0.0, 1.0) * 100))); };
   fCtlModel->app.notify = [this](const std::string& t) { fUi.notify(t, 0); };
+  fCtlModel->app.rendering = [this](int by) { rest::bouncePending(*this, by); };
   fCtlModel->app.addInstrument = [this](const std::string& type, const fm::Value& inst) { cmds::addInstrumentTrack(*this, type, inst); };
   fDevices->knobItems = [this](const std::string& pid, std::vector<ui::MenuItem>& items) {
     fArr->partKnobItems(pid, items);
@@ -1143,6 +1146,12 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   browserStash();
   fArr->onOpenFile = [this] { fFrame->cmds.run("file.open"); };
   fFiles2 = std::make_unique<files::FileServices>(host, fUi, *fFrame, fArr);
+  fFiles2->savePathAllowed = [this](const std::string& path) {
+    const int other = tabWithFile(path, fTab);
+    if (other < 0) return true;
+    fUi.notify("Choose a different file. “" + tabName(other) + "” is open in another tab", 2);
+    return false;
+  };
   fFiles2->onSavedAs = [this] { noteTab(); showTabs(); fDevices->endDifference(); fDevices->endEar(); };
   fArr->onSaved = [this] { fDevices->endDifference(); fDevices->endEar(); };
   fFiles2->front = [this] { return !fInBack; };
@@ -1260,6 +1269,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fArr->mixer()->onBlind = [this](bool on) {  // the strip beside the devices shows the track's volume, pan, mute and solo
     if (dev::TrackStrip* s = fDevices ? fDevices->strip() : nullptr) s->setCovered(on);
   };
+  fArr->mixer()->speakerItems = [this](int t) { return fSpeakers ? fSpeakers->items(t) : std::vector<ui::MenuItem>(); };
   fArr->mixer()->sendListen = [this] { sendListen(); return !fFrame->prefs.flag("audio.bitPerfect"); };
   fArr->mixer()->checkOn = [this](ui::MixerStrip::Part p) {
     return p == ui::MixerStrip::Dim ? fDim : fFrame->prefs.flag(p == ui::MixerStrip::Mono ? "audio.monoCheck" : "audio.swapLR");
@@ -2348,6 +2358,7 @@ void AppCore::wireClipDock() {
   };
   h.spectral = [cmd](const std::string& id) { cmd(id, "audio.spectral"); };
   h.slicer = [this](const std::string& id) { rest::openSlicer(*this, id); };
+  h.chords = [this] { fArr->pianoRoll()->openChords(); };
   h.hear = [this](const clipfx::Buf& b) {
     if (!b.frames()) return;
     fArr->engine().previewStop();
@@ -2417,24 +2428,22 @@ void AppCore::showArrangement(bool on) {
 
 bool AppCore::openSong(const std::string& p) {
   if (imports::isForeign(p)) return rest::openOtherApp(*this, p);  // an Ableton Live Set: a new song made from it
-  noteTab();
-  for (int i = 0; i < (int)fTabs.size(); ++i) {  // open already: its tab (an unchanged one on screen is read again)
-    if (fTabs[i].path != p || p.empty()) continue;
-    if (i != fTab) { fSessionLive = true; return switchTab(i); }
-    if (fTabs[i].dirty) { fUi.notify("“" + fTabs[i].name + "” is open already, with unsaved changes", 0); return true; }
-    fTabs[i].blank = true;  // read into the same tab
-    fArr->song()->path.clear();
-  }
+  fSessionLive = true;
+  const int existing = tabWithFile(p);
+  if (existing >= 0 && existing != fTab) return switchTab(existing);
+  const bool reload = existing >= 0;
+  const std::string file = reload ? fArr->song()->path : p;
   showArrangement(true);
   std::string err;
-  fSessionLive = true;
-  if (!inNewTab([&] { return fArr->open(p, err); })) {
+  bool loaded = false;
+  if (!inNewTab([&] { return loaded = fArr->open(file, err); }, false, reload)) {
     if (!err.empty()) fUi.notify("This song " + err, 3);
-    if (fArr->song() && fArr->song()->path.empty() && !fTabs.empty()) fArr->song()->path = fTabs[fTab].path;  // still the old one
     return false;
   }
-  if (fArr->song() && !fArr->song()->damaged.empty()) fUi.notify(fArr->song()->damaged, 3);
-  fArr->revealTracks();
+  if (loaded) {
+    if (!fArr->song()->damaged.empty()) fUi.notify(fArr->song()->damaged, 3);
+    fArr->revealTracks();
+  }
   return true;
 }
 
@@ -2648,6 +2657,7 @@ void AppCore::engineReady() {
   cloudPump();   // a song was sent, or one came
   togetherPump();  // what the others sent, or a drag that was refused
   besidePump();  // the safety copy is written
+  takesPump();
   if (fVideo) fVideo->pump();  // a frame, the cuts or the sound of the film
 }
 

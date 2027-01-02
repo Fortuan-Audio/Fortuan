@@ -51,15 +51,23 @@ class ThalEngine : public Engine {
     fThread = std::thread([this] { run(); });
   }
   ~ThalEngine() override {
-    thal::command("{\"cmd\":\"bouncecancel\"}");  // a running export ends at once (stage 16)
-    for (auto& t : fAsk) if (t.joinable()) t.join();
     thal::spareLead("", "");  // first: quitting on purpose is not a dead computer
-    post([] { thal::stop(true); });
-    { std::lock_guard<std::mutex> g(fQM); fQuit = true; }
-    fQC.notify_all();
-    if (fThread.joinable()) fThread.join();
-    thal::command("{\"cmd\":\"quit\"}");
-    thal::shutdown();
+    // Load, export and engine shutdown can all make synchronous calls to the plug-in UI thread.
+    std::atomic<bool> done{false};
+    std::thread closing([&] {
+      thal::command("{\"cmd\":\"bouncecancel\"}");
+      for (auto& t : fAsk) if (t.joinable()) t.join();
+      thal::command("{\"cmd\":\"bouncecancel\"}");  // a bounce starting during the first cancel may have cleared it
+      post([] { thal::stop(true); });
+      { std::lock_guard<std::mutex> g(fQM); fQuit = true; }
+      fQC.notify_all();
+      if (fThread.joinable()) fThread.join();
+      thal::command("{\"cmd\":\"quit\"}");
+      thal::shutdown();
+      done.store(true, std::memory_order_release);
+    });
+    while (!done.load(std::memory_order_acquire)) thal::pumpWindows(2);
+    closing.join();
   }
   std::string name() const override { return "421Thalamus"; }
   bool hasSound() const override { return true; }
@@ -1097,7 +1105,7 @@ class ThalEngine : public Engine {
       toUi([this, l] { if (onEvent) onEvent(l); });
       return;
     }
-    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "speakerline", "dropout", "howl"})
+    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "speakerline", "speakerroom", "showwatch", "dropout", "howl"})
       if (l.rfind(std::string("{\"ev\":\"") + k + "\"", 0) == 0) {
         std::lock_guard<std::mutex> g(fM);
         toUi([this, l] { if (onDevice) onDevice(l); });

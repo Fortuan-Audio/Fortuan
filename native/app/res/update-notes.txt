@@ -1,3 +1,15 @@
+v1.882 [new! Controllers] Your own song on Push pads. Shapeshift takes your open song track by track, a part or the whole song, section by section. Nothing is split by AI.
+v1.882 [new Controllers] Rehearse in Shapeshift. It asks which pad is which when two sounds always come together, and says what you missed in which bar.
+v1.882 [new Controllers] Keep Timing. Notes in your song move to where you played them on the pads, in one undo step.
+v1.881 [new Sound] Woofer, midrange, tweeter. Each driver gets its own part on its own output. A tweeter never gets low notes, test sounds included.
+v1.881 [new! Live] Listening microphone. Take a soundcheck, then it listens along and warns when speakers sound different: duller, quieter, more bass. It changes nothing.
+v1.881 [new Sound] A curve for each speaker. Measure them one after the other: each gets its own small cuts, 3 dB at most.
+v1.881 [new Mixer] One track on one speaker. A channel's output menu names your speakers. Another room plays it with the rest.
+v1.882 [better Files] Saving is checked. A song is read back before it replaces the one on disk; a full disk never costs the old file.
+v1.882 [fixed Files] Two songs in tabs. Neither can be saved over the other, and each keeps its own recordings.
+v1.882 [fixed Live] Live takes are written beside playing. Keeping a long one no longer holds up the window.
+v1.882 [new Clips] Chord Fit. Any sample follows your chords, full loops too. Right-click an audio clip, Edit audio.
+v1.882 [better Speed] Lighter scrolling and zooming. Track headers and devices are no longer drawn again while the song moves past them.
 v1.882 [new Tracks] Song structure. Right-click a section to add the next part; borders show how well parts fit; the places list scores the order.
 v1.882 [new Look] 3D look. Buttons, dials and faders stand out, fields lie deeper. It starts off: Settings, General, 3D look.
 v1.881 [new Live] Sing a written melody. Without a take, Sing it once learns the melody of another track, and Correct leads you along it.

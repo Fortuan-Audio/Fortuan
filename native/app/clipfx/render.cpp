@@ -49,7 +49,7 @@ void RenderCache::changed(double now) {
       if (!s.playing.empty()) { s.playing.clear(); s.file.clear(); fM.setPlayAs(id, ""); reload = true; }
       continue;
     }
-    std::string k = renderKey(j);
+    std::string k = renderKey(j, fM.sourcePath(j.buf));
     if (k == s.key) continue;  // already playing or asked for
     s.key = k;
     std::string f = fileFor(k);

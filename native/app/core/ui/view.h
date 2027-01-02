@@ -588,6 +588,9 @@ class Window {
   bool drawUnder(SkCanvas* c, const SkRect& r, float dy, const SkPaint& p);
   void overlayMoved(View* v);
   // a view that keeps its own picture: changed() tells it what of it, or of what holds it, was asked to be redrawn
+  // while the song scrolls or zooms, the parts that float over it (floating.glass and what stands on it) are one finished picture;
+  // off: they are drawn as always again. Only where nothing is seen through them
+  void keepFloating(bool on);
   void hearChanges(View* v) { if (std::find(fHearers.begin(), fHearers.end(), v) == fHearers.end()) fHearers.push_back(v); }
   float pixelScale() const { return fScale * fTheme.zoom; }
   void dropOverlay(View* v);
@@ -742,7 +745,8 @@ class Window {
     bool all = true, use = false;       // all = nothing of it is right; use = drawn instead of the view in this frame
     std::vector<SkRect> stale;          // window points
   };
-  Kept fKept;
+  Kept fKept, fOver;  // fOver: keepFloating()
+  bool fOverOn = false, fOverShown = false;
   std::vector<Kept> fKeptParts;
   void keptStale(Kept& q, const View* v, const SkRect& r);
   bool keepUp(Kept& q, const View* v, SkCanvas* c, const Ctx& x);

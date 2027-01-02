@@ -20,7 +20,7 @@
      "icon": "keys",
      "name": "MIDI controllers",
      "sub": "keyboards, Push, MPE, keypads, game pads, finger pads",
-     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. Other programs link through MIDI clock, time code, Machine Control and, on the Mac, a port of its own called Fortuan. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
+     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. Other programs link through MIDI clock, time code, Machine Control and, on the Mac, a port of its own called Fortuan. A loop of a song file, or your whole open song, track by track and section by section, can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
      "goal": "Under 0.1 ms, also with a busy screen.",
      "next": "Time it with your own keyboard. Windows MIDI Services is built in and starts by itself once Windows has it (2027).",
      "step": 1
@@ -489,6 +489,19 @@
      "next": "Sounds of plug-ins that play live."
     },
     {
+     "id": "chordfit",
+     "kind": "work",
+     "icon": "music",
+     "name": "Chord Fit",
+     "sub": "any audio onto your chords",
+     "about": false,
+     "code": [
+      "native/app/clipfx/chord_fit.cpp"
+     ],
+     "now": "Notes inside a recording, chords too, move onto the chords of the chord track. Harmonics follow their note. Rendered once.",
+     "next": "Listen on real loops; cleaner hits and dense mixes."
+    },
+    {
      "id": "sametake",
      "kind": "work",
      "icon": "mic",
@@ -527,8 +540,23 @@
       "native/app/core/speaker_window.cpp",
       "native/app/core/speaker_advice.h"
      ],
-     "now": "Up to 16 speakers on any outputs, drawn in the room. It says the one move that helps most, estimated from the map, and holds every output under a limit of -12 dB until you raise it. Tried on pretend cards only.",
-     "next": "A correction curve for each speaker, and a try on real outputs."
+     "now": "Up to 16 speakers on any outputs, drawn in the room. It says the one move that helps most, estimated from the map, and holds every output under a limit of -12 dB until you raise it. Each speaker can have a measured curve of its own, and one track can go to one speaker. A woofer, midrange and tweeter can each get their own part. Tried on pretend cards only.",
+     "next": "A try on real outputs."
+    },
+    {
+     "id": "showear",
+     "kind": "work",
+     "icon": "mic",
+     "name": "Listening microphone",
+     "sub": "warns during a show",
+     "about": false,
+     "code": [
+      "native/dsp/al_showwatch.h",
+      "native/engine/thalamus/parts/showwatch.inc",
+      "native/app/core/show_ear.cpp"
+     ],
+     "now": "Compares what the speakers do with the soundcheck and says what differs. Changes nothing. Tried in a made-up hall only.",
+     "next": "An hour of real music: how many false warnings."
     },
     {
      "id": "soundhist",

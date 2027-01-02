@@ -215,9 +215,7 @@ ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::
   fWarpBar = add<WarpBar>(this);  // task WLP: the warp view's round bar under the clip
   fWarpBar->setPill(add<WinTab>("Warp", [this] { setTool(Tool::Pointer); }, nullptr, true));
   fPiano = add<PianoRoll>(this);  // after the round bars: as a floating window it stands over them (under the Mixer)
-  char d[64];
-  std::snprintf(d, sizeof d, "fortuan-native-%d", (int)std::chrono::steady_clock::now().time_since_epoch().count() % 100000);
-  fWorkDir = (std::filesystem::temp_directory_path() / d).string();
+  fWorkDir = (std::filesystem::temp_directory_path() / ("fortuan-native-" + fm::pf::uuid())).string();
   fStatus->setText("Sound: " + fEngine->name());
   fOrbit = add<TempoOrbit>();  // under the Mixer
   fOrbit->ask = [this] { fOrbit->beat(fBeat, fSong.get()); };
@@ -415,7 +413,7 @@ float ArrangeScreen::rowEndShown(int i) const {
 std::unique_ptr<song::Song> ArrangeScreen::read(const std::string& path, std::string& err, std::string& audioErr) const {
   auto s = std::make_unique<song::Song>();
   if (!s->open(path, err)) return nullptr;
-  s->writeAudio(fWorkDir + "/audio", audioErr);  // the song's recordings as WAV files the engine reads
+  s->writeAudio(fWorkDir + "/audio/" + fm::pf::uuid(), audioErr);  // buffer IDs belong to one song
   s->readStandby();
   return s;
 }
@@ -919,7 +917,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
   fSlotRec.closed();
   if (fPiano && !fPiano->clipId.empty()) fPiano->close();
   picLand();
-  if (s->audioDir().empty()) { std::string e; s->writeAudio(fWorkDir + "/audio", e); }  // a new song: where its recordings go
+  if (s->audioDir().empty()) { std::string e; s->writeAudio(fWorkDir + "/audio/" + fm::pf::uuid(), e); }
   if (fSong && onPark) onPark(std::move(fSong));
   else if (fSong && onGone) onGone(std::move(fSong));
   fTurns.clear();
@@ -1107,7 +1105,7 @@ void ArrangeScreen::reloadEngine() {
   std::filesystem::create_directories(fWorkDir, ec);
   prepareWarps();
   syncLiveTracks();  // before the scene, so the first load already knows them
-  const fm::Value scene = [&] { const song::SungLive live; return fSong->sceneLive(48000, fWorkDir + "/audio"); }();
+  const fm::Value scene = [&] { const song::SungLive live; return fSong->sceneLive(48000, fSong->audioDir()); }();
   if (onSceneMade) onSceneMade();
   { auto l = fSong->sendLinks(); fLinks = {l.begin(), l.end()}; }
   fEngine->setTempo(fSong->tempo);
@@ -1211,14 +1209,16 @@ void ArrangeScreen::viewChanged(Moved what) {
   if (fAutoHold) fAutoHold->scrollOff.fY = -fV.y0;
   // no layout: the timeline and the headers under them are drawn again below
   fRoamX0 = std::min(0.0, fV.x0);
-  if (what == Moved::Place) fTimeline->slid(); else fTimeline->invalidate();
+  if (what == Moved::Any) fTimeline->invalidate(); else fTimeline->slid(what == Moved::Zoom);
   fRuler->invalidate();
   // the headers go up and down with the tracks; sideways and in a zoom they stay as they are
   if (what == Moved::Any || fV.y0 != fHeadY || (fSong && fSong->liveOn)) {
     fHeadY = fV.y0;
-    fHeaders->invalidate();
+    if (what == Moved::Place) fHeaders->slid(); else fHeaders->invalidate();
     fTrackCables->moved();
     fHeaders->placeMeters();
+  } else {
+    fHeaders->still();
   }
   for (ArrOverview* o : fOverviews) if (what == Moved::Any) o->invalidate(); else o->boxMoved();
   if (fClipDials) fClipDials->sync(false);
@@ -2420,10 +2420,6 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
   std::string key = c.buf + kb;
   const bool steps = crisp && sharp.detail;  // hard sides on whole pixels, tops and bottoms at their exact height
   const double perBeat = fS->fV.ppb * std::max(0.1f, pxPerPoint);  // screen pixels
-  if (steps) {
-    std::snprintf(kb, sizeof kb, "|s%.6f", perBeat);
-    key += kb;
-  }
   if (back) key += "|back";
   const bool fade = th.lk && th.flat && loud;  // quiet sound is fainter (Ilja's pick NT4, 28 Dec 2026)
   if (fade) key += "|fade";
@@ -2435,9 +2431,15 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
     for (const song::TempoPt& q : tm.pts) { std::snprintf(kb, sizeof kb, "|%.4f,%.3f%s", q.b, q.bpm, q.ramp ? "r" : ""); key += kb; }
   }
   if (W) for (const song::WarpPt& q : *W) key.append((const char*)&q.s, sizeof q.s).append((const char*)&q.b, sizeof q.b);
+  const std::string same = key;  // what a small step of the zoom leaves as it is
+  if (steps) {
+    std::snprintf(kb, sizeof kb, "|s%.6f", perBeat);
+    key += kb;
+  }
   const auto tints = back ? std::vector<std::pair<SkRect, SkColor>>() : wavePieces(c);
   for (const auto& [at, tint] : tints) key += "|" + std::to_string(tint);
   if (w.pic && w.key == key) return w.pic;
+  if (w.same != same) w.same = same, w.peaks = nullptr, w.shade = nullptr;
   SkPictureRecorder rec;
   SkCanvas* pc = rec.beginRecording(SkRect::MakeWH((float)c.len, 1));
   if (back) { pc->translate((float)c.len, 0); pc->scale(-1, 1); }
@@ -2468,9 +2470,10 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
     // Ilja's pick (13 and 16 Dec): the solid wave is the loudness, the peaks stand faintly behind it, so every hit still shows.
     // The peaks are a strip of triangles, which costs the graphics chip next to nothing beside a second path. Where a hit lands they
     // are a little brighter and more solid (24 Dec, his WV4 "a little bit more subtle"): a colour per point in the same one draw
-    if (loud) {
-      const float a = SkColorGetA(ink) / 255.f;
-      const SkColor bright = waveBright(ink, th), plain = withAlpha(ink, a * kPeakAlpha);
+    const float a = SkColorGetA(ink) / 255.f;
+    const SkColor plain = withAlpha(ink, a * kPeakAlpha);
+    if (loud && !w.peaks) {
+      const SkColor bright = waveBright(ink, th);
       std::vector<SkColor> col;
       col.reserve(2 * xs.size());
       bool any = false;
@@ -2482,9 +2485,11 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
         any |= q != plain;
         for (int s : {1, 0}) { p.push_back({xs[(size_t)(i - i0)], peak(i, s)}); col.push_back(q); }
       }
-      pc->drawVertices(SkVertices::MakeCopy(SkVertices::kTriangleStrip_VertexMode, (int)p.size(), p.data(), nullptr, any ? col.data() : nullptr), SkBlendMode::kDst, fillP(any ? SK_ColorBLACK : plain));
+      w.peaks = SkVertices::MakeCopy(SkVertices::kTriangleStrip_VertexMode, (int)p.size(), p.data(), nullptr, any ? col.data() : nullptr);
+      w.coloured = any;
       p.clear();
     }
+    if (loud && w.peaks) pc->drawVertices(w.peaks, SkBlendMode::kDst, fillP(w.coloured ? SK_ColorBLACK : plain));
     auto cut = [&](int i, int s) {  // the wave, cut at how loud it is there
       if (!loud) return y(i, s);
       const float m = 0.48f * loud[std::min(i, i1 - 1)] / 32767.f;
@@ -2514,7 +2519,10 @@ sk_sp<SkPicture> ArrTimeline::wavePicture(int ti, int ci, const Theme& th, float
     path.close();
     SkPaint solid = fillP(ink);
     solid.setAntiAlias(!crisp || steps);  // Ilja's pick WV1 (30 Dec 2026): the wave ends on whole pixels
-    if (fade) solid.setShader(loudShade(xs, loud, i0, i1));
+    if (fade) {
+      if (!w.shade) w.shade = loudShade(xs, loud, i0, i1);
+      solid.setShader(w.shade);
+    }
     if (tints.empty()) pc->drawPath(path, solid);
     else for (const auto& [at, tint] : tints) {  // the warp view: each piece in the colour of how far it is stretched
       solid.setColor(tint ? mix(SkColorSetA(tint, 0xff), ink, SkColorGetA(tint) / 255.f) : ink);
