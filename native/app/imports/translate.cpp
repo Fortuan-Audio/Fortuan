@@ -720,6 +720,34 @@ void finish(Dev& e, std::vector<Link>& L, const FDevice& d, Ctx& c) {
   c.say(Grade::Close, d);
 }
 
+// FL Studio's Parametric EQ 2 -> Pro EQ: seven bands with their kind, place, gain and width, and the level after them
+void flEq(const FDevice& d, Ctx& c) {
+  Dev e("eq", false);
+  if (!e) return c.say(Grade::Left, d);
+  if (!d.has("Main")) { c.note(d.name + " opens flat: its settings could not be read"); }
+  e.s.bands.clear();
+  for (int i = 0; i < 7; ++i) {
+    const std::string p = "Band." + std::to_string(i) + "/";
+    const int type = (int)d.value(p + "Type");
+    if (type < 1 || type > 7) continue;  // 0 = off
+    static const char* kinds[] = {"lowpass", "bandpass", "highpass", "notch", "lowshelf", "peaking", "highshelf"};
+    dev::Band b;
+    b.t = kinds[type - 1];
+    b.f = std::clamp(20 * std::pow(1000.0, d.value(p + "Freq")), 10.0, 22000.0);
+    b.g = b.t == "peaking" || b.t == "lowshelf" || b.t == "highshelf" ? std::clamp(d.value(p + "Level"), -30.0, 30.0) : 0;
+    const double w = std::clamp(d.value(p + "Width"), 0.0, 1.0);
+    const double q = b.t == "lowshelf" || b.t == "highshelf" ? 1.2 * (1 - w) : b.t == "lowpass" || b.t == "highpass" ? std::sqrt(1 / (2 * std::max(w, 0.02))) : 1 / (3 * w + 0.01);
+    b.q = std::clamp(q, 0.1, 18.0);
+    b.sl = d.value(p + "Order") >= 1 ? 24 : 12;
+    e.s.bands.push_back(b);
+  }
+  e.num("out", d.value("Main"));
+  Made m = e.made(d);
+  m.links = {link("Main", "out")};
+  c.out.push_back(std::move(m));
+  c.say(Grade::Close, d);
+}
+
 void dawEq(const FDevice& d, Ctx& c) {
   Dev e("eq", false);
   if (!e) return c.say(Grade::Left, d);
@@ -872,6 +900,7 @@ void bitwigTool(const FDevice& d, Ctx& c) {
 const std::unordered_map<std::string, Rule>& rules() {
   static const std::unordered_map<std::string, Rule> r = {
       {"ableton:Eq8", eq8},
+      {"flstudio:Fruity Parametric EQ 2", flEq},
       {"ableton:Compressor2", compressor},
       {"ableton:GlueCompressor", glue},
       {"ableton:Limiter", limiter},
