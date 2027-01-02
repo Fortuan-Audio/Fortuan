@@ -258,6 +258,7 @@ installed:
 # Real songs sound as in the release before, and the release's scoreboard (tools/release-watch/songs.py): after a Linux
 # release, and on its own. It fails when a song sounds different or a number got clearly worse; songs-out/ab has old and new.
 songs:
+  stage: deploy   # it needs publish-linux, and a job may not need one of a later stage
   allow_failure: true
   needs: [{ job: publish-linux, optional: true }]
   rules:
