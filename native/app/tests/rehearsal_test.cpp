@@ -86,7 +86,8 @@ std::string make(const std::string& dir, const std::string& name, bool missing) 
 
 int main(int argc, char** argv) {
   song::useThalamus(argv[0]);
-  rehearse::onPress = [](AppCore& a, int, int press) {  // in the program beside the app only
+  rehearse::onPress = [](AppCore& a, int song, int press) {  // in the program beside the app only
+    if (song == 1 && press == 4) a.arrangement()->engine().setOutput("", 48000, 256, [](bool, std::string) {});  // the device closes: what it got is written
     if (press == 3 && a.arrangement()->song()->path.find("Falls") != std::string::npos) std::abort();
   };
   int code = 0;

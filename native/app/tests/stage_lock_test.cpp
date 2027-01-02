@@ -109,12 +109,14 @@ struct Stage {
 int main(int argc, char** argv) {
   std::string out = "stage-lock-out";
   bool lock = true;
+  std::string only;
   int clicks = 1200;
   unsigned seed = 1;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--off") lock = false;
     else if (a == "--out" && i + 1 < argc) out = argv[++i];
+    else if (a == "--only" && i + 1 < argc) only = argv[++i];  // these commands alone, with a comma between them
     else if (a == "--clicks" && i + 1 < argc) clicks = std::atoi(argv[++i]);
     else if (a == "--seed" && i + 1 < argc) seed = (unsigned)std::atoi(argv[++i]);
   }
@@ -127,7 +129,7 @@ int main(int argc, char** argv) {
 
   // ---- one press of each
   std::vector<std::string> ids;
-  for (auto& c : s->app->frame().cmds.all()) ids.push_back(c.id);
+  for (auto& c : s->app->frame().cmds.all()) if (only.empty() || ("," + only + ",").find("," + c.id + ",") != std::string::npos) ids.push_back(c.id);
   std::vector<std::string> stopped;
   for (const std::string& id : ids) {
     if (!s->on()) { s->host.quits = 0; if (!s->go()) { s = fresh(); s->go(); } }

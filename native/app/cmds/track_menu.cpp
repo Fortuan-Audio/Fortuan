@@ -84,6 +84,7 @@ void record(AppCore& app, int ti, Song::Render mode, bool mixer, std::function<v
   j.tail = S->trackTail(ti, mode);
   static int n = 0;
   j.out = rest::renderDir() + "/track-" + std::to_string(++n) + ".wav";
+  if (A->held()) { done({}, "the song plays in Live"); return; }
   if (A->playing()) A->stop();  // the engine stops the song for a recording anyway
   AppCore* ap = &app;
   rest::bouncePending(app, 1);

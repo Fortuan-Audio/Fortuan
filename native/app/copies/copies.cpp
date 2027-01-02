@@ -458,6 +458,7 @@ void nextRuns(AppCore& app, const std::shared_ptr<Work>& w) {
     else j.more.push_back({scene, out, lanes + "]"});
   }
   if (only) w->next = first;
+  if (app.arrangement()->held()) { finish(app, w, "the song plays in Live"); return; }
   if (app.arrangement()->playing()) app.arrangement()->stop();
   AppCore* ap = &app;
   rest::bouncePending(app, 1);

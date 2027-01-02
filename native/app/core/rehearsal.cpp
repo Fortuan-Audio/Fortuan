@@ -137,7 +137,7 @@ class Show {
     const int before = (int)A()->stats.loads;
     if (!fApp->openSong(fFiles[(size_t)i])) { find("could not be opened"); return false; }
     if (!until(60, [&] { return !A()->engine().loading() && (int)A()->stats.loads > before; })) { find("was not loaded after a minute"); return false; }
-    if (!A()->stats.loadOk) find("did not load as a whole");
+    if (!until(2, [&] { return A()->stats.loadOk; })) find("did not load as a whole");
     if (!A()->livePlay().on()) fApp->frame().cmds.run("live.on");
     until(0.3, nullptr);
     if (!A()->playing()) {

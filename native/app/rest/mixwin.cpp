@@ -777,6 +777,7 @@ class LabWin : public MixWin {
       fx->add<ui::Button>("Bass down an octave", [this, cs] { octave(cs); })->tip = "Moves this bar's bass notes down 12 semitones, under the kick. One undo step";
     fx->add<ui::Button>("Play this bar", [this] {
       ui::ArrangeScreen* A = fApp.arrangement();
+      if (A->held()) return;
       if (A->playing()) A->stop();
       songOf(fApp)->setLoop(true, fBar, fBar + songOf(fApp)->sigs.at(fBar).barLen());
       A->edited(true);
@@ -1172,6 +1173,7 @@ class ClipWin : public MixWin {
       const song::SigMap G = barsOf(fApp);
       const int bar = std::max(0, G.pos(std::max(0.0, (double)fEv.firstBeat)).bar - 1);
       const double s = G.barStart(bar), e = G.barStart(bar + 2);
+      if (A->held()) return;
       if (A->playing()) A->stop();
       songOf(fApp)->setLoop(true, s, e);
       A->edited(true);

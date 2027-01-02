@@ -19,8 +19,12 @@ void AppCore::wireStageLock() {
   fFrame->cmds.held = [this](const std::string& id) {
     if (!fLock.active()) return false;
     if (id == "live.on") return !fLock.again("leave Live");
-    static const std::set<std::string> stops = {"rec.discard"};
-    return stops.count(id) && fLock.holds();
+    static const std::set<std::string> stop = {"transport.continue", "transport.pause", "transport.playPause", "transport.stopHome"};
+    if (stop.count(id)) return !fLock.again("stop");
+    // these write something to a file first, and the engine has one song at a time for that
+    static const std::set<std::string> ends = {"rec.discard", "edit.bounce", "ref.loopLoud"};
+    const bool render = id.rfind("inst.", 0) == 0 && id.size() > 7 && id.compare(id.size() - 7, 7, ".render") == 0;
+    return (render || ends.count(id)) && fLock.holds();
   };
   // only what a press or a command asks for: an unplugged card, the ranks and a driver that came back work as ever
   p.holds = [this](const std::string& id) {
