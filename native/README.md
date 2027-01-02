@@ -31,6 +31,9 @@ gives a number that is not true.
    At a loop seam, note effects restore live keys in Move mode at the destination chord's pitches.
    The original key or clip note still owns its release (`native/engine/mix/bus_graph.h`).
 
+A second computer can stand by: it plays the same song silently and is heard when this one stops asking for sound
+(`native/engine/thalamus/parts/twin.inc`, docs/native-ui/spare.md).
+
 ## From the window to the engine
 
 - A dial has a slot of its own: its value is in the next block (`native/engine/thalamus/parts/slots.inc`).

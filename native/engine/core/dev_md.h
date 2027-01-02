@@ -77,6 +77,7 @@ struct Trn : Processor {
     explicit Trn(RenderContext& cx) : c(cx), sr(cx.sampleRate) { N = (int)std::ceil(.0055 * sr) + 2; D.assign((size_t)N * 8, 0.0); la.init(sr); }
     int look() const { const double l = p.nnNum("look", 2); return (int)std::lround(std::min(5.0, std::max(0.0, std::isnan(l) ? 0 : l)) * sr / 1000); }
     int lookAhead() const override { return std::min(N - 1, look()); }
+    int ahead() const override { return lookAhead(); }
     void split(double x, double* st, double* q) {
         const double lo = trLr(C[0], st, x), hi = trLr(C[1], st + 4, x);
         q[0] = trLr(C[2], st + 16, lo) + trLr(C[3], st + 20, lo);   // the low band through an all-pass at X2: the three add up flat
@@ -93,7 +94,7 @@ struct Trn : Processor {
         const bool bands = p.truthy("bands"), clip = p.truthy("clip");
         int fo = 0;
         if (p.is("focus", "low")) fo = 1; else if (p.is("focus", "mid")) fo = 2; else if (p.is("focus", "high")) fo = 3;
-        la.to(lookAhead());
+        la.to(sees ? 0 : lookAhead());
         const double T0 = p.notFalse("bl") ? 1 : 0, T1 = p.notFalse("bm") ? 1 : 0, T2 = p.notFalse("bh") ? 1 : 0;
         const double X1 = clampd(p.orNum("x1", 150), 30, 1200), X2 = std::max(X1 * 1.5, std::min(14000.0, p.orNum("x2", 2500)));
         const double Bt = bands ? 1 : 0;

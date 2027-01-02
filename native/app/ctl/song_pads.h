@@ -78,6 +78,14 @@ class SongPads {
   const perform::Adapting& adapting() const { return fAdapt; }
   void adapt(perform::Adapting a);
   std::function<void(const perform::Adapting&)> keep;  // to the settings
+  // the song follows a new speed at once, or at the next bar line (follow_you.h)
+  bool atBar() const { return fAtBar; }
+  void atBar(bool on);
+  std::function<void(bool)> keepBar;                   // to the settings
+  // Fortuan leads (the song keeps its own time, as follow at 0) or follows the player, which is the standard
+  bool leads() const { return fFollow < .005f; }
+  void lead(bool on);
+  std::function<void(bool)> keepLead;                  // to the settings
   void answer(bool map);                               // the shape on offer: it is mapped, or not offered again
   std::string offerText() const;                       // "Row of 3, lead"; empty: none
   std::function<void()> changed;                       // the window: a switch moved or an offer came or went
@@ -120,6 +128,8 @@ class SongPads {
   bool fOn = false, fTold = false;
   int fAt = 0;
   float fFollow = 1, fReach = .5f;
+  bool fAtBar = false;
+  float fBefore = 1;  // the Follow value before Fortuan led
   bool fBand = true, fRescue = false;  // Ilja, 30 Dec 2026: a part you leave stays silent
   int fClicks = 0;
   std::array<std::array<perform::Macro, 2>, perform::kMacroDials> fSlot = [] {

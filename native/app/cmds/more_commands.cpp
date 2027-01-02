@@ -23,6 +23,7 @@
 #include "arrange/rename_many.h"
 #include "arrange/song_overview.h"
 #include "core/app_core.h"
+#include "core/sound_page.h"
 #include "devices/catalog.h"
 #include "devices/dock.h"
 #include "devices/song_link.h"
@@ -204,20 +205,20 @@ int addInstrumentTrack(AppCore& app, const std::string& type, const Value& inst)
   return addInstrumentTrack(app, type, "Add an instrument track", [&](Value& t) { t = fm::objWith(t, fm::key("inst"), inst); });
 }
 
-bool addEffect(AppCore& app, int track, const std::string& type) {
+bool addEffect(AppCore& app, int track, const std::string& type, const Value* set) {
   const dev::DeviceDef* d = dev::Catalog::get().fx(type);
   song::Song* S = songOf(app);
   if (d && d->offered && S && app.arrangement()->masterSelected() && track == app.arrangement()->selTrack) {  // the Master is the one selected
     const Value F = S->value().get("mfx");
     std::vector<Value> xs;
     for (size_t i = 0; i < F.size(); ++i) xs.push_back(F.at(i));
-    xs.push_back(dev::newFx(*d, "fx" + fm::edits::newId()));
+    xs.push_back(set ? *set : dev::newFx(*d, "fx" + fm::edits::newId()));
     if (!S->setTrackDevices(-1, "fx", fm::makeArr(std::move(xs)), false)) return false;
     app.arrangement()->edited(true);
     return true;
   }
   if (!d || !d->offered || !S || track < 0 || track >= (int)S->tracks.size()) return false;
-  Value fx = dev::newFx(*d, "fx" + fm::edits::newId());
+  Value fx = set ? *set : dev::newFx(*d, "fx" + fm::edits::newId());
   bool ok = S->editTrack(track, "Add effect", [&](Value& t) {
     std::vector<Value> xs;
     Value F = t.get("fx");
@@ -1002,7 +1003,13 @@ void installMoreCommands(AppCore& app) {
     for (const std::string& id : p.changedIds())
       if ((id.rfind("midi.click", 0) == 0 && id != "midi.clickAdvanced") || id == "midi.countWhen" || id == "midi.tapWhole") p.reset(id);
   };
-  ap->fileServices().onRecording = [sendClick, ap] { ap->arrangement()->recordingAudio = ap->fileServices().recording(); ap->arrangement()->frameStateChanged(); sendClick(true); };
+  ap->fileServices().onRecording = [sendClick, ap] {
+    const bool recording = ap->fileServices().recording();
+    ap->arrangement()->recordingAudio = recording;
+    if (ap->sound()) ap->sound()->howlRecording(recording);
+    ap->arrangement()->frameStateChanged();
+    sendClick(true);
+  };
   auto prevSong = A->onSongChanged;
   A->onSongChanged = [prevSong, sendClick] { if (prevSong) prevSong(); sendClick(false); };
   if (F.prefs.flag("midi.metronome")) sendClick(true);

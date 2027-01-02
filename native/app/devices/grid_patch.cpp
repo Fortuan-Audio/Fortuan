@@ -18,6 +18,8 @@ using fm::Value;
 
 Make makeOf(const std::string& d, bool inst) { return inst ? Make::Instrument : d == "grnt" ? Make::Notes : Make::Effect; }
 bool isGrid(const std::string& d, bool inst) { return inst ? d == "grid" : d == "grfx" || d == "grnt"; }
+const char* const kWorkshop = "Device Workshop";
+const char* makeName(Make m) { return m == Make::Instrument ? "Instrument" : m == Make::Notes ? "Note Effect" : "Sound Effect"; }
 const char* deviceName(Make m) { return m == Make::Instrument ? "Grid" : m == Make::Notes ? "Grid Notes" : "Grid FX"; }
 
 const std::vector<Cat>& cats() {
@@ -205,7 +207,7 @@ const std::vector<Kind>& kinds() {
       else if (t == "vel" || t == "key") k.in = 5;
       else if (t == "in") k.in = 2;
       else if (t == "lfo" || t == "sh" || t == "atten" || t == "mix" || t == "form") k.in = 7;
-      else if (k.cat == kNotes || t == "ndice") k.in = 4;
+      else if (k.cat == kNotes || t == "ndice") k.in = 5;  // an instrument can change its notes before its sound
     }
     for (size_t c = 0; c < kInside.size(); ++c)
       for (const char* t : kInside[c]) if (const DeviceDef* d = Catalog::get().fx(t); d && d->offered) list.push_back(deviceKind(*d, kDevices + (int)c));

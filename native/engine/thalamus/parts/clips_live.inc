@@ -364,12 +364,14 @@ static void applyLiveQuantum(BusGraph* g, int i, long position = -1, bool deferr
 static void applyLiveDeferred(BusGraph* g) { applyLiveQuantum(g, 0, -1, true); }
 static void applyQuantumInput(BusGraph* g, int sample, long position, int path) {
     applyLiveQuantum(g, sample, position, false, path);
+    twinDue(g, sample, position);
 }
 static bool liveSoon(int frames) {
     return E.lvLaterN.load(std::memory_order_relaxed) && (double)(E.lvLater[0].at - E.lvT0) * 1e-9 * E.rate.load(std::memory_order_relaxed) < frames;
 }
 static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now, int off, long position, bool grouped) {
     auto& nd = g->nodes[ni];
+    twinNote(e, off, position >= 0);
     const bool rolling = E.playing.load(std::memory_order_relaxed);
     const long pos = position >= 0 ? position : (long)E.playFrame.load(std::memory_order_relaxed);
     const bool clipsRolling = rolling || (position >= 0 && !g->liveOnly);
@@ -416,7 +418,7 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
             // task NB FX run 48: keys go through the track's Chord device too (nOn/nOff, bus_graph.h)
             case LV_ON: {
                 const int heard = attack(p);
-                nd.liveOns++; nd.liveLast = (uint8_t)heard;
+                nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
                 E.liveHeldN += nd.strikeKey(p, heard, off, vel, g->quantum, g->sr, e.player, e.channel, adapts);
                 if (e.take && nd.keyPitch(p, e.player, e.channel) == heard) recordPitch(heard);
                 break;
@@ -444,7 +446,7 @@ static void applyLiveOne(BusGraph* g, int ni, const Eng::LiveEv& e, int64_t now,
                 const int heard = attack(e.a & 127);
                 const int ch = (e.a >> 8) & 15;
                 nd.setLeaderFinger(ch, e.a & 127, e.player);
-                nd.liveOns++; nd.liveLast = (uint8_t)heard;
+                nd.liveOns++; nd.liveLast = (uint8_t)heard; nd.liveVel = vel;
                 if (nd.npOn(ch, heard, vel, g->quantum, g->sr, off)) ++E.liveHeldN;
                 nd.fingerAdapts[ch] = adapts;
                 nd.fingerVelocity[ch] = vel;

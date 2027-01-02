@@ -6,6 +6,7 @@
 #include "lessons/lessons.h"
 
 #include "lessons/guide.h"
+#include "lessons/help_ways.h"
 #include "lessons/runner.h"
 #include "video/scorer.h"
 
@@ -109,9 +110,12 @@ void Runner::leaveStep() {
 void Runner::stepIn() {
   leaveAct();
   ok = was = false;
+  lost = LostNone;
+  if (aloneLater) { aloneLater = false; alone = true; }
   if (!S()) return;
   const Work* w = work();
   note.erase("aim");
+  if (alone) beforeAlone(*this);
   s0 = snap();
   if (w && w->enter) w->enter(*this);
   if (w && std::find(entered.begin(), entered.end(), w) == entered.end()) entered.push_back(w);
@@ -192,6 +196,10 @@ bool start(const std::string& id, int at) {
   R->did.clear();
   R->entered.clear();
   R->stay = false;
+  R->alone = R->tried = R->nextAlone;
+  R->nextAlone = R->aloneLater = false;
+  R->helped = 0;
+  if (R->way < 0) R->way = std::clamp((int)R->app.frame().prefs.number("lessons.way"), 0, kWays - 1);
   for (int k = 0; k < R->i; ++k) R->did.insert(k);  // gone on with later
   R->ended = R->finished = R->answered = false;
   R->atStart.clear();
@@ -319,6 +327,8 @@ Runner* install(AppCore& app) {
   gRun = new Runner(app);  // lives with the app (one per process; tests make one app)
   frame::AppFrame& F = app.frame();
   F.prefs.define("lessons.progress", frame::Json("{}"));
+  F.prefs.define("lessons.lost", frame::Json("{}"));  // where "Still lost" was asked, and how
+  F.prefs.define("lessons.way", frame::Json(0));      // the way of explaining last picked
   frame::Registry& R = F.cmds;
   auto C = [&](const std::string& id, const std::string& title, const std::string& kw, std::function<void()> run) {
     if (R.find(id)) return;

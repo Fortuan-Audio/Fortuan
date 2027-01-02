@@ -728,6 +728,7 @@ inline bool loadScene(const SceneDoc& doc, BusGraph& g, size_t& frames, std::vec
             b.slotIds.assign(b.chain->size(), std::string());
             for (size_t k = 0; k < b.fxMap.size() && k < n["fx"].a.size(); k++) { const int sl = b.fxMap[k]; const JValue& v = n["fx"].a[k]["id"];
                 if (sl >= 0 && (size_t)sl < b.slotIds.size()) b.slotIds[sl] = v.t == JValue::String ? v.s : v.t == JValue::Number ? (std::floor(v.num(0)) == v.num(0) && std::fabs(v.num(0)) < 9e15 ? std::to_string((long long)v.num(0)) : std::to_string(v.num(0))) : std::string(); }
+            for (size_t k = 0; k < b.slotIds.size(); k++) if (!b.slotIds[k].empty()) b.chain->slot(k).dev->proc().named(b.id + ":" + b.slotIds[k]);
         }
         if (b.chain) b.read(*b.chain);   // who its devices listen to (ears.h)
         if (n["inst"].t == JValue::Object && n["inst"]["ksrc"].str() == "MIDI track" && n["inst"]["ksrcT"].t == JValue::String) b.instNoteSrc = n["inst"]["ksrcT"].s;

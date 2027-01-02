@@ -527,6 +527,17 @@ int pushWindowChecks(const std::string& out) {
       check(songs.adapting() == fn::perform::Adapting{} && ad->toggle(0)->on() && ad->toggle(3)->on(), "all kinds of adapting are on at first");
       at(ad->toggle(1), {7, 7}, PointerEvent::Move); at(ad->toggle(1), {7, 7}, PointerEvent::Down); at(ad->toggle(1), {7, 7}, PointerEvent::Up);
       check(!songs.adapting().timing, "a click on Timing switches it off");
+      auto* bar = ad->speedAtBar();
+      check(!songs.atBar() && !bar->on(), "the song takes a new speed at once at first");
+      at(bar, {7, 7}, PointerEvent::Move); at(bar, {7, 7}, PointerEvent::Down); at(bar, {7, 7}, PointerEvent::Up);
+      check(songs.atBar(), "a click on Speed at Bar: at the next bar");
+      songs.atBar(false);
+      auto* lead = ad->leads();
+      check(!songs.leads() && !lead->on(), "Fortuan follows the player at first");
+      at(lead, {7, 7}, PointerEvent::Move); at(lead, {7, 7}, PointerEvent::Down); at(lead, {7, 7}, PointerEvent::Up);
+      check(songs.leads() && songs.follow() == 0, "a click on Fortuan Leads: the song keeps its own time");
+      at(lead, {7, 7}, PointerEvent::Move); at(lead, {7, 7}, PointerEvent::Down); at(lead, {7, 7}, PointerEvent::Up);
+      check(!songs.leads() && std::fabs(songs.follow() - 1) < .01, "and off: it follows again, as much as before");
       songs.press(7);
       frames(3);
       check(!ad->toggle(3)->on() && !songs.adapting().shapes, "Shapes switched off on the Push: the window shows it");

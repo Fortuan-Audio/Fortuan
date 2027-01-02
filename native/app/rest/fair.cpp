@@ -17,6 +17,7 @@
 #include "rest/mixstore.h"
 #include "rest/mixwin.h"
 #include "rest/rest_util.h"
+#include "rest/song_listen.h"
 
 namespace fn::rest {
 namespace {
@@ -153,7 +154,7 @@ void fairCompare(AppCore& app, int track, const std::string& fx) {
 
 void installFair(AppCore& app, Reg& C) {
   AppCore* ap = &app;
-  app.arrangement()->onPlace = [ap] { mixPlaced(*ap); refsPlaced(*ap); };
+  app.arrangement()->onPlace = [ap] { mixPlaced(*ap); refsPlaced(*ap); listenMark(*ap); };
   app.arrangement()->onAdded = [ap](int t, const std::string& fx, std::function<void(bool, double)> done) {
     if (!addedLevel(*ap, t, fx, [done](bool ok, bool sounds, double db) { done(ok && sounds, db); })) done(false, 0);
   };
@@ -164,6 +165,13 @@ void installFair(AppCore& app, Reg& C) {
     const int t = ap->arrangement()->selTrack;
     if (t < 0 || t >= (int)S->tracks.size() || S->tracks[t].fx.empty()) { ap->ui().notify("The selected track has no effect to compare", 2); return; }
     fairCompare(*ap, t, S->tracks[t].fx.back().id);
+  });
+  C("fx.blind", "Blind test: selected track's last effect", "Edit", "blind test compare ab a b hidden effect", [ap] {
+    song::Song* S = songOf(*ap);
+    if (!S) return needSong(*ap);
+    const int t = ap->arrangement()->selTrack;
+    if (t < 0 || t >= (int)S->tracks.size() || S->tracks[t].fx.empty()) { ap->ui().notify("The selected track has no effect to compare", 2); return; }
+    blindCompare(*ap, t, S->tracks[t].fx.back().id);
   });
   C("fx.difference", "Delta: hear only what the last effect changes, or the song again", "Edit", "delta difference listen effect only wet dry change adds takes away", [ap] {
     song::Song* S = songOf(*ap);

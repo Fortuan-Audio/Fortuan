@@ -242,6 +242,7 @@ DeviceInfo infoOf(const Dev& d, uint32_t id) {
     i.hogPid = d.hog ? (int)getpid() : -1; i.hogSettable = !d.shared();
     i.physicalFormat = fmtText(fmtOf(d), std::max(1, d.outCh ? d.outCh : d.inCh), d.rate, d.shared()); i.physicalFormats = (int)(d.rates.size() * std::max<size_t>(1, d.fmts.size()));
     i.isDefaultOutput = d.shared() && d.outCh; i.isDefaultInput = d.shared() && d.inCh;
+    if (d.shared() && d.plays >= 0) for (const Dev& x : gDevs) if (x.there && x.card == d.plays && x.outCh) { i.playsOn = x.uid; break; }
     return i;
 }
 void addVolume(DeviceInfo& i, int card) {
@@ -299,6 +300,7 @@ std::string deviceJson(const DeviceInfo& d) {
     auto tf = [](bool b) { return b ? "true" : "false"; };
     std::string s = "{\"id\":" + std::to_string(d.id) + ",\"name\":" + jstr(d.name) + ",\"maker\":" + jstr(d.manufacturer) + ",\"uid\":" + jstr(d.uid) + ",\"transport\":" + jstr(d.transport);
     s += ",\"outChannels\":" + std::to_string(d.outChannels) + ",\"inChannels\":" + std::to_string(d.inChannels);
+    if (!d.playsOn.empty()) s += ",\"playsOn\":" + jstr(d.playsOn);
     s += std::string(",\"defaultOutput\":") + tf(d.isDefaultOutput) + ",\"defaultInput\":" + tf(d.isDefaultInput);
     s += ",\"rate\":" + jnum(d.rate) + ",\"rateSettable\":" + tf(d.rateSettable) + ",\"rates\":[";
     for (size_t i = 0; i < d.rates.size(); i++) s += (i ? "," : "") + jnum(d.rates[i]);

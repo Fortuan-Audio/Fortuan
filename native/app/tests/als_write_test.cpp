@@ -453,7 +453,9 @@ void aSong(const fs::path& out) {
     fs::copy_file(s.wavPath(b), to, fs::copy_options::skip_existing, ec);
     return to.string();
   };
+  s.setSongKey("prKey", fm::json::read(R"({"root":4,"scale":"dorian"})", v, err) ? v : Value());
   const Unbuilt u = unbuild(s, how);
+  check(u.project.keyRoot == 4 && u.project.keyScale == "dorian", "the song's chosen key goes along");
   std::vector<std::string> names;
   for (auto& t : u.project.tracks) names.push_back(t.name);
   check(names == std::vector<std::string>{"Drums", "Kick", "Kick notes", "Bare", "Take", "Vox", "Vox dry", "Hall"}, "a track with devices goes as two");
@@ -473,6 +475,7 @@ void aSong(const fs::path& out) {
   rules(file);
   std::string own;
   check(abletonXml(file, own, err) && asWeWroteIt(own), "a set nobody touched is known");
+  check(own.find("<RootNote Value=\"4\" />") != std::string::npos && own.find("<Name Value=\"Dorian\" />") != std::string::npos, "the set says E Dorian, not C Major");
   own += " ";
   check(!asWeWroteIt(own), "a set that was saved since is not ours any more");
   fs::rename(home, out / "Moved folder", ec);

@@ -2770,12 +2770,27 @@ void seqPaint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi&) {
     for (int i = 0; i < 16; ++i) {
       const SkRect r = g.cell(i, row);
       const bool on = st[i].t == row + 1;
-      c->drawRoundRect(r, 2, 2, fill(on ? withAlpha(col, .2f) : white(i / 4 % 2 ? .035f : .06f)));  // every beat a shade of its own
-      if (!on) continue;
+      c->drawRoundRect(r, 2, 2, fill(on ? withAlpha(col, .2f) : white(i % 4 == 0 ? .16f : i / 4 % 2 ? .07f : .1f)));  // every beat a shade, its first step lighter
+      if (!on) { c->drawRoundRect(r.makeInset(.5f, .5f), 2, 2, stroke(white(.22f), 1)); continue; }
       const float y = g.top(i, row, st[i].a);
       c->drawRoundRect(SkRect::MakeLTRB(r.left() + 1.5f, y, r.right() - 1.5f, r.bottom() - 1.5f), 1.5f, 1.5f, fill(withAlpha(col, .85f)));
     }
   }
+}
+
+// the step under the pointer shows what a click there gives it: its bar, and in words over the steps
+void seqPoint(SkCanvas* c, SkSize z, const PicArgs& a, const PicUi& u) {
+  const SeqBox g(z);
+  int col = 0, row = 0;
+  if (!g.at(u.at, col, row)) return;
+  const std::vector<FxStep> st = fxSteps(a.s);
+  const bool on = st[col].t == row + 1;
+  const SkRect r = g.cell(col, row);
+  const SkColor ink = seqColor(a, row);
+  if (!on) c->drawRoundRect(SkRect::MakeLTRB(r.left() + 1.5f, g.top(col, row, st[col].a), r.right() - 1.5f, r.bottom() - 1.5f), 1.5f, 1.5f, fill(withAlpha(ink, .35f)));
+  c->drawRoundRect(r.makeInset(.5f, .5f), 2, 2, stroke(ink, 1.2f));
+  c->drawRect(SkRect::MakeLTRB(0, 0, z.width(), g.T - 1), fill(wellGround(0xff07080c)));
+  text(c, a, on ? "Click: this step does nothing" : "Click: " + seqSays(row + 1, st[col].a), 10, 13, ink, 9.5f, 0, true);
 }
 
 void seqHandles(const DeviceDef&, const DeviceState& s, SkSize z, const PicUi&, std::vector<PicHandle>& o) {
@@ -3110,6 +3125,7 @@ void moreFxPics(std::map<std::string, InstPic>& o) {
   seq.head = seqHead;
   seq.tools = &kStepTools;
   seq.tool = seqTool;
+  seq.point = seqPoint;
   o["ftsf"] = seq;
   o["tstop"].tap = stopTap;
   o["tstop"].place = stopPlace;

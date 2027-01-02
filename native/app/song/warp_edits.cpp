@@ -92,6 +92,38 @@ std::vector<TempoPt> Song::ledTempo(const Value& c, double& a, double& z) {
   return r;
 }
 
+namespace {
+// what is laid on the sound of a clip (gain line, pitch line, spectral edits) counts in the same beats as its beginning
+Value heldShape(Value e, double r) {
+  for (const char* k : {"t0", "t1", "rt"}) if (e.get(k).isNum()) e = with(e, k, Value::num(num(e.get(k)) * r));
+  if (const Value P = e.get("pts"); P.isArr()) {
+    std::vector<Value> v;
+    for (size_t i = 0; i < P.size(); ++i) v.push_back(P.at(i).size() >= 2 ? fm::makeArr({Value::num(num(P.at(i).at(0)) * r), P.at(i).at(1)}) : P.at(i));
+    e = with(e, "pts", fm::makeArr(std::move(v)));
+  }
+  if (const Value P = e.get("parts"); P.isArr()) {
+    std::vector<Value> v;
+    for (size_t i = 0; i < P.size(); ++i) v.push_back(heldShape(P.at(i), r));
+    e = with(e, "parts", fm::makeArr(std::move(v)));
+  }
+  return e;
+}
+Value heldLines(Value cd, double r) {
+  for (const char* k : {"gl", "pl"})
+    if (const Value L = cd.get(k); L.isArr() && L.size()) {
+      std::vector<Value> v;
+      for (size_t i = 0; i < L.size(); ++i) v.push_back(with(L.at(i), "x", Value::num(num(L.at(i).get("x")) * r)));
+      cd = with(cd, k, fm::makeArr(std::move(v)));
+    }
+  if (const Value E = cd.get("sp").get("edits"); E.isArr() && E.size()) {
+    std::vector<Value> v;
+    for (size_t i = 0; i < E.size(); ++i) v.push_back(heldShape(E.at(i), r));
+    cd = with(cd, "sp", with(cd.get("sp"), "edits", fm::makeArr(std::move(v))));
+  }
+  return cd;
+}
+}  // namespace
+
 // where a recording that is not warped begins counts in beats of the first tempo: when that changes by r, the same sound stays at its edge
 void Song::holdOffsets(fm::Tx& t, double r) {
   if (!(r > 0) || std::fabs(r - 1) < 1e-9) return;
@@ -100,7 +132,12 @@ void Song::holdOffsets(fm::Tx& t, double r) {
     for (size_t j = 0; j < C.size(); ++j) {
       Value c = C.at(j);
       const Value on = c.get("warp").get("on");
-      if (c.get("buf").isStr() && !(on.isBool() && on.boolean()) && num(c.get("off")) != 0) { c = with(c, "off", Value::num(num(c.get("off")) * r)); any = true; }
+      if (c.get("buf").isStr() && !(on.isBool() && on.boolean())) {
+        const Value was = c;
+        if (num(c.get("off")) != 0) c = with(c, "off", Value::num(num(c.get("off")) * r));
+        if (c.get("cd").isObj()) c = with(c, "cd", heldLines(c.get("cd"), r));
+        any = any || !c.sameNode(was);
+      }
       out.push_back(std::move(c));
     }
     return any;

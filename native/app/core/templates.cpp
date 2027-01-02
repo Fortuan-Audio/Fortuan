@@ -15,6 +15,7 @@
 #include "devices/song_link.h"
 #include "edits.h"
 #include "files/audio.h"
+#include "song/song_key.h"
 
 namespace fn::tpl {
 namespace fs = std::filesystem;
@@ -395,6 +396,7 @@ void install(AppCore& app) {
       std::vector<ai::GNote> all;
       for (auto& t : s->tracks) for (auto& c : t.clips) for (auto& n : c.notes) all.push_back({n.s, n.l, n.p, n.v});
       if (all.size() >= 8) o.key = ai::matchKey(all);
+      if (const song::ChosenKey c = song::chosenKey(s->value()); c.root >= 0) o.key.root = c.root, o.key.minor = c.minor;
     }
     ap->ui().notify(startLoop(*ap, o), 1);
   });

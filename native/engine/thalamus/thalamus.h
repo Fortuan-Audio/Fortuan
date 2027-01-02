@@ -110,6 +110,13 @@ int recordedPitch(uint64_t attack); // before note effects; -1 pending, -2 sound
 // Local preference for attacks from this input. 0 removes the preference.
 void magnetStrength(const std::string& trackId, uint32_t player, int strength);
 bool hasTrack(const std::string& trackId);   // the scene that plays has it
+// A spare computer that takes over (parts/twin.inc, docs/native-ui/spare.md). Lead: send the song, Play, Stop, dials and played notes to
+// the one at host ("" = off). Follow: play them a hair behind, silent until the leader's sound stops; leaveOut: plug-in files not to load
+// (a licence for one computer at a time). port 0 = 4214. false: the port is taken. Both: the same 12-letter code as the helper computer's.
+void spareLead(const std::string& host, const std::string& key, int port = 0);
+bool spareFollow(bool on, const std::string& key, const std::vector<std::string>& leaveOut = {}, int port = 0);
+struct SpareNow { int role = 0; bool joined = false, armed = false, took = false, badRate = false; uint64_t late = 0, slips = 0; };   // role: 0 off, 1 leads, 2 follows
+SpareNow spareNow();
 bool pingLine(const std::string& line);  // any thread, never waits on a command: answers a {"cmd":"ping"} line; false if not one
 void shutdown();            // every engine thread ends, the device closes, every line said so far reaches the sink
 int selftest();             // the checks that need no sound card; says its line; 0 = all passed
@@ -211,6 +218,11 @@ struct LiveSource {
 };
 void liveSource(std::shared_ptr<LiveSource> s);
 bool previewPlaying();       // also lets go of the samples of finished previews
+// The output guard (mix/out_guard.h): 0 = all is well, 1 a blast, 2 a runaway howl, 3 the output stuck to one side.
+// While not 0 the sound card gets silence, until guardRelease() or the next play().
+int guardState();
+void guardSet(bool on);
+void guardRelease();
 // The Stage's test sound (mix/sp_test.h, docs/stage-space.md): one of the room's own sounds (dsp/al_stage_test.h: testSounds)
 // stands in the room at x, y, z (metres from the listener's ears: right, front, up) or goes round the listener, with a room
 // of its own, so it sounds whether the song's Space is on or the song plays, past every meter and never in an export.

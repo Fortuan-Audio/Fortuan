@@ -53,6 +53,7 @@ class ThalEngine : public Engine {
   ~ThalEngine() override {
     thal::command("{\"cmd\":\"bouncecancel\"}");  // a running export ends at once (stage 16)
     for (auto& t : fAsk) if (t.joinable()) t.join();
+    thal::spareLead("", "");  // first: quitting on purpose is not a dead computer
     post([] { thal::stop(true); });
     { std::lock_guard<std::mutex> g(fQM); fQuit = true; }
     fQC.notify_all();
@@ -749,6 +750,9 @@ class ThalEngine : public Engine {
   }
   double upsampleMs() override { return thal::upsampleMs(); }
   int blockFrames() override { return thal::position().block; }
+  int guardState() override { return thal::guardState(); }
+  void guardRelease() override { thal::guardRelease(); }
+  void guardOn(bool on) override { thal::guardSet(on); }
   double blockMs() override { const double r = thal::load().rate; return r > 0 ? 1000.0 * thal::position().block / r : 0; }
   long long dropouts() override { return (long long)thal::load().overloads; }
   void whenReady(std::function<void()> ready) override { std::lock_guard<std::mutex> g(fM); fReady = std::move(ready); }
@@ -804,6 +808,16 @@ class ThalEngine : public Engine {
   std::vector<std::string> findHelpers() override { return thal::pluginsHelpers(); }
   std::string newHelperKey() override { return thal::pluginsHelperKey(); }
   bool serveHelp(bool on, const std::string& k, const std::map<std::string, std::string>& here, std::string& err) override { return thal::pluginsServe(on, k, here, err); }
+  void spareLead(const std::string& host, const std::string& key) override { thal::spareLead(host, key); }
+  bool spare(bool on, const std::string& key, const std::vector<std::string>& leaveOut) override { return thal::spareFollow(on, key, leaveOut); }
+  std::string spareState() const override {
+    const thal::SpareNow n = thal::spareNow();
+    if (!n.role) return "";
+    if (n.badRate) return "Both need the same sample rate";
+    if (n.took) return "Took over: this computer is heard now";
+    if (n.role == 1) return n.joined ? "Spare is following" : "Looking for spare";
+    return n.armed ? "Following, silent" : "Waiting for other computer";
+  }
   void setPluginRooms(const std::vector<std::string>& alone, const std::vector<std::string>& proven) override { thal::pluginsRooms(alone, proven); }
   std::vector<unsigned long> pluginProcesses() const override { return thal::pluginProcesses(); }
 
@@ -878,11 +892,11 @@ class ThalEngine : public Engine {
     });
   }
   void measure(const BounceJob& j, const std::string& dir, std::function<void(bool, std::string)> done) override {
-    std::string scene = dir + "/measure-scene.json";
+    const std::string scene = dir + (j.masterOnly ? "/foresight-scene.json" : "/measure-scene.json");
     { std::ofstream f(scene, std::ios::binary); f << lineScene(j.scene, fMap); }
     fProgress = 0;
     ask("{\"cmd\":\"bounce\",\"bg\":true,\"scene\":\"" + esc(scene) + "\",\"measure\":\"" + esc(j.out) + "\",\"from\":" + num(fMap.line(j.from)) + ",\"to\":" +
-            num(fMap.line(j.to)) + ",\"auto\":\"" + esc(lineAuto(j.autoList, fMap)) + "\"}",
+            num(fMap.line(j.to)) + (j.masterOnly ? ",\"only\":\"master\",\"last\":true" : "") + ",\"auto\":\"" + esc(lineAuto(j.autoList, fMap)) + "\"}",
         std::move(done));
   }
   void seal(const BounceJob& j, const std::string& dir, std::function<void(bool, std::string)> done) override {
@@ -1058,7 +1072,7 @@ class ThalEngine : public Engine {
       toUi([this, l] { if (onEvent) onEvent(l); });
       return;
     }
-    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "dropout"})
+    for (const char* k : {"devices", "default-output", "rate", "buffer", "volume", "roundtrip", "keydelay", "roomsweep", "roomlive", "cardline", "dropout", "howl"})
       if (l.rfind(std::string("{\"ev\":\"") + k + "\"", 0) == 0) {
         std::lock_guard<std::mutex> g(fM);
         toUi([this, l] { if (onDevice) onDevice(l); });

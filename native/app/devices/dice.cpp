@@ -27,7 +27,7 @@ bool rolls(const ChoiceDef& c) {
   // what plays it, what it listens to, what the song decides; a preset list, a button and a file are no settings
   static const std::set<std::string> no = {"mode", "vm", "vmode", "mono", "play", "exc", "src", "srcT", "ksrc", "ksrcT", "gm", "leg", "key", "knote", "root", "scale", "rng", "tun", "snap",
                                            "oc", "so", "step", "suboct", "subo", "kf", "kt", "buf", "text", "lat", "q", "qual", "low", "grid", "hifi", "view", "shot", "once", "hold", "abd", "abhold",
-                                           "shold", "smute", "hout", "on1", "on2", "auto", "g16", "sync"};
+                                           "shold", "smute", "hout", "on1", "on2", "auto", "g16", "sync", "light"};
   if (c.presets() || c.action() || no.count(c.k) || c.k.find(':') != std::string::npos || (!c.check && c.opts.size() < 2)) return false;
   return std::none_of(c.opts.begin(), c.opts.end(), [](auto& o) { return (!o.first.empty() && o.first[0] == '@') || has(o.second, "Audio") || has(o.second, "MIDI") || has(o.second, "Sidechain") || has(o.second, "Effect"); });
 }

@@ -13,7 +13,7 @@ static void monRing(const BusNode& nd, int k) {
     E.liveIdle = (long long)(E.rate.load() * 10);
 }
 static void monApply(BusGraph* g) {
-    if (!g) { E.hwLive = false; E.monLive.store(false, std::memory_order_relaxed); return; }
+    if (!g) { HG.idle(); E.hwLive = false; E.monLive.store(false, std::memory_order_relaxed); return; }
     const uint32_t gen = E.monGen.load(std::memory_order_acquire);
     if (gen != E.monSeen || (const void*)g != E.monGraph) {
         E.monSeen = gen; E.monGraph = g;
@@ -38,16 +38,19 @@ static void monApply(BusGraph* g) {
         any = any || nd.monOn || nd.monG > 0.f;
     }
     E.monLive.store(any, std::memory_order_relaxed);
-    if (!any) { E.monR.store(E.monW.load(std::memory_order_acquire), std::memory_order_release); E.monPrimed = false; }   // nobody listens: the input passes by
+    if (!any) { HG.idle(); E.monR.store(E.monW.load(std::memory_order_acquire), std::memory_order_release); E.monPrimed = false; }   // nobody listens: the input passes by
 }
 // one quantum of input for the listening tracks (device's thread)
 static void monFetch(BusGraph* g) {
-    if (!E.monLive.load(std::memory_order_relaxed)) { g->monIn = nullptr; return; }
+    g->monGuarded = nullptr;
+    HG.guardedQuantum = HG.ceilingQuantum = false;
+    if (!E.monLive.load(std::memory_order_relaxed)) { g->monIn = nullptr; HG.idle(); return; }
     const int Q = std::min(g->quantum, 4096), M = Eng::MONS, mg = E.monMargin.load(std::memory_order_relaxed);
     const uint64_t w = E.monW.load(std::memory_order_acquire); uint64_t r = E.monR.load(std::memory_order_relaxed);
     float* d = E.monBuf.data(); g->monIn = d; g->monCh = E.monCh.load(std::memory_order_relaxed); g->monStride = M;
+    bool continuous = E.monPrimed.load(std::memory_order_relaxed);
     if (!E.monPrimed) { if (w - r >= (uint64_t)mg) { r = w - (uint64_t)mg; E.monPrimed = true; } }       // start with the margin in hand
-    else if (w - r > (uint64_t)(2 * mg + 2 * Q)) { r = w - (uint64_t)mg; E.monSkip++; }                    // fell behind: catch up
+    else if (w - r > (uint64_t)(2 * mg + 2 * Q)) { r = w - (uint64_t)mg; E.monSkip++; continuous = false; }                    // fell behind: catch up
     if (E.monPrimed && w - r < (uint64_t)Q) { E.monPrimed = false; E.monUnder++; }                       // the input is late: a gap
     if (E.monPrimed && LNK.input != 0) {   // Link: the song made a sample more or less than the card took: so does what it listens to
         const int j = LNK.input > 0 ? 1 : -1, m = Q - j;
@@ -57,12 +60,13 @@ static void monFetch(BusGraph* g) {
                 al::link::slip(gSlip[0], m, gSlip[1], Q);
                 for (int i = 0; i < Q; i++) d[(size_t)i * M + (size_t)c] = gSlip[1][i];
             }
-            LNK.input -= j; E.monR.store(r + (uint64_t)m, std::memory_order_release); return;
+            LNK.input -= j; E.monR.store(r + (uint64_t)m, std::memory_order_release); HG.monitor(*g, false); return;
         }
     }
-    if (!E.monPrimed) { memset(d, 0, sizeof(float) * (size_t)Q * M); E.monR.store(r, std::memory_order_release); return; }
+    if (!E.monPrimed) { memset(d, 0, sizeof(float) * (size_t)Q * M); E.monR.store(r, std::memory_order_release); HG.feed.reset(); return; }
     for (int i = 0; i < Q; i++) memcpy(d + (size_t)i * M, E.monRing.data() + ((r + (uint64_t)i) % Eng::MONCAP) * M, sizeof(float) * M);
     E.monR.store(r + (uint64_t)Q, std::memory_order_release);
+    HG.monitor(*g, continuous);
 }
 // task NB H26 (factored out by task HVO): the device's thread hands the playback nodes to the playback path from frame sk on.
 // Every node must stand at sk (after a seek, or at playFrame between quanta). Returns false when the path cannot run.
@@ -184,11 +188,11 @@ static void renderProject(float* L, float* R, int frames) {
                     // (before, a set sent while stopped was taken at the first played quantum: the playback path rendered its first slots ahead with the old one)
     monApply(g);   // task NB, input monitoring
     liveClock(frames);
-    // task W1-E: a key while a background measurement runs: the measurement stops first (they may share a plug-in), the key waits
+    // task W1-E: a key while a background measurement runs: the measurement stops first; when they share a plug-in the key waits
     // in the queue for that one block
     const bool liveWaits = E.bouncing.load(std::memory_order_acquire) && E.bounceBg.load(std::memory_order_relaxed) && E.lvR.load(std::memory_order_relaxed) != E.lvW.load(std::memory_order_acquire);
     if (liveWaits) E.bounceCancel.store(true, std::memory_order_relaxed);
-    else applyLive(g, frames);   // task NB, live notes
+    if (!liveWaits || E.bounceAlone.load(std::memory_order_relaxed)) applyLive(g, frames);   // one that holds no plug-in is only told to stop: the key sounds in this block   // task NB, live notes
     if (g) {   // task NB, meters: a new period asked for: hand over the sums (no lock, no allocation)
         const uint32_t tk = E.mtTick.load(std::memory_order_acquire);
         if (tk != E.mtSeen) {
@@ -410,6 +414,9 @@ static void renderBlock(float** out, int frames) {
         if (src == 4) E.stWaits++; else if (!BRG.open.load()) { E.stGaps++; cut = E.playing.load(std::memory_order_relaxed); }
     }
     const bool link = src == 4 && linkBegin(frames);   // Ableton Link (parts/link.inc): a relaxed load when it is off
+    if (src != 4 || !E.monWant.load(std::memory_order_relaxed)) HG.idle();
+    HG.guardedBlock = src == 4 && E.qRead < E.qFill && HG.guardedQuantum;
+    HG.ceilingBlock = src == 4 && E.qRead < E.qFill && HG.ceilingQuantum;
     if (src == 1) {
         double inc = 440.0 / E.rate.load();
         for (int i = 0; i < frames; i++) { float v = (float)(std::sin(E.tonePhase * 6.283185307179586) * 0.1); out[0][i] = v; out[1][i] = v; E.tonePhase += inc; if (E.tonePhase >= 1) E.tonePhase -= 1; }
@@ -432,7 +439,8 @@ static void renderBlock(float** out, int frames) {
         E.startOff = -1;
         const auto t0 = std::chrono::steady_clock::now(); const uint64_t pa0 = E.parApplied.load(std::memory_order_relaxed), as0 = E.autoSets.load(std::memory_order_relaxed), lv0 = E.liveApplied.load(std::memory_order_relaxed);
         const bool song = E.playing.load(std::memory_order_relaxed) && E.seekReq.load(std::memory_order_relaxed) < 0 && E.fade == 0 && !E.stopReq.load(std::memory_order_relaxed);
-        const int chase = link ? 0 : ltcSlip(frames, song && E.waitFrames.load(std::memory_order_relaxed) <= 0 && !E.recArmed.load() && !E.recOn.load());
+        const int spare = link ? 0 : twinChase(frames);
+        const int chase = link ? 0 : spare ? spare : ltcSlip(frames, song && E.waitFrames.load(std::memory_order_relaxed) <= 0 && !E.recArmed.load() && !E.recOn.load());
         BusGraph* const sg = E.graph; NPB.begin(sg, E.loads, frames + (link || chase ? LINK_MOST : 0)); LKB.begin(sg, E.loads, frames + (link || chase ? LINK_MOST : 0));   // a track or group to speakers of its own (np_buses.h)
         if (link) linkRender(sg, out, frames); else if (chase) slipRender(out, frames, frames + chase); else renderProject(out[0], out[1], frames);
         NPB.end(sg); LKB.end(sg);
@@ -441,6 +449,8 @@ static void renderBlock(float** out, int frames) {
     if (BRG.busy() && src != 1 && src != 2) BRG.mix(out[0], out[1], frames, E.playing.load(std::memory_order_relaxed));   // from one song of the set to the next
     // task NB-R4 (review C6): NaN and infinity become silence, anything past full scale is held at full scale. Every legal
     // sample (-1 to 1, and -0) passes untouched, so this costs nothing in bit-perfect terms.
+    // the output guard reads the mix before it is held: broken sound gets silence until it is let go (mix/out_guard.h)
+    const float guard = NPG.process(out[0], out[1], frames, E.rate.load(std::memory_order_relaxed), E.monLive.load(std::memory_order_relaxed));
     uint32_t nf = 0, cl = 0;
     for (int c = 0; c < 2; c++) { float* o = out[c]; for (int i = 0; i < frames; i++) { float x = o[i]; if (!std::isfinite(x)) { o[i] = 0.f; nf++; } else if (x > 1.f) { o[i] = 1.f; cl++; } else if (x < -1.f) { o[i] = -1.f; cl++; } } }
     if (nf) E.nonFinite += nf;
@@ -457,9 +467,10 @@ static void renderBlock(float** out, int frames) {
         if (E.mrSpec) E.mrSpec->mono(out[0], out[1], frames);   // task RST-A
         {   // task RECB: with the beat at the block's end, so a kept part lands where it was heard
             const long long pb = E.outPub.load(std::memory_order_relaxed); const double fb = E.outFpb.load(std::memory_order_relaxed);
-            NPR.feed(0, out[0], out[1], frames, E.playing.load(std::memory_order_relaxed) && pb >= 0 && fb > 0 ? ((double)(pb + frames) - E.graphLead.load(std::memory_order_relaxed)) / fb : NAN);
+            // A capture just enabled mid-quantum must start with an unguarded block.
+            if (!HG.guardedBlock) NPR.feed(0, out[0], out[1], frames, E.playing.load(std::memory_order_relaxed) && pb >= 0 && fb > 0 ? ((double)(pb + frames) - E.graphLead.load(std::memory_order_relaxed)) / fb : NAN);
         }   // task NP 26: the sound buffer, at the meters' point (before listening and click)
-        if (link) linkSend(out, frames);   // Link Audio: the mix as the meters see it, and copies of tracks
+        if (link && !HG.guardedBlock) linkSend(out, frames);   // Link Audio: the mix as the meters see it, and copies of tracks
         RFT.process(out[0], out[1], frames, E.rate.load());   // the reference in place of the mix: past the meters, before the listening stage
         NPL.process(out[0], out[1], frames, E.rate.load());   // task NP 15b: after the meters' samples, as the web's MON
         const bool rolls = E.playing.load(std::memory_order_relaxed);
@@ -515,8 +526,9 @@ static void renderBlock(float** out, int frames) {
         }
         NPX.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
         KEYD.out(out[0], out[1], frames, E.cbInNs.load(std::memory_order_relaxed));
-        NPK.run(out[0], out[1], frames, rate, src == 4 ? NPB.done(NPO.now.load(std::memory_order_relaxed)) : nullptr);   // other sound cards beside this one, speakers, buses (np_cards.h)
+        NPK.run(out[0], out[1], frames, rate, src == 4 ? NPB.done(NPO.now.load(std::memory_order_relaxed) * guard) : nullptr);   // other sound cards beside this one, speakers, buses (np_cards.h)
     }
+    twinEnd(out, frames);   // spare computer: silent until the other one stops
     if (link) LNK.end(E.playing.load(std::memory_order_relaxed));
     if (RST.want.load(std::memory_order_relaxed)) restCount(frames, pk < 1e-7f);   // (what the lines above add keeps it awake by itself)
     else RST.quiet = 0;

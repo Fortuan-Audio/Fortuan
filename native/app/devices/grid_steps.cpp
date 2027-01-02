@@ -45,37 +45,48 @@ void removeWith(Patch& p, const std::string& id, const std::string& keep) {
 
 bool passes(const Kind& k) { return k.mainIn() >= 0 && !k.outs.empty() && !k.mover(); }
 
+const std::vector<Step>& StepList::chainOf(int mod) const {
+  return std::any_of(notes.begin(), notes.end(), [&](const Step& s) { return s.mod == mod; }) ? notes : steps;
+}
+
 StepList readSteps(const Patch& p) {
   StepList out;
   std::set<int> seen;
-  int at = -1;
-  for (size_t i = 0; i < p.mods.size() && at < 0; ++i) if (p.mods[i].type == "out" || p.mods[i].type == "nout") at = (int)i;
-  std::vector<int> chain, by;  // by: the cable that leads into it
-  while (at >= 0 && seen.insert(at).second) {
-    const int c = mainCable(p, at);
-    chain.insert(chain.begin(), at);
-    by.insert(by.begin(), c);
-    at = c < 0 ? -1 : p.find(p.cables[(size_t)c].a);
-  }
-  for (size_t n = 0; n < chain.size(); ++n) {
-    Step s;
-    s.mod = chain[n];
-    std::function<void(int, int, bool)> sides = [&](int m, int past, bool moves) {
-      const Kind* k = kindAt(p, m);
-      for (size_t i = 0; i < p.cables.size(); ++i) {
-        const Cable& c = p.cables[i];
-        const int a = p.find(c.a);
-        const Kind* q = kindAt(p, a);
-        if ((int)i == past || c.b != p.mods[(size_t)m].id || !q || !k || c.bi < 0 || c.bi >= (int)k->ins.size()) continue;
-        const bool mv = moves || dev::grid::controls(k->ins[(size_t)c.bi]);
-        if (!seen.insert(a).second) { if (a != m) s.also.push_back(q->name); continue; }
-        s.sides.push_back({a, mv});
-        sides(a, -1, mv);
-      }
-    };
-    sides(s.mod, by[n], false);
-    out.steps.push_back(std::move(s));
-  }
+  auto last = [&](const char* type) {
+    for (size_t i = 0; i < p.mods.size(); ++i) if (p.mods[i].type == type) return (int)i;
+    return -1;
+  };
+  auto read = [&](int at, std::vector<Step>& to) {
+    std::vector<int> chain, by;  // by: the cable that leads into it
+    while (at >= 0 && seen.insert(at).second) {
+      const int c = mainCable(p, at);
+      chain.insert(chain.begin(), at);
+      by.insert(by.begin(), c);
+      at = c < 0 ? -1 : p.find(p.cables[(size_t)c].a);
+    }
+    for (size_t n = 0; n < chain.size(); ++n) {
+      Step s;
+      s.mod = chain[n];
+      std::function<void(int, int, bool)> sides = [&](int m, int past, bool moves) {
+        const Kind* k = kindAt(p, m);
+        for (size_t i = 0; i < p.cables.size(); ++i) {
+          const Cable& c = p.cables[i];
+          const int a = p.find(c.a);
+          const Kind* q = kindAt(p, a);
+          if ((int)i == past || c.b != p.mods[(size_t)m].id || !q || !k || c.bi < 0 || c.bi >= (int)k->ins.size()) continue;
+          const bool mv = moves || dev::grid::controls(k->ins[(size_t)c.bi]);
+          if (!seen.insert(a).second) { if (a != m) s.also.push_back(q->name); continue; }
+          s.sides.push_back({a, mv});
+          sides(a, -1, mv);
+        }
+      };
+      sides(s.mod, by[n], false);
+      to.push_back(std::move(s));
+    }
+  };
+  const int sound = last("out"), notes = last("nout");
+  read(sound >= 0 ? sound : notes, out.steps);
+  if (sound >= 0 && notes >= 0) read(notes, out.notes);
   for (size_t i = 0; i < p.mods.size(); ++i) out.loose += kindAt(p, (int)i) && !seen.count((int)i);
   return out;
 }
@@ -105,8 +116,9 @@ bool stepSwap(Patch& p, const std::string& a, const std::string& b) {
   const int cb = mainCable(p, ib), ca = mainCable(p, ia);
   if (ca < 0 || cb < 0 || p.cables[(size_t)cb].a != a || p.cables[(size_t)ca].a == b) return false;
   const StepList l = readSteps(p);
+  const std::vector<Step>& row = l.chainOf(ib);
   int next = -1;
-  for (size_t i = 0; i + 1 < l.steps.size(); ++i) if (l.steps[i].mod == ib) next = l.steps[i + 1].mod;
+  for (size_t i = 0; i + 1 < row.size(); ++i) if (row[i].mod == ib) next = row[i + 1].mod;
   if (next < 0) return false;
   const int cn = mainCable(p, next);
   Cable in = p.cables[(size_t)ca], mid = p.cables[(size_t)cb], on = p.cables[(size_t)cn];
@@ -148,6 +160,32 @@ int freeControl(const Patch& p, const std::string& id) {  // an FM input comes l
   return best;
 }
 }  // namespace
+std::string noteStep(Patch& p, const std::string& type) {
+  const Kind* k = kind(type);
+  if (!k || k->cat != kNotes) return {};
+  Patch q = p;
+  auto the = [&](const char* t, double x, double y) {
+    for (auto& m : q.mods) if (m.type == t) return m.id;
+    return q.mods[(size_t)q.add(t, x, y)].id;
+  };
+  const SkRect b = q.bounds();  // a row of its own above the sound
+  const double x = std::round(b.left() / kCell), y = std::round(b.top() / kCell) - 4;
+  const bool fresh = std::none_of(q.mods.begin(), q.mods.end(), [](const Mod& m) { return m.type == "nin" || m.type == "nout"; });
+  const std::string in = the("nin", x, y);
+  std::string made;
+  if (fresh && passes(*k)) {
+    made = q.mods[(size_t)q.add(type, x + 4, y)].id;
+    const std::string out = the("nout", x + 5 + k->w, y);
+    q.plug(in, 0, made, k->mainIn());
+    q.plug(made, 0, out, 0);
+  } else {
+    const std::string out = the("nout", x + 4, y);
+    if (mainCable(q, q.find(out)) < 0) q.plug(in, 0, out, 0);
+    made = passes(*k) ? stepBefore(q, out, type) : out;
+  }
+  if (!made.empty()) p = std::move(q);
+  return made;
+}
 bool canMove(const Patch& p, const std::string& id) { return freeControl(p, id) >= 0; }
 
 std::string stepMover(Patch& p, const std::string& id, const std::string& type) {
@@ -402,8 +440,32 @@ void StepsView::build(const Patch& p) {
   fPics.clear();
   fRow->clearChildren();
   const StepList l = readSteps(p);
-  for (size_t n = 0; n < l.steps.size(); ++n) {
-    const grid::Step& s = l.steps[n];
+  const bool both = fHost.make == Make::Instrument && !l.steps.empty();
+  auto head = [&](const char* t) { fRow->add<ui::Label>(t, 1, ui::Label::Mut, 600)->lines(1).widthPct(100).shrink(0); };  // it takes the whole line: the steps begin under it
+  if (both) {
+    head("Notes");
+    if (l.notes.empty()) {
+      auto* plus = fRow->add<ui::Button>("+ Note step");
+      plus->drop();
+      plus->tip = "Change notes before they reach the sound";
+      plus->onClick = [this, plus] { const SkRect r = plus->winRect(); noteMenu({r.left(), r.bottom() + 2}); };
+    }
+    row(p, l.notes);
+    head("Sound");
+  }
+  row(p, l.steps);
+  if (l.loose || l.steps.empty()) {
+    const std::string what = l.steps.empty() ? "No Output yet" : std::to_string(l.loose) + (l.loose == 1 ? " module" : " modules") + " not connected";
+    auto* t = fRow->add<ui::Label>(what + ". Cables shows them.", 0, ui::Label::Mut);
+    t->lines(2);
+  }
+  relayout();
+  invalidate();
+}
+
+void StepsView::row(const Patch& p, const std::vector<grid::Step>& steps) {
+  for (size_t n = 0; n < steps.size(); ++n) {
+    const grid::Step& s = steps[n];
     const Mod& m = p.mods[(size_t)s.mod];
     const Kind& k = *kind(m.type);
     const bool fed = n > 0;
@@ -447,13 +509,16 @@ void StepsView::build(const Patch& p) {
       controls(side, p, q.mod);
     }
   }
-  if (l.loose || l.steps.empty()) {
-    const std::string what = l.steps.empty() ? "No Output yet" : std::to_string(l.loose) + (l.loose == 1 ? " module" : " modules") + " not connected";
-    auto* t = fRow->add<ui::Label>(what + ". Cables shows them.", 0, ui::Label::Mut);
-    t->lines(2);
-  }
-  relayout();
-  invalidate();
+}
+
+void StepsView::noteMenu(SkPoint at) {
+  if (!window()) return;
+  std::vector<ui::MenuItem> items;
+  for (auto& k : kinds())
+    if (k.cat == kNotes && passes(k)) items.push_back({k.name, [this, w = std::weak_ptr<int>(fAlive), t = k.type] {
+      if (!w.expired()) change([&](Patch& g) { return !noteStep(g, t).empty(); });
+    }});
+  openMenu(*window(), std::move(items), at);
 }
 
 void StepsView::stepMenu(const std::string& id, SkPoint at) {
@@ -463,10 +528,11 @@ void StepsView::stepMenu(const std::string& id, SkPoint at) {
   if (me < 0) return;
   const StepList l = readSteps(p);
   std::string before, after;
-  for (size_t i = 0; i < l.steps.size(); ++i)
-    if (l.steps[i].mod == me) {
-      if (i > 0) before = p.mods[(size_t)l.steps[i - 1].mod].id;
-      if (i + 1 < l.steps.size()) after = p.mods[(size_t)l.steps[i + 1].mod].id;
+  const std::vector<grid::Step>& row = l.chainOf(me);
+  for (size_t i = 0; i < row.size(); ++i)
+    if (row[i].mod == me) {
+      if (i > 0) before = p.mods[(size_t)row[i - 1].mod].id;
+      if (i + 1 < row.size()) after = p.mods[(size_t)row[i + 1].mod].id;
     }
   auto can = [&](const std::string& a, const std::string& b) { Patch q = p; return !a.empty() && !b.empty() && stepSwap(q, a, b); };
   auto run = [this, w = std::weak_ptr<int>(fAlive)](std::function<bool(Patch&)> f) { return [this, w, f] { if (!w.expired()) change(f); }; };

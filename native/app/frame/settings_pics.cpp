@@ -280,6 +280,7 @@ const std::map<std::string, Entry>& table() {
   static const std::map<std::string, Entry> m = {
       // ------------------------------------------------------------------------------------------------ General
       {"general.splash", {"Splash screen", [](const P& p) { p.win(); p.box(-10, -2, 20, 8, p.acc, 4); p.line(-5, 2, 3, 2, p.t.bg, 1.5f); }}},
+      {"general.dailyRunCount", {"Count anonymously", [](const P& p) { p.box(-12, 0, 6, 10, p.lo, 1.5f); p.box(-3, -5, 6, 15, p.lo, 1.5f); p.box(6, -11, 6, 21, p.acc, 1.5f); }}},
       {"general.startSound", {"Start sound", [](const P& p) { p.win(); p.dot(-7, 4, 3, p.acc); p.line(-4, 4, -4, -6, p.acc, 1.8f); p.line(-4, -6, 4, -8, p.acc, 1.8f); p.line(4, -8, 4, 2, p.acc, 1.8f); p.dot(1, 2, 3, p.acc); }}},
       {"general.fullScreen", {"Full screen", [](const P& p) { p.frame(-19, -12, 38, 24, p.lo, 3); p.arrow(-4, -2.5f, -14, -8.5f, p.hi); p.arrow(4, 2.5f, 14, 8.5f, p.hi); }}},
       {"general.startScreen", {"Start screen", [](const P& p) { p.win(); for (int i = 0; i < 3; ++i) p.box(-15.5f + i * 11, -4, 9, 12, i == 0 ? p.acc : p.dim(p.hi, 0.55f), 2); }}},
@@ -389,6 +390,7 @@ const std::map<std::string, Entry>& table() {
       {"audio.buffer=2048", {"", [](const P& p) { p.num("2048", "samples"); }}},
       {"audio.buffer=4096", {"", [](const P& p) { p.num("4096", "samples"); }}},
       {"audio.buffer=8192", {"", [](const P& p) { p.num("8192", "samples"); }}},
+      {"audio.guard", {"Output guard", [](const P& p) { p.speaker(-12, 0, 13, p.hi); p.arrow(2, -9, 14, 9, p.org, 2.4f); }}},
       {"audio.lowMonitor", {"Reduced latency", [](const P& p) { p.mic(-14, 0, 9, p.hi); p.arrow(-7, -3, 3, -3, p.acc, 2.4f); p.arrow(-7, 3, 3, 3, p.acc, 2.4f); p.phones(13, 1, 6.5f, p.hi); }}},
       {"audio.skipSlow", {"Skip slow effects", [](const P& p) { p.mic(-14, 0, 9, p.hi); p.box(-3, -5, 9, 10, p.acc); p.arrow(-8, -9, 10, -9, p.hi, 2.0f); p.phones(13, 1, 6.5f, p.hi); }}},
       {"audio.checkDevice", {"Check output", [](const P& p) { p.speaker(-14, 0, 16, p.hi); p.check(9, 0, 6, p.ok); }}},
@@ -430,6 +432,8 @@ const std::map<std::string, Entry>& table() {
       // ------------------------------------------------------------------------------------------------ Record and MIDI
       {"midi.push1", {"Push 1", [](const P& p) { p.box(-19, -12, 38, 24, p.face, 3); p.box(-15, -9.5f, 30, 4, p.dsp, 1); p.pads(-15, -3.5f, 6, 3, 3.6f, 1.5f, [&](int i, int j) { return (i + j * 2) % 5 == 0 ? p.acc : (i * 3 + j) % 7 == 0 ? p.org : p.dim(p.hi, 0.45f); }); }}},
       {"midi.pushWindow", {"Push window", [](const P& p) { p.box(-20, -13, 40, 26, p.face, 3); p.box(-20, -13, 40, 5, p.dim(p.hi, 0.35f), 2); p.pads(-9, -5, 4, 4, 3.2f, 1.2f, [&](int i, int j) { return (i + j) % 3 == 0 ? p.acc : p.dim(p.hi, 0.6f); }); }}},
+      {"push.lead", {"Song leads", [](const P& p) { p.box(-20, -13, 40, 26, p.face, 3); p.pads(-15, -5, 4, 2, 5, 1.6f, [&](int i, int j) { return i == 0 && j == 0 ? p.acc : p.dim(p.hi, 0.6f); }); }}},
+      {"push.speedAtBar", {"Speed at bar", [](const P& p) { p.box(-20, -13, 40, 26, p.face, 3); for (int i = 0; i < 4; i++) p.box(-16.f + 9 * i, i < 2 ? -9.f : -3.f, 7, i < 2 ? 18.f : 12.f, i < 2 ? p.acc : p.dim(p.hi, 0.6f), 1); }}},
       {"midi.padBrightness=low", {"Low", [](const P& p) { p.pads(-13, -9, 3, 2, 8, 1.5f, [&](int, int) { return p.dim(p.acc, 0.3f); }); }}},
       {"midi.padBrightness=medium", {"Medium", [](const P& p) { p.pads(-13, -9, 3, 2, 8, 1.5f, [&](int, int) { return p.dim(p.acc, 0.6f); }); }}},
       {"midi.padBrightness=high", {"High", [](const P& p) { p.pads(-13, -9, 3, 2, 8, 1.5f, [&](int, int) { return p.acc; }); }}},
@@ -480,7 +484,7 @@ const std::map<std::string, Entry>& table() {
       {"midi.sync", {"MIDI clock…", [](const P& p) { p.ring(-7, 0, 8, p.hi, 1.5f); p.line(-7, 0, -7, -5, p.acc, 1.5f); p.line(-7, 0, -3.5f, 2, p.acc, 1.5f); p.arrow(5, -3, 16, -3, p.ok, 2.8f); p.arrow(16, 4, 5, 4, p.lo, 2.8f); }}},
       {"phone.panel", {"Phone…", [](const P& p) { p.frame(-9, -11, 18, 22, p.hi, 3); for (int i = 0; i < 4; ++i) p.ring(-4 + (i % 2) * 8.f, -4 + (i / 2) * 8.f, 2.6f, i ? p.lo : p.acc, 1.5f); }}},
       {"osc.panel", {"OSC remote…", [](const P& p) { p.frame(-16, -10, 12, 20, p.hi, 2.5f); p.line(-12, 6.5f, -8, 6.5f, p.lo, 1.4f); for (int i = 0; i < 3; ++i) p.arc(-2, 0, 5 + i * 5.f, -40, 80, p.dim(p.acc, 1 - i * 0.25f), 1.5f); }}},
-      {"help.assistant", {"Assistant", [](const P& p) { p.box(-15, -9, 30, 15, p.face, 4); p.poly({{-8, 5}, {-8, 11}, {-2, 5}}, p.face, 1, true); for (int i = 0; i < 3; ++i) p.dot(-7 + i * 7, -1.5f, 1.8f, i == 1 ? p.acc : p.hi); }}},
+      {"help.assistant", {"Engineers", [](const P& p) { p.box(-15, -9, 30, 15, p.face, 4); p.poly({{-8, 5}, {-8, 11}, {-2, 5}}, p.face, 1, true); for (int i = 0; i < 3; ++i) p.dot(-7 + i * 7, -1.5f, 1.8f, i == 1 ? p.acc : p.hi); }}},
       {"midi.clickRec", {"Click: recording", [](const P& p) { click(p, 1); }}},
       {"midi.clickCount", {"Click: count-in", [](const P& p) { click(p, 2); }}},
       {"midi.recQuantize", {"Quantize", [](const P& p) { for (int i = 0; i <= 4; ++i) p.line(-18 + i * 8, -10, -18 + i * 8, 10, p.dim(p.lo, 0.6f), 1); for (int i = 0; i < 3; ++i) p.box(-18 + i * 8 + (i == 1 ? 8 : 0), -6 + i * 4.5f, 7, 3.4f, p.org, 1.5f); p.dot(15, -8, 3, p.rec); }}},
@@ -723,6 +727,7 @@ const std::map<std::string, Entry>& table() {
       {"performance.halfRes", {"Half resolution", [](const P& p) { p.pads(-18, -8, 4, 4, 3.4f, 0.8f, [&](int i, int j) { return (i + j) % 2 ? p.hi : p.lo; }); p.pads(3, -8, 2, 2, 7.6f, 0.8f, [&](int i, int j) { return (i + j) % 2 ? p.hi : p.lo; }); }}},
       {"performance.lightest", {"Lightest look", [](const P& p) { p.poly({{-14, 10}, {12, -10}}, p.hi, 1.5f); p.poly({{-8, 5.5f}, {-10, -4}, {0, -10}, {12, -10}, {11, 0}, {2, 7}}, p.dim(p.hi, 0.45f), 1, true); }}},
       {"performance.backgroundRest", {"Rest behind", [](const P& p) { p.box(-18, -11, 26, 17, p.dim(p.lo, 0.5f), 3); p.text("z", -9, 0, 9, p.lo, true); p.box(-4, -4, 23, 15, p.face, 3); p.box(-4, -4, 23, 4, p.acc, 2); }}},
+      {"performance.foresight", {"Look ahead", [](const P& p) { p.ring(-3, 0, 8, p.hi, 1.8f); p.dot(-3, 0, 3, p.acc); p.line(8, 0, 16, 0, p.acc, 1.8f); }}},
       {"performance.freeze", {"Freeze tracks", [](const P& p) { for (int i = 0; i < 3; ++i) { const float a = i * 1.0472f; p.line(-std::cos(a) * 11, -std::sin(a) * 11, std::cos(a) * 11, std::sin(a) * 11, p.acc, 1.6f); } p.ring(0, 0, 4.5f, p.acc, 1.4f); }}},
       // ------------------------------------------------------------------------------------------------ Chord sets
       {"cmb.padPage=groups", {"Groups", [](const P& p) { p.pads(-17, -10, 6, 3, 4.6f, 1.4f, [&](int i, int j) { return j == 0 ? (i == 1 ? p.acc : kViolet & (p.lit ? 0xffffffff : 0x80ffffff)) : i < 4 ? p.dim(p.hi, 0.6f) : p.dim(p.lo, 0.4f); }); }}},
@@ -805,6 +810,14 @@ const std::map<std::string, Entry>& table() {
       {"audio.nowDelay", {"", [](const P& p) { p.clock(-7, 0, 7, p.hi); p.arrow(4, 0, 15, 0, p.lo, 3.4f, 1.6f); }}},
       {"audio.nowDrops", {"", [](const P& p) { p.wave(-17, -4, 0, 6, 1, p.hi); p.wave(5, 17, 0, 6, 1, p.hi); p.line(-2, 0, 3, 0, p.rec, 1.6f); }}},
       {"audio.restartEngine", {"", [](const P& p) { p.turn(0, 0, 9, p.hi, 1.7f); p.bars(-4, 0, 3, 3.4f, 2, p.acc, 7, 1); }}},
+      {"audio.howlguard", {"", [](const P& p) { p.mic(-10, 0, 10, p.hi); p.arc(-4, 0, 7, -50, 100, p.acc, 1.6f); p.arc(-4, 0, 12, -45, 90, p.rec, 1.6f); }}},
+      {"audio.howlCut", {"", [](const P& p) { p.wave(-16, 16, 0, 6, 2, p.lo); p.line(6, -9, -6, 9, p.rec, 1.9f); }}},
+      {"audio.howlCounts", {"", [](const P& p) { p.bars(-10, 0, 4, 4, 3, p.acc, 14, 1); }}},
+      {"audio.howlWrong", {"", [](const P& p) { p.mic(-9, 0, 10, p.hi); p.cross(8, 0, 5, p.rec, 1.9f); }}},
+      {"audio.howlMissed", {"", [](const P& p) { p.mic(-9, 0, 10, p.hi); p.text("?", 8, 6, 17, p.org, true); }}},
+      {"audio.howlFreeze", {"", [](const P& p) { p.box(-8, -9, 5, 18, p.hi, 1.5f); p.box(3, -9, 5, 18, p.hi, 1.5f); }}},
+      {"audio.howlUndo", {"", [](const P& p) { p.turn(0, 0, 9, p.acc, 1.9f); }}},
+      {"audio.howlLog", {"", [](const P& p) { p.sheet(-8, -10, 16, 20); p.line(-4, -4, 4, -4, p.lo, 1.4f); p.line(-4, 1, 4, 1, p.lo, 1.4f); }}},
       {"audio.panic", {"", [](const P& p) { p.speaker(-13, 0, 16, p.hi); p.cross(8, 0, 5, p.rec, 1.9f); }}},
       {"audio.balance", {"", [](const P& p) { p.line(-15, 0, 15, 0, p.lo, 2); p.line(0, -4, 0, 4, p.lo, 1.4f); p.dot(0, 0, 4, p.acc); p.text("L", -13, 12, 8, p.hi, true); p.text("R", 13, 12, 8, p.hi, true); }}},
       {"audio.tone", {"", [](const P& p) { p.speaker(-17, 0, 14, p.hi); p.wave(-3, 17, 0, 6, 1.5f, p.acc); }}},
@@ -852,6 +865,7 @@ const std::map<std::string, Entry>& table() {
       {"plugins.presets", {"Presets in browser", [](const P& p) { for (int i = 0; i < 3; ++i) { p.box(-15, -10 + i * 7, 9, 5.5f, i ? p.face : p.acc, 1.2f); p.line(-2, -7.2f + i * 7, 14 - (i % 2) * 5, -7.2f + i * 7, i ? p.lo : p.hi, 1.6f); } }}},
       {"plugins.tidyPresets", {"Tidy preset names", [](const P& p) { p.text("A_", -12, 4, 10, p.lo, true); p.arrow(-4, 0.5f, 3, 0.5f, p.acc, 2.8f); p.text("Ab", 11, 4, 11, p.hi, true); }}},
       {"plugins.list", {"", [](const P& p) { for (int i = 0; i < 3; ++i) { p.box(-15, -9 + i * 7, 5, 5, p.acc, 1.2f); p.line(-5, -6.5f + i * 7, 13 - (i % 2) * 5, -6.5f + i * 7, p.lo, 1.6f); } }}},
+      {"mixer.calmMeters", {"Calm meters", [](const P& p) { p.box(-13, -6, 8, 18, p.lo, 1.5f); p.box(-3, -2, 8, 14, p.lo, 1.5f); p.box(7, -12, 8, 24, p.org, 1.5f); }}},
       {"mixer.stripPx", {"", [](const P& p) { p.box(-5, -10, 10, 20, p.face, 2); p.arrow(6, 0, 16, 0, p.acc, 3.2f); p.arrow(-6, 0, -16, 0, p.acc, 3.2f); }}},
       {"mixer.masterPx", {"", [](const P& p) { p.box(-5, -10, 10, 20, p.face, 2); p.text("M", 0, 4, 9, p.hi, true); p.arrow(6, 0, 16, 0, p.acc, 3.2f); p.arrow(-6, 0, -16, 0, p.acc, 3.2f); }}},
       {"mixer.faderPx", {"", [](const P& p) { p.line(0, -11, 0, 11, p.lo, 2); p.box(-6, -3, 12, 6, p.hi, 1.5f); p.arrow(12, 0, 12, -10, p.acc, 3); p.arrow(12, 0, 12, 10, p.acc, 3); }}},
@@ -865,6 +879,7 @@ const std::map<std::string, Entry>& table() {
 const std::map<std::string, std::string>& briefs() {
   static const std::map<std::string, std::string> m = {
       {"layout.mapSide", "Place of Map"},
+      {"general.dailyRunCount", "Count anonymously"},
       {"look.dayTheme", "By day"},
       {"look.nightTheme", "By night"},
       {"theme.fromPicture", "From a picture"},

@@ -49,7 +49,8 @@ namespace fn {
 namespace tpl { struct NewSong; }
 namespace bench { class B1Runner; }
 namespace smp { class SamplesFeature; }
-namespace rest { class AutoFreeze; class DetailRun; class Standby; class Sealer; }
+namespace rest { class AutoFreeze; class DetailRun; class Standby; class Sealer;
+class Foresight; class SoundHistory; }
 namespace singer { class Keeper;
 class Network; }
 namespace video { class Scorer; }
@@ -57,6 +58,7 @@ namespace plug { class PicKeeper; class PresetKeeper; }
 namespace picker { class System; }
 namespace places { struct Drag; class FilesPage; class Scanner; }
 namespace splice { class SplicePage; class Client; }
+namespace account { class Client; }
 namespace cloud { class Cloud; }
 namespace together { class Together; }
 namespace dev { class DragMark; }
@@ -167,6 +169,8 @@ class AppCore {
   void dropSinger();
   rest::Standby* standby() { return fStandby; }
   rest::Sealer* sealer() { return fSealer; }
+  rest::Foresight* foresight() { return fForesight; }
+  rest::SoundHistory* soundHistory() { return fSoundHistory; }
   SoundPage* sound() { return fSound.get(); }  // Settings > Audio
   RoomFix& room() { return *fRoom; }           // room correction
   SoundCards& cards() { return *fCards; }      // several sound cards at once
@@ -217,6 +221,11 @@ class AppCore {
   // the Browser's Stash tab (core/app_stash.cpp): clips kept out of the song
   struct StashTab;
   std::shared_ptr<StashTab> fStash;
+  // signing in (core/app_account.cpp): Settings > Account and the sign in the top bar
+  std::shared_ptr<account::Client> fAccount;
+  void wireAccount();
+  void dropAccount();
+  void accountPump();
   // the Browser's Splice tab (core/app_splice.cpp)
   struct SpliceTab;
   std::shared_ptr<SpliceTab> fSplice;
@@ -632,6 +641,8 @@ class AppCore {
   void showPlaceLink();
   FrameStats fStats;
   std::vector<std::string> fFiles;
+  rest::SoundHistory* fSoundHistory = nullptr;  // Time Machine: where did this sound begin
+  rest::Foresight* fForesight = nullptr;  // Settings > Performance: look ahead
   rest::Sealer* fSealer = nullptr;      // Settings > Project: Sound seal
   rest::Standby* fStandby = nullptr;    // Settings > Plug-ins: keep a recording of plug-in tracks
   singer::Keeper* fSinger = nullptr;    // Vocal's real voice, line by line (a view of the window)

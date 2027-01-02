@@ -1,6 +1,6 @@
 # Modulators: a plain-language guide
 
-**Modulators** are automatic hands built into every instrument, effect, and VST3 device in Fortuan. Instead of drawing long automation curves by hand, you drop an **LFO**, **Random**, **Steps**, **Envelope**, **Sidechain**, **Vector Map**, **Sigil**, **Tide**, **Weather**, **Web**, **Morph pad**, or **Pressure** modulator straight inside a device and point it at any knob, slider, or Macro on your track.
+**Modulators** are automatic hands built into every instrument, effect, and VST3 device in Fortuan. Instead of drawing long automation curves by hand, you drop an **LFO**, **Random**, **Steps**, **Envelope**, **Sidechain**, **Vector Map**, **Sigil**, **Tide**, **Weather**, **Web**, **Morph pad**, **Your playing**, or **Pressure** modulator straight inside a device and point it at any knob, slider, or Macro on your track.
 
 Modulators never overwrite your knob's position and never clutter your song with automation points: your knob stays wherever you set it (its **base value**), while a coloured modulation ring shows how far the modulator pushes the sound around it in real time.
 
@@ -196,6 +196,19 @@ Up to **five settings of one device** stand as dots on a pad, and one finger gli
 - **Between the dots** every dial moves in its own way: frequencies by ratio, levels in dB. On a dot you hear exactly that sound.
 - **Choices of effects**, such as a filter type, switch at the closest dot, with a short fade so that nothing clicks. A few choices stay where they are, such as Freeze and Solo, and so do the choices of instruments and plug-ins.
 - **Both directions of the finger are dials:** automate them, modulate them (a Sigil can draw circles on the pad) or put them on a controller.
+
+### 12. Your playing *(rose)*
+It listens to how you play the track and moves the controls with you. Turn a control while you play, and it **learns** that place for that way of playing.
+
+- **Teach it:** put **`Your playing`** on a control and play softly. Turn the control where you want it and let go. Play hard, turn it somewhere else. From then on the control goes to each place by itself, and between them it stands in between. One turn is enough, and there is no waiting for it to learn.
+- **What it hears:** how many notes, how hard, how high, how long you hold them, and the pressure on the pads. On an audio track, such as a voice or a guitar, it hears loudness, pitch and attacks.
+- **Before you taught it anything** the control goes up the livelier you play, by the depth of the route.
+- **`Smooth`** (default `90 ms`): how calmly the control follows. **`Amount`**: scales everything it does.
+- **`Learns` / `Learned`:** on `Learned` it keeps following you and learns nothing more, for on stage. **`Forget`** clears what it learned.
+- **The dots** in the picture are the moments it knows. A control keeps up to 48, and a new one close to an old one takes its place.
+- Undo takes the turn and what was learned from it back together. What it learned is saved in the song and stays on your computer.
+- It also moves dials of other modulators, such as the finger of a **Morph pad**: your playing then goes from one sound to another.
+- It only follows. It plays no notes and moves nothing that you did not put it on.
 
 ## 421Thalamus, playback, export, and Macros
 

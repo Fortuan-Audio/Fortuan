@@ -80,7 +80,7 @@ void PresetKeeper::list() {
   const ScanList& L = fH.list();
   std::vector<PresetWant> all;
   for (bool inst : {true, false})
-    for (auto& g : dev::Catalog::get().groups(inst, true))  // (also what a song hides)
+    for (auto& g : dev::Catalog::get().groups(inst, true, false, true))  // (also what a song hides, and what stands inside another)
       for (const dev::DeviceDef* d : g.items) {
         if (!d->plug() || fNames.count(d->type)) continue;
         const Found* f = fH.find(d->path, d->uid);

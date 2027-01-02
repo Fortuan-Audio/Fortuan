@@ -278,6 +278,11 @@ class Engine {
   virtual std::string newHelperKey() { return {}; }
   virtual bool serveHelp(bool on, const std::string&, const std::map<std::string, std::string>&, std::string& err) { if (on) err = "no engine"; return !on; }
   virtual std::vector<unsigned long> pluginProcesses() const { return {}; }  // the pids of those processes
+  // a spare computer that takes over (engine/thalamus/parts/twin.inc). lead: keep the one at host in step ("" = off). spare: be
+  // it (false: the port is taken). leaveOut: plug-in files it must not load
+  virtual void spareLead(const std::string&, const std::string&) {}
+  virtual bool spare(bool on, const std::string&, const std::vector<std::string>&) { return !on; }
+  virtual std::string spareState() const { return {}; }  // in words, "" when off
   virtual void setPluginsOff(bool) {}                   // safe mode: no plug-in loads from now on
   // the automation lanes the engine plays itself (its 'auto' command; Song::autoListJson)
   // Clip launching (the 'clips' command, switched on the frame, no reload): a track's clips replaced by nodeJson
@@ -298,6 +303,13 @@ class Engine {
   // busier of its two threads (device, playback). -1 = nothing to measure (no engine, no output). One caller, about once a
   // second (the CPU meter); atomics only.
   virtual double engineLoad() { return -1; }
+  // The output guard (engine/mix/out_guard.h): 0 = all is well, 1 a blast, 2 a runaway howl, 3 stuck to one side; while not 0
+  // the sound card gets silence until guardRelease() or the next play. The test clock keeps what the tests put in.
+  virtual int guardState() { return guardSim; }
+  virtual void guardRelease() { guardSim = 0; }
+  virtual void guardOn(bool on) { guardWanted = on; }
+  int guardSim = 0;
+  bool guardWanted = true;
   // Energy saver, "Engine rests when stopped": on = while nothing plays, sounds or listens the engine may stop working out
   // blocks (the card stays open and gets silence); whatever needs it wakes it in the same block. Atomics only
   virtual void rest(bool on) { (void)on; }
@@ -560,10 +572,11 @@ class Engine {
   // background: a picture made while the song stands; refused while it plays, and cancelled by play, a reload or an export
   // more: other stems of the same stretch, rendered side by side with this one (each on a core of its own)
   struct BounceMore { std::string scene, out, autoList; };
-  struct BounceJob { std::string scene, out, autoList; std::vector<BounceMore> more; double from = 0, to = 0, tail = 0, rate = 48000; bool background = false; long long seed = -1; };  // seed: Song::exportSeed(), -1 = other random numbers every time
+  struct BounceJob { std::string scene, out, autoList; std::vector<BounceMore> more; double from = 0, to = 0, tail = 0, rate = 48000; bool background = false; long long seed = -1; bool masterOnly = false; };  // seed: Song::exportSeed(), -1 = other random numbers every time
   // task W1-E (Mix check): what a measuring pass writes instead of a sound (`measure` in place of `out`): every track's level,
   // loudness and spectrum (dsp/al_mixmeasure.h). It is a render that steps aside: it does not start while something plays
   // (the answer has "busy") and gives up ("cancelled") as soon as somebody plays, records, exports or changes the song.
+  // job.masterOnly (Foresight): the Master alone and what each second costs; it never stops another render, the answer is "busy"
   virtual void measure(const BounceJob& job, const std::string& workDir,
                        std::function<void(bool, std::string)> done) {
     (void)job; (void)workDir; done(false, "this engine cannot measure");

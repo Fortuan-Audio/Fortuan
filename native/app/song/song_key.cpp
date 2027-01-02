@@ -227,6 +227,19 @@ Value moveAway(Value R, const std::map<std::string, std::pair<int, bool>>& by, S
 
 }  // namespace
 
+ChosenKey chosenKey(const Value& song) {
+  ChosenKey k;
+  const Value K = song.get("prKey");
+  if (!K.isObj()) return k;
+  const std::string scale = text(K.get("scale"));
+  const int bits = fm::scene::scaleBits(scale);
+  if (!bits) return k;  // "none" and "chromatic": every note, so no key
+  k.root = pc((int)std::lround(num(K.get("root"))));
+  k.minor = (bits & 0x18) == 0x08;
+  k.scale = scale;
+  return k;
+}
+
 int keyMoved(const Value& v) { return (int)std::lround(num(v.get("kmv"))); }
 
 bool keyTrack(const Value& t) {

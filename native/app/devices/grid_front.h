@@ -4,6 +4,7 @@
 // only (the patch and the front), never a program.
 #pragma once
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,8 @@ using SoundText = std::function<std::string(const std::string&)>;
 // demo: ten seconds of it, base64 (grid_share.h)
 std::string deviceText(const fm::Value& g, grid::Make make, const SoundText& soundOut = {}, const std::string& demo = {});
 fm::Value deviceFrom(const std::string& text, grid::Make make, std::string* why, const SoundText& soundIn = {});
+
+std::optional<grid::Make> deviceKind(const std::string& text);  // what a device file makes; none: it is not a device file
 
 // the check before sharing: what another producer would trip over, in short lines (none: fine), and the patch with what can
 // be mended on its own mended (the way to Output, a name, the first dials). Nothing is ever taken away

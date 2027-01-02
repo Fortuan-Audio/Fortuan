@@ -977,7 +977,7 @@ class SettingsView : public Box {
       const auto subs = settingSubPages(t.id);
       if (!fSearch->value().empty()) fInfo->set("Search", "", "Every setting and every shortcut that matches, from all tabs. Clear the field to go back to the tabs");
       else if (!subs.empty() && subs[std::min<size_t>(fSub, subs.size() - 1)] == "Tool Picker") fInfo->set(t.title + " › Tool Picker", "", "Hold its button: your tools stand around the pointer. Let go on one to take it");
-      else fInfo->set(t.title + (subs.empty() ? "" : " › " + subs[std::min<size_t>(fSub, subs.size() - 1)]), "", tabAbout(t.id) + (t.id == "mixer" || t.id == "plugins" || t.id == "chords" ? "" : ". Point at a row to read about it; right-click resets it"));
+      else fInfo->set(t.title + (subs.empty() ? "" : " › " + subs[std::min<size_t>(fSub, subs.size() - 1)]), "", tabAbout(t.id) + (t.id == "account" || t.id == "mixer" || t.id == "plugins" || t.id == "chords" ? "" : ". Point at a row to read about it; right-click resets it"));
       return;
     }
     std::string name = r->label, sub, text = r->hint;

@@ -28,7 +28,7 @@ class Guide : public ui::View {
   char side() const { return fSide; }  // where the box stands to the thing: b(elow) a(bove) r(ight) l(eft), 0 = free
   bool slides() const { return fSlides; }
   SkPoint tip() const { return fAt.tip; }  // where the arrow points now
-  enum Do { None, Back, Next, Show, DoIt, Close, Stop, Keep, Take, More, List };
+  enum Do { None, Back, Next, Show, DoIt, Close, Stop, Keep, Take, More, List, WayBack, WayOn, AskLost, AskOff, AskFind, AskHear, AskWord, AskView, AskFix, Alone, Help };
   void act(Do a) { fDo = a; wakeAt(window()->now()); }  // on the next frame, never inside a button's own click
   void jumpTo(int action) { fJump = action; wakeAt(window()->now()); }
   void goTo(int part) { fPart = part; wakeAt(window()->now()); }
@@ -50,6 +50,7 @@ class Guide : public ui::View {
   ui::View* below() const;      // the window under it: it still gets its keys
   void build();
   void words();
+  void more();                  // the ways of explaining, "Still lost" and "Try alone" (round 1)
   void stand();                 // the box beside the thing
   SkRect reach() const;         // what the marks cover
   SkRect chipRect() const;
@@ -73,6 +74,11 @@ class Guide : public ui::View {
   ui::Label *fName, *fTick, *fTitle, *fHow, *fLive, *fThen;
   ui::Button *fShow, *fDoIt, *fStop, *fKeep, *fTake, *fMore, *fList;
   class Arrow *fBack, *fNext;
+  ui::View *fWays, *fPoints, *fAsk;
+  ui::Label *fWay, *fPoint[3], *fSays;
+  ui::Button *fLost, *fHelp, *fAlone, *fFix, *fAskBack, *fAskFor[4];
+  class MapView* fMapView;
+  ui::Label* fWhere;
   class Bar* fBar;
   std::vector<class StepRow*> fRows;   // one for each step
   std::vector<class ActRow*> fActs;    // one for each action

@@ -28,7 +28,13 @@ class ClipModel {
   virtual const song::TempoMap* tempo() const { return nullptr; }  // the song's tempo changes and bars (null: none, 4/4)
   virtual const song::SigMap* sigs() const { return nullptr; }
   virtual std::vector<fm::Value> plainWarp(const std::string& id) const { (void)id; return {}; }  // warp markers {s,b} that change nothing
-  ClipJob job(const fm::Value& clip) const { return parseClip(clip, bpm(), tempo(), sigs()); }
+  ClipJob job(const fm::Value& clip) const {
+    ClipJob j = parseClip(clip, bpm(), tempo(), sigs());
+    const fm::Value L = clip.get("cd").get("sp").get("ly").get("list");
+    for (size_t i = 0; i < L.size(); ++i)
+      if (const fm::Value b = L.at(i).get("buf"); b.isStr()) j.layerFiles.push_back({std::string(b.str()), sourcePath(std::string(b.str()))});
+    return j;
+  }
   // the job as it is rendered: its effects know the song's key, chords and notes, as on a track
   ClipJob renderJob(const fm::Value& clip) const { ClipJob j = job(clip); if (j.fxOn()) songKnobs(j, clip); return j; }
   virtual void songKnobs(ClipJob&, const fm::Value&) const {}

@@ -833,6 +833,7 @@ const std::map<std::string, Scene>& table() {
     std::map<std::string, Scene> m = {
         {"playing", bar(Go, false, true)}, {"la.play", bar(Go, false, true)}, {"la.stop", bar(Stop, true, false)},
         {"rv.record", bar(Rec, false, true)}, {"rv.take", bar(Rec, true, false)}, {"ls.play", loopOff()},
+        {"fs.keys", playSynth()}, {"fs.mute", trackKey('M', false, true)}, {"fs.unmute", trackKey('M', true, false)},
         {"tempo", tempo()}, {"roll", grid({"Kick", "Bass"}, 8, on16, off16, 1)},
         {"decay", knob("Decay", .7f, .22f, 0, .32f, Decay)}, {"cutoff", knob("Cutoff", .3f, .62f, .5f, .8f, Filter)},
         {"pumpOn", addFx("sidechain", "Sidechain", 2)}, {"depth", knob("Depth", .15f, .65f, .5f, .8f, Duck)},

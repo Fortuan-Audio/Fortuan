@@ -72,7 +72,8 @@ static Eng::AutoSet* resolveAuto(const std::string& list, const BusGraph* g, std
                 const std::string on = q["on"].str(), sk = q["src"].str();
                 M.own = L.node; M.node = on.empty() ? L.node : g->find(on); if (!on.empty() && M.node < 0) return false;
                 if (M.type == ModGraph::SIDE) { M.key = sk.empty() ? M.node : g->find(sk); if (M.key < 0) return false; if (M.key != L.node && L.node >= 0) S->ties.push_back({M.key, L.node}); }
-                if ((M.notes() || M.type == ModGraph::PRESS) && M.node >= 0 && L.node >= 0 && M.node != L.node) S->ties.push_back({L.node, M.node});
+                if ((M.notes() || M.type == ModGraph::PRESS || M.type == ModGraph::HANDS) && M.node >= 0 && L.node >= 0 && M.node != L.node) S->ties.push_back({L.node, M.node});
+                if (M.type == ModGraph::HANDS && q["w"].t == JValue::String) M.watch = modWatch(q["w"].str(), true);   // also where it moves another one's dial
                 return true;
             };
             const std::string w = e["w"].str();   // "w": the knob's name for the picture (core/mod_watch.h)
@@ -269,7 +270,7 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
     if (srcOn) for (size_t i = 0; i < S->src.size(); i++) {
         ModGraph::Src& M = S->src[i];
         const bool env = M.type == ModGraph::ENV;
-        if (M.type == ModGraph::EXT || (!M.notes() && M.type != ModGraph::SIDE && M.type != ModGraph::PRESS) || !mine(M.owner())) continue;
+        if (M.type == ModGraph::EXT || (!M.notes() && M.type != ModGraph::SIDE && M.type != ModGraph::PRESS && M.type != ModGraph::HANDS) || !mine(M.owner())) continue;
         ModGraph::SrcSt& st = S->ss[i];
         if (M.type == ModGraph::PRESS) { ModGraph::pressStep(M, st, M.node >= 0 && M.node < N ? g->nodes[M.node].livePress : 0, 1000.0 * g->quantum / g->sr); ModGraph::stepped(M, st, 1000.0 * g->quantum / g->sr); continue; }
         if (M.type == ModGraph::SIDE) {   // its track's last quantum (the live path reads a playback track from the slot that plays now)
@@ -303,6 +304,7 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
                     const auto& e = notes[k];
                     if (e.on != 1 || !e.plays(round)) continue;
                     const long long tick = frame + e.frame - place;
+                    if (M.type == ModGraph::HANDS) M.ear->note(e.vel, e.pitch);
                     at = std::max(at, tick);
                     noteGate = std::max(noteGate, end == Q ? tick + e.len : std::min(tick + e.len, frame + end));
                 }
@@ -316,6 +318,22 @@ static void applyAutoSet(Eng::AutoSet* S, BusGraph* g, long long frame, bool for
             for (const auto& lane : nd.nx) attacks(lane.notes);
         }
         const uint32_t ons = st.ons.load(std::memory_order_relaxed);
+        if (M.type == ModGraph::HANDS) {   // the clips' notes and the live ones alike: a take moves the knob again as it did when it was played
+            hands::Ear& e = *M.ear; const double dt = 1000.0 * Q / g->sr; bool held = false; nd.heeds = !nd.inst;
+            if (playing) {
+                long long gate = st.next.load(std::memory_order_relaxed) != frame || (parts && nd.cutN >= 0) ? -1 : st.gate.load(std::memory_order_relaxed);
+                gate = std::max(gate, noteGate);   // the notes themselves were heard in the scan above
+                st.gate.store(gate, std::memory_order_relaxed); held = frame < gate;
+            }
+            st.next.store(playing ? frame + Q : -1, std::memory_order_relaxed);
+            if (ons != 0xFFFFFFFFu) for (uint32_t k = std::min<uint32_t>(nd.liveOns - ons, 16); k > 0; k--) e.note(nd.liveVel, nd.liveLast);
+            st.ons.store(nd.liveOns, std::memory_order_relaxed);
+            for (int k = 0; k < 128 && !held; k++) held = nd.liveHeld[k] != 0;
+            for (auto& x : nd.npLv) held = held || x.held;
+            if (!nd.inst) { e.sound(nd.inPow, nd.inCross, dt); held = held || e.on; }
+            e.step(held, nd.livePress, M.rl, dt);
+            continue;
+        }
         if (env) {
             const bool jump = playing && (st.next.load(std::memory_order_relaxed) != frame || (parts && nd.cutN >= 0));   // a jump or the loop's wrap: the clips' notes ended
             long long gate = !playing || jump ? -1 : st.gate.load(std::memory_order_relaxed);

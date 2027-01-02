@@ -6,15 +6,19 @@
 #include "crash/crash.h"
 #include "crash/use_log.h"
 #include "core/ui/view.h"
+#include "core/ui/notice_heard.h"
 
+#include "core/ui/dot_filter.h"
 #include "core/ui/hdr.h"
 
 #include "include/effects/SkGradientShader.h"
+#include "include/effects/SkRuntimeEffect.h"
 #include "include/core/SkPaint.h"
 
 #include "include/core/SkRRect.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -588,6 +592,7 @@ void Window::forget(View* v) {
   fAnim.erase(std::remove(fAnim.begin(), fAnim.end(), v), fAnim.end());
   fWakes.erase(std::remove_if(fWakes.begin(), fWakes.end(), [v](const Wake& w) { return w.v == v; }), fWakes.end());
   fToasts.erase(std::remove(fToasts.begin(), fToasts.end(), v), fToasts.end());
+  std::erase_if(fSaid, [v](const Said& s) { return s.v == v; });
   fNotes.erase(std::remove_if(fNotes.begin(), fNotes.end(), [v](auto& n) { return n.second == v; }), fNotes.end());
   if (fMat) fMat->forget(v);
   if (sheet.v == v) sheet = {};
@@ -793,25 +798,30 @@ void Window::layoutAll() {
     collectMoved(fRoot.get(), 0, 0, 1, 0, 0);
     if (onLaidOut) onLaidOut();
   }
-  // toasts stack up from the bottom right
-  float y = fSize.height() - 12;
+  // notices: ordinary ones go down from under the bell, the important and waiting ones go up from the bottom right
+  const SkRect bell = noteUnder ? noteUnder() : SkRect::MakeEmpty();
+  float down = (bell.isEmpty() ? 40 : bell.bottom()) + 8, up = fSize.height() - 12;
+  const bool band = noteAvoidBottom > noteAvoidTop;
   for (auto it = fToasts.rbegin(); it != fToasts.rend(); ++it)
     for (auto& l : fLayers)
       if (l.v.get() == *it) {
         YGNodeCalculateLayout(l.v->fNode, YGUndefined, YGUndefined, YGDirectionLTR);
-        const float h = YGNodeLayoutGetHeight(l.v->fNode);
+        const float w = YGNodeLayoutGetWidth(l.v->fNode), h = YGNodeLayoutGetHeight(l.v->fNode);
         if (l.v->describe() == "Big notice") {  // in the middle, and the others stack as if it were not there
-          l.at = {(fSize.width() - YGNodeLayoutGetWidth(l.v->fNode)) / 2, (fSize.height() - h) / 2};
+          l.at = {(fSize.width() - w) / 2, (fSize.height() - h) / 2};
           continue;
         }
-        y -= h;
-        if (noteAvoidBottom > noteAvoidTop && y < noteAvoidBottom + 4 && y + h > noteAvoidTop - 4) y = noteAvoidTop - 8 - h;  // over the band
+        const bool corner = std::any_of(fSaid.begin(), fSaid.end(), [&](const Said& s) { return s.v == *it && s.corner; });
+        float y = corner ? up - h : down;
+        if (band && y < noteAvoidBottom + 4 && y + h > noteAvoidTop - 4) y = corner ? noteAvoidTop - 8 - h : noteAvoidBottom + 8;  // past the band
         for (auto& o : fLayers) {  // over a window that asks for it (its place as last laid out)
           const SkRect f = o.v->fFrame;
-          if (o.v->noNotes && !f.isEmpty() && y < f.bottom() + 4 && y + h > f.top() - 4 && f.right() > fSize.width() - YGNodeLayoutGetWidth(l.v->fNode) - 16 && f.top() - 8 - h > 4) y = f.top() - 8 - h;
+          if (o.v->noNotes && !f.isEmpty() && y < f.bottom() + 4 && y + h > f.top() - 4 && f.right() > fSize.width() - w - 16 && f.top() - 8 - h > 4) y = f.top() - 8 - h;
         }
-        l.at = {fSize.width() - YGNodeLayoutGetWidth(l.v->fNode) - 12, y};
-        y -= 8;
+        y = std::max(4.f, std::min(y, fSize.height() - h - 4));
+        l.at = {fSize.width() - w - 12, y};
+        if (corner) up = y - 8;
+        else down = y + h + 8;
       }
   for (auto& l : fLayers) layoutLayer(l);
 }
@@ -1374,12 +1384,46 @@ bool Window::linesFit() const {
   return true;
 }
 
+// the copy of the kept picture with the QD-OLED's fringes taken down (core/ui/dot_filter.h)
+namespace {
+SkRuntimeEffect* fringeEffect() {
+  static const sk_sp<SkRuntimeEffect> e = SkRuntimeEffect::MakeForShader(SkString(R"(
+uniform shader pic;
+uniform float cut;
+float3 light(float3 c) { return c * abs(c); }
+half4 main(float2 p) {
+  float4 here = float4(pic.eval(p));
+  float3 c = light(here.rgb), up = light(float3(pic.eval(p - float2(0, 1)).rgb)), down = light(float3(pic.eval(p + float2(0, 1)).rgb));
+  float3 next = float3(down.r, up.g, down.b);
+  float3 o = mix(c, min(c, next), cut);
+  return half4(half3(sign(o) * sqrt(abs(o))), half(here.a));
+}
+)")).effect;
+  return e.get();
+}
+}  // namespace
+
 void Window::present(SkCanvas* target, double now) {
   SkPaint copy;
   copy.setBlendMode(SkBlendMode::kSrc);  // a plain copy, no blending
   if (fVeil) copy.setColorFilter(fVeil);
+  const float cut = hdr.on ? 0 : fringeNow();
+  sk_sp<SkImage> kept = cut > 0 && fringeEffect() ? fBacking->makeImageSnapshot() : nullptr;  // let go of when this call ends
+  if (kept) {
+    SkRuntimeShaderBuilder b(sk_ref_sp(fringeEffect()));
+    b.child("pic") = kept->makeShader(SkTileMode::kClamp, SkTileMode::kClamp, SkSamplingOptions());
+    b.uniform("cut") = cut;
+    copy.setShader(b.makeShader());
+  }
   const auto live = [&](float dx) {
-    fBacking->draw(target, dx, 0, SkSamplingOptions(), &copy);
+    if (kept) {
+      target->save();
+      target->translate(dx, 0);
+      target->drawRect(SkRect::MakeIWH(fBacking->width(), fBacking->height()), copy);
+      target->restore();
+    } else {
+      fBacking->draw(target, dx, 0, SkSamplingOptions(), &copy);
+    }
     if (fOverlays.empty()) return;
     target->save();
     target->translate(dx, 0);
@@ -2500,17 +2544,55 @@ void Window::placeLayer(View* v, SkPoint at, bool byHand) {
   layoutDirty();
 }
 
+// What a notice is about: its first words, without "on" and "off" ("Keyboard piano on: playing …" and "Keyboard piano
+// off: …" are about one thing). True in `onOff` = it had such a word.
+static std::string noticeTopic(const std::string& text, bool& onOff) {
+  std::vector<std::string> words;
+  std::string w;
+  onOff = false;
+  auto end = [&] {
+    if (w == "on" || w == "off") {
+      onOff = true;
+      if (!words.empty() && (words.back() == "is" || words.back() == "are")) words.pop_back();
+    } else if (!w.empty()) {
+      words.push_back(w);
+    }
+    w.clear();
+  };
+  for (char c : text) {
+    if (c == '.' || c == ':' || c == ',' || c == '(') break;
+    if (c == ' ') end();
+    else w += (char)std::tolower((unsigned char)c);
+  }
+  end();
+  std::string out;
+  for (auto& k : words) out += k + " ";
+  return out;
+}
+
 void Window::notify(const std::string& text, int kind) {
   if (onNotice) onNotice(text, kind);
   if (use::on()) use::clean("says", std::to_string(kind) + " " + text);
-  auto made = makeToast(text, kind);
-  if (bigNotes && kind >= 2) made = makeBigNotice(text, kind);
+  const bool big = bigNotes && kind >= 2, corner = kind >= kMustSee;
+  bool onOff = false;
+  const std::string topic = big ? std::string() : noticeTopic(text, onOff);
+  View* old = nullptr;
+  for (const Said& s : fSaid)  // the same words again, or the same thing switched; an error is never taken away by other words
+    if (!topic.empty() && s.topic == topic && s.corner == corner && (s.text == text || ((onOff || s.onOff) && kind < 3 && s.kind < 3))) old = s.v;
+  size_t place = fToasts.size();
+  if (old) {
+    place = (size_t)(std::find(fToasts.begin(), fToasts.end(), old) - fToasts.begin());
+    closeLayer(old);
+  }
+  auto made = big ? makeBigNotice(text, kind) : makeToast(text, kind, {}, 0, old != nullptr);
   View* t = openLayer(std::move(made), {0, 0}, false, false);
-  fToasts.push_back(t);
+  fToasts.insert(fToasts.begin() + (std::ptrdiff_t)std::min(place, fToasts.size()), t);
+  if (!big) fSaid.push_back({t, text, topic, onOff, corner, kind});
   t->animate();
   if (fToasts.size() <= 4) return;
-  for (View* o : fToasts)  // the oldest without buttons makes room
-    if (std::none_of(fNotes.begin(), fNotes.end(), [o](auto& n) { return n.second == o; })) { closeLayer(o); return; }
+  for (View* o : fToasts)  // the oldest that may go makes room: not one with buttons, not one that must be seen
+    if (std::none_of(fNotes.begin(), fNotes.end(), [o](auto& n) { return n.second == o; }) &&
+        std::none_of(fSaid.begin(), fSaid.end(), [o](const Said& q) { return q.v == o && q.corner; })) { closeLayer(o); return; }
 }
 
 void Window::dropNote(const std::string& key) {
@@ -2521,10 +2603,12 @@ void Window::notify(const std::string& key, const std::string& text, int kind, s
   if (use::on()) use::clean("says", std::to_string(kind) + " " + text);
   dropNote(key);
   if (onNotice) onNotice(text, kind);
+  const bool waits = !buttons.empty();
   auto made = bigNotes && kind >= 2 && buttons.empty() ? makeBigNotice(text, kind) : makeToast(text, kind, std::move(buttons), seconds);
   View* t = openLayer(std::move(made), {0, 0}, false, false);
   fToasts.push_back(t);
   fNotes.emplace_back(key, t);
+  fSaid.push_back({t, text, {}, false, kind >= kMustSee || (waits && seconds <= 0), kind});  // no topic: its key replaces it
   t->animate();
 }
 

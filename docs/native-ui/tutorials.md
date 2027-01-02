@@ -8,7 +8,7 @@ Code: `native/app/lessons/`, `native/app/arrange/tutorial.cpp` (pointing). Test:
   tutorials and films by what they teach; Enter takes the first), two doors (Point at things, Tutorials), and Keys / What is new.
 - **Point at things** (`help.tutorial`, F1): the app keeps working. A card at the pointer names what is under it, with its key and its
   value now. Esc or the chip at the top ends it. The words are the tips themselves (`tip`, `View::helpAt`), so a new button needs only its tip.
-- **Tutorials** (`help.lessons`): one window with all 17 tutorials by goal, and the short films (tips.md) under them. `help.tour` starts
+- **Tutorials** (`help.lessons`): one window with all 18 tutorials (the first, "Your first sound", starts by itself for a newcomer, setup.md) by goal, and the short films (tips.md) under them. `help.tour` starts
   Look around.
 - **A tutorial**: a few steps, each with 1 to 4 actions. A step is what you learn and one stop in the list; an action is one thing
   to do, with its own check (start and stop are two actions of one step).
@@ -24,6 +24,10 @@ Code: `native/app/lessons/`, `native/app/arrange/tutorial.cpp` (pointing). Test:
 - **Going on**: inside a step the next action follows by itself, after its tick has been seen (and the result heard), never while the
   mouse button is held or a menu is open. From step to step only by the **arrows**. They are never greyed out; the right one turns
   green when the step is done. After the last step comes the end.
+- **More ways, Still lost, Try alone** (round 1, `help_ways.cpp`): the two small arrows beside the title say the same step another
+  way (Picture, Steps, Hand, Map) and never move the lesson on; the last way picked is kept. **Still lost?** asks can't find it,
+  can't hear it, what's that word, or mine looks different, and helps at once. **Try alone**, at the end, runs the round again with
+  the help hidden; Help brings it back for that action. Where somebody got lost stays on this computer (`lessons.lost`).
 - **Show me** plays the action with a drawn hand and puts it back; **Do it for me** does it and keeps it. Both work in any open song,
   also an empty one: missing tracks, notes, loops and sections are added first. Each is one undo step.
 - At the end it asks to keep or take away the tracks it added.

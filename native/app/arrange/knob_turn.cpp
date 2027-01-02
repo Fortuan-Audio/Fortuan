@@ -5,6 +5,7 @@
 // hundred a second: the engine hears each one, the song value and the views follow once a frame, one turn = one undo step.
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "arrange/arrange.h"
 #include "mixer/mixer.h"
@@ -104,6 +105,42 @@ void ArrangeScreen::endTurn(const std::string& pid) {
   fMixer->alongEnd(-1);
   fSong->endGesture();
   edited(false);
+}
+
+// Let go after a move: what the hand did is learned. It is written a frame later, into the undo step of the move itself
+void ArrangeScreen::handsMove(const std::string& pid, double base, double v, int phase) {
+  if (phase == 0 || phase == 3) { fHandsFrom[pid] = base; return; }
+  const auto it = fHandsFrom.find(pid);
+  if (phase != 2 || it == fHandsFrom.end()) return;
+  const double was = it->second;
+  const bool moved = std::fabs(v - was) > 1e-4;
+  fHandsFrom.erase(it);
+  if (!moved || fRec.active) return;
+  auto L = song::handsAsk(*fSong, pid, v);
+  if (L.empty()) return;
+  for (auto& l : L) { l.was = was; l.at = v; l.t = now(); }
+  fLessons.insert(fLessons.end(), L.begin(), L.end());
+  wake();
+}
+bool ArrangeScreen::handsStep() {
+  if (fLessons.empty()) return false;
+  if (!fSong || !fHeldKnob.empty() || !fTurns.empty()) return fSong != nullptr;  // another knob is still in the hand: they share the undo step
+  // the devices dock gives the song a turn a moment after the hand let go: what it taught waits for it, or it would join the step before
+  const fm::Value T = fSong->value().get("tracks");
+  std::vector<song::HandsLesson> L;
+  for (const song::HandsLesson& l : fLessons) {
+    const song::Knob k = song::findKnob(T, l.pid);
+    const double b = k ? k.base() : l.was, late = now() - l.t;
+    const bool there = std::fabs(b - l.at) < .005, stepped = late > .6 && std::fabs(b - l.was) > 1e-6;  // (a knob with steps stands beside the hand)
+    if (there || stepped) L.push_back(l);
+    else if (late < .6) return true;
+  }  // the others: undone before it was learned
+  fLessons.clear();
+  if (!song::handsWrite(*fSong, L)) return false;
+  edited(false);
+  pushAuto();
+  if (onSongChanged) onSongChanged();  // the modulator's own view counts what it learned
+  return true;
 }
 
 bool ArrangeScreen::stepTurns(double t) {

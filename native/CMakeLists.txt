@@ -160,6 +160,17 @@ if(APPLE)
 else()
   target_link_libraries(alltccheck PRIVATE pthread)
 endif()
+# The spare computer (engine/thalamus/parts/twin.inc): two of these, one leads and one follows, over this computer's own network.
+add_executable(altwincheck EXCLUDE_FROM_ALL tests/twin_check.cpp engine/thalamus/render_fx.cpp common/daw_bridge_dev.cpp common/coreaudio.cpp common/nulldevice.cpp engine/core/devices.cpp)
+target_include_directories(altwincheck PRIVATE engine/thalamus)
+target_compile_options(altwincheck PRIVATE -ffp-contract=off)
+target_link_libraries(altwincheck PRIVATE al_jsmath al_fdlibm al_rustfft al_instruments)
+if(APPLE)
+  target_link_libraries(altwincheck PRIVATE "-framework CoreAudio" "-framework CoreFoundation" objc)
+elseif(UNIX)
+  target_link_libraries(altwincheck PRIVATE pthread)
+endif()
+
 # Count live notes at the instrument, driving the same device callback as alrestcheck.
 add_executable(almillionnotescheck tests/million_notes_check.cpp engine/thalamus/render_fx.cpp common/daw_bridge_dev.cpp common/coreaudio.cpp common/nulldevice.cpp engine/core/devices.cpp)
 target_include_directories(almillionnotescheck PRIVATE engine/thalamus)
@@ -268,6 +279,9 @@ if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64" AND CMAKE_HOST_SYSTEM_PRO
 elseif(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")  # the other way round, on GitHub's Intel Macs
   set(AL_RUSTFFT_TARGET_ARG --target aarch64-apple-darwin)
   set(AL_RUSTFFT_SUBDIR aarch64-apple-darwin/release)
+elseif(WIN32 AND CMAKE_CROSSCOMPILING)   # compiled on Linux (tools/win-cross)
+  set(AL_RUSTFFT_TARGET_ARG --target x86_64-pc-windows-msvc)
+  set(AL_RUSTFFT_SUBDIR x86_64-pc-windows-msvc/release)
 endif()
 set(AL_RUSTFFT_LIB ${CMAKE_BINARY_DIR}/cargo/${AL_RUSTFFT_SUBDIR}/${CMAKE_STATIC_LIBRARY_PREFIX}rustfft_ffi${CMAKE_STATIC_LIBRARY_SUFFIX})
 add_custom_command(OUTPUT ${AL_RUSTFFT_LIB}
@@ -333,6 +347,9 @@ add_executable(alnoisecheck tests/noiseshape_test.cpp)
 add_executable(aldetailcheck tests/detail_test.cpp)
 # upsampling of the live output, inside the streams (native/common/live_rate.h)
 add_executable(alliveratecheck tests/live_rate_check.cpp)
+add_executable(alhowlcheck tests/howl_check.cpp)
+target_link_libraries(alhowlcheck PRIVATE al_rustfft)
+
 add_executable(alkeydelaycheck tests/key_delay_check.cpp)   # the delay from a key to the ear, in made-up rooms
 # task NB H30: Echo Tape's checks (the research's test signals)
 add_executable(aletapecheck tests/echotape_check.cpp)
@@ -373,6 +390,7 @@ if(WIN32)
   target_sources(alshieldcheck PRIVATE engine/plat_win.cpp)
 endif()
 add_executable(alfollowcheck tests/follow_check.cpp)   # several sound cards in step
+add_executable(aloutguardcheck tests/outguard_check.cpp)   # the output guard: what it mutes, what it never touches
 # task NB FX run 41: Fractal (dev_crk.h)
 add_executable(alcrkcheck tests/crk_check.cpp)
 target_link_libraries(alcrkcheck PRIVATE al_jsmath al_fdlibm)
@@ -410,6 +428,8 @@ target_link_libraries(alvoccheck PRIVATE al_jsmath al_fdlibm)
 # task NB FX run 46: the Voice (dev_voice.h)
 add_executable(alvoicecheck tests/voice_check.cpp)
 target_link_libraries(alvoicecheck PRIVATE al_jsmath al_fdlibm)
+add_executable(alhandscheck tests/hands_check.cpp)   # "Your playing": learns live how somebody plays
+target_link_libraries(alhandscheck PRIVATE al_jsmath al_fdlibm)
 # task NB FX run 47: the analysis devices (dev_tap.h)
 add_executable(altapcheck tests/tap_check.cpp)
 target_link_libraries(altapcheck PRIVATE al_jsmath al_fdlibm)

@@ -25,6 +25,7 @@ namespace al::mm {
 
 constexpr int kBandsN = 40;                 // log-spaced
 constexpr double kLoHz = 20, kHiHz = 20000;
+constexpr double kCostSec = 1;
 constexpr double kPeakSec = 0.05, kPowSec = 0.1, kSpecSec = 0.25;
 constexpr int kFft = 8192;
 constexpr double kWaveRate = 12000, kWaveSec = 16;  // short passes keep the sound itself too (which tracks cancel each other)
@@ -53,6 +54,7 @@ struct Track {
 struct Result {
     double seconds = 0, rate = 0;
     std::vector<Track> tracks;              // "@master" last
+    std::vector<float> cost;                // a pass of the Master alone: processor time per kCostSec of sound (1 = all of one core)
     const Track* find(const std::string& id) const { for (auto& t : tracks) if (t.id == id) return &t; return nullptr; }
 };
 
@@ -185,7 +187,7 @@ private:
 };
 
 // ---- the file between the engine and the app (made and read by the same program: no byte order to care for)
-constexpr char kMagic[8] = {'F', 'N', 'M', 'I', 'X', 'M', '0', '2'};
+constexpr char kMagic[8] = {'F', 'N', 'M', 'I', 'X', 'M', '0', '3'};
 inline bool write(const std::string& path, const Result& r) {
     FILE* f = std::fopen(path.c_str(), "wb"); if (!f) return false;
     bool ok = std::fwrite(kMagic, 1, 8, f) == 8;
@@ -193,7 +195,7 @@ inline bool write(const std::string& path, const Result& r) {
     auto u = [&](uint64_t v) { raw(&v, 8); };
     auto str = [&](const std::string& s) { u(s.size()); raw(s.data(), s.size()); };
     auto vec = [&](const auto& v) { u(v.size()); raw(v.data(), v.size() * sizeof v[0]); };
-    raw(&r.seconds, 8); raw(&r.rate, 8); u(r.tracks.size());
+    raw(&r.seconds, 8); raw(&r.rate, 8); vec(r.cost); u(r.tracks.size());
     for (auto& t : r.tracks) {
         str(t.id); u(t.slots.size());
         for (auto& s : t.slots) { str(s.id); str(s.type); raw(&s.peak, 4); raw(&s.power, 8); }
@@ -209,7 +211,7 @@ inline bool read(const std::string& path, Result& r) {
     auto u = [&](uint64_t each) { uint64_t v = 0; raw(&v, 8); if (!ok || v > size / each) { ok = false; v = 0; } return v; };   // no count larger than the file
     auto str = [&](std::string& s) { s.resize(u(1)); raw(s.data(), s.size()); };
     auto vec = [&](auto& v) { v.resize(u(sizeof v[0])); raw(v.data(), v.size() * sizeof v[0]); };
-    r = Result(); raw(&r.seconds, 8); raw(&r.rate, 8); r.tracks.resize(u(8));
+    r = Result(); raw(&r.seconds, 8); raw(&r.rate, 8); vec(r.cost); r.tracks.resize(u(8));
     for (auto& t : r.tracks) {
         if (!ok) break;
         str(t.id); t.slots.resize(u(8));

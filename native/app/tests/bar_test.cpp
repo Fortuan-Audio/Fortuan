@@ -101,6 +101,20 @@ struct Rig {
   void rest(SkPoint p, int n = 30) { PointerEvent e; e.kind = PointerEvent::Move; e.x = p.x(); e.y = p.y(); app->pointer(e); frames(n); }  // the pointer lies there
 };
 SkPoint mid(const ui::View* v) { SkRect r = v->winRect(); return {r.centerX(), r.centerY()}; }
+// An icon is one shape: drawn with a see-through ink on an empty picture, no point of it may be stronger than the ink
+// (an arrow's head over its line). Returns the strongest alpha found; the ink is 128.
+int strongest(const ui::Icon& ic) {
+  const int side = int(ic.box) * 8;
+  sk_sp<SkSurface> s = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(side, side));
+  s->getCanvas()->clear(SK_ColorTRANSPARENT);
+  ui::drawIcon(s->getCanvas(), ic, SkRect::MakeWH(float(side), float(side)), SkColorSetARGB(128, 255, 255, 255));
+  SkPixmap m;
+  if (!s->peekPixels(&m)) return 255;
+  int top = 0;
+  for (int y = 0; y < side; ++y)
+    for (int x = 0; x < side; ++x) top = std::max(top, int(SkColorGetA(m.getColor(x, y))));
+  return top;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -132,6 +146,18 @@ int main(int argc, char** argv) {
   ui::CaptureButton* C = A->captureButton();
 
   check(!A->findControl("transport.soloLamp"), "no solo lamp on the bar");
+  {  // see-through icons (a button that is off): overlaps are not brighter
+    const auto one = [&](const ui::Icon& ic, const std::string& what) {
+      const int a = strongest(ic);
+      check(a >= 100 && a <= 130, "one shape, see-through: " + what + " (strongest " + std::to_string(a) + " of 128)");
+    };
+    one(ui::Icon{16, {{"M2 8h12", 2}, {"M8 2v12", 2}}}, "two lines of one width that cross");
+    one(ui::Icon{16, {{"M2 8h12", 2}, {"M8 2v12", 1.4f}}}, "two lines of two widths that cross");
+    one(ui::Icon{16, {{"M3 3h10v10H3z", 0}, {"M1 8h14", 2}}}, "a line over a solid part");
+    for (const char* id : {"top.undo", "top.redo"})
+      if (const ui::View* v = view(id))
+        if (const ui::Icon* ic = static_cast<const ui::WebButton*>(v)->icon()) one(*ic, id);
+  }
   if (fn::liveParts)
     for (const char* id : {"view.arrange", "view.clips", "view.live"}) check(!static_cast<ui::WebButton*>(view(id))->lit, std::string("no light: ") + id);
   for (const char* id : {"transport.latency", "transport.mixer", "transport.capture", "transport.metronome",
@@ -385,7 +411,16 @@ int main(int argc, char** argv) {
     check(M->columns() == std::min(n, 28) && M->columnStep(col(n - 1)) == 20 && M->columnStep(col(1)) == 31, "a column for every track while there is room, as high as it is loud (" + std::to_string(M->columns()) + " for " + std::to_string(n) + ")");
     r.frames(2);
     levels(0);
-    check(M->columnStep(col(1)) == 0, "silence is an empty button");
+    check(M->columnStep(col(1)) == 0, "silence: no levels");
+    check((int)M->marked().size() == std::min(n, ui::MixerButton::kMarks), "but the tracks' faders stand in it (" + std::to_string(M->marked().size()) + ")");
+    r.frames(2);
+    r.png(out + "/skyline-rest.png", shot);
+    r.png(out + "/window-rest.png");
+    r.app->showDevices(false);  // the devices' arrow stands over the bar then
+    r.frames(10);
+    r.png(out + "/window-folded.png");
+    r.app->showDevices(true);
+    r.frames(10);
     r.frames(2);
     check(r.frames(60) == 0, "and it draws nothing");
     // red over 0 dB, for two seconds, fading
@@ -1039,7 +1074,7 @@ int main(int argc, char** argv) {
     const std::vector<SkRect> was = B->isles();
     r.png(out + "/ask-rest.png", around(K, 8));
     r.rest(mid(K), 20);
-    check(!K->stirs() && B->isles() == was, "under the pointer the fennec stands, and no part moves");
+    check(!K->stirs() && B->isles() == was, "under the pointer the axolotl stands, and no part moves");
     r.png(out + "/ask-hover.png", around(K, 8));
     r.away();
     K->think(true);
@@ -1165,6 +1200,32 @@ int main(int argc, char** argv) {
     secs(2);
     // Messages
     ui::BellButton* K = A->bellButton();
+    {  // where notices stand (Ilja, 2 Jan 2027)
+      auto notes = [&] { std::vector<ui::View*> v; for (ui::View* l : W.layers()) if (W.isNotice(l)) v.push_back(l); return v; };
+      for (ui::View* l : notes()) W.closeLayer(l);
+      W.notify("Keyboard piano on: playing Instrument. Shift + M turns it off.", 0);
+      W.notify("Keyboard piano off: your keys are shortcuts again.", 0);
+      secs(0.4);
+      check(notes().size() == 1, "Notices: on, then off, is one notice");
+      W.notify("Metronome on", 0);
+      W.notify("Count-in on", 0);
+      secs(0.4);
+      std::vector<ui::View*> n = notes();
+      check(n.size() == 3, "Notices: other things stand by themselves");
+      const float under = K->winRect().bottom();
+      bool top = n.size() == 3;
+      for (ui::View* v : n) top = top && v->winRect().top() >= under && v->winRect().right() > W.size().width() - 20 && v->winRect().bottom() < W.size().height() / 2;
+      check(top, "Notices: at the top right, under the bell");
+      check(n.size() == 3 && n[2]->winRect().top() < n[1]->winRect().top() && n[1]->winRect().top() < n[0]->winRect().top(), "Notices: the newest on top, the older ones go down");
+      W.notify("Song file could not be saved: a test", ui::kMustSee);
+      secs(6);
+      n = notes();
+      const float foot = W.noteAvoidBottom > W.noteAvoidTop ? W.noteAvoidTop : W.size().height();  // the transport bar, if at the foot
+      check(n.size() == 1 && n[0]->winRect().bottom() > foot - 20 && n[0]->winRect().right() > W.size().width() - 20,
+            "Notices: what must be seen stands in the bottom right corner and stays");
+      for (ui::View* l : notes()) W.closeLayer(l);
+      r.app->frame().notices.clear();
+    }
     W.notify("A small confirmation", 1);
     check(!K->running(), "Messages: a confirmation does not ring");
     W.notify("Something to look at", 2);
@@ -1248,11 +1309,11 @@ int main(int argc, char** argv) {
       waves += Q->waves();
       secs(4);
       if (Q->waves()) check(false, "now and then: it ends");
-      check(!X->stirs(), "now and then: the fennec moves only while the assistant thinks");
+      check(!X->stirs(), "now and then: the axolotl moves only while the assistant thinks");
     }
     check(waves >= 6 && waves <= 12, "in five minutes the logo's wave moves " + std::to_string(waves) + " times");
     X->think(true);
-    for (int i = 0; i < 6; ++i) { r.frames(24); shot(("fennec-" + std::to_string(i)).c_str(), X, 2); }
+    for (int i = 0; i < 6; ++i) { r.frames(24); shot(("axolotl-" + std::to_string(i)).c_str(), X, 2); }
     X->think(false);
     secs(3);
     Q->stir();

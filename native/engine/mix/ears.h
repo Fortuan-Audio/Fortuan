@@ -49,7 +49,7 @@ struct Ears {
     std::vector<DevAt> keyPreSlots;          // the devices whose key is taken before the source's fader ("sc":{"src","tap":"fx"}), so a track turned down or muted still drives them
     std::vector<std::pair<DevAt, std::string>> noteNames; std::vector<std::pair<DevAt, int>> kinSlots;   // the device, the track whose newest note it reads
     std::vector<std::string> playNames;      // the tracks a device here plays (Catch's "playT")
-    struct KeyLine { int late = 0; DelayRing dl; std::vector<float> L, R; };
+    struct KeyLine { int late = 0, room = 0; DelayRing dl; std::vector<float> L, R; };
     std::vector<KeyLine> keyLines;           // delay compensation: a key that arrives early waits (one for each of `keys`)
     bool keyPre(const DevAt& a) const { return std::find(keyPreSlots.begin(), keyPreSlots.end(), a) != keyPreSlots.end(); }
 

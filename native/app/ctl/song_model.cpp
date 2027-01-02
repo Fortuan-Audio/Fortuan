@@ -497,7 +497,7 @@ struct Grp { std::string name; uint32_t rgb = 0; std::vector<const dev::DeviceDe
 std::vector<Grp> groupsOf(int kind) {
   std::vector<Grp> r;
   auto add = [&](bool inst) {
-    for (auto& g : dev::Catalog::get().groups(inst)) r.push_back({g.name, g.color & 0xffffff, g.items});
+    for (auto& g : dev::Catalog::get().groups(inst, false, false, true)) r.push_back({g.name, g.color & 0xffffff, g.items});
   };
   if (kind != 1) add(true);
   if (kind != 3) add(false);

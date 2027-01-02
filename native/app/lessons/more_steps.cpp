@@ -10,6 +10,7 @@
 #include "devices/dock.h"
 #include "devices/panel.h"
 #include "files/files.h"
+#include "keyboard/key_piano.h"
 #include "lessons/runner.h"
 #include "mixer/mixer.h"
 #include "pianoroll/extras.h"
@@ -20,6 +21,15 @@ namespace fn::lessons {
 
 void addMoreLessons(std::vector<LessonDef>& L) {
   L.insert(L.begin(), {
+    // round 1 for somebody who has never used a music program (setup/): sound first, three words: Track, Play, Mute
+    {"lm.firstSound", "Your first sound", 2, "First steps", {
+      {"Play the song", "play", {
+        {"playing", "Play", "Click Play. Each row you see is a track, with one instrument."}}},
+      {"Add your sound", "keys", {
+        {"fs.keys", "Play along", "Click the keys that showed, or press letters on your keyboard.", true, true, 2.5}}},
+      {"Mute a track", "sliders", {
+        {"fs.mute", "Mute", "Click M on the drum track. Only that track goes quiet.", true, false, 2.5},
+        {"fs.unmute", "Bring it back", "Click M again. Nothing here can break: {edit.undo} takes a step back.", true, false, 2.0}}}}},
     {"lm.lookAround", "Look around", 2, "First steps", {
       {"Play and stop", "play", {
         {"la.play", "Play", "Space does it, too. The song starts where the playhead stands.", true, false, 2.5},
@@ -679,6 +689,46 @@ ui::View* exportWindow(Runner& R, ui::View** go) {
 }
 
 void addMoreWorks(std::map<std::string, Work>& W) {
+  // ---------------------------------------------------------------- Your first sound
+  {
+    Work w;
+    auto K = [](Runner& R) { return R.app.keyPiano(); };
+    w.check = [K](Runner& R) { return K(R) && K(R)->presses > (int)R.num["fs.presses"]; };
+    w.live = [K](Runner& R) { return std::string(K(R) && K(R)->presses > (int)R.num["fs.presses"] ? "You made a sound ✓" : "Nothing pressed yet"); };
+    w.prepare = [](Runner& R) { needDrums(R); };
+    w.enter = [K](Runner& R) {
+      if (!K(R)) return;
+      R.num["fs.presses"] = K(R)->presses;
+      R.num["fs.was"] = K(R)->visible();
+      if (!K(R)->visible()) K(R)->toggleWindow();
+    };
+    w.leave = [K](Runner& R) { if (K(R) && !R.num["fs.was"]) K(R)->setPlay(false); };
+    w.place = [K](Runner& R) {
+      Place p;
+      if (K(R) && K(R)->visible()) p.r = K(R)->winRect(), p.hold = K(R)->aKey();
+      return p;
+    };
+    w.fix = [K](Runner& R) {
+      if (!K(R)) return false;
+      K(R)->press(8999, 60, .8f, false);
+      K(R)->release(8999);
+      return true;
+    };
+    w.points = true;  // "Show me" only points: the first sound is the user's own
+    W["fs.keys"] = w;
+    auto muted = [](Runner& R) { const int t = drumTrk(R); return t >= 0 && R.S()->tracks[(size_t)t].mute; };
+    Work q;
+    q.prepare = [](Runner& R) { needDrums(R); };
+    q.place = [](Runner& R) { return headPlace(R, drumTrk(R), 0); };
+    q.enter = [](Runner& R) { needDrums(R); };  // by hand in an empty song there is nothing to mute yet
+    q.check = muted;
+    q.live = [muted](Runner& R) { return std::string(muted(R) ? "Drums are muted ✓" : "Drums are playing"); };
+    q.fix = [muted](Runner& R) { if (const int t = drumTrk(R); t >= 0 && !muted(R)) R.A()->toggleTrack(t, "mute"); return true; };
+    W["fs.mute"] = q;
+    q.check = [muted](Runner& R) { return drumTrk(R) >= 0 && !muted(R); };
+    q.fix = [muted](Runner& R) { if (const int t = drumTrk(R); t >= 0 && muted(R)) R.A()->toggleTrack(t, "mute"); return true; };
+    W["fs.unmute"] = q;
+  }
   // ---------------------------------------------------------------- Look around
   {
     auto something = [](Runner& R) { bool any = false; for (auto& t : R.S()->tracks) for (auto& c : t.clips) any = any || c.midi; if (!any) R.newTrack("synth", "keys", "Synth", "#4c8dff", .6, arpeggio(), 8); };

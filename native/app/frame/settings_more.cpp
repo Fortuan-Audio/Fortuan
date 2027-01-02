@@ -198,6 +198,7 @@ void addMoreSettings(std::vector<SettingTab>& t) {
                   "1/4T|1/4 triplet", "1/8T|1/8 triplet", "1/16T|1/16 triplet", "tick|Ticks (1/960 beat)", "smp|Samples (finest)", "off|Off: place freely"};
   append(t, "arrange", {
     H("Zoom and scroll"),
+    C("arrange.boxFill", "Map box fill", "dark", {"dark|Dark glass", "clear|Clear, rest darker", "grey|Grey glass", "white|White glass", "shade|Soft inner shade", "loupe|Loupe under pointer", "colour|Colour only inside"}, "What fills the box that shows where you are in the song", "overview view box fill darker magnifier loupe"),
     C("arrange.zoomStyle", "Zoom style", "picture", {"picture|Like a picture", "wide|Wider only"}, "Like a picture: clips and tracks grow together. Wider only: the tracks keep their height", "map height tall proportion normal ableton time"),
     T("arrange.overview", "Zooming all the way out opens the song overview", true, "The whole song with its automation and loudness. Off: only Shift+O opens it", "overview far end whole song"),
     C("arrange.zoomKey", "Zoom", "ctrl", kModKeys, "Hold key and scroll", "wheel modifier"),
@@ -280,7 +281,7 @@ void addMoreSettings(std::vector<SettingTab>& t) {
 #ifndef __EMSCRIPTEN__  // the browser preview cannot run its model
     after(t, "browser.listen", T("samples.soundSearch", "Search samples by sound", false, "Finds samples that sound like what you type. Downloads its model once", "browser samples find audio ai listen clap"));
 #endif
-    R a; a.kind = R::Action; a.id = "help.assistant"; a.label = "Assistant"; a.hint = "Which AI answers, its key and monthly limit: behind the gear in its window"; a.keywords = "ai claude key model cost";
+    R a; a.kind = R::Action; a.id = "help.assistant"; a.label = "Engineers";  a.hint = "Which AI answers, its key and monthly limit: behind the gear in its window"; a.keywords = "ai claude key model cost";
     after(t, "general.tourButton", a);
     front(t, "project", {H("New songs"), C("project.newTemplate", "A new song starts from", "", {"|Empty song"}, "File > New song. File > Save as template… adds your own to this list: its tracks, devices, tempo and mixer", "template default new project tempo")});  // the list: core/templates.cpp
   }

@@ -11,6 +11,7 @@
 #include "../dsp/al_loudness.h"
 #include "../dsp/al_resample.h"
 #include "../dsp/al_sincread.h"
+#include "../engine/mix/np_listen.h"
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -43,6 +44,21 @@ template <class F> static double usPerSecond(F&& f) {
 }
 
 int main() {
+    // ---- the safety limiter holds what leaves the listening stage, whatever the modes do to it ----
+    {
+        const double c = std::pow(10.0, -6 / 20.0);
+        struct Case { const char* name; int mode; bool dc; double hz; bool square; };
+        const Case cases[] = {{"plain", al::np::LM_STEREO, false, 220, false}, {"DC blocker", al::np::LM_STEREO, true, 40, true},
+                              {"Sub only", al::np::LM_SUB, false, 40, true}, {"Small speaker", al::np::LM_SMALL, false, 1800, false}};
+        for (const Case& k : cases) {
+            al::np::Listen m; m.ceilWant = -600; m.want = al::np::listenPack(k.mode, false, false, false, k.dc, 0);
+            std::vector<float> l(48000), r(48000);
+            for (size_t i = 0; i < l.size(); i++) { const double v = std::sin(6.283185307179586 * k.hz * (double)i / 48000); l[i] = r[i] = (float)(.9 * (k.square ? (v < 0 ? -1.0 : 1.0) : v)); }
+            for (size_t i = 0; i < l.size(); i += 128) m.process(l.data() + i, r.data() + i, (int)std::min((size_t)128, l.size() - i), 48000);
+            double top = 0; for (size_t i = 12000; i < l.size(); i++) top = std::max(top, (double)std::max(std::fabs(l[i]), std::fabs(r[i])));
+            check((std::string("ceiling holds: ") + k.name).c_str(), top <= c + 1e-6 && top > .2, top / c);
+        }
+    }
     // ---- variable-speed reads, including the last pair of phases in the bank ----
     {
         const auto& bank = sincBank();

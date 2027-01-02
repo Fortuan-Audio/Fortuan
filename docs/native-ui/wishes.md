@@ -25,6 +25,9 @@ building into the drop, and on the drop it stays at the build and keeps going").
 - The track's automation holds the value the build ended on until the new part ends, then runs on as before. Rising: it
   moves on for half the way, then holds.
 - A clip envelope that climbs or falls over the repeated stretch is held at its end value in the copies.
+- A held sound (a pad drone: nothing new starts in the repeated stretch) is not repeated: its note is made longer.
+- An FX synth effect drawn over its note's length (riser, sweep) is left alone when it is one held note: a longer note
+  would make its build quieter. Holding its peak needs the engine (not built).
 - A track that does not play in the build is left alone. Locked clips stay.
 - Test: `fortuan_native_carry_test` (ctest `carry`).
 

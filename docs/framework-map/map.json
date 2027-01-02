@@ -237,7 +237,7 @@
      "kind": "notes",
      "icon": "mod",
      "name": "Modulation",
-     "sub": "moves any dial"
+     "sub": "moves any dial, and learns from your hand as you play"
     },
     {
      "id": "record",
@@ -269,10 +269,29 @@
      "code": [
       "native/common"
      ],
-     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only.",
+     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only. An output guard mutes a blast, a feedback howl or a stuck signal, and \"Why no sound?\" says what is in the way.",
      "goal": "Key to sound under 3 ms on Fortuan OS with a fast sound card.",
      "next": "The same with a real sound card and a cable.",
      "step": 2
+    },
+    {
+     "id": "howl",
+     "kind": "sound",
+     "icon": "mic",
+     "name": "Howl guard",
+     "sub": "live mic monitoring",
+     "list": [
+      "Warns about a ringing tone",
+      "Watch only at start, counts false alarms and misses",
+      "Cuts only when you let it",
+      "Freeze, undo and change log"
+     ],
+     "code": [
+      "native/engine/mix/howl_guard.h",
+      "native/engine/thalamus/parts/howl.inc",
+      "native/app/core/sound_page.cpp"
+     ],
+     "next": "Try it with a real speaker and microphone."
     },
     {
      "id": "gear",
@@ -284,6 +303,21 @@
       "native/engine/mix",
       "native/app/rest/ltc_sync.cpp"
      ]
+    },
+    {
+     "id": "spare",
+     "kind": "sound",
+     "icon": "out",
+     "name": "Spare computer",
+     "sub": "takes over",
+     "code": [
+      "native/engine/thalamus"
+     ],
+     "note": "A second computer plays the same song silently and is heard when the first one stops making sound (View, Helper Computer).",
+     "now": "Proven with two programs on one computer. Not yet tried on two computers.",
+     "goal": "A show that a dead computer cannot stop.",
+     "next": "Try it on two Macs.",
+     "step": 2
     },
     {
      "id": "asio",
@@ -328,10 +362,11 @@
      "kind": "work",
      "icon": "split",
      "name": "Unmix and stem split",
-     "sub": "a program of its own",
+     "sub": "tracks, or layers in the clip",
      "code": [
       "native/app/ai/stems.h",
-      "native/app/ai/unmix.h"
+      "native/app/ai/unmix.h",
+      "native/app/spectral/layers.h"
      ]
     },
     {
@@ -361,7 +396,8 @@
      "name": "Your own devices",
      "sub": "patch, front, device file",
      "list": [
-      "Grid: instrument, effect, note effect",
+      "Device Workshop: build instrument, effect, note effect",
+      "Note steps, sound and effects in one device",
       "Steps or cables, own formulas and sounds",
       "Whole devices as modules",
       "Wishes and first steps",
@@ -374,6 +410,7 @@
       "native/app/devices/grid_help.cpp",
       "native/app/devices/grid_share.cpp",
       "native/app/rest/device_maker.cpp",
+      "native/app/rest/device_workshop.cpp",
       "native/instruments/grid_fx.h",
       "native/engine/core/dev_grid_notes.h",
       "native/common/formula.h"
@@ -385,6 +422,34 @@
      "icon": "check",
      "name": "Mix check",
      "sub": "levels, clashes, Start my mix"
+    },
+    {
+     "id": "foresight",
+     "kind": "work",
+     "icon": "check",
+     "name": "Look ahead",
+     "sub": "the whole song, before Play",
+     "about": false,
+     "code": [
+      "native/app/rest/foresight.cpp",
+      "native/engine/thalamus/parts/bounce.inc"
+     ],
+     "now": "While nothing plays, the song is rendered quietly. It finds where the Master clips, how loud the song is and which bars are too heavy. An edit renders only the parts it is heard in.",
+     "next": "Use the same quiet render to have an export ready at once."
+    },
+    {
+     "id": "soundhist",
+     "kind": "work",
+     "icon": "clock",
+     "name": "Sound history",
+     "sub": "when a part changed",
+     "about": false,
+     "code": [
+      "native/app/rest/sound_history.cpp",
+      "native/app/frame/time_machine.cpp"
+     ],
+     "now": "In the Time Machine: older versions of a few bars are rendered quietly and compared. It finds the version where they began to sound as they do, and says what changed.",
+     "next": "Songs with plug-ins."
     },
     {
      "id": "seal",
@@ -431,6 +496,18 @@
      "sub": "ideas, hum to notes"
     },
     {
+     "id": "grow",
+     "kind": "work",
+     "icon": "piano",
+     "name": "Grow",
+     "sub": "variations on Push pads",
+     "code": [
+      "native/perform/grow.cpp",
+      "native/app/ctl/grow_pads.cpp",
+      "native/app/ctl/push1_grow.cpp"
+     ]
+    },
+    {
      "id": "copies",
      "kind": "work",
      "icon": "rec",
@@ -460,13 +537,16 @@
      "id": "assistant",
      "kind": "net",
      "icon": "chat",
-     "name": "Assistant",
-     "sub": "a team of animals",
+     "name": "Engineers",
+     "sub": "the axolotl and its team",
      "code": [
       "native/app/ai/team.cpp",
+      "native/app/ai/screens.cpp",
+      "native/app/ai/chat_parts.cpp",
+      "native/app/ai/cards.cpp",
       "native/app/arrange/animals.cpp"
      ],
-     "note": "One engine, a helper per job; runs on the service you choose."
+     "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."
     },
     {
      "id": "updates",
@@ -516,9 +596,10 @@
      "sub": "an account if you want one",
      "status": "building",
      "code": [
-      "login"
+      "login",
+      "native/app/account"
      ],
-     "note": "Email, Google, Microsoft, Discord, GitHub and passkeys. Private Users page and app count are in draft. Account window is in a separate pull request."
+     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys."
     },
     {
      "id": "daily-run",
