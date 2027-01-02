@@ -455,6 +455,25 @@ int main(int argc, char** argv) {
   check(box.picked().dots.size() == 1 && box.picked().dots.begin()->second == std::vector<int>({2, 3}) && box.shown(), "the lasso takes the two dots inside it");
   settle(0.1);
   shot("lasso-picked");
+  {  // the lane made thin: the rings stand on the dots there too (2 Jan 2027)
+    const int li = laneOf(at(), ka);
+    auto ringed = [&](int i) {  // white on both sides of the dot, at the ring's radius
+      const song::Pt d = S->pauto.at(pa)[(size_t)i];
+      const float x = float((d.b - A->view().x0) * A->view().ppb), y = ui::LaneHand::yOf(d.v, A->laneTop(at(), li) - A->view().y0, A->laneHeight(at(), li), true);
+      const SkPoint w{tw.left() + x, tw.top() + y};
+      SkPixmap pm; surf->peekPixels(&pm);
+      int lit = 0;
+      for (float side : {-4.5f, 4.5f}) { const SkColor c = pm.getColor(int(w.x() + side), int(w.y())); lit += std::min({SkColorGetR(c), SkColorGetG(c), SkColorGetB(c)}) > 190; }
+      return lit == 2;
+    };
+    check(ringed(2) && ringed(3), "the dots the lasso took have rings");
+    A->setLaneThin(at(), li, true);
+    settle(0.1);
+    shot("lasso-thin");
+    check(A->laneHeight(at(), li) < 20 && ringed(2) && ringed(3), "and in a thin lane the rings stay on them");
+    A->setLaneThin(at(), li, false);
+    settle(0.1);
+  }
   A->setTool(ui::ArrangeScreen::Tool::Pointer);
   n = steps();
   drag(X(6.4), Y(at(), ka, 0.45), X(7.4), Y(at(), ka, 0.45));
