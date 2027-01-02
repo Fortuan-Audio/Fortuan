@@ -44,7 +44,6 @@ const PARTS = [
   { id: 'keys', name: 'Shortcuts', kind: 'feat', col: 'purple', img: 'keys', w: 1600, h: 637, alt: 'A keyboard with the command on each key' },
   { id: 'mouse', name: 'Mouse buttons', kind: 'feat', col: 'teal', img: 'mouse', w: 1600, h: 702, alt: 'A mouse with a tool on each of its buttons' },
   { id: 'deck', name: 'Stream Deck', kind: 'feat', col: 'sea', img: 'deck', w: 1600, h: 602, free: 1, alt: 'A Stream Deck and a Loupedeck with Fortuan’s tools' },
-  { id: 'os', name: 'Fortuan OS', kind: 'os', col: 'sand' },
   { id: 'more', name: 'Everything else', kind: 'more', col: 'navy' },
   { id: 'news', name: 'What’s new', kind: 'news', col: 'blue' },
   { id: 'ask', name: 'Questions', kind: 'ask', col: 'night' }
@@ -64,7 +63,7 @@ const TEXT = {
   'keys.t': 'Keep the shortcuts you know', 'keys.p': 'Ableton Live, Bitwig Studio, Cubase, FL Studio, Logic Pro, Pro Tools, REAPER, Reason or Studio One: pick where you come from and those keys work here.',
   'mouse.t': 'A tool on every mouse button', 'mouse.p': 'Point at a button, press it, and pick its tool. Hold Shift, Ctrl or Alt for one more.',
   'deck.t': 'Your tools on real buttons', 'deck.p': 'Stream Deck and Loupedeck, with each tool drawn on its key.',
-  'os.t': 'Fortuan OS: a MacBook that starts into your song', 'os.p': 'A small system of its own, built on Linux. Switch the computer on and you are in Fortuan, with no desktop in between. macOS stays on the disk, and you choose at each start.',
+  'os.p': 'A MacBook that starts into your song: a small system of its own, built on Linux. Switch the computer on and you are in Fortuan, with no desktop in between. macOS stays on the disk, and you choose at each start.',
   'more.t': 'And the rest of a studio', 'news.t': 'What’s new', 'ask.t': 'Before you install'
 };
 const MORE = [
@@ -85,7 +84,7 @@ const OSWHY = [
 const OSPUT = [
   ['Back up your Mac', 'Time Machine, for example.'],
   ['Open the download', 'It is not signed by Apple yet: click <b>Done</b>, then <b>Open Anyway</b> in System Settings, Privacy &amp; Security.'],
-  ['Choose a place', 'A USB stick of 4 GB or more is good for a first try: the stick is erased, your Mac stays as it is. Or beside macOS, 12 GB or more. Nothing changes until you press <b>Install</b>.'],
+  ['Choose a place', 'A USB stick of 4 GB or more is good for a first try: the stick is erased, your Mac stays as it is. Or beside macOS, 12 GB or more. Nothing changes until you press <b>Install</b>. Without a Mac, write the disk image to a stick with balenaEtcher.'],
   ['Restart and hold Option', 'Keep it held until you see the disks. Choose <b>Fortuan</b> or <b>EFI Boot</b>.']
 ];
 const OSUSE = [
@@ -167,25 +166,22 @@ function page(S0, D, only) {
       const head = `<div class="tx">${T('get.t', 'h2')}${T('get.p', 'p', 'lead')}</div>`;
       const row = (k, key, name, x, ok, who) => `<tr><td>${icon(k)}${SYS[k].n}</td><td><a href="${LINK[key]}" data-get="${key}">${name}</a></td><td>${esc(x || '')}</td>${v.SG == 3 ? '' : `<td class="${ok ? 'ok' : 'no'}">${icon(ok ? 'shield' : 'ask')}${who}</td>`}</tr>`;
       const body = v.DL == 3 ? `<div class="list"><table><thead><tr><th>System</th><th>File</th><th>Version</th>${v.SG == 3 ? '' : '<th>Signed</th>'}</tr></thead><tbody>${row('win', 'store', 'Microsoft Store', D.win.store, 1, 'By Microsoft') + row('win', 'exe', 'Setup.exe', D.win.exe, 0, 'Not yet') + row('mac', 'mac', 'Installer (.pkg)', D.mac.pkg, 0, 'Not yet') + row('linux', 'snap', 'Snap Store', D.linux.snap, 1, 'By Snap Store') + row('linux', 'deb', '.deb', D.linux.deb, 0, 'No') + row('linux', 'rpm', '.rpm', D.linux.rpm, 0, 'No') + row('linux', 'appimage', 'AppImage', D.linux.appimage, 0, 'No')}</tbody></table></div>${macSteps && '<div class="macnote"><h3>First start on a Mac</h3>' + macSteps + '</div>'}` : `<div class="boxes d${v.DL}">${['win', 'mac', 'linux'].map(box).join('')}</div>`;
-      const os = S.off.os ? '' : `<a class="osrow" href="#os">${icon('mac')}<span><b>Fortuan OS</b> for the MacBook Pro 15-inch, 2017: the computer starts straight into Fortuan</span>${ver(D.os.img)}</a>`;
+      const os = `<article class="sys osbox" id="os"><h3>${icon('mac')}Fortuan OS${ver(D.os.img)}</h3>
+<div class="oa"><p class="need">MacBook Pro 15-inch, 2017</p><a class="go" href="${LINK.os}" data-get="os">${icon('down')}<span>Download Fortuan OS</span></a>${mark(0, 'Not signed yet: macOS asks once')}${T('os.p', 'p', 'about')}
+<div class="tried">${OSTRIED.map(x => `<p>${x}</p>`).join('')}</div><ul class="rest"><li><a href="${LINK.osimg}" data-get="osimg">Disk image (.img.xz)</a>${ver(D.os.img)}</li><li><a href="${LINK.oshow}">How it works inside</a></li></ul></div>
+<div class="ob"><h4>Why</h4><ul class="why">${OSWHY.map(x => `<li><b>${x[0]}</b><span>${x[1]}</span></li>`).join('')}</ul><h4>Install it</h4><ol class="num">${OSPUT.map(x => `<li><b>${x[0]}</b><span>${x[1]}</span></li>`).join('')}</ol></div><div class="ou"><h4>Use it</h4><dl class="use">${OSUSE.map(x => `<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl></div></article>`;
       const term = `<div class="term">${T('get.c', 'h3')}<p class="small">It fetches the newest Fortuan, checks it and installs it, with no “unknown developer” warning to click through. This does not make it signed. On Linux it needs curl and asks for your password.</p><div class="lines">${TERM.map(t => `<div class="line" data-line="${t[0]}"><div class="bar"><b>${t[1]}</b><span>${t[2]}</span><button type="button" data-copy>${icon('copy')}<span aria-live="polite">Copy</span></button></div><pre tabindex="0" data-ps="${t[3]}"><code>${t[4]}</code></pre><a href="https://fortuan421.com/${t[5]}">Read the script</a></div>`).join('')}</div></div>`;
-      return open(p) + head + body + term + os + shut;
+      return open(p) + head + body + os + term + shut;
     },
     feat: p => open(p, p.free ? 'nofr' : '') + `<div class="tx">${T(p.id + '.t', 'h2')}${T(p.id + '.p', 'p', 'lead')}</div><div class="${p.free ? 'free' : 'shot'}">${img(p.img, p.alt, p.w, p.h)}</div>` + shut,
     many: p => open(p, 'n' + p.imgs.length) + `<div class="tx">${T(p.id + '.t', 'h2')}${T(p.id + '.p', 'p', 'lead')}</div><div class="grid">${p.imgs.map(i => `<div class="shot">${img(i[0], i[1])}</div>`).join('')}</div>` + shut,
-    os: p => open(p) + `<div class="tx">${T('os.t', 'h2')}${T('os.p', 'p', 'lead')}</div>
-<figure class="book"><div class="lid">${img('arrange', 'Fortuan over the whole screen of a MacBook', 1600, 802)}</div><div class="deck">${img('touchbar', 'The song on the Touch Bar, with its parts Intro, Build, Drop, Break and Outro', 2170, 61)}</div></figure>
-<div class="tried">${icon('ask')}<div>${OSTRIED.map(x => `<p>${x}</p>`).join('')}<p><a href="${LINK.oshow}">How it works inside</a></p></div></div>
-<div class="cols o3">${OSWHY.map(x => `<div><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join('')}</div>
-<div class="osget"><div><h3 class="big">Install it</h3><ol class="num">${OSPUT.map(x => `<li><b>${x[0]}</b><span>${x[1]}</span></li>`).join('')}</ol></div><div class="side"><div class="shot">${img('osplace', 'The installer asks where Fortuan OS should go: beside macOS, a USB stick or an outside disk', 600, 400)}</div><a class="go" href="${LINK.os}" data-get="os">${icon('down')}<span>Get Fortuan OS</span></a><p class="small">${D.os.img ? 'Version ' + esc(D.os.img) + '. ' : ''}No Mac at hand? <a href="${LINK.osimg}" data-get="osimg">Take the disk image</a> and write it to a stick with balenaEtcher.</p></div></div>
-<h3 class="big">Use it</h3><dl class="use">${OSUSE.map(x => `<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('')}</dl>` + shut,
     more: p => open(p) + `<div class="tx">${T('more.t', 'h2')}</div><div class="cols">${MORE.map(m => `<div><h3>${m[0]}</h3><ul>${m[1].map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}</div>` + shut,
     news: p => { const n = D.news.slice(0, { 1: 9, 2: 3, 3: 8 }[v.NW]); return n.length ? open(p, 'w' + v.NW) + `<div class="tx">${T('news.t', 'h2')}<p class="lead">${esc(D.newsver ? 'Version ' + D.newsver + (late.length ? '. ' + late.map(l => l[0] + ' still has ' + l[1]).join(', ') + '.' : '') : '')}</p></div><div class="items">${n.map(x => `<div><h3>${esc(x[0])}</h3><p>${esc(x[1])}</p></div>`).join('')}</div>` + shut : ''; },
     ask: p => open(p) + `<div class="tx">${T('ask.t', 'h2')}</div><div class="faq">${FAQ.map((f, i) => `<details${i ? '' : ' open'}><summary>${f[0]}</summary><p>${f[1]}</p></details>`).join('')}</div>` + shut
   };
   const parts = S.order.filter(i => !S.off[i]).map(i => P[i]);
   const on = i => !S.off[i];
-  const nav = `<header class="top"><a class="brand" href="#hero" aria-label="Fortuan, top of page">${logo}<b>Fortuan</b></a>${v.HD == 1 ? `<nav>${['room', 'inst', 'fx', 'mixer', 'push'].filter(on).slice(0, 1).map(i => `<a href="#${i}">Features</a>`).join('')}${on('os') ? '<a href="#os">Fortuan OS</a>' : ''}${on('news') ? '<a href="#news">What’s new</a>' : ''}<a href="${LINK.manual}">Manual</a></nav>` : ''}<a class="go small" href="#get">${icon('down')}<span>Download</span></a></header>`;
+  const nav = `<header class="top"><a class="brand" href="#hero" aria-label="Fortuan, top of page">${logo}<b>Fortuan</b></a>${v.HD == 1 ? `<nav>${['room', 'inst', 'fx', 'mixer', 'push'].filter(on).slice(0, 1).map(i => `<a href="#${i}">Features</a>`).join('')}<a href="#os">Fortuan OS</a>${on('news') ? '<a href="#news">What’s new</a>' : ''}<a href="${LINK.manual}">Manual</a></nav>` : ''}<a class="go small" href="#get">${icon('down')}<span>Download</span></a></header>`;
   const foot = `<footer><div class="in"><a class="brand" href="#hero" aria-label="Fortuan, top of page">${logo}<b>Fortuan</b></a><nav><a href="${LINK.code}">Source code</a><a href="${LINK.manual}">Manual</a><a href="${LINK.wishes}">Wish list</a><a href="${LINK.all}">All versions</a><a href="${LINK.privacy}">Privacy</a><a href="${LINK.signing}">Code signing</a><a href="${LINK.licence}">Licence</a><a href="mailto:hello@fortuan421.com">hello@fortuan421.com</a></nav><p>© 2026–2027 Ilja V. Jakovliev. GNU GPL, version 3 or later. This page sets no cookies. Ableton, Push, Stream Deck, Loupedeck and other names belong to their owners.</p></div></footer>`;
   const cls = CHOICES.map(c => c.c + v[c.c]).join(' ');
   return { cls, html: only ? (only == 'page' ? nav + K.hero(P.hero) + K.feat(P.room) : (P[only].kind == 'hero' ? nav : '') + K[P[only].kind](P[only])) : nav + '<main>' + parts.map(p => K[p.kind](p)).join('') + '</main>' + foot };
