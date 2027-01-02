@@ -545,14 +545,18 @@ void KeyPiano::press(int id, int pitch, float vel, bool chord) {
   const song::PlayingFrom player(song::computerPlayer);
   Held h{id, {}, chord && keys() != 2 ? kp::chordNotes(cfg, std::clamp(pitch, 0, 127)) : std::vector<int>{std::clamp(pitch, 0, 127)}};
   PianoRoll* R = fA->pianoRoll();
-  for (const std::string& t : targets())
+  const auto to = targets();
+  for (const std::string& t : to) {
+    const song::CableGate gate = ui::TrackCableRail::gate(*fA, "computer-keys", t);
     for (int p : R && R->isOpen() && R->trackId == t && keys() != 2 ? R->shaped(h.pitches) : h.pitches) {
+      if (!gate.pass(p, vel)) continue;
       const song::TakingAttack recording(fA->engine().note(t, true, p, vel, true), song::keyOwner(song::computerPlayer));
       midiwin::hub().noteOn(t, p, vel);
       if (R && R->isOpen() && R->trackId == t) R->notePlayed(p, vel, true);
       h.notes.push_back({t, p});
     }
-  if (h.notes.empty() && window()) window()->notify(ui::TrackCableRail::playTargets(*fA, "computer-keys") ? "Computer keys cable is off" : "Add an instrument track to play it with the keyboard.", 0);
+  }
+  if (to.empty() && window()) window()->notify(ui::TrackCableRail::playTargets(*fA, "computer-keys") ? "Computer keys cable is off" : "Add an instrument track to play it with the keyboard.", 0);
   fHeld.push_back(std::move(h));
   fBody->invalidate();
 }

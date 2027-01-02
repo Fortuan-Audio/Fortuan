@@ -209,6 +209,13 @@ static void magnetHeldClips() {
     const auto again = render(take(R"(,"kmPlayed":[62,67,2])"), settings("ring"));
     ok(!again.empty() && again[0].p != 67 && same(again, render(take(""), settings("ring")), 0),
        "a take set to Follow Now is decided again like a written note");
+    for (const char* held : {"ring", "move", "stop"}) {
+        auto ranged = [&](const char* keys) { return settings(held).insert(8, std::string(R"("keys":)") + keys + ","); };
+        ok(same(render(take(""), ranged("[0,61]")), pressed, 0) && same(render(take(""), ranged("[63,127]")), pressed, 0),
+           std::string("a key outside the cable's Key Range plays as pressed, also when chords change: ") + held);
+        ok(same(render(take(""), ranged("[62,62]")), render(take(""), settings(held)), 0),
+           std::string("a key inside it follows as without one: ") + held);
+    }
     ok(same(render(take(R"(,"kmPlayed":[62,67])"), settings("ring")), {{0, 67, .8, true}, {600, 67, 0, false}}, 0),
        "a take plays as it sounded until something else is chosen");
 

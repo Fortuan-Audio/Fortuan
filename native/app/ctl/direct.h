@@ -19,12 +19,20 @@
 #include "ctl/fingers.h"
 #include "ctl/midi.h"
 #include "perform/deck.h"
+#include "song/cable_gate.h"
 #include "song/live_event.h"
 
 namespace fn::ctl {
 
 struct DirectRoute {
   std::vector<std::string> tracks;  // engine track ids; none: the app's thread plays, this one only follows the controller's setup
+  std::vector<song::CableGate> gates;  // the devices on the cable to each of them; empty: every key passes
+  std::vector<std::string> tracksFor(int pitch, float vel) const {
+    if (gates.size() != tracks.size()) return tracks;
+    std::vector<std::string> to;
+    for (size_t i = 0; i < tracks.size(); ++i) if (gates[i].pass(pitch, vel)) to.push_back(tracks[i]);
+    return to;
+  }
   using Pads = std::array<std::vector<int>, 128>;
   std::shared_ptr<const Pads> pads;                   // the notes each pad plays; null: a keyboard, note for note
   std::shared_ptr<const std::array<float, 128>> vel;  // the strength of a pad's hit; null: as played
@@ -60,6 +68,7 @@ class DirectNotes {
     std::set<std::string> pedal;  // the tracks whose sustain pedal this one holds down
     void pedalUp() { for (auto& t : pedal) all->say(t, {song::LiveEvent::Cc, 64, 0}); pedal.clear(); }
     std::vector<std::string> targets() override { return r.tracks; }
+    std::vector<std::string> targetsFor(int pitch, float vel) override { return r.tracksFor(pitch, vel); }
     void sound(const std::string& t, const song::LiveEvent& e) override {
       auto tagged = e; tagged.player = player; all->say(t, tagged);
     }

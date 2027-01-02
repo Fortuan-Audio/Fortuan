@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/ui/widgets.h"
+#include "song/cable_gate.h"
 
 namespace fn::ui {
 class MixerPanel;
@@ -84,6 +85,7 @@ class CableLane : public View {
 // The arrangement's note and harmony cables. Endpoints use song track ids or a keyboard's box id.
 // An empty Magnet source means Song. A Push pin can supply the automatic leader.
 // Settings live on the destination: kmag.{source,leader,on} and playCables[].{source,name,on,push}.
+// Devices stand on a cable too: playCables[].{keys,touch} and kmag.keys, each [lowest, highest] (song/cable_gate.h).
 // Controllers can resolve Play cables once on a routing change. No entry means automatic routing.
 struct TrackCable {
   Cable::Kind kind = Cable::Magnet;
@@ -119,6 +121,11 @@ class TrackCableRail : public View {
 
   // An empty list means all pins are off; null means none is saved.
   static std::optional<std::vector<std::string>> playTargets(const ArrangeScreen& screen, const std::string& source);
+  static song::CableGate gate(const ArrangeScreen& screen, const std::string& source, const std::string& track);  // on a Play cable
+  song::CableGate gateOf(const TrackCable& cable) const;                       // ... on any cable
+  bool setGate(const TrackCable& cable, const song::CableGate& gate);          // one step; an open range takes the device off
+  static std::string gateText(const song::CableGate& gate);                    // "C3 to B4, touch 1 to 80", "" = no device
+  View* openGate(const TrackCable& cable, bool touch, SkPoint win);            // the device's window
   static std::vector<SkPoint> cleanStroke(SkPoint from, SkPoint to, const std::vector<SkPoint>& stroke);
 
   void paint(SkCanvas* c, const Ctx& x) override;
@@ -135,7 +142,7 @@ class TrackCableRail : public View {
 
   struct Link {
     TrackCable cable;
-    bool off = false, automatic = false, missing = false;
+    bool off = false, automatic = false, missing = false, device = false;
     int playIndex = 0, playCount = 1;
     bool operator==(const Link&) const = default;
   };

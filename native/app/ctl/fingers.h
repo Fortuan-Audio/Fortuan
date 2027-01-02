@@ -41,6 +41,7 @@ class Fingers {
 
  protected:
   virtual std::vector<Track> targets() = 0;  // the tracks a new finger plays
+  virtual std::vector<Track> targetsFor(int pitch, float vel) { (void)pitch; (void)vel; return targets(); }  // ... this one
   virtual void sound(const Track& t, const song::LiveEvent& e) = 0;
   virtual void begins(const std::vector<Track>&) {}
   virtual void switched() {}  // it plays another way from now on: what is held plainly ends
@@ -58,7 +59,7 @@ class Fingers {
     end(i);
     Finger& f = fFingers[i];
     f.pitch = pitch;
-    f.tracks = targets();
+    f.tracks = targetsFor(pitch, vel);
     begins(f.tracks);
     say(i, Kind::FingerOn, vel);
     f.sentBend = 0;

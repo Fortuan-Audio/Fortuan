@@ -18,8 +18,15 @@ struct TrackSettings {
     Layout layout = Layout::Pitches;
     Follow follow = Follow::Auto;
     std::string leader;
+    int lowKey = 0, highKey = 127;   // the Key Range on its cable: keys outside it play as pressed
+    bool follows(int p) const { return p >= lowKey && p <= highKey; }
 
     void read(const JValue& v) {
+        lowKey = 0; highKey = 127;
+        if (const auto& keys = v["keys"].a; keys.size() == 2) {
+            lowKey = (int)std::clamp(keys[0].num(0), 0., 127.);
+            highKey = (int)std::clamp(keys[1].num(127), (double)lowKey, 127.);
+        }
         on = v["on"].t == JValue::Bool && v["on"].b;
         follow = followMode(v["source"].s);
         leader = v["leader"].s;
