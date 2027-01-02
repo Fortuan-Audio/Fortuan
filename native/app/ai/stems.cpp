@@ -521,13 +521,11 @@ bool StemSplitter::split(const SplitWant& w, const Audio& in, SplitResult& out, 
           if (!one->url.empty() && !fStore.fetch(*one, [&](double f, double mb) { say("download", f, mb); }, cancel, err)) return false;
         if (cancel) { err = "stopped"; return false; }
       }
-      std::string path = fStore.pathOf(q->file);
-      if (q->wind || q->fission) path = path.substr(0, path.find_last_of("/\\"));
-      if (q->wind && !haveModel(fStore, *q) && !unpackWind(fStore.pathOf(q->file), q->key, path, err)) return false;
-      if (q->fission && !layFission(path, err)) return false;
-      files.models.push_back({q->key, path});
-      if (q->wind) files.models.push_back({"trunk", fStore.root() + "/wind"});
+      const std::string path = fStore.pathOf(q->file), folder = path.substr(0, path.find_last_of("/\\"));
+      if (q->wind && !haveModel(fStore, *q) && !unpackWind(path, q->key, folder, err)) return false;
+      if (q->fission && !layFission(folder, err)) return false;
     }
+    files.models = modelPaths(fStore, models);
     say("load", 0);
     const std::string program = ownProgram();
     if (program.empty()) { err = "this build cannot run models"; return false; }

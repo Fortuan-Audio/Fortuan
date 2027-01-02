@@ -146,6 +146,16 @@ std::vector<const StemModel*> modelsFor(const SplitWant& w) {
 
 namespace { fs::path trunkOf(const fs::path& dir) { return dir.parent_path() / "wind"; } }  // what all instruments share
 
+std::vector<std::pair<std::string, std::string>> modelPaths(const ModelStore& store, const std::vector<const StemModel*>& models) {
+  std::vector<std::pair<std::string, std::string>> v;
+  for (auto* m : models) {
+    const fs::path file = P(store.pathOf(m->file));
+    v.push_back({m->key, U(m->wind || m->fission ? file.parent_path() : file)});
+    if (m->wind && std::none_of(v.begin(), v.end(), [](auto& q) { return q.first == "trunk"; })) v.push_back({"trunk", U(trunkOf(file.parent_path()))});
+  }
+  return v;
+}
+
 bool haveModel(const ModelStore& store, const StemModel& m) {
   if (!m.wind) return m.family == 0 || (store.installed(m.file) && (m.file2.url.empty() || store.installed(m.file2)));
   const fs::path dir = P(store.pathOf(m.file)).parent_path();
