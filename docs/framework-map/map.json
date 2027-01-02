@@ -457,7 +457,6 @@
      "next": "Try it with a person at the keys."
     },
     {
-<<<<<<< HEAD
      "id": "still",
      "kind": "work",
      "icon": "music",
@@ -500,8 +499,6 @@
      "next": "Try it in a real room."
     },
     {
-=======
->>>>>>> origin/main
      "id": "soundhist",
      "kind": "work",
      "icon": "clock",

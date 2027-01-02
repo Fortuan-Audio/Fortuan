@@ -2,7 +2,6 @@ v1.880 [new! Sound] Stand Still. The chord under the playhead goes on sounding w
 v1.880 [new Tracks] Compare With Old Take. Sing a line and Fortuan says what differs: louder, duller, more noise. Right-click the record button.
 v1.880 [new Sound] Blind spots. The EQ shades what your room hides at your seat, once Room correction has measured it.
 v1.880 [new! Live] Live follows what you play. Play the chorus and the band goes to the chorus, at the bar you are in. Switch it on in the Live menu.
-v1.878 [new Help] Ask from a tutorial. Under Still lost, Ask a question: the chat knows which step you are on.
 v1.880 [better Sound] Straight to DAC is On or Off. A green tick shows that it works. Rest is in Details, and no row moves.
 v1.880 [better Sound] Your DAC follows the record. While you only listen it takes the file's own rate; while you work it stays still.
 v1.880 [fixed Mixer] Throw stays free. No notice comes over it while you throw.
