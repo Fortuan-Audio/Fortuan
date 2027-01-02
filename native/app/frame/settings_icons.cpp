@@ -126,6 +126,8 @@ const std::map<std::string, Icon>& icons() {
       {"energy.mode", [](const P& p) { battery(p, 0, 0.35f); }},
       {"energy.now", [](const P& p) { gaugeAt(p, 45); }},
       // ---- screen, pointer, layout
+      {"screen.fringe", [](const P& p) { p.box(-9, -8, 18, 1.8f, p.ok, 0.5f); p.box(-9, -6, 18, 12, p.hi, 1); p.box(-9, 6.2f, 18, 1.8f, p.rec, 0.5f); }},
+      {"arrange.boxFill", [](const P& p) { p.rows(-13, -7, 26, 4, 3, 1, false); p.box(-5, -9, 11, 18, p.dim(p.acc, 0.35f), 1.5f); p.poly({{-5, -9}, {6, -9}, {6, 9}, {-5, 9}, {-5, -9}}, p.acc, 1.2f); }},
       {"screen.kind", [](const P& p) { screen(p); for (int i = 0; i < 3; ++i) p.box(-9 + i * 6.5f, -7, 4.5f, 9, i == 0 ? p.rec : i == 1 ? p.ok : p.trk, 1); }},
       {"pointer.tool", [](const P& p) { p.pointer(-12, -7, p.hi); p.line(4, 8, 14, -6, p.acc, 3); p.dot(4, 8, 1.2f, p.hi); }},
       {"pointer.toolSize", [](const P& p) { p.pointer(-14, 0, p.lo); p.c->save(); p.c->translate(p.cx, p.cy); p.c->scale(1.7f, 1.7f); p.c->translate(-p.cx, -p.cy); p.pointer(1, -6, p.hi); p.c->restore(); }},
