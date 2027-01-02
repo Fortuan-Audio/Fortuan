@@ -1,3 +1,5 @@
+v1.874 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers in its Spectrum view: hide one, or move a sound to another.
+v1.874 [fixed Clips] Spectral edits. They stay on their sound after you trim a clip's start or change the tempo.
 v1.874 [new Look] Reserve your artist name. Yours alone, under Settings, Account.
 v1.874 [new Look] Account in Settings. Sign in with one button in a mail. Never needed to make music.
 v1.874 [new Instruments] Device Workshop. Build your own instrument, sound effect or note effect in one window: Window, Device Workshop.

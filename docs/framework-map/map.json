@@ -326,10 +326,11 @@
      "kind": "work",
      "icon": "split",
      "name": "Unmix and stem split",
-     "sub": "a program of its own",
+     "sub": "tracks, or layers in the clip",
      "code": [
       "native/app/ai/stems.h",
-      "native/app/ai/unmix.h"
+      "native/app/ai/unmix.h",
+      "native/app/spectral/layers.h"
      ]
     },
     {

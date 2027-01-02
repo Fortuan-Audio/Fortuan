@@ -54,6 +54,7 @@ struct ClipJob {
   double tail = 0, ring = 0;
   SliceSet sl;
   WarpSet warp;
+  std::vector<std::pair<std::string, std::string>> layerFiles;  // the sounds of an unmixed clip's layers: buffer, WAV file
   fm::Value clip;  // the whole clip value (registered stages read their own keys from it)
   double spb() const { return 60.0 / bpm; }
   // Where the clip is in a song with tempo changes (task W2-F; without them `tempo` is off and all of this is beats x spb()).

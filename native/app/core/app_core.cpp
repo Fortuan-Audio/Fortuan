@@ -1152,6 +1152,11 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return d && (d->checked ? d->checked() : fFrame->cmds.isOpen(id));
   };
   spectral::install(fFrame->cmds, fUi, fArr);  // task NGP: Spectrum view + repair of audio clips (audio.spectral*)
+  spectral::unmixHook() = [this](const std::string& id) {
+    song::Song* s = fArr->song();
+    int t, c;
+    if (s && ai() && s->findClip(id, t, c)) ai()->openSplit(s->wavPath(s->tracks[(size_t)t].clips[(size_t)c].buf), id);
+  };
   midiwin::install(*fFrame, fUi, fArr);  // task NGP: Capture and Chord Match commands
   fClipFx = clipfx::install(fFrame->cmds, fUi, *fArr);  // task NGP clipfx: clip devices, renders, Remove silence, Bounce
   // stage 8: undo (the song model's store) and the Mixer's commands, in the one registry (menus, palette, shortcuts)
@@ -1607,6 +1612,53 @@ ai::SongBridge AppCore::songBridge() {
     const std::string n = std::to_string(stems.size()) + (stems.size() == 1 ? " track" : " tracks");
     said = there ? n + (stems.size() == 1 ? " takes" : " take") + " the place of " + name + ". Undo brings it back."
                  : "Added " + n + " from the song's start" + (clip.empty() ? "." : ": the clip is no longer there.") + " Undo takes " + (stems.size() == 1 ? "it" : "them") + " back.";
+    return true;
+  };
+  b.addLayers = [this](const std::string& clip, const ai::StemPart& whole, const std::vector<ai::StemPart>& v, std::string& said) {
+    said.clear();
+    song::Song* s = fArr->song();
+    spectral::SpectralModel* m = spectral::installedModel();
+    int t = 0, c = 0;
+    if (!s || !m || v.empty() || !s->findClip(clip, t, c)) { said = "Clip is no longer there"; return false; }
+    if (s->tracks[(size_t)t].frozen) { said = "Unfreeze track first, then add layers"; return false; }
+    const std::string rec = s->tracks[(size_t)t].clips[(size_t)c].buf;
+    auto a = s->audio.find(rec);
+    const size_t n = whole.L->size();
+    // (the window read the file of this recording; a clip that plays another one since then has other sounds)
+    if (a != s->audio.end() && (std::llabs((long long)a->second.len - (long long)n) > 1 || std::fabs(a->second.sr - whole.rate) > .5)) { said = "The clip plays another recording now. Unmix it again"; return false; }
+    spectral::Layers L;
+    L.of = rec;
+    std::vector<float> rl = *whole.L, rr = *whole.R;
+    std::string err;
+    auto take = [&](const std::string& name, uint32_t color, const std::vector<float>& l, const std::vector<float>& r) {
+      spectral::Layer q;
+      q.name = name;
+      for (char ch : name) if (std::isalnum((unsigned char)ch)) q.key += (char)std::tolower((unsigned char)ch);
+      if (q.key.empty() || L.find(q.key) >= 0) q.key += "l" + std::to_string(L.v.size());
+      q.color = 0xff000000u | color;
+      q.buf = s->addAudio(l, r, whole.rate, err);
+      if (q.buf.empty()) return false;
+      L.v.push_back(std::move(q));
+      return true;
+    };
+    const ai::StemPart* other = nullptr;
+    for (const ai::StemPart& p : v) {
+      if (p.name == "Other") { other = &p; continue; }
+      if (!take(p.name, p.color, *p.L, *p.R)) { said = "Could not keep layers: " + err; return false; }
+      for (size_t i = 0; i < std::min(n, p.L->size()); ++i) { rl[i] -= (*p.L)[i]; rr[i] -= (*p.R)[i]; }
+    }
+    double e = 0;
+    for (size_t i = 0; i < n; ++i) e += (double)rl[i] * rl[i] + (double)rr[i] * rr[i];
+    if (other || e / (2.0 * (double)std::max<size_t>(1, n)) > 1e-9)
+      if (!take("Other", other ? other->color : spectral::Layer().color, rl, rr)) { said = "Could not keep layers: " + err; return false; }
+    frame::Json sp = m->sp(clip);
+    if (sp.type != frame::Json::Obj) sp = frame::Json::object();
+    sp.set("ly", spectral::layersJson(L));
+    m->setSp(clip, sp, "Unmix into layers");
+    m->heard(false);
+    spectral::editorSongChanged(m);
+    if (!spectral::currentEditor()) spectral::openSpectral(fUi, *m, clip);
+    said = std::to_string(L.v.size()) + " layers in the Spectrum view. The clip sounds the same until you change one";
     return true;
   };
   b.hear = [this](const ai::StemPart& p, double at) {
