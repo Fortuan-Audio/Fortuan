@@ -202,6 +202,7 @@ It listens to how you play the track and moves the controls with you. Turn a con
 
 - **Teach it:** put **`Your playing`** on a control and play softly. Turn the control where you want it and let go. Play hard, turn it somewhere else. From then on the control goes to each place by itself, and between them it stands in between. One turn is enough, and there is no waiting for it to learn.
 - **What it hears:** how many notes, how hard, how high, how long you hold them, and the pressure on the pads. On an audio track, such as a voice or a guitar, it hears loudness, pitch and attacks.
+- **It fits how you play:** if you play everything softly, or all in one octave, teach it a few places close together. Small differences then count in full.
 - **Before you taught it anything** the control goes up the livelier you play, by the depth of the route.
 - **`Smooth`** (default `90 ms`): how calmly the control follows. **`Amount`**: scales everything it does.
 - **`Learns` / `Learned`:** on `Learned` it keeps following you and learns nothing more, for on stage. **`Forget`** clears what it learned.

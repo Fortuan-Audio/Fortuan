@@ -47,6 +47,7 @@ std::vector<h::Moment> handsMoments(const Value& route) {
     }
     if (good) o.push_back(m);
   }
+  h::fit(o);
   return o;
 }
 

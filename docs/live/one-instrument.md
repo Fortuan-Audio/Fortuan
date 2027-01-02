@@ -50,6 +50,17 @@ Built on 2 Jan 2027, the live half (for 1.874):
 - **Learns you** in Voice Effects (`core/note_sense.h`): which note follows which, counted while the singer hears themselves through it.
   It only leans the choice between two notes. Measured with a made-up singer up to 65 cents off: wrong notes from 10.1 to 2.8 percent.
   Kept with the take ("mem"), so playback and export are what was heard. New Voice Effects start with Low delay.
+- **Tried on real voices, 2 Jan 2027 (for 1.878).** The made-up singer flattered "Learns you". On 40 recorded solo singers
+  ([vocadito](https://zenodo.org/record/5578807), Bittner and others, CC BY 4.0; the recordings are not in this repository) the time on a
+  wrong note, against the notes two people wrote down, was 21.1 percent without learning and only 19.2 on the third take. Now
+  (`NoteBelief`: how likely each of the nine nearest notes is, kept up to date every millisecond, with the learned order as what to
+  expect) it is 18.2, and the jumps inside one note go from 3947 to 2912. The first take gains little (20.4). Three of the 40 singers
+  are worse off by the third take, one of them by 2.7 points. A new note sung within 28 cents is never taken away (`voice_check`).
+  Knowing each whole note beforehand, which live singing cannot, would give 4.8; the two people differ by a half step in 1.6.
+  Tried without gain: following the singer's own tuning, trusting a gliding pitch less, learning only from the middle of a note.
+- **Lessons fit the player** (`hands::fit`): each moment reaches half way to the next one, at most .16 and at least .04 of the range.
+  With a simulated player the knob's error after 10 lessons went from .160 to .113 for somebody who uses a quarter of the range,
+  from .111 to .080 for half of it, and stayed the same (.067) for all of it. No person has tried it.
 - Not built: the tap timing habit for the voice, and learning from kept takes only (a turned knob is already a decision of the hand).
 
 ## Rules for every job
