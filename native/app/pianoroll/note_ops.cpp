@@ -367,10 +367,10 @@ void transpose(std::vector<Note>& ns, const std::vector<int>& which, int semis) 
   for (int i : pick(ns, which)) ns[i].p = std::clamp(ns[i].p + semis, 0, 127);
 }
 
-void nudge(std::vector<Note>& ns, const std::vector<int>& which, double d) {
+void nudge(std::vector<Note>& ns, const std::vector<int>& which, double d, const std::function<double(const Note&)>& first) {
   std::vector<int> ix = pick(ns, which);
   double lo = 1e9;
-  for (int i : ix) lo = std::min(lo, ns[i].s);
+  for (int i : ix) lo = std::min(lo, ns[i].s - (first ? first(ns[i]) : 0));
   d = std::max(d, -lo);
   for (int i : ix) ns[i].s += d;
 }
@@ -412,7 +412,8 @@ int cutNotes(std::vector<Note>& ns, std::vector<char>& sel, const std::vector<Cu
   return n;
 }
 
-void nudgeBy(std::vector<Note>& ns, const std::vector<int>& which, Nudge how, int dir, double step, double grid) {
+void nudgeBy(std::vector<Note>& ns, const std::vector<int>& which, Nudge how, int dir, double step, double grid,
+             const std::function<double(const Note&)>& first) {
   if (which.empty()) return;
   if (how == Nudge::Length) {
     for (int i : which) ns[i].l = std::max(1 / 64.0, ns[i].l + dir * step);
@@ -422,8 +423,7 @@ void nudgeBy(std::vector<Note>& ns, const std::vector<int>& which, Nudge how, in
   for (int i : which) a = std::min(a, ns[i].s);
   double d = dir * step;
   if (how == Nudge::Line) d = (dir > 0 ? std::floor(a / grid + 1e-6) * grid + grid : std::ceil(a / grid - 1e-6) * grid - grid) - a;
-  d = std::max(-a, d);
-  for (int i : which) ns[i].s += d;
+  nudge(ns, which, d, first);
 }
 
 void noteFx(std::vector<Note>& ns, std::vector<char>& sel, Fx how, double g) {
@@ -507,10 +507,11 @@ const std::vector<const char*>& stampNames() {
 }
 
 int lockPitch(int p, int root, unsigned mask) {
+  p = std::clamp(p, 0, 127);
   if (!mask) return p;
   for (int d = 0; d < 12; ++d) {
-    if (inScale(p + d, root, mask)) return std::clamp(p + d, 0, 127);
-    if (inScale(p - d, root, mask)) return std::clamp(p - d, 0, 127);
+    if (p + d <= 127 && inScale(p + d, root, mask)) return p + d;
+    if (p - d >= 0 && inScale(p - d, root, mask)) return p - d;
   }
   return p;
 }
@@ -550,10 +551,11 @@ const std::vector<Scale>& scales() {
 bool inScale(int p, int root, unsigned mask) { return mask >> (((p - root) % 12 + 12) % 12) & 1; }
 
 int snapToScale(int p, int root, unsigned mask) {
+  p = std::clamp(p, 0, 127);
   if (!mask) return p;
   for (int d = 0; d < 12; ++d) {
-    if (inScale(p - d, root, mask)) return p - d;
-    if (inScale(p + d, root, mask)) return p + d;
+    if (p - d >= 0 && inScale(p - d, root, mask)) return p - d;
+    if (p + d <= 127 && inScale(p + d, root, mask)) return p + d;
   }
   return p;
 }
@@ -564,10 +566,10 @@ std::vector<int> chordOf(int p, int root, unsigned mask, int size) {
   for (int x = q; x < q + 25 && (int)deg.size() < 7; ++x) if (inScale(x, root, mask)) deg.push_back(x);
   std::vector<int> c;
   if (mask == 0xFFF || deg.size() < 5) {  // chromatic: a major / major seventh shape
-    for (int iv : {0, 4, 7, 11}) if ((int)c.size() < size) c.push_back(q + iv);
+    for (int iv : {0, 4, 7, 11}) if ((int)c.size() < size && q + iv <= 127) c.push_back(q + iv);
     return c;
   }
-  for (int k = 0; k < size && 2 * k < (int)deg.size(); ++k) c.push_back(deg[2 * k]);
+  for (int k = 0; k < size && 2 * k < (int)deg.size() && deg[2 * k] <= 127; ++k) c.push_back(deg[2 * k]);
   return c;
 }
 

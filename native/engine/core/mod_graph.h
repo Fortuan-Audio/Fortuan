@@ -61,6 +61,7 @@
 namespace al {
 
 struct ModGraph {
+    bool offline = false;   // made for a file (an export, a frozen track, a Detail pass): nobody plays it, so the pads are not heard in it and the take's record stays as it is
     struct Wrap { long long next = -1; bool on = false; } wrap[4];   // by thread (own): the loop has just begun again (applyAutoSet)
     struct Route { int src = -1; double d = 0; bool key = false; };   // key: what it adds goes in steps of the song's notes (Lane::ky)
     // In key: a knob that moves a pitch, and which notes it may stand on. A frequency (abs) stands on the notes themselves; a transpose
@@ -180,7 +181,7 @@ struct ModGraph {
         // WEB: the net, how it moves, the recorded hand (gk: the knot from 1, 0 none), plucks: every so many beats, which knot (-1: in turn); this route's knot
         web::Look wb; std::shared_ptr<web::Run> run; std::shared_ptr<const web::Net> net; std::string web; double gk = 0, gx = 0, gy = 0, pg = 0; int pk = -1, kn = 0;
         morph::Pad pad; double mv[morph::MOST] = {}, mo = 0;   // MORPH: the dots, this knob in each of them, and its own value they count from (the finger: wx.px, wx.py)
-        std::vector<hands::Moment> ex; std::shared_ptr<hands::Ear> ear; bool pads = false;   // (pads: it hears the pads that play a song, not its track) HANDS: what it learned for this knob (mo: where the knob stood then), and its ear
+        std::vector<hands::Moment> ex; std::shared_ptr<hands::Ear> ear; double stands = 0, gave = 0; bool pads = false;   // (pads: it hears the pads that play a song, not its track) HANDS: what it learned for this knob (mo: where the knob stood then), and its ear
         // TIDE: the water; ah is the float's place, dir 1: it runs to the left, val: which value; hits: a sound throws the stones, not
         // the notes; span, scale: In key (tidemod::inKey)
         tidemod::Sea sea; bool hits = false; double span = 0; int scale = 0;
@@ -616,7 +617,8 @@ struct ModGraph {
             v = (v - M.mo) * M.amt;
         }
         else if (M.type == HANDS) {
-            v = hands::read(M.ex, M.ear->f, M.mo, M.od) * M.amt;
+            v = hands::read(M.ex, M.ear->f, M.pads ? M.stands : M.mo, M.od) * M.amt; if (M.pads) v *= M.ear->awake;
+            M.gave = v;
             if (M.watch) { const double w[] = {M.ear->f[0], M.ear->f[1], M.ear->f[2], M.ear->f[3], M.ear->f[4], v, M.ear->rest}; M.watch->put(w, 7); }
             return v;
         }

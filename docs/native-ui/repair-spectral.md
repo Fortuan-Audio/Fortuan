@@ -28,7 +28,7 @@ Unmix's parts kept inside the clip: `Keep in clip as layers` in the split window
   without `ly` takes the sound from every other layer. They run first of all, on the recording (`renderLayers`, before stage 10), so a shape drawn on a
   warped clip is taken back to the recording's own time, and in Re-Pitch to its own pitch (`clipfx::rawMap`). All other edits run at 55 as before.
 - The window: the layers stand beside the picture (tick, Solo, level; a click on a row makes the tools work on that layer), each in its own colour in
-  the picture, `Move to` in the bar under the selection, `Layers` with All On, Copy to New Track, Unmix Again, Remove. In the clip itself (Spectral
+  the picture, `Move to` and `Find Instrument` (analysis-ai.md) in the bar under the selection, `Layers` with All On, Copy to New Track, Unmix Again, Remove. In the clip itself (Spectral
   mode) the colours and Move to are there, the column is not.
 - Memory: the window keeps up to 600 MB of layer sounds and lets them go when it closes; a render loads layers one at a time and keeps only the stretch an edit changes.
 - Repaired with it: edits were heard too late in a clip that begins later in its recording (stage 55 did not know the clip's offset), and edits, gain

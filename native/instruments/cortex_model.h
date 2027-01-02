@@ -255,10 +255,19 @@ inline std::shared_ptr<const Model> modelLocked(std::map<std::string, std::share
     store[name] = m;
     return m;
 }
+// What model() answered, newest first, for the sound thread: it reads the list without a lock. Nothing is ever taken out.
+struct Known { std::string name; std::shared_ptr<const Model> m; std::string err; const Known* next = nullptr; };
+inline std::atomic<const Known*>& knownHead() { static std::atomic<const Known*> h{nullptr}; return h; }
+inline const Known* known(const std::string& name) {
+    for (const Known* k = knownHead().load(std::memory_order_acquire); k; k = k->next) if (k->name == name) return k;
+    return nullptr;
+}
 inline std::shared_ptr<const Model> model(const std::string& name, std::string& err) {
     static std::mutex mu; static std::map<std::string, std::shared_ptr<const Model>> store;
     std::lock_guard<std::mutex> l(mu);
-    return modelLocked(store, name, err, true);
+    auto m = modelLocked(store, name, err, true);
+    if (const Known* k = known(name); !k || k->m != m || k->err != err) { auto* n = new Known{name, m, err, knownHead().load()}; knownHead().store(n, std::memory_order_release); }
+    return m;
 }
 
 }  // namespace crx

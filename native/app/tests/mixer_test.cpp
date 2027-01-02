@@ -2901,8 +2901,8 @@ int main(int argc, char** argv) {
       const SkRect f0 = st(1)->faderRect();
       const double g0 = S->tracks[1].vol;
       auto items = M->faderItems();
-      check(items.size() == 11 && items[0].checked && items[0].label == "Column" && items[1].label == "Cap" && items[2].label == "Lamps" && items[3].label == "Live Style" && items[10].label == "Studio One Style",
-            "11 fader designs: Fortuan's three, then one for each program; Column in use");
+      check(items.size() == 18 && items[0].checked && items[0].label == "Column" && items[1].label == "Cap" && items[2].label == "Lamps" && items[3].label == "Block" && items[9].label == "Flat Cap" && items[10].label == "Live Style" && items[17].label == "Studio One Style",
+            "18 fader designs: Fortuan's ten, then one for each program; Column in use");
       bool inside = true;
       for (int n = 1; n <= (int)items.size(); ++n) {
         M->faderItems()[n - 1].run();

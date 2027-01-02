@@ -45,6 +45,10 @@ inline void noteBarsReading(const std::function<void(bool, const std::string&)>&
   back = true;
   for (double b : {0., .25, 1.5, 4., 9.75, 31.}) back &= is(pr::readStart(pr::startText(b, 16, four), 16, four), b);
   check(back && pr::startText(0, 16, four) == "1.1.1" && pr::startText(5.25, 16, four) == "2.2.2", "a start is bar.beat.sixteenth from the clip's start and reads back");
+  const double longWay = 400004.25;
+  check(pr::startText(longWay, 16, four) == "100002.1.2" &&
+        is(pr::readStart(pr::startText(longWay, 16, four), 16, four), longWay),
+        "the start field displays and reads bars beyond 100,000");
   check(is(pr::readStep("+2", false), 2) && is(pr::readStep("-1/16", true), -.25) && !pr::readStep("2", false), "+2 and -1/16 are steps, 2 is not");
 }
 

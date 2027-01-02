@@ -45,6 +45,7 @@ struct ExportSettings {
   Format format = Format::Wav;
   int bits = 24, mp3Kbps = 320;
   double rate = 48000;
+  bool twoMasters = false;       // the mix twice from one render: "<name> Club" as set here and "<name> Streaming" (that preset)
   std::string range = "song";  // song | loop | playhead | film (from..to, beats)
   double from = 0, to = 0;
   double tail = 2;
@@ -119,16 +120,18 @@ class Exporter {
   std::vector<Stem> stems() const;  // the stems it was asked for: the (first) track in each, and its file
   bool cancelled() const { return fCancel; }
   std::function<void()> onDone;
+  // false while clips of the song are still being rendered (warp, clip devices): the files are made once they are there
+  std::function<bool()> ready;
 
  private:
   struct Job { std::string name, out; std::vector<std::string> only; bool ret = false; };
   void next();
   void bounced(bool ok, const std::string& res);
   void finish(bool ok, const std::string& msg);
-  enum State { Idle, Bouncing, Processing };
+  enum State { Idle, Waiting, Bouncing, Processing };
   song::Song& fSong;
   song::Engine& fEngine;
-  std::string fWork, fMain;
+  std::string fWork, fMain, fStreaming;  // fStreaming: the second of two masters, "" = one
   BounceWave fWave;
   ExportSettings fES;
   std::vector<Job> fJobs;
@@ -288,6 +291,7 @@ class FileServices {
   void recTick();                       // about 20 times a second while recording: the picture, the loop's passes
   void finishRecordWhenReady();
   void writePass(bool final);
+  void keepPads(song::Song& s, bool all);
   void endRecord(int audioTakes, int firstTrack, const std::string& err);
   void placeTakes(const frame::Json& takes, int& n, int& first, std::string& err);
   void drawTake(SkCanvas* c, const SkRect& area);
@@ -307,6 +311,7 @@ class FileServices {
   song::Song* fRecSong = nullptr;                 // the song it goes into
   bool fWasPlaying = false, fHeardPlay = false;   // it played before Record; playback has begun since
   int fPass = 0, fTakes = 0;
+  int fPadKnobs = 0;                              // knobs the Shapeshift pads moved (song/pad_moves.h)
   bool fLoopOn = false, fPunch = false, fPiece = false;  // fPiece: only the marquee is recorded, fLoopA..fLoopB
   // a recording with a fixed length (prefs rec.fixed, rec.fixedBars): how many beats after its start it ends, 0 = open
   double fFixLen = 0, fFixFrom = 0;

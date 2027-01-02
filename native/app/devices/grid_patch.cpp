@@ -18,7 +18,7 @@ using fm::Value;
 
 Make makeOf(const std::string& d, bool inst) { return inst ? Make::Instrument : d == "grnt" ? Make::Notes : Make::Effect; }
 bool isGrid(const std::string& d, bool inst) { return inst ? d == "grid" : d == "grfx" || d == "grnt"; }
-const char* const kWorkshop = "Device Workshop";
+const char* const kBuilder = "Device Builder";
 const char* makeName(Make m) { return m == Make::Instrument ? "Instrument" : m == Make::Notes ? "Note Effect" : "Sound Effect"; }
 const char* deviceName(Make m) { return m == Make::Instrument ? "Grid" : m == Make::Notes ? "Grid Notes" : "Grid FX"; }
 

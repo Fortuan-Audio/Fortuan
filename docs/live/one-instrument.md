@@ -36,6 +36,8 @@ A headless test in CI that fails when a change makes things worse: samples from 
 mode (Low delay stays 4 ms), the small buffer engaging for pads, and stored sound measures (level, null against a stored render
 within a tolerance) for one voice phrase and one pad pattern. A worse number needs a reason written in the change.
 
+Built on 2 Jan 2027: `tests/live_delay_check.cpp`, what it measures is in `docs/live/delay-and-sound.md`.
+
 **J5. One shape of a performance, and kept takes teach it** (design ChatGPT Astra medium, then build; Claude checks after 2 Jan).
 One stored record per performance: notes or hits with beat, strength, timing habit (from `follow_you`), pitch curve and loudness.
 Pads write it from `perform::Deck::heard`, the voice from the Sing tracker (`instruments/sing_front.h`). A kept take (the user
@@ -69,6 +71,11 @@ Built on 2 Jan 2027, the live half (for 1.874):
   from .111 to .080 for half of it, and stayed the same (.067) for all of it. No person has tried it.
 - **Listens to the Shapeshift pads** (`LiveSource::played`, `Src::pads`): a hit is heard by the modulator one block after it sounds. It says
   nothing of how long a pad is held or pressed, which the pads do not tell the deck.
+- **Kept with the take** (2 Jan 2027, 1.880): the engine writes where the pads put a knob, at the song's own beats, into a ring
+  (`core/mod_watch.h` `ModTape`; only changes, the sound thread never waits). `song/pad_moves.*` turns it into the knob's automation:
+  `files/record.cpp` for a take (same undo step), `ArrangeScreen::padsStep` while automation is recorded (not in Trim). On a knob with a lane
+  the pads count from the lane, and 1.5 s after the last hit they let go (`Ear::stir`), so the lane plays alone and an export is the same.
+  Not covered: a new song recorded while Live plays (`files/live_rec.h`).
 - Not built: the tap timing habit for the voice, and learning from kept takes only (a turned knob is already a decision of the hand).
 
 ## Rules for every job

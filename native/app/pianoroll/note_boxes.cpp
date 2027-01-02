@@ -104,10 +104,13 @@ double barAt(int k, double clipStart, const song::SigMap& sig, double* len, doub
 }  // namespace
 
 std::string startText(double b, double clipStart, const song::SigMap& sig) {
-  int bar = 0;
-  double len, beat, a = barAt(0, clipStart, sig, &len, &beat);
   if (b < 0) { char t[32]; std::snprintf(t, sizeof t, "-%.2f", -b); return t; }  // hidden before the clip's start
-  while (bar < 100000 && b >= a + len - 1e-4) a = barAt(++bar, clipStart, sig, &len, &beat);
+  const auto first = sig.pos(std::max(0.0, clipStart) + 1e-6);
+  const bool on = first.in < 1e-4;
+  const auto pos = on ? sig.pos(clipStart + b + 1e-4) : first;
+  const int bar = on ? std::max(0, pos.bar - first.bar) : (int)std::floor((b + 1e-4) / first.len);
+  const double a = on ? std::max(first.start, pos.start) - clipStart : bar * first.len;
+  const double beat = pos.sig ? 4.0 / pos.sig->d : 1;
   double in = std::max(0.0, b - a) + 1e-5;
   const int bt = (int)(in / beat);
   in -= bt * beat;
@@ -125,7 +128,7 @@ std::optional<double> readStart(const std::string& text, double clipStart, const
   for (size_t i = 0; i <= s.size();) {
     const size_t e = std::min(s.find('.', i), s.size());
     const std::string w = s.substr(i, e - i);
-    if (n > 3 || w.empty() || w.size() > 5 || w.find_first_not_of("0123456789") != std::string::npos) return {};
+    if (n > 3 || w.empty() || w.size() > (i == 0 ? 9 : 5) || w.find_first_not_of("0123456789") != std::string::npos) return {};
     v[n++] = std::atoi(w.c_str());
     i = e + 1;
   }
@@ -158,10 +161,11 @@ void put(View* v, float l, float t, float w, float h) {
 }
 SkPoint under(const View* b) { const SkRect r = b->winRect(); return {r.left(), r.bottom() + 4}; }
 struct Range { bool any = false; int p0 = 127, p1 = 0; double s0 = 1e18, l0 = 1e18, l1 = 0, v0 = 2, v1 = 0; };
-Range rangeOf(const PianoRoll* R) {
+Range rangeOf(const PianoRoll* R, bool all = false) {
   Range r;
-  for (int i : R->selected()) {
-    const pr::Note& n = R->notes[(size_t)i];
+  for (size_t i = 0; i < R->notes.size(); ++i) {
+    if (!all && !(i < R->sel.size() && R->sel[i])) continue;
+    const pr::Note& n = R->notes[i];
     r.any = true;
     r.p0 = std::min(r.p0, n.p); r.p1 = std::max(r.p1, n.p);
     r.s0 = std::min(r.s0, n.s);
@@ -222,6 +226,13 @@ bool NoteField::key(const KeyEvent& e) {
 void NoteField::paint(SkCanvas* c, const Ctx& x) {
   if (focused()) { TextField::paint(c, x); return; }
   const SkRect b = bounds();
+  if (!enabled() && what != Name) {  // nothing selected: what the whole clip holds, as plain words in the same place
+    std::string t = value();
+    float fs = 11;
+    while (fs > 8 && textW(x, t, fs, true) > b.width() - 14) fs -= 0.5f;
+    textAt(c, x, t, 7, b.centerY() + fs * 0.36f, fs, x.th.mut, true);
+    return;
+  }
   const SkRRect rr = SkRRect::MakeRectXY(b.makeInset(0.5f, 0.5f), cardCorner(5), cardCorner(5));
   c->drawRRect(rr, fillP(pageC(0xff0c0e14)));
   c->save();
@@ -369,16 +380,20 @@ void NoteBoxes::refresh() {
 }
 
 void NoteBoxes::refreshNotes() {
-  const Range r = rangeOf(fR);
+  // The box stands still (Ilja, 2 Jan 2027: "nothing should be moving around by appearing and disappearing"): with nothing
+  // selected it tells about all notes of the clip, only to read; a selection makes the same four lines fields to type in
   const int n = fR->selCount();
-  const std::string t = n ? "Selected · " + std::to_string(n) + (n == 1 ? " note" : " notes") : "Selected · none";
+  const Range r = rangeOf(fR, !n);
+  const int all = (int)fR->notes.size(), say = n ? n : all;
+  const std::string t = !say ? "No notes yet" : (n ? "Selected · " : "All · ") + std::to_string(say) + (say == 1 ? " note" : " notes");
   if (t != fTitle) { fTitle = t; invalidate(); }
   if (!r.any) { for (int i = 0; i < 4; ++i) fField[i]->show("", false); return; }
   const song::SigMap flat, &sig = fR->screen()->song() ? fR->screen()->song()->sigs : flat;
-  fField[NoteField::Pitch]->show(span(pr::noteName(r.p0), pr::noteName(r.p1)), true);
-  fField[NoteField::Start]->show(pr::startText(r.s0 - fR->selPart().from(), fR->selPart().start, sig), true);
-  fField[NoteField::Length]->show(span(pr::lengthText(r.l0), pr::lengthText(r.l1)), true);
-  fField[NoteField::Velocity]->show(span(std::to_string(as127(r.v0)), std::to_string(as127(r.v1))), true, (float)r.v1);
+  const auto& part = n ? fR->selPart() : fR->partAt(0);
+  fField[NoteField::Pitch]->show(span(pr::noteName(r.p0), pr::noteName(r.p1)), n > 0);
+  fField[NoteField::Start]->show(pr::startText(r.s0 - part.from(), part.start, sig), n > 0);
+  fField[NoteField::Length]->show(span(pr::lengthText(r.l0), pr::lengthText(r.l1)), n > 0);
+  fField[NoteField::Velocity]->show(span(std::to_string(as127(r.v0)), std::to_string(as127(r.v1))), n > 0, n ? (float)r.v1 : -1.f);
 }
 
 void NoteBoxes::next(NoteField* f, int dir) {
@@ -528,7 +543,8 @@ std::vector<MenuItem> PianoRoll::lengthItems() {
   }
   it.push_back({"-"});
   double z = 0;
-  for (const pr::Note& n : notes) if (n.s >= clipOff - 1e-6) z = std::max(z, n.s + n.l - clipOff);
+  for (const pr::Note& n : notes)
+    if (n.part == 0 && n.s >= clipOff - 1e-6) z = std::max(z, n.s + n.l - clipOff);
   int fit = 1;
   while (fit < 4096 && end(fit) < z - 1e-4) ++fit;
   MenuItem f{"As long as its notes (" + pr::barsName(fit) + ")", [this, len = end(fit)] { setClipLen(len); }};

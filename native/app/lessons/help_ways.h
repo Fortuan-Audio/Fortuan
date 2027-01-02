@@ -22,6 +22,7 @@ struct Explain {
   const char* hear;
   const char* words;  // "What's that word?"
 };
+const Explain* explainFor(const std::string& check);  // the words for an action, whoever runs it
 const Explain* explainOf(const Runner& R);  // of the action it is at; null = this tutorial explains one way only (path.h: the rounds have more)
 
 // chat: the Engineers window, told which step it is; three questions it answers without any AI

@@ -201,6 +201,7 @@ bool build(const Project& P, Built& B, std::string& err) {
   B = Built();
   Report& R = B.report;
   R.app = P.app;
+  R.tempo = P.bpm;
   for (auto& n : P.notes) R.notes.push_back("Not carried: " + n);
   if (P.tracks.empty()) { err = "has no tracks"; return false; }
   const double bps = P.bpm / 60;

@@ -95,14 +95,17 @@ SkRect PrCanvas::noteBox(const pr::Note& n) const {
 
 bool PrCanvas::overNote(const pr::Note& n, SkPoint p) const {
   const SkRect r = noteRect(n);
+  return p.x() >= r.left() && p.x() < r.right() && overNote(n.p, r, pr::glideOf(n), p);
+}
+
+bool PrCanvas::overNote(int pitch, const SkRect& r, const pr::Glide& g, SkPoint p) const {
   if (p.x() < r.left() || p.x() >= r.right()) return false;
-  const pr::Glide g = pr::glideOf(n);
   const float H = r.height() / 2 + 1;
   for (int k = -4; k <= 4; ++k) {  // within a disc of the note's height around its path
     const float px = std::clamp(p.x() + H * k / 4, r.left(), r.right());
-    if (std::fabs(p.y() - pitchY(n.p + pr::glideAt(g, (px - r.left()) / r.width()))) <= std::sqrt(std::max(0.f, H * H - (px - p.x()) * (px - p.x())))) return true;
+    if (std::fabs(p.y() - pitchY(pitch + pr::glideAt(g, (px - r.left()) / r.width()))) <= std::sqrt(std::max(0.f, H * H - (px - p.x()) * (px - p.x())))) return true;
   }
-  const float a = pitchY(n.p + pr::glideAt(g, (p.x() - 0.5f - r.left()) / r.width())), z = pitchY(n.p + pr::glideAt(g, (p.x() + 0.5f - r.left()) / r.width()));
+  const float a = pitchY(pitch + pr::glideAt(g, (p.x() - 0.5f - r.left()) / r.width())), z = pitchY(pitch + pr::glideAt(g, (p.x() + 0.5f - r.left()) / r.width()));
   return p.y() >= std::min(a, z) && p.y() <= std::max(a, z);  // a slide as steep as a wall
 }
 

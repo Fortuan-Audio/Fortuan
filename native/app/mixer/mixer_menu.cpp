@@ -178,7 +178,7 @@ class MixerMenu : public View {
     f->look = [this] { return "fader." + get("mixer.fader"); };
     f->name = [this] { return std::string(faderName(fP->opts.fader)); };
     if (View* p = panel(Fader, a)) {
-      addFaderTiles(p, fB, tileW(shape == Tall ? 5 : shape == Low ? 7 : 6, 4), true);
+      addFaderTiles(p, fB, tileW(shape == Tall ? 5 : low ? 9 : 6, 4), !low);  // long and low: two rows of pictures, the name in the tip and at the left
       View* levels = section(p, "Levels show");  // nine kinds of one setting, in two rows
       const std::string kinds = "Both: peak and average. VU: slow classic needle. PPM: quick up, slow down. K-14: both, with a target mark. LUFS: streaming loudness over 0.4 or 3 seconds. True peak: also between samples";
       addSegments(levels, fB, "mixer.levelShows", {{"both", "Both"}, {"peak", "Peak"}, {"rms", "Average"}, {"vu", "VU"}, {"ppm", "PPM"}}, kinds);

@@ -92,6 +92,14 @@ void editorSongChanged(SpectralModel* m);                        // the open win
 std::function<void(const std::string& clipId)>& notesHook();
 // "Unmix…" in the window: takes the clip apart into layers (ai/screens.cpp; empty = the button is not there)
 std::function<void(const std::string& clipId)>& unmixHook();
+// "Find Instrument" on a marked area: the sound it is in, the recording or one of its layers, and where in it
+struct FindAsk {
+  std::string clip, layer, layerName;  // layer: "" = the clip has none
+  std::shared_ptr<const Chans> sound;
+  double sr = 48000, t0 = 0, t1 = 0, f0 = 20, f1 = 20000;  // seconds of the sound, Hz
+};
+std::function<void(const FindAsk&)>& findHook();  // empty = no button
+bool editorFind(SpectralEditor* e);
 // the layer the window's tools work on ("" = the whole clip), and a move of the selection to a layer
 void editorSetLayer(SpectralEditor* e, const std::string& key);
 bool editorMove(SpectralEditor* e, const std::string& to);

@@ -335,7 +335,7 @@ std::string bassLock(Studio& st, const BassAsk& q) {
           if (!clash) out.push_back({at, .2, pit(ks[j]) + (j == nk - 1 && j > 0 ? 7 : 0), vel});
         }
       }
-      if (kind == "push" && ks[1] - ks[0] >= 1) out.push_back({ks[0] + .5, std::min(ks[1] - ks[0] - .6, .75), pit(ks[0]), vel});
+      if (kind == "push" && ks[1] - ks[0] >= 1) out.push_back({ks[0] + .5, std::min(ks[1] - ks[0] - .8, .75), pit(ks[0]), vel});
     }
     for (auto& n : out) n.s -= a;
     return out;
@@ -428,8 +428,8 @@ std::vector<GNote> varyDrums(const std::string& kind, const Value& track, const 
   std::map<int, int> count;
   for (auto& n : src) ++count[n.p];
   const int sn = padOf(track, "s"), ch = padOf(track, "h"), oh = padOf(track, "o"), kk = padOf(track, "k");
-  auto freeHit = [&](int p, double s) { for (auto& n : src) if (n.p == p && std::abs(n.s - s) < .05) return false; return true; };
   std::vector<GNote> out = src;
+  auto freeHit = [&](int p, double s) { for (auto* of : {&src, (const std::vector<GNote>*)&out}) for (auto& n : *of) if (n.p == p && std::abs(n.s - s) < .05) return false; return true; };
   if (kind == "ghost") {
     if (!kit) {  // one sound: accents on the beat, ghosts between
       for (auto& n : out) { const double f = n.s - std::floor(n.s); n.v = std::clamp(n.v * (f < .02 ? 1.1 : std::abs(f - .5) < .02 ? .8 : .55), .05, 1.); }
@@ -679,7 +679,11 @@ std::string arrange(Studio& st, const std::string& words, int startBar) {
   struct Part { Value clip; double rel, len; };
   std::map<int, std::vector<Part>> mat;
   for (int t : T) {
-    for (auto& c : listOf(e.tracks[(size_t)t].get("clips"))) if (!muted(c) && startOf(c) >= a - kEps && startOf(c) < b - kEps) mat[t].push_back({c, startOf(c) - a, std::min(numOf(c.get("len")), b - startOf(c))});
+    for (auto c : listOf(e.tracks[(size_t)t].get("clips"))) {
+      if (muted(c) || startOf(c) >= b - kEps || endOf(c) <= a + kEps) continue;
+      if (startOf(c) < a - kEps) { Value before, in; song::cutClipValue(c, a - startOf(c), before, in); c = in; }  // it began earlier: the piece inside the loop
+      mat[t].push_back({c, startOf(c) - a, std::min(numOf(c.get("len")), b - startOf(c))});
+    }
     if (fresh && !startBar) e.editClips(t, [](std::vector<Value>& cs) { cs.clear(); });
   }
   static const char* colors[] = {"#5aa9e6", "#7fc8a9", "#f2b880", "#e07a5f", "#b48ead", "#88c0d0", "#d08770", "#a3be8c"};
@@ -714,6 +718,7 @@ std::string arrange(Studio& st, const std::string& words, int startBar) {
                 const double u = q / len, div = u < .5 ? 1 : u < .75 ? .5 : .25;
                 for (double y = 0; y < 1 - kEps; y += div) roll.push_back({at + q + y, .15, snare, .45 + .5 * (q + y) / len});
               }
+              c = dropNotes(c, [&](double q, int pp) { for (auto& n : roll) if (pp == snare && std::abs(n.s - q) < .05) return true; return false; });  // no hit twice
               c = addNotes(c, roll);
             }
           }
@@ -811,6 +816,15 @@ Value carried(const song::Song& s, const song::RangeWork& w) {
   return e.build();
 }
 
+// what was chosen before comes first, and what was asked for before that
+void chosenFirst(Studio& st, std::vector<Variant>& v, const std::string& asked) {
+  const frame::Json picks = st.ai.frame.prefs.get("carry.picks");
+  std::stable_sort(v.begin(), v.end(), [&](const Variant& x, const Variant& y) {
+    auto rank = [&](const Variant& o) { return (o.id == asked ? 1e9 : 0) + picks.getNum(o.id); };
+    return rank(x) > rank(y);
+  });
+}
+
 std::string carry(Studio& st, const WishAsk& q) {
   song::Song* s = st.song();
   if (!s) return "Open a song first.";
@@ -841,14 +855,38 @@ std::string carry(Studio& st, const WishAsk& q) {
                      rise ? "rise" : "hold", carried(*s, w)});
   }
   if (set.v.empty()) return why;
-  // what was chosen before comes first, and what was asked for before that
-  const frame::Json picks = st.ai.frame.prefs.get("carry.picks");
-  std::stable_sort(set.v.begin(), set.v.end(), [&](const Variant& x, const Variant& y) {
-    auto rank = [&](const Variant& v) { return (q.rising && v.id == "rise" ? 1e9 : 0) + picks.getNum(v.id); };
-    return rank(x) > rank(y);
-  });
+  chosenFirst(st, set.v, q.rising ? "rise" : "");
   st.did("Carried build over", "The drop usually resets the sound. Carrying one part straight through keeps the flow while the rest changes around it.");
   return st.make(std::move(set), said) + st.why();
+}
+
+// "other ways": the marked part done differently, in place, one idea each, heard beside the user's own
+std::string otherWays(Studio& st) {
+  song::Song* s = st.song();
+  song::RangeSel r;
+  if (!s) return "Open a song first.";
+  if (!st.ai.bridge.markedRange || !st.ai.bridge.markedRange(r) || r.tracks.empty()) return "Mark a part first: drag a range over its tracks.";
+  const Edit base(s->value());
+  std::set<int> drums;
+  for (int t : r.tracks)
+    if (t < (int)base.tracks.size() && (isKit(base.tracks[(size_t)t]) || isDrumRole(roleOf(base.tracks[(size_t)t])))) drums.insert(t);
+  VariantSet set;
+  set.kind = "ways";
+  set.title = "Other ways";
+  set.off = s->value();
+  set.keepOff = true;
+  struct Way { const char *id, *name, *note; };
+  static const Way ways[] = {{"breath", "Breath", "last beat silent"}, {"back", "Comes back", "silent first half"},
+                             {"thin", "Thinner", "finest notes out, softer"},
+                             {"octave", "Octave up", "second half higher"},
+                             {"jump", "Jumps", "a few notes an octave up"}, {"swap", "Swapped hits", "a few drum hits trade places"}};
+  for (const Way& k : ways) {
+    song::RangeWork w(*s, set.off);
+    if (song::otherWay(w, r, k.id, drums)) set.v.push_back({k.name, k.note, k.id, carried(*s, w)});
+  }
+  if (set.v.empty()) return "Nothing to change in the marked part: it has no notes.";
+  chosenFirst(st, set.v, "");
+  return st.make(std::move(set), "");
 }
 
 // what sets the marked part apart from the stretch before it (at the song's start: after it), each ready to carry on alone
@@ -942,6 +980,7 @@ std::string rule(Studio& st, const std::string& text) {
       q.rising = rx(s, "\\bkeeps? (?:on )?(?:rising|building|climbing)\\b");
       return carry(st, q);
     }
+    if (rx(s, "\\bother ways\\b")) return otherWays(st);
     if (rx(s, "\\bmore of (?:this|that|it)\\b|\\b(?:i )?(?:like|love) this(?: part)?\\b.*\\b(?:more|longer|again)\\b|\\bmake this (?:part )?longer\\b")) return moreOfThis(st);
   }
   const bool mixy = rx(s, "\\bsidechain|\\bduck|\\bpump|\\bglue\\b");
@@ -1006,7 +1045,7 @@ void addArrangeSkills(Studio& st) {
   Skill s;
   s.id = "arrange";
   s.title = "Arranging";
-  s.menu = {{"Arrange", "Marked part", "Keep going into drop"}, {"Arrange", "Marked part", "Keep rising into drop"}, {"Arrange", "Marked part", "More of this"},
+  s.menu = {{"Arrange", "Marked part", "Keep going into drop"}, {"Arrange", "Marked part", "Keep rising into drop"}, {"Arrange", "Marked part", "More of this"}, {"Arrange", "Marked part", "Other ways for this part"},
             {"Arrange", "Transitions", "Transition into bar 17"}, {"Arrange", "Transitions", "Add a 2 bar fill into bar 9"}, {"Arrange", "Transitions", "Filter sweep into bar 17"},
             {"Arrange", "Transitions", "Silence gap before bar 17"}, {"Arrange", "Transitions", "Tape stop and fill into bar 17"}, {"Arrange", "Transitions", "Riser and crash into bar 17"},
             {"Arrange", "Variations", "Make a B version"}, {"Arrange", "Variations", "Make a B version with a rhythm shift"}, {"Arrange", "Variations", "Make a B version with inverted chords"},

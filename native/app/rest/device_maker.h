@@ -18,7 +18,7 @@ void renderDevice(AppCore& app, const fm::Value& g, dev::grid::Make make, std::f
 std::string devicePhoto(const std::string& bytes);  // a PNG or JPEG file as a small JPEG, base64; "" = not a picture
 
 
-// ---- the Device Workshop (device_workshop.cpp)
+// ---- the Device Builder (device_workshop.cpp)
 // a device into the song and its editor open: an instrument on a new track, an effect on the selected one. What went wrong, in words for the
 // user; "" = it is there
 std::string addDevice(AppCore& app, dev::grid::Make make, const fm::Value& g);

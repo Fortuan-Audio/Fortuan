@@ -130,6 +130,7 @@ Cursor ArrCorner::cursorAt(SkPoint p, uint32_t) const {
 // ---- the note editor
 
 Cursor PrCanvas::cursorAt(SkPoint p, uint32_t mods) const {
+  if (fG == G::None && (hiddenTab(true).contains(p.x(), p.y()) || hiddenTab(false).contains(p.x(), p.y()))) return Cursor::Point;
   switch (fG) {
     case G::Pan: return Cursor::Grabbing;
     case G::Move: return fCopy ? Cursor::Copy : Cursor::Move;

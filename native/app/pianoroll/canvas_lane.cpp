@@ -328,7 +328,7 @@ void PrCanvas::drawVelBars(SkCanvas* c, const Ctx& x, bool bright) {
     const pr::Note& n = N[(size_t)fLaneAt];
     const std::string s = fR->laneText(fR->laneVal(n));
     const float w = textW(x, s, 9, true), y = laneY(fR->laneVal(n));
-    textAt(c, x, s, std::clamp(xOf(n.s) + 5, KEYW + 2, W - w - 3), y - gridBottom() > 18 ? y - 5 : y + 12, 9, withAlpha(K.text, 0.8f), true);
+    textAt(c, x, s, std::clamp(xOf(n.s) + 5, KEYW + 2, std::max(KEYW + 2, W - w - 3)), y - gridBottom() > 18 ? y - 5 : y + 12, 9, withAlpha(K.text, 0.8f), true);
   }
 }
 
@@ -463,7 +463,7 @@ std::vector<double> PrCanvas::laneState() const {  // what the lane holds: after
 
 void PrCanvas::lineTo(SkPoint p, bool fine) {
   PianoRoll* R = fR;
-  const double b = std::max(0.0, beatAt(std::clamp(p.x(), KEYW, bounds().width()))), v = laneV(p.y());
+  const double b = std::max(0.0, beatAt(std::clamp(p.x(), KEYW, std::max(KEYW, bounds().width())))), v = laneV(p.y());
   if (fLineEnd < 0) {
     fLine = {};
     fLine.on = true;

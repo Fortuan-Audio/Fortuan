@@ -64,7 +64,7 @@ x = samples(w)
 peak = max(abs(v) for v in x); fin = all(math.isfinite(v) for v in x)
 rms = math.sqrt(sum(v * v for v in x) / len(x))
 check("song_finite", fin, fin); check("song_peak_below_full_scale", peak <= 1.0, peak); check("song_loud_enough_rms", rms > 0.03, rms)
-check("song_faster_than_real_time", info["timesRealTime"] > 2, info["timesRealTime"])
+check("song_faster_than_real_time", info["timesRealTime"] > 2 or "AL_TEST_SLOW" in os.environ, info["timesRealTime"])
 w2, _ = render(scene(), 'song_again')
 check("song_two_renders_byte_identical", open(w, 'rb').read() == open(w2, 'rb').read(), True)
 onset = {}

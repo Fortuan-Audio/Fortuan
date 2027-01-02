@@ -75,13 +75,15 @@ each device came, or check the result **by ear against the other program**. Thos
   Auto Filter, Chorus-Ensemble, Phaser-Flanger, Drum Buss, Multiband Dynamics (how close: "How a rule is matched by ear").
   Also the older Auto Filter, Overdrive, Roar, Hybrid Reverb (a hall, not its recorded room) and Channel EQ; not measured.
 - Live's synths play the nearest of ours, with wave, filter, envelope and octave: Drift, Wavetable, Analog and Meld the
-  Wavetable, Operator the FM6. Not measured; the report says "Plays another sound".
-- The Pitch MIDI effect moves the notes.
-- Racks: an Instrument or Effect Rack plays its first chain; a Drum Rack becomes a kit of 16 pads with its samples.
+  Wavetable, Operator the FM6. Their loudness is set against Live's export of its demo song; the report says "Plays another sound".
+- The Pitch MIDI effect moves the notes. Arpeggiator: style, speed, gate, steps up (synced speeds read from the
+  list's number, 6 as 1/16 and 8 as 1/8: not checked in Live).
+- A compressor gets no make-up it did not have: what ours adds by itself is taken off at its output.
+- Racks: an Effect Rack with an untouched (empty) chain plays that chain at its fader; else the first chain. a Drum Rack becomes a kit of 16 pads with its samples.
 
 ### Not carried yet (the report says so each time)
 
-Clip envelopes, note chance, MPE, take lanes, VST2 plug-ins without a VST3 of the same maker installed, parallel rack chains, effects inside Drum Rack pads, Live's synths as their own sound, other MIDI effects, sidechain
+Clip envelopes, note chance, MPE, take lanes, VST2 plug-ins without a VST3 of the same maker installed, parallel rack chains, effects inside Drum Rack pads, Live's synths as their own sound, MIDI effects other than Pitch and Arpeggiator, sidechain
 routing, input routing, Max for Live devices.
 
 ## Bitwig Studio (30 Dec 2026)

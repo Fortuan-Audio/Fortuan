@@ -496,6 +496,11 @@ void DevicePanel::eqBands() {
     auto* dyn = more->add<Button>("Dynamic", [this] { eqEdit([](Band& b) { b.dyn = !b.dyn; }); });
     dyn->setOn(B.dyn);
     dyn->tip = "The gain reacts to the level in this band: Range is how far, Thresh from which level";
+    if (B.t != "tilt") {
+      auto* sp = more->add<Button>("Spectral", [this] { eqEdit([](Band& b) { b.spec = !(b.spec && b.dyn); if (b.spec) b.dyn = true; }); });
+      sp->setOn(B.dyn && B.spec);
+      sp->tip = "Reacts on single frequencies: only what sticks out inside the band is turned down. Adds 43 ms of delay, made up for in playback";
+    }
   }
   View* place = group(more);
   static const char* const kPlace[3][3] = {{"st", "Stereo", "This band works on both sides"}, {"m", "Mid", "Only on middle"}, {"s", "Side", "Only on sides"}};

@@ -24,6 +24,7 @@ CHECKS = {
     'songs': ('whether real songs sound as before, and the scoreboard', 168, 'release', True),
     'tests': ('the whole test suite', 24, 'commit', True),
     'bugs': ('random clicks and pictures (bug watch)', 44, 'commit', False),
+    'rtsan': ('whether the sound thread ever waits', 24, 'commit', True),
     'reports': ('crash reports people sent', 5, 'time', True),
 }
 DONE = ('success', 'failed')
@@ -86,13 +87,15 @@ def reminders(release, head, now):
     return work
 
 
-def unnamed(tag, files):
-    """A release whose crash reports could not be read: no function names were published with it."""
+def unnamed(tag, assets, files):
+    """A release whose crash reports cannot be read: a system went out and no function names were published for it."""
     ver, build = re.fullmatch(r'fortuan-([0-9.]+)-build(\d+)', tag).groups()
-    have = any(f.startswith(f'symbols-{ver}-') and int(f.split('-')[2]) >= int(build) - 5 for f in files)   # systems can differ by a build
-    return [] if have or int(build) <= 2035 else [
-        f'Release {tag} has no function names in the release crash-symbols, so its crashes cannot be read: see the '
-        'make_symbols lines in .gitlab-ci.yml and the publish jobs\' log.']
+    if int(build) <= 2048:   # older ones were repaired by hand as far as their files allowed
+        return []
+    out = {'Fortuan-macOS.pkg': 'mac-arm64', 'Fortuan-Windows-Setup.exe': 'win-x64', 'Fortuan-Linux.AppImage': 'linux-x64'}
+    missing = [p for a, p in out.items() if a in assets and not any(f.startswith(f'symbols-{ver}-') and f.endswith(f'-{p}.txt.gz') for f in files)]
+    return [f'Release {tag} has no function names for {", ".join(missing)} in the release crash-symbols, so those crashes cannot be '
+            'read: see the make_symbols lines in .gitlab-ci.yml and the publish jobs\' log.'] if missing else []
 
 
 def call(url, body=None, method=None):
@@ -115,7 +118,7 @@ def read(tight=False):
     commit = call(f'{LATEST.rsplit("/releases", 1)[0]}/commits/{latest["tag_name"]}')['sha']
     start, work = judge(jobs, head, out_at, now, tight)
     files = [a['name'] for a in call(f'{LATEST.rsplit("/", 1)[0]}/tags/crash-symbols')['assets']]
-    return start, work + unnamed(latest['tag_name'], files) + reminders((latest['tag_name'], out_at, commit), head, now)
+    return start, work + unnamed(latest['tag_name'], [a['name'] for a in latest['assets']], files) + reminders((latest['tag_name'], out_at, commit), head, now)
 
 
 def sync(wait=time.sleep, tries=30):

@@ -368,6 +368,7 @@ static std::string loadSwap(std::unique_ptr<BusGraph> g, const SceneDoc& doc, in
     { std::map<std::string, const void*> sp; for (auto& nd : E.graph->nodes) sp[nd.id] = &nd; al::sptap::bind(std::move(sp)); }   // the app's analyser finds its tracks in the new graph
     E.autoW.store(nullptr); delete E.autoDefer; E.autoDefer = nullptr;   // task NB H26: the playback thread is off too (quiesce)
     delete E.autoNext.exchange(nullptr); delete E.autoOld.exchange(nullptr); delete E.autoCur; E.autoCur = AS; E.autoW.store(AS); E.autoLanes = AS ? (int)AS->lanes.size() : 0;   // the device's thread is off (quiesce)
+    if (VS.next != VS.song) E.playBeat = Eng::NO_PLAY;   // an unplayed request belongs to the old song
     {   // the values that came while this song was made, and those it did not have (parts/slots.inc)
         std::vector<Eng::ParMsg> mine; valsNewer(E.graph, mine); valBases(AS, 0);
         for (auto& m : mine) dirtyMarkIn(m.node, m.kind, m.slot);

@@ -108,7 +108,7 @@ bool RangeBox::rest(Rest& R) const {
         const auto& L = fS->song()->tracks[(size_t)t].lanes;
         for (int l = 0; l < (int)L.size() && lo <= hi; ++l) {
           if (L[(size_t)l].key != key) continue;
-          const float top = fS->laneTop(t, l) - fS->view().y0, h = fS->view().laneH;
+          const float top = fS->laneTop(t, l) - fS->view().y0, h = fS->laneHeight(t, l);
           R.lo = lo;
           R.hi = hi;
           R.r.fTop = std::max(top + 1.5f, LaneHand::yOf(hi, top, h, true) - 7);
@@ -297,7 +297,7 @@ void RangeBox::rowsOf() {
     const song::Track& t = S->tracks[(size_t)w.track];
     const float y0 = fS->view().y0;
     if (w.lane >= 0) {
-      if (t.lanes[(size_t)w.lane].param) fHold->laneOf[t.lanes[(size_t)w.lane].key.substr(2)] = place(fS->laneTop(w.track, w.lane) - y0, fS->view().laneH);
+      if (t.lanes[(size_t)w.lane].param) fHold->laneOf[t.lanes[(size_t)w.lane].key.substr(2)] = place(fS->laneTop(w.track, w.lane) - y0, fS->laneHeight(w.track, w.lane));
       continue;
     }
     const auto at = place(fS->rowTop(w.track) - y0, fS->rowHeight(w.track));
@@ -908,7 +908,7 @@ void RangeBox::draw(SkCanvas* c, const Ctx& x, bool knobsOnly) {
       if (pa == S->pauto.end()) continue;
       const float top = fS->laneTop(w.track, w.lane) - fS->view().y0;
       for (int i : it->second)
-        if (i < (int)pa->second.size()) c->drawCircle(float((pa->second[(size_t)i].b - fS->view().x0) * fS->view().ppb), LaneHand::yOf(pa->second[(size_t)i].v, top, fS->view().laneH, true), 4.5f, lit);
+        if (i < (int)pa->second.size()) c->drawCircle(float((pa->second[(size_t)i].b - fS->view().x0) * fS->view().ppb), LaneHand::yOf(pa->second[(size_t)i].v, top, fS->laneHeight(w.track, w.lane), true), 4.5f, lit);
     }
   }
   auto half = [](SkPoint a, SkPoint b) { return SkPoint{(a.x() + b.x()) / 2, (a.y() + b.y()) / 2}; };
