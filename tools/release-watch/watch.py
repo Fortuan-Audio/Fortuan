@@ -75,7 +75,8 @@ def look_at_release(res, world):
         man = world.manifest(names[MANIFEST])
         if (man.get('version'), man.get('build')) != (version, build):
             res.problems.append(f'{tag}: the update list says {man.get("version")} build {man.get("build")}')
-        for entry in (man, man.get('win') or {}):
+        # a release may go out for one system first: its list then has only that system's part
+        for entry in [e for e in (man if 'url' in man else None, man.get('win')) if e] or [man]:
             url = entry.get('url', '')
             name = url.rsplit('/', 1)[-1]
             there = world.older().get(name)
@@ -162,7 +163,9 @@ def look_at_systems(res, world):
     """Each system's own list (publish_system.py) names a zip that is there, and the Linux suite is not red."""
     older = world.older()
     for name, man in world.lists().items():
-        block = man if 'url' in man else man.get('win') or {}
+        if name.startswith('previous-'):   # the list replaced last, kept by the publisher
+            continue
+        block = man if 'url' in man else man.get('win') or man.get('linux') or {}
         there = older.get(block.get('url', '').rsplit('/', 1)[-1])
         if not there or there['size'] != block.get('size') or there.get('digest') not in (None, 'sha256:' + block.get('sha256', '')):
             res.problems.append(f'{name} names a file that is not on Older versions as listed: that system gets no update')

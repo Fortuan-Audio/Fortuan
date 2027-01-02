@@ -278,6 +278,11 @@ class Engine {
   virtual std::string newHelperKey() { return {}; }
   virtual bool serveHelp(bool on, const std::string&, const std::map<std::string, std::string>&, std::string& err) { if (on) err = "no engine"; return !on; }
   virtual std::vector<unsigned long> pluginProcesses() const { return {}; }  // the pids of those processes
+  // a spare computer that takes over (engine/thalamus/parts/twin.inc). lead: keep the one at host in step ("" = off). spare: be
+  // it (false: the port is taken). leaveOut: plug-in files it must not load
+  virtual void spareLead(const std::string&, const std::string&) {}
+  virtual bool spare(bool on, const std::string&, const std::vector<std::string>&) { return !on; }
+  virtual std::string spareState() const { return {}; }  // in words, "" when off
   virtual void setPluginsOff(bool) {}                   // safe mode: no plug-in loads from now on
   // the automation lanes the engine plays itself (its 'auto' command; Song::autoListJson)
   // Clip launching (the 'clips' command, switched on the frame, no reload): a track's clips replaced by nodeJson

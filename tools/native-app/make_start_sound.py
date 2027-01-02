@@ -1,6 +1,7 @@
-# The sound Fortuan makes when it opens (native/app/res/sound/start.wav, frame/start_sound.cpp): "Arrival in Glass", one of
-# the five colours of the Arrival theme offered to Ilja (swell, G4 A4 D5, D major). All synthesised here, no samples.
-# python3 tools/native-app/make_start_sound.py [out folder]: writes start-6.wav to start-10.wav; 6 is the app's.
+# The sound Fortuan makes when it opens (native/app/res/sound/start.wav, frame/start_sound.cpp), the alpha's (Axolotl) theme,
+# Ilja's pick 2 Jan 2027: the tick of "Arrival, almost silent", then "Arrival in Glass" (swell, G4 A4 D5, D major). Each next
+# named version gets a theme of its own. All synthesised here, no samples.
+# python3 tools/native-app/make_start_sound.py [out folder]: writes start.wav (the app's) and start-6.wav to start-10.wav.
 import numpy as np, wave, struct, json, sys, os
 R=44100; rng=np.random.default_rng(421); HERE=os.path.dirname(os.path.abspath(__file__))
 ANS=[67,69,74]; HOME=[50,57,62,66]; BEAT=60/72
@@ -39,6 +40,13 @@ def room(x,sec,wet):
         ir=band(rng.standard_normal(n)*np.exp(-np.arange(n)/R*6.9/sec),180,5200); ir[:int(.012*R)]=0; ir/=np.sqrt(np.sum(ir**2))
         N=len(x)+n; w=np.fft.irfft(np.fft.rfft(x[:,ch],N)*np.fft.rfft(ir,N),N)[:len(x)]; out[:,ch]=x[:,ch]*(1-wet*.4)+w*wet
     return out
+def app_sound(glass_sound,quiet_sound):  # the tick as loud as in "almost silent", the glass 0.3 s after it
+    t=blank(4.2); put(t,tick(2600),.02,-.6,.5); t=room(t,1.2,.2); n=int(.1*R)
+    t*=np.abs(quiet_sound[:n]).max()/np.abs(t[:n]).max()
+    at=int(.3*R); t=t[:at+len(glass_sound)]; t[at:]+=glass_sound; t[-int(.05*R):]*=np.linspace(1,0,int(.05*R))[:,None]
+    return t
+def save(p,x):
+    with wave.open(p,'wb') as w: w.setnchannels(2);w.setsampwidth(2);w.setframerate(R);w.writeframes((x*32767).astype('<i2').tobytes())
 def finish(x,secs):
     x=x[:int(secs*R)]
     for ch in(0,1): x[:,ch]=band(x[:,ch],28,17000)
@@ -80,9 +88,10 @@ def water():
 
 if __name__=='__main__':
     out=sys.argv[1] if len(sys.argv)>1 else HERE
+    made={}
     for n,fn in enumerate([glassy,harp,deep,quiet,water],6):
-        x=fn(); p=f'{out}/start-{n}.wav'
-        with wave.open(p,'wb') as w: w.setnchannels(2);w.setsampwidth(2);w.setframerate(R);w.writeframes((x*32767).astype('<i2').tobytes())
+        x=made[n]=fn(); save(f'{out}/start-{n}.wav',x)
         m=x.mean(1); e=[20*np.log10(np.sqrt((m[int(i*R/2):int((i+1)*R/2)]**2).mean())+1e-9) for i in range(int(len(m)/R*2))]
         S=np.abs(np.fft.rfft(m)); fr=np.fft.rfftfreq(len(m),1/R)
         print(n,fn.__name__,round(len(x)/R,2),'peak',round(20*np.log10(np.abs(x).max()),1),'rms',round(20*np.log10(np.sqrt((x**2).mean())),1),'centroid',int((S*fr).sum()/S.sum()),'per 0.5 s',[int(v) for v in e])
+    save(f'{out}/start.wav',app_sound(made[6],made[9]))

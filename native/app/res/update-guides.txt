@@ -95,3 +95,9 @@ menu: Right-click a knob > Modulate with
 click: Pick New Your playing
 play: Play, and turn the knob as you like it
 listen: Play that way again, it goes there
+
+== Spare computer
+settings: On spare, switch Take over on
+click: Here, give its address and code
+click: Switch Keep it as a spare on
+play: Press Play

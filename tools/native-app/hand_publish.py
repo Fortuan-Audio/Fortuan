@@ -274,6 +274,16 @@ def publish(gh, a):
         return
 
     with tempfile.TemporaryDirectory() as tmp:
+        # the page comes first: when it cannot be made, no update list has changed and the whole job can simply run again
+        if files and not existing:
+            create = ['release', 'create', tag, '--latest=false', '--title', f'Fortuan {a.version} (build {a.build})',
+                      '--notes', f'Built from {a.sha}.']
+            try:
+                gh.run(*create, '--target', a.sha)
+            except subprocess.CalledProcessError:
+                # GitHub refuses a tag on a commit whose workflow files main has since changed (403 for a token
+                # without the Workflows right); the tag then goes on main, and the notes name the built commit
+                gh.run(*create)
         for s, path in zips.items():
             a.system, a.zip = s, str(path)
             if not ps.publish(gh, a, tmp):
@@ -285,9 +295,6 @@ def publish(gh, a):
             ps.publish(gh, a, tmp)
         if verify_errors:
             raise ValueError('\n'.join(verify_errors))
-        if files and not existing:
-            gh.run('release', 'create', tag, '--latest=false', '--target', a.sha, '--title',
-                   f'Fortuan {a.version} (build {a.build})', '--notes', f'Built from {a.sha}.')
         if offers:
             combined = {k: v for k, v in (feeds.get('mac') or feeds['win']).items() if k not in ('url', 'size', 'sha256', 'macx64', 'win')}
             # the lowest build, or a copy already on the older one would be offered the same file again and again
