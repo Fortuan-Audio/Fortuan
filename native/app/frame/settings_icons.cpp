@@ -116,6 +116,8 @@ const std::map<std::string, Icon>& icons() {
       // ---- general, help
       {"general.sendSearches", [](const P& p) { p.magnifier(-7, -3, 6, p.hi); p.arrow(6, 5, 16, -5, p.acc); }},
       {"share.how", [](const P& p) { for (int k = 0; k < 4; ++k) p.box(-16 + k * 4.6f, 9 - (k * 7 % 11 + 5), 3, k * 7 % 11 + 5, p.hi, 1); p.arrow(4, 0, 17, 0, p.acc); }},
+      {"developer.learningRounds", [](const P& p) { p.sheet(-13, -10); for (int k = 0; k < 3; ++k) p.dot(-6.0f + k * 6, 2, 2.2f, k < 2 ? p.acc : p.lo); }},
+      {"help.learningData", [](const P& p) { p.sheet(-13, -10); p.line(-7, -3, 7, -3, p.hi, 1.7f); p.line(-7, 3, 3, 3, p.acc, 1.7f); }},
       {"help.learned", [](const P& p) { p.sheet(-13, -10); for (int k = 0; k < 4; ++k) p.box(-9 + k * 4.6f, 6 - (k * 7 % 11 + 3), 3, k * 7 % 11 + 3, p.acc, 1); }},
       {"crash.reports", [](const P& p) { p.sheet(-15, -10); p.line(-7.5f, -5, -7.5f, 2, p.rec, 2); p.dot(-7.5f, 6, 1.4f, p.rec); p.arrow(5, 0, 17, 0, p.acc); }},
       {"trouble.reports", [](const P& p) { p.sheet(-15, -10); p.poly({{-13, 5}, {-10, 1}, {-7, 4}, {-3, -2}}, p.acc, 1.5f); p.arrow(5, 0, 17, 0, p.acc); }},
