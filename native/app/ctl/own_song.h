@@ -35,6 +35,16 @@ OwnBars ownStretch(const song::Song& s, double at);
 std::vector<OwnBars> ownArrangement(const song::Song& s);
 bool planOwn(const song::Song& s, std::vector<OwnBars> bars, OwnPlan& out, std::string& err);
 
+// How it was played from the pads, into the song's notes: each part's distance from its place, in beats
+struct OwnTiming {
+  double from = 0; int beats = 0;  // of the loop in the song
+  struct Hit { std::string part; double at = 0, off = 0; };
+  std::vector<Hit> hits;
+  std::string folder;              // of the loop it was played with
+};
+// one undo step; how many notes moved. 0: none, and why. What all hits have in common is the way to the ear, not the playing: it is left out
+int keepTiming(song::Song& s, const std::vector<OwnTiming>& parts, std::string& err);
+
 struct OwnSound {  // the files go with it
   OwnPlan plan; std::string mix; std::vector<std::string> files; double before = 0; long long seed = -1;  // WAV files; before: seconds in them ahead of bars[0]
   ~OwnSound();

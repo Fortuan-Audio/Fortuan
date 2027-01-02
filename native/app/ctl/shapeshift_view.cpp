@@ -562,6 +562,8 @@ ShapeshiftAdapt::ShapeshiftAdapt(Controllers& c) : fC(c) {
   auto answer = [this](bool yes) { fC.hub().songPads().answer(yes); if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake(); };
   fMap = add<ui::Button>("Map", [answer] { answer(true); });
   fNo = add<ui::Button>("Dismiss", [answer] { answer(false); });
+  fTiming = add<ui::Button>("Keep Timing", [this] { fC.window().notify(fC.hub().songPads().keepTiming()); sync(); });
+  fTiming->tip = "Moves notes in your song to where you played them";
   auto then = [this](void (SongPads::*f)()) { (fC.hub().songPads().*f)(); if (Push1* p = fC.hub().push()) p->refresh(), fC.hub().rewake(); };
   fUndo = add<ui::Button>("Undo", [then] { then(&SongPads::undo); });
   fUndo->tip = "Map before";
@@ -584,6 +586,7 @@ void ShapeshiftAdapt::sync() {
   fOffer->setText(t.empty() ? s.roundText() : t);
   fMap->setText(s.yesText()); fNo->setText(s.noText());
   fMap->setHidden(t.empty()); fNo->setHidden(t.empty());
+  fTiming->setHidden(!s.canKeepTiming());
   fUndo->setHidden(!s.canUndo()); fClear->setHidden(!const_cast<SongPads&>(s).ready() || const_cast<SongPads&>(s).deck().learned().links.empty());
 }
 

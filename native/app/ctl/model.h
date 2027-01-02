@@ -25,6 +25,7 @@ namespace fn::ctl {
 
 class OwnRender;  // ctl/own_song.h
 struct OwnSound;
+struct OwnTiming;
 
 struct CTrack {
   std::string id, name;
@@ -170,6 +171,7 @@ class Model {
   virtual song::LiveSink liveSink() { return {}; }
   virtual void padSong(std::shared_ptr<perform::Deck> d) { (void)d; }  // sounds beside the song (ctl/song_pads.h)
   // the open song rendered track by track, for the pads (ctl/own_song.h); null = it can't be, and why. Its end stops it. whole: the arrangement, else the loop or the section at the playhead
+  virtual int ownTiming(const std::vector<OwnTiming>& t, std::string& err) { (void)t; err = "No song is open"; return 0; }  // how it was played, into its notes: how many moved
   virtual std::unique_ptr<OwnRender> ownSong(bool whole, std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err);
   // a note that is known ahead of time (an arpeggiator's): the engine sounds it `in` seconds from now
   virtual bool canAhead() const { return false; }

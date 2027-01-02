@@ -98,6 +98,7 @@ class ShapeshiftAdapt : public ui::View {
   ui::Toggle* toggle(int i) const { return fToggle[i]; }  // Adapt, Timing, Variants, Shapes
   ui::Toggle* leads() const { return fLead; }
   ui::Toggle* speedAtBar() const { return fBar; }
+  ui::Button* timing() const { return fTiming; }
   ui::Button* map() const { return fMap; }
   ui::Button* undo() const { return fUndo; }
   ui::Button* clear() const { return fClear; }
@@ -107,7 +108,7 @@ class ShapeshiftAdapt : public ui::View {
   ui::Toggle* fToggle[4] = {};
   ui::Toggle *fLead = nullptr, *fBar = nullptr;
   ui::Label* fOffer = nullptr;
-  ui::Button *fMap = nullptr, *fNo = nullptr, *fUndo = nullptr, *fClear = nullptr;
+  ui::Button *fMap = nullptr, *fNo = nullptr, *fUndo = nullptr, *fClear = nullptr, *fTiming = nullptr;
 };
 
 class ShapeshiftView : public ui::Box {

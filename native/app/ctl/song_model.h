@@ -58,6 +58,7 @@ class SongModel : public Model {
   void setSongMaps(const std::string& json) override;
   std::vector<CDevice> devices(int track) override;
   void note(int track, bool on, int pitch, float vel) override;
+  int ownTiming(const std::vector<OwnTiming>& t, std::string& err) override;
   std::unique_ptr<OwnRender> ownSong(bool whole, std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err) override;
   void pressure(int track, int pitch, float v) override;
   void bend(int track, float v) override;

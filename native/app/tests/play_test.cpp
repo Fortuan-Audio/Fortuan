@@ -994,6 +994,20 @@ int ownCheck(const std::string& path, const std::string& what) {
       if (before + after < 1e-4) continue;
       ++hits; right += after > before;
     }
+    if (!k) {  // the player's timing: every second part of the first track with notes late by .04, the rest in place
+      const auto b = what == "whole" ? ctl::ownArrangement(s)[0] : ctl::ownStretch(s, 0);
+      ctl::OwnTiming t;
+      t.from = b.from; t.beats = b.beats;
+      int late = 0;
+      for (auto& x : l->song.slices) if (l->stemNames[(size_t)x.stem] != "rest" && x.len < 3.9) { const bool on = x.stem == l->song.slices[0].stem && x.at > .01 && (int)t.hits.size() % 3 == 1; late += on; t.hits.push_back({l->stemNames[(size_t)x.stem], x.at, .01 + (on ? .04 : 0)}); }
+      const auto sum = [&] { double n = 0; for (auto& tr : s.tracks) for (auto& c : tr.clips) if (c.midi) for (auto& e : s.clipNotes(c.id)) n += e.s; return n; };
+      const double was = sum();
+      const int moved = ctl::keepTiming(s, {t}, err);
+      const double now = sum();
+      need(late > 0 && moved >= late && std::fabs(now - was - moved * .04) < moved * .002, "  your timing in the song: " + std::to_string(moved) + " notes of " + std::to_string(late) + " parts .04 beats later, what all have in common left out " + err);
+      s.undo();
+      need(std::fabs(sum() - was) < 1e-6, "  one undo step");
+    }
     if (hits > 3) need(right >= hits * 9 / 10, "  kicks and snares begin at their parts: " + std::to_string(right) + " of " + std::to_string(hits));
   }
   return all ? 0 : 1;

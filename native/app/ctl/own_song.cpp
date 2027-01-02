@@ -148,10 +148,12 @@ bool planOwn(const song::Song& s, std::vector<OwnBars> bars, OwnPlan& out, std::
     for (const song::Clip& c : t.clips) {
       if (c.mute || c.start >= end - 1e-6 || c.start + c.len <= from + 1e-6) continue;
       if (!c.midi) { recording = true; continue; }
+      int index = -1;
       for (const auto& n : s.clipNotes(c.id)) {
+        ++index;
         const double at = c.start + n.s - c.off;
         if (n.m || n.s < c.off - 1e-6 || n.s >= c.off + c.len - 1e-6 || at >= end - 1e-6 || at + n.l <= from) continue;
-        notes.push_back({at - from, std::min(n.l, c.start + c.len - at), n.p});
+        notes.push_back({at - from, std::min(n.l, c.start + c.len - at), n.p, c.id, index});
       }
     }
     if (notes.empty() && !recording) continue;
@@ -204,6 +206,46 @@ bool planOwn(const song::Song& s, std::vector<OwnBars> bars, OwnPlan& out, std::
     }
   }
   return true;
+}
+
+// ---------------------------------------------------------------- the player's timing
+int keepTiming(song::Song& s, const std::vector<OwnTiming>& parts, std::string& err) {
+  std::vector<double> all;
+  for (auto& t : parts) for (auto& h : t.hits) all.push_back(h.off);
+  if (all.empty()) { err = "Play the pads first"; return 0; }
+  std::sort(all.begin(), all.end());
+  const double common = all[all.size() / 2];
+  std::map<std::string, std::vector<song::Song::ENote>> clips;
+  size_t found = 0;
+  int moved = 0;
+  for (auto& t : parts) {
+   OwnPlan p;
+   if (!planOwn(s, {{"Loop", t.from, t.beats}}, p, err)) return 0;
+   for (auto& h : t.hits) {
+    const auto part = std::find_if(p.parts.begin(), p.parts.end(), [&](auto& x) { return x.name == h.part; });
+    if (part == p.parts.end()) continue;
+    bool any = false;
+    for (auto& n : part->notes) {
+      if (n.at < h.at - .02 || n.at > h.at + .099) continue;  // the notes of one part, as ctl/song_maker.cpp joins them
+      any = true;
+      auto [it, fresh] = clips.try_emplace(n.clip);
+      if (fresh) it->second = s.clipNotes(n.clip);
+      int ti, ci;
+      if (n.index < 0 || n.index >= (int)it->second.size() || !s.findClip(n.clip, ti, ci)) continue;
+      const song::Clip& c = s.tracks[(size_t)ti].clips[(size_t)ci];
+      auto& e = it->second[(size_t)n.index];
+      const double to = std::clamp(e.s + std::clamp(h.off - common, -.25, .25), c.off, c.off + c.len - .01);
+      if (std::fabs(to - e.s) < 1e-4) continue;
+      e.s = to;
+      ++moved;
+    }
+    found += any;
+   }
+  }
+  if (found * 2 < all.size()) { err = "Song has changed here"; return 0; }
+  if (!moved) { err = "Your timing is the song's"; return 0; }
+  std::vector<std::pair<std::string, std::vector<song::Song::ENote>>> put(clips.begin(), clips.end());
+  return s.setNotesOf(put, "Your timing") ? moved : 0;
 }
 
 // ---------------------------------------------------------------- the sound

@@ -62,6 +62,10 @@ class SongPads {
   // the song that is open in the app, its tracks rendered one by one: the loop that is on, else the section at the playhead
   std::function<std::unique_ptr<OwnRender>(bool whole, OwnRender::Done, std::string&)> record;
   void own(bool whole = false);       // whole: every section, one after the other
+  // how it was played in Perform, into the open song's notes (an undo step of the song). Only for loops of the open song
+  std::function<int(const std::vector<OwnTiming>&, std::string&)> timing;
+  bool canKeepTiming() const;
+  std::string keepTiming();            // what came of it, in words
   // the parts of a whole song (a folder with arrangement.json and a loop for each). They play in turn and end with the last; the map goes along
   struct Part { std::string folder, name; double beats = 0; };
   const std::vector<Part>& parts() const { return fParts; }
@@ -133,6 +137,7 @@ class SongPads {
   void prepare();
   bool arrived();
   void requeue();
+  std::vector<OwnTiming> played() const;
   perform::Learned mapFor(const std::string& folder, const perform::Loop& l) const;
   perform::Learned kept(const std::string& folder, const perform::Loop& l) const;
   std::string fFolder, fKept, fOpening;
@@ -145,6 +150,7 @@ class SongPads {
   perform::Rehearsal fRehearsal;
   int fRounds = 0;
   std::shared_ptr<const perform::Loop> fRehearsed;
+  std::string fRehearsedIn;
   std::string fDir, fErr;
   std::shared_ptr<perform::Deck> fDeck = std::make_shared<perform::Deck>();
   std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fRead;
@@ -166,6 +172,8 @@ class SongPads {
   bool fStay = false, fMapped = false;  // fMapped: the map of this part was changed here
   std::future<std::pair<std::shared_ptr<const perform::Loop>, std::string>> fAhead;
   std::string fAheadOf;
+  std::vector<OwnTiming> fPlayed;        // of the parts before this one
+  double fOwnFrom = -1;                  // the loop's first beat in the open song; -1: it is not from one
   std::shared_ptr<const perform::Loop> fAheadLoop, fQueued, fWasLoop;
   perform::Learned fWasMap;              // of fWasLoop, the part before
   std::vector<std::pair<std::string, std::string>> fGone;  // maps that Clear took from the other parts

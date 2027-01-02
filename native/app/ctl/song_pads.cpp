@@ -136,6 +136,7 @@ void SongPads::open(const std::string& folder) {
   fParts.clear();
   requeue();
   fWasLoop = nullptr; fWasMap = {}; fGone.clear();
+  fPlayed.clear(); fOwnFrom = -1;  // timing that was not kept was of another song
   fParts = std::move(parts);
   fStay = false;
   if (!fParts.empty()) { openPart(0); return; }
@@ -382,6 +383,12 @@ std::string SongPads::made(const OwnSound& s, std::string& err) {
     if (ok && s.plan.whole && !k) fs::create_directories(fs::u8path(tmp), ec);
     ok = ok && makePadParts(mix, std::move(tracks), g, s.plan.whole ? tmp + "/" + no : tmp, [&](double d) { if (d >= .65) fDone = (float)(((double)k + (d - .65) / .35) / (double)n); }, fStopMake, err, s.plan.whole ? &chords : nullptr);
     if (!ok) { fs::remove_all(fs::u8path(tmp), ec); return {}; }
+    {  // where it is in the song: for keepTiming()
+      std::ofstream f(fs::u8path(s.plan.whole ? tmp + "/" + no : tmp) / "own.json", std::ios::binary);
+      Json own = Json::object();
+      own.set("from", b.from).set("beats", b.beats);
+      f << own.dump();
+    }
     Json x = Json::object();
     x.set("folder", std::string(no)).set("name", b.name).set("beats", b.beats);
     parts.push(x);
@@ -492,7 +499,7 @@ void SongPads::learned() {
   fKnown = {};
   fHome = perform::homePad(fDeck->learned(), 8, 8);
   fDoubts = fDeck->loop() ? perform::doubts(fDeck->loop()->song, fDeck->learned()) : std::vector<perform::Doubt>{};
-  if (fDeck->loop() != fRehearsed) fRehearsed = fDeck->loop(), fRehearsal.load(fRehearsed ? &fRehearsed->song : nullptr);
+  if (fDeck->loop() != fRehearsed) fPlayed = played(), fOwnFrom = readJson(fs::u8path(fFolder) / "own.json").getNum("from", -1), fRehearsedIn = fFolder, fRehearsed = fDeck->loop(), fRehearsal.load(fRehearsed ? &fRehearsed->song : nullptr);
   const auto& l = fDeck->learned();
   const auto& loop = fDeck->loop();
   if (!loop) return;
@@ -677,6 +684,36 @@ void SongPads::answer(bool map) {
   } else fDeck->refuse();
   fOffered = askText();
   if (changed) changed();
+}
+std::vector<OwnTiming> SongPads::played() const {
+  auto all = fPlayed;
+  OwnTiming t;
+  if (fOwnFrom < 0 || !fRehearsed) return all;
+  t.from = fOwnFrom; t.beats = (int)std::lround(fRehearsed->song.len); t.folder = fRehearsedIn;
+  for (auto& [id, f] : fRehearsal.feel())
+    for (auto& s : fRehearsed->song.slices) if (s.id == id) t.hits.push_back({fRehearsed->stemNames[(size_t)s.stem], s.at, f.off});
+  if (t.hits.empty()) return all;
+  std::erase_if(all, [&](auto& x) { return x.from == t.from; });
+  all.push_back(std::move(t));
+  return all;
+}
+bool SongPads::canKeepTiming() const {
+  size_t n = 0;
+  for (auto& t : fPlayed) n += t.hits.size();
+  return timing && (n || fOwnFrom >= 0) && n + fRehearsal.feel().size() >= 4;
+}
+std::string SongPads::keepTiming() {
+  if (!timing) return "No song is open";
+  std::string err;
+  const auto all = played();
+  if (all.empty()) return fOwnFrom < 0 ? "This loop is not from the open song" : "Play the pads first";
+  const int n = timing(all, err);
+  if (!n) return err;
+  // the loops hold the timing from before: kept twice, it would be counted twice
+  std::error_code ec;
+  for (auto& t : all) fs::remove(fs::u8path(t.folder) / "own.json", ec);
+  fPlayed.clear(); fOwnFrom = -1;
+  return "Your timing is in the song: " + std::to_string(n) + (n == 1 ? " note moved" : " notes moved");
 }
 std::string SongPads::askText() const {
   if (const auto t = offerText(); !t.empty()) return "New shape: " + t;

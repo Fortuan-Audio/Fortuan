@@ -170,6 +170,7 @@ Controllers::Controllers(frame::AppFrame& fr, ui::Window& w, Model& model, std::
            fHub->songPads().own(true);
            if (v && v->song()) v->song()->sync();
          }});
+  R.add({"push.ownTiming", std::string(kSongPadsName) + ": keep my timing in the song", "View", "ableton push 1 live perform groove feel notes humanize", Key::Unknown, 0, [this] { fWin.notify(fHub->songPads().keepTiming()); }});
   R.add({"push.grow", "Grow: variations of this clip on Push pads", "View", "ableton push 1 variations pads live build", Key::Unknown, 0, [this] {
            const bool was = fHub->push() && fHub->push()->growOn();
            if (!was) openPush();  // the window shows the pads, with a Push or without one

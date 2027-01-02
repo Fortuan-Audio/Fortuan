@@ -68,6 +68,19 @@ fm::Value Song::notesValue(const std::vector<ENote>& in, double* endOut) {
   return fm::makeArr(std::move(out));
 }
 
+bool Song::setNotesOf(const std::vector<std::pair<std::string, std::vector<ENote>>>& clips, const char* label) {
+  fm::Tx t = tx(label, false);
+  bool any = false;
+  for (auto& [id, ns] : clips) {
+    int ti, ci;
+    if (!findClip(id, ti, ci)) continue;
+    fm::Path cp{Seg::key(K("tracks")), Seg::idx((uint32_t)ti), Seg::key(K("clips")), Seg::idx((uint32_t)ci)};
+    t.set(cp, with(t.root().get("tracks").at((size_t)ti).get("clips").at((size_t)ci), "notes", notesValue(ns)));
+    any = true;
+  }
+  return any && done(t, false);
+}
+
 bool Song::setClipNotes(const std::string& id, std::vector<ENote> ns, bool live, const char* label) {
   int ti, ci;
   if (std::string st, ss; findSlot(id, st, ss)) {  // a launcher slot's loop, grown to whole bars like a song clip

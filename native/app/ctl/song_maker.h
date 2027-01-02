@@ -32,7 +32,7 @@ bool makePadSong(const ai::Audio& song, const SongCut& cut, const std::string& f
 
 // Your own song, as it stands in the app (ctl/own_song.h): each track's sound alone, and its notes. Nothing is guessed: the parts are
 // the notes, and a variation stays in the song's key. The mix less the tracks is a part of its own ("rest"), so together they are the mix.
-struct PadNote { double at = 0, len = 0; int pitch = 60; };  // beats from the loop's start
+struct PadNote { double at = 0, len = 0; int pitch = 60; std::string clip = {}; int index = -1; };  // beats from the loop's start
 struct PadPart { std::string name, kind; ai::Audio sound; std::vector<PadNote> notes; bool recorded = true; };  // kind: kick snare hat perc bass chord lead vocal fx. Recorded, and no notes: cut on the beat
 struct PadGround {
   std::string name;

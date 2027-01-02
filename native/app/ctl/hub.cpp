@@ -770,6 +770,7 @@ SongPads& Hub::songPads() {
     fSongPads = std::make_unique<SongPads>(fPrefs ? fPrefs->dir() + "/Push songs" : std::string());
     fSongPads->sounds = [this](std::shared_ptr<perform::Deck> d) { fModel.padSong(std::move(d)); };
     fSongPads->routed = [this] { routeKeys(); };
+    fSongPads->timing = [this](const std::vector<OwnTiming>& t, std::string& err) { return fModel.ownTiming(t, err); };
     fSongPads->record = [this](bool whole, auto done, std::string& err) { return fModel.ownSong(whole, std::move(done), err); };
     if (fPrefs) {  // one number: a bit for every switch that is off
       const int off = (int)fPrefs->get("push.adaptOff").num();
