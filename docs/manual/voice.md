@@ -16,7 +16,7 @@ Voice is an all-in-one vocal workshop for singing and speech. It combines **live
 - **One note**: everything is sung on the one **Note** beside it, like a robot. Pitch still moves it, and the choir builds its chords on that note.
 - **Size**: with **Natural** the voice keeps its own size when the pitch moves. With **Tape speed** it grows and shrinks with the pitch, like a tape that runs slower or faster. (This was **Keep formant**, on and off.)
 - **Low delay** is on in a new Voice Effects: 4 ms, made for singing live. Songs you made before keep their own setting.
-- **Learns you** (on in a new one): while you sing live through it, it learns which note you go to after which. When you land between two notes, **Correct** then goes to the one you usually mean. It never takes a clearly sung note away. After a recording it is kept in the song, so playback and export sound as you heard it. **Forget** clears it.
+- **Learns you** (on in a new one): while you sing live through it, it learns which note you go to after which. When you land between two notes, **Correct** then goes to the one you usually mean, and it jumps less inside a held note. It first listens whether this helps your voice, and until it does, or when it stops helping, **Correct** goes to the nearest note as without it. Expect that in the second or third take of a song, not at once. It never takes a clearly sung note away. After a recording it is kept in the song, so playback and export use what it knew at the end of the take. **Forget** clears it.
 - The rest of this guide was written for the old web app. Recording, note editing on the picture and AI voice are not in the native app's Voice.
 
 ## The idea in one minute

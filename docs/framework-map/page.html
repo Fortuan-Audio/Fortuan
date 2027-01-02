@@ -30,7 +30,7 @@ svg.ic{flex:none;width:24px;height:24px;fill:none;stroke:var(--c);stroke-width:1
 .chain .tile{flex-direction:column;text-align:center;gap:5px;padding:9px 4px;position:relative}
 .chain .tile:not(:last-child)::after{content:"";position:absolute;right:-7px;top:16px;border:5px solid transparent;border-left:7px solid var(--sound);border-right:0}
 .side{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px;border-top:1px solid color-mix(in srgb,var(--sub) 25%,transparent);margin-top:6px;padding-top:6px}
-.words{margin:2px 8px 0;color:var(--sub);font-size:12.5px}
+.words{margin:-4px 8px 6px 42px;color:var(--sub);font-size:12.5px}
 .info{border-left:3px solid var(--c);margin:6px 0 2px;padding:2px 0 2px 12px;font-size:13px}.info dl{margin:0}.info dt{color:var(--c);font-weight:700;font-size:12px;margin-top:4px}.info dd{margin:0}
 .rows{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:4px}
@@ -64,8 +64,7 @@ function tile(n,box){const more=!about&&(n.goal||n.note), c=el(more?'button':'di
     for(const [k,t] of [['Now',n.now||n.note],['Goal',n.goal],['Next',n.next],['Goes to',to.join(', ')]])if(t)l.append(el('dt','',k),el('dd','',t));
     i.append(l);const at=c.parentNode===box?c:c.parentNode;at.after(i)}}
   return c}
-function group(cls,title,sub,items){const g=el('section','group '+cls);if(title){const h=el('h2','',title);if(sub)h.append(el('small','',sub));g.append(h)}items.forEach(n=>g.append(tile(n,g)));
-  items.filter(n=>n.list).forEach(n=>g.append(el('p','words',n.list.join(', '))));return g}
+function group(cls,title,sub,items){const g=el('section','group '+cls);if(title){const h=el('h2','',title);if(sub)h.append(el('small','',sub));g.append(h)}items.forEach(n=>{g.append(tile(n,g));if(n.list)g.append(el('p','words',n.list.join(', ')))});return g}
 // a straight line between two groups; both = it goes both ways
 function link(v,kind,text,both,only){const l=el('div',`link ${v?'v':''} ${only?'only':''} ${kind}`);
   l.innerHTML=v?SVG(16,64,`<line x1="8" y1="${both?12:4}" x2="8" y2="52"/><path d="M1 50H15L8 62z"/>${both?'<path d="M1 14H15L8 2z"/>':''}`):SVG(74,16,`<line x1="${both?14:6}" y1="8" x2="60" y2="8"/><path d="M58 1V15L70 8z"/>${both?'<path d="M16 1V15L4 8z"/>':''}`);

@@ -213,11 +213,6 @@ bool carryOn(RangeWork& w, const RangeSel& r, double until, bool rise, CarryDone
     done.unit = std::max(done.unit, unit);
     ++done.tracks;
   }
-  if (!done.tracks) {
-    done.why = done.left ? "This effect lasts as long as its note, so it was left as it is." : "Nothing plays on the marked tracks in this part.";
-    return false;
-  }
-
   for (const std::string& pid : r.pids) {
     const std::vector<Pt> lane = w.lane(pid);
     if (lane.empty()) continue;
@@ -242,13 +237,20 @@ bool carryOn(RangeWork& w, const RangeSel& r, double until, bool rise, CarryDone
     w.lane(pid) = layLane(lane, hold, len, from, from, until);
     ++done.lanes;
   }
+  if (!done.tracks && !done.lanes) {
+    done.why = done.left ? "This effect lasts as long as its note, so it was left as it is." : "Nothing plays or moves on the marked rows in this part.";
+    return false;
+  }
   return true;
 }
 
 std::string carrySaid(const Song& s, const CarryDone& d, double b, bool rise) {
   const double bar = s.barBeats(b);
   auto n = [](int v, const char* one, const char* more) { return std::to_string(v) + " " + (v == 1 ? one : more); };
-  std::string out = n(d.tracks, "track keeps", "tracks keep") + " going for " + n((int)std::lround((d.until - b) / bar), "bar", "bars");
+  const std::string bars = n((int)std::lround((d.until - b) / bar), "bar", "bars");
+  if (!d.tracks)  // only automation was marked
+    return n(d.lanes, "knob", "knobs") + (rise ? (d.lanes == 1 ? " keeps moving, then holds" : " keep moving, then hold") : (d.lanes == 1 ? " stays" : " stay") + std::string(" where it ended")) + " for " + bars + ".";
+  std::string out = n(d.tracks, "track keeps", "tracks keep") + " going for " + bars;
   if (d.gap) out += ", with no gap before it";
   if (d.lanes) out += ". " + n(d.lanes, "knob", "knobs") + (rise ? (d.lanes == 1 ? " keeps moving, then holds" : " keep moving, then hold") : (d.lanes == 1 ? " stays" : " stay") + std::string(" where the build ended"));
   if (d.left) out += ". " + n(d.left, "effect", "effects") + " left as " + (d.left == 1 ? "it is" : "they are");

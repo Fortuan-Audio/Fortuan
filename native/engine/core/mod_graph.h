@@ -453,6 +453,7 @@ struct ModGraph {
                 for (int k = 0; k <= hands::N; k++) { const double v = x.a[i + (size_t)k].num(NAN); good = good && std::isfinite(v); (k < hands::N ? m.f[k] : m.v) = hands::clip(v); }
                 if (good) M.ex.push_back(m);
             }
+            hands::fit(M.ex);
         }
         if (ok) for (int d = D_OD; d < D_COUNT; d++) if (const JValue* v = q.get(dialNames()[d])) { if (!std::isfinite(v->num(0))) return false; dial(M, d) = v->num(0); }
         return ok;

@@ -247,8 +247,8 @@ class WorkshopView : public ui::Box {
     outset = 16;
     auto* head = add<ui::View>();
     head->row().alignItems(1).gap(10);
-    head->add<ui::Label>("Every command by its id. Keys set here work like the shortcut list. Macros chain commands as one undo step. My toolbar puts buttons in the top bar.", 2, ui::Label::Mut)->grow().shrink(1);
     ui::addWinTab(this, head, "Workshop · Commands", [this] { later([this] { window()->closeLayer(this); }); })->canFill();
+    add<ui::Label>("Every command by its id. Keys set here work like the shortcut list. Macros chain commands as one undo step. My toolbar puts buttons in the top bar.", 2, ui::Label::Mut)->shrink(0);
     auto* body = add<ui::View>();
     body->row().gap(14).grow();
     auto* left = body->add<ui::View>();

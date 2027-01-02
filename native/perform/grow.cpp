@@ -12,7 +12,6 @@ namespace fn::perform::grow {
 namespace {
 
 constexpr double kEps = 1e-4;
-constexpr float kLiveKnob = .05f;  // the most a Live variation moves a knob, of its whole way
 
 struct Dice {  // the same numbers on every computer (std's distributions are not)
   uint32_t x;
@@ -47,6 +46,12 @@ bool anchor(const Clip& c, const Note& n, int kick) { return downbeat(c, n.s) ||
 std::vector<End> turns(const Clip& c) {
   if (!c.ends.empty()) return c.ends;
   return c.mid ? std::vector<End>() : std::vector<End>{{c.len, false}};
+}
+// how weak a place in the bar is, 0 = the middle of it .. 1.6 = between the eighths: what thinning takes first
+double weak(const Clip& c, double s) {
+  const double r = inBar(c, s);
+  auto on = [&](double step) { return std::fabs(r - step * std::round(r / step)) < .03; };
+  return on(c.bar / 2) ? 0 : on(1) ? .5 : on(.5) ? 1.1 : 1.6;
 }
 // how much a place in its phrase may change: the start least, the end most
 double late(const Clip& c, double s) {
@@ -113,7 +118,7 @@ void less(const Clip& c, std::vector<Note>& n, double a, Dice& r) {
   const int kick = lowest(c.notes);
   std::vector<std::pair<double, size_t>> out;  // the higher, the sooner it goes
   for (size_t i = 0; i < n.size(); ++i)
-    if (!anchor(c, n[i], kick)) out.push_back({(onBeat(n[i].s) ? 0 : 1) + late(c, n[i].s) + (1 - n[i].v) + r.u() * .6, i});
+    if (!anchor(c, n[i], kick)) out.push_back({weak(c, n[i].s) + late(c, n[i].s) + (1 - n[i].v) + r.u() * .6, i});
   std::sort(out.begin(), out.end(), [](auto& x, auto& y) { return x.first > y.first; });
   size_t drop = std::min(out.size(), (size_t)std::ceil((double)out.size() * (.1 + .6 * a)));
   std::vector<char> gone(n.size(), 0);
@@ -236,9 +241,9 @@ void yours(const Clip& c, std::vector<Note>& n, double a, const Steer& s, const 
 }
 
 void sound(const Clip& c, std::vector<float>& k, double a, const Steer& s, Dice& r) {
-  if (s.keepSound) return;
+  if (s.keepSound || s.live) return;  // a knob known by its name only may do anything: Live leaves all of them
   for (size_t i = 0; i < k.size() && i < c.knobs.size(); ++i)
-    if (c.knobs[i].role != Role::None && r.chance(.3 + .6 * a)) k[i] += (float)(r.d() * (s.live ? kLiveKnob : .06 + .3 * a));
+    if (c.knobs[i].role != Role::None && r.chance(.3 + .6 * a)) k[i] += (float)(r.d() * (.06 + .3 * a));
 }
 
 // the dials Busy, Bright and Space, on top of any grower
@@ -258,6 +263,24 @@ void steered(const Clip& c, Child& v, const Steer& s, Dice& r) {
     const Role q = c.knobs[i].role;
     const float by = q == Role::Tone ? (s.bright - .5f) * .5f : q == Role::Space ? (s.space - .5f) * .6f : 0.f;
     v.knobs[i] += by;
+  }
+}
+
+// a note Grow gave a new pitch or place, on a beat, goes to the chord that sounds there. Your own notes are left as you wrote them
+void fit(const Clip& c, std::vector<Note>& n) {
+  if (c.drums || c.harmony.empty()) return;
+  for (auto& x : n) {
+    if (!onBeat(x.s)) continue;
+    if (std::any_of(c.notes.begin(), c.notes.end(), [&](const Note& a) { return a.p == x.p && std::fabs(a.s - x.s) < .05; })) continue;
+    unsigned mask = 0;
+    for (const Chord& h : c.harmony)
+      if (x.s >= h.from - kEps && x.s < h.to - kEps) { mask = h.mask; break; }
+    if (!mask) continue;
+    auto good = [&](int p) { return p >= 0 && p <= 127 && ((mask >> (p % 12)) & 1) && allowed(c, p); };
+    for (int d = 0; d <= 6; ++d) {
+      if (good(x.p - d)) { x.p -= d; break; }
+      if (good(x.p + d)) { x.p += d; break; }
+    }
   }
 }
 
@@ -304,11 +327,7 @@ void tame(const Clip& c, Child& v) {
     v.notes.erase(std::remove_if(v.notes.begin(), v.notes.end(), [&](const Note& n) { return std::fabs(n.s - a.s) < .05 && (!c.drums || n.p == a.p); }), v.notes.end());
     v.notes.push_back(a);
   }
-  for (size_t i = 0; i < v.knobs.size() && i < c.knobs.size(); ++i) {
-    const Role q = c.knobs[i].role;
-    const float was = c.knobs[i].v, by = q == Role::Tone || q == Role::Space || q == Role::Length ? kLiveKnob : 0;
-    v.knobs[i] = std::clamp(v.knobs[i], was - by, was + by);
-  }
+  for (size_t i = 0; i < v.knobs.size() && i < c.knobs.size(); ++i) v.knobs[i] = c.knobs[i].v;
   tidy(c, v.notes);
 }
 
@@ -369,6 +388,7 @@ Child grow(const Clip& c, Grower g, int row, const Steer& s, const std::vector<O
     // Less takes notes away on purpose and a thinner Busy too: Identity gives back less of those
     if (g != Grower::Sound) keepSelf(c, v.notes, g == Grower::Less || s.busy < .45f ? s.identity * .35f : s.identity);
     steered(c, v, s, r);
+    if (!s.keepNotes) fit(c, v.notes);
     for (auto& k : v.knobs) k = std::clamp(k, 0.f, 1.f);
     tidy(c, v.notes);
     if (s.live) tame(c, v);
@@ -388,11 +408,8 @@ bool safe(const Clip& c, const Child& v) {
   for (auto& a : c.notes)
     if (anchor(c, a, kick) && std::none_of(v.notes.begin(), v.notes.end(), [&](const Note& n) { return std::fabs(n.s - a.s) < .05 && (c.drums ? n.p == a.p : n.p % 12 == a.p % 12); }))
       return false;
-  for (size_t i = 0; i < v.knobs.size(); ++i) {
-    const Role q = c.knobs[i].role;
-    const float by = q == Role::Tone || q == Role::Space || q == Role::Length ? kLiveKnob : 0;
-    if (std::fabs(v.knobs[i] - c.knobs[i].v) > by + 1e-4f) return false;
-  }
+  for (size_t i = 0; i < v.knobs.size(); ++i)
+    if (std::fabs(v.knobs[i] - c.knobs[i].v) > 1e-4f) return false;
   return true;
 }
 

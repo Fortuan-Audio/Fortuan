@@ -801,6 +801,7 @@ void Window::layoutAll() {
   // notices: ordinary ones go down from under the bell, the important and waiting ones go up from the bottom right
   const SkRect bell = noteUnder ? noteUnder() : SkRect::MakeEmpty();
   float down = (bell.isEmpty() ? 40 : bell.bottom()) + 8, up = fSize.height() - 12;
+  const SkRect clear = noteClear ? noteClear() : SkRect::MakeEmpty();
   const bool band = noteAvoidBottom > noteAvoidTop;
   for (auto it = fToasts.rbegin(); it != fToasts.rend(); ++it)
     for (auto& l : fLayers)
@@ -813,6 +814,7 @@ void Window::layoutAll() {
         }
         const bool corner = std::any_of(fSaid.begin(), fSaid.end(), [&](const Said& s) { return s.v == *it && s.corner; });
         float y = corner ? up - h : down;
+        if (!corner && !clear.isEmpty() && y < clear.bottom() + 4 && y + h > clear.top() - 4 && clear.right() > fSize.width() - w - 16) y = clear.bottom() + 8;  // never over its buttons
         if (band && y < noteAvoidBottom + 4 && y + h > noteAvoidTop - 4) y = corner ? noteAvoidTop - 8 - h : noteAvoidBottom + 8;  // past the band
         for (auto& o : fLayers) {  // over a window that asks for it (its place as last laid out)
           const SkRect f = o.v->fFrame;
