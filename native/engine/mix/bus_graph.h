@@ -728,7 +728,6 @@ struct BusNode : Ears {
     uint32_t liveOns = 0;                    // task SLF: live keys pressed so far (a Note modulator restarts on a new one)
     int userDelay = -1;                      // the delay the scene asked for; prepare() adds the instruments' alignment
     int ownLat = 0;                          // task NB defaults (NP 5): the node's own latency (instrument + devices), set by planDelays()
-    int lowRouteSkip = 0;                    // the delay compensation skipped in reduced latency, set by planDelays()
     // task NB H29 (lane J's timing nudge, v0.471): this node's nudge in samples (the early shift plus its path's own nudges,
     // never below 0), added to the delay where the delay compensation sits; the same in playback and every render
     int nudge = 0;
@@ -1686,16 +1685,6 @@ public:
             n.keyLines.resize(n.keys.size());
             for (size_t q = 0; q < n.keys.size(); q++) if (n.keyLines[q].late != eKey[i][q]) { n.keyLines[q].late = eKey[i][q]; moved[i] = 1; }
         }
-        std::vector<int> shortest(N, INT_MAX);
-        auto outputDelays = [&](const std::vector<BusConn>& in) {
-            for (const auto& c : in) if (!c.send && c.aux < 0) shortest[c.from] = std::min(shortest[c.from], c.late);
-        };
-        outputDelays(masterIn);
-        for (const auto& n : nodes) outputDelays(n.in);
-        for (int i = 0; i < N; i++) {
-            BusNode& n = nodes[i];
-            n.lowRouteSkip = std::max(0, n.delay - n.playedDelay) + n.head + (shortest[i] == INT_MAX ? 0 : shortest[i]);
-        }
         for (int i = 0; i < N; i++) if (!nodes[i].keyLines.empty() && nodes[i].planSource) for (int w = nodes[i].delay + wayLate(i) + L[i]; auto& k : nodes[i].keyLines) k.room = std::min(2 * top, k.late + w);   // keyLow() at most
         for (uint8_t m : moved) changed += m;
         return changed;
@@ -1724,7 +1713,8 @@ public:
     bool isLow(int ni) const { return lowSay && lowSay[(size_t)ni].load(std::memory_order_relaxed); }
     // what the track does not wait while it is on: before its devices, after them and on its way to its output
     int lowSkip(int ni) const {
-        return nodes[(size_t)ni].lowRouteSkip + slowSkip(ni);
+        const BusNode& n = nodes[(size_t)ni];
+        return std::max(0, n.delay - n.playedDelay) + n.head + wayLate(ni) + slowSkip(ni);
     }
     int wayLate(int ni) const {   // what its sound waits on its way to its output
         int late = 0; bool any = false;
