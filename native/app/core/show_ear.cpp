@@ -159,6 +159,12 @@ void ShowEar::event(const Json& j) {
     frame::writeFileAtomic(file(fA), k.dump());
     fSaid.insert(fSaid.begin(), {clockNow("%H:%M"), "Soundcheck taken", ""});
   }
+  else if (const Json* m = j.find("more"); m && m->a.size() == (size_t)kBands) {  // a later song had pitches the soundcheck's did not
+    fCheck = m->dump();
+    Json k = Json::object();
+    k.set("when", fWhen).set("check", *m);
+    frame::writeFileAtomic(file(fA), k.dump());
+  }
   if (onChanged) onChanged();
 }
 

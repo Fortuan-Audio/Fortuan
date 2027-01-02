@@ -4,6 +4,7 @@
 // The microphone that listens along (dsp/al_showwatch.h) in a made-up hall: speakers with a room behind them, people who talk and sing.
 // No real microphone yet: what only a real one can show is listed in docs/native-ui/listening-mic.md.
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <random>
 #include <string>
@@ -27,6 +28,7 @@ struct Hall {
         taps.clear(); for (int i = 0; i < 260; i++) { const double t = .004 + .45 * std::pow((double)i / 260, 1.2); taps.push_back({(size_t)(t * kRate), .16f * (float)std::exp(-t * 9) * N(rnd), .16f * (float)std::exp(-t * 9) * N(rnd)}); }
         for (auto& p : past) p.assign(1 << 17, 0.f);
     }
+    const std::vector<float>* songs = nullptr; float song = 1;
     struct Tap { size_t d; float l, r; }; std::vector<Tap> taps;
     void set(double db) { treble = db; shelf[0] = al::dsp::Biquad::trueBell(5000, .5, db == 0 ? -.001 : db, kRate); }
     void run(Listener& w, double seconds, Heard* out = nullptr) {
@@ -35,7 +37,9 @@ struct Hall {
             for (size_t i = 0; i < block; i++) {
                 // a song: soft noise, drums, a bass, a bit different left and right
                 const double t = (double)at / kRate, q = std::fmod(t, .5); float x = 0, y = 0;
-                if (plays) {
+                if (songs) {                                       // real songs, one after the other (soak)
+                    const size_t k = at % (songs->size() / 2); x = (*songs)[2 * k] * song; y = (*songs)[2 * k + 1] * song;
+                } else if (plays) {
                     const float hit = (float)std::exp(-q * 14), a = N(rnd), c = N(rnd), d = N(rnd);
                     const float bass = (float)(.12 * std::sin(2 * M_PI * (55 + 20 * std::floor(std::fmod(t, 4))) * t) + .05 * std::sin(2 * M_PI * 110 * t));
                     x = (float)pinkL.run(a * .16f + c * .05f) + a * .012f + hit * d * .09f + bass; y = (float)pinkR.run(a * .16f - c * .05f) + a * .012f + hit * d * .09f + bass;
@@ -56,7 +60,31 @@ struct Hall {
 };
 }  // namespace
 
-int main() {
+// Songs for a long evening with nothing wrong: how often does it warn for nothing? Then with something wrong: does it say so?
+//   alshowwatchcheck soak SONGS.f32 MINUTES SEED     (48 kHz, stereo, 32-bit float without a header)
+int soak(const char* path, double minutes, unsigned seed) {
+    std::vector<float> v; if (FILE* f = std::fopen(path, "rb")) { float b[4096]; size_t n; while ((n = std::fread(b, 4, 4096, f)) > 0) v.insert(v.end(), b, b + n); std::fclose(f); }
+    if (v.size() < 96000 * 30) { std::printf("no songs\n"); return 1; }
+    std::mt19937 g(seed); std::uniform_real_distribution<double> U(0, 1); Hall hall; hall.rnd.seed(seed); hall.make(); hall.taps.resize(90); hall.songs = &v; hall.at = (size_t)(U(g) * (double)v.size() / 2);
+    Listener w(kRate); Heard h; Check c; Watchman man; Learner learner; std::vector<Warning> fresh; int came = 0, looked = 0, compared = 0, moved = 0;
+    hall.people = .002; hall.run(w, 25, &h);
+    for (int k = 0; k < 20 && h.state != Heard::Watching; k++) hall.run(w, 5, &h);
+    c.ok = true; for (int b = 0; b < kBands; b++) c.level[b] = h.level[b], c.sure[b] = h.sure[b];
+    w.forgetMoved(); std::string what;
+    hall.each = [&](const Heard& q) { const Differs d = differs(q, c); looked++; compared += d.ok; const bool calm = man.look(d, 1, &fresh).empty(); learner.look(c, q, d, calm && !q.moved, 1); for (auto& f : fresh) { came++; char t[80]; std::snprintf(t, sizeof t, " %s %.1f at %d min", f.id.c_str(), f.db, looked / 60); what += t; } if (q.moved) moved++, w.forgetMoved(); };
+    for (double at = 0; at < minutes * 60; at += 20) {             // every 20 seconds something else: how loud the song is, how loud the people are
+        hall.song = (float)std::pow(10, -12 * U(g) / 20); hall.people = .1 * std::pow(U(g), 3); hall.sing = U(g) < .1 ? .1 : 0; hall.run(w, 20, &h);
+    }
+    const int falsely = came; std::printf("nothing wrong, %.0f minutes: %d warnings%s. Compared %.0f %% of the time, thought it was moved %d times\n", minutes, falsely, what.c_str(), 100. * compared / std::max(1, looked), moved);
+    hall.people = .01; hall.sing = 0; hall.song = .7f; int found = 0;
+    for (int k = 0; k < 2; k++) { man.reset(); what.clear(); if (k) hall.set(0), hall.gain = .5; else hall.set(-9); hall.run(w, 180, &h); const bool right = what.find(k ? "level" : "treble") != std::string::npos; found += right; std::printf("%s: %s%s\n", k ? "6 dB quieter" : "treble 9 dB down", right ? "said" : "MISSED", what.c_str()); }
+    hall.gain = 1; hall.run(w, 30); man.reset(); what.clear(); moved = 0; hall.late = .024; hall.run(w, 60, &h);
+    std::printf("moved by 2 m: %s%s\n", moved ? "noticed" : "MISSED", what.c_str());
+    return falsely > 0 || found < 2 || !moved;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 4 && std::string(argv[1]) == "soak") return soak(argv[2], std::atof(argv[3]), (unsigned)std::atoi(argv[4]));
     Hall hall; Listener w(kRate); Heard h; Check c; Watchman man; std::vector<Warning> fresh, now; int came = 0; std::string last;
     hall.plays = false; hall.people = .02; hall.run(w, 5, &h);
     check(h.state == Heard::Silent, "nothing plays: it says so", h.state);
@@ -76,7 +104,7 @@ int main() {
     hall.set(0); hall.run(w, 40, &h); check(now.empty(), "it comes back: the warning goes", (double)now.size());
     hall.gain = .5; came = 0; hall.run(w, 40, &h); check(came >= 1 && last == "level" && now.size() == 1 && std::fabs(now[0].db + 6) < 1.5, "everything 6 dB quieter: said as one thing", came, now.empty() ? 0 : now[0].db); hall.gain = 1; hall.run(w, 30);
     came = 0; man.reset(); hall.people = 2.5; hall.run(w, 30, &h); check(came == 0 && h.state == Heard::Unsure, "a crowd far louder than the music: it holds back", h.state, h.share); hall.people = .002; hall.run(w, 15);
-    w.forgetMoved(); hall.late = .027; hall.run(w, 14, &h); check(h.moved && std::fabs(h.lateMs - 27) < .5, "the microphone was moved by 3 m: it notices", h.moved, h.lateMs);
+    w.forgetMoved(); hall.late = .027; came = 0; hall.run(w, 30, &h); check(came == 0 && h.moved && std::fabs(h.lateMs - 27) < .5, "the microphone was moved by 3 m: it notices", h.moved, h.lateMs);
     w.gap(); hall.run(w, 8, &h); check(h.state == Heard::Watching && std::fabs(h.lateMs - 27) < .5, "after a gap it finds its place again", h.state, h.lateMs);
     std::printf("%d failed\n", bad); return bad != 0;
 }

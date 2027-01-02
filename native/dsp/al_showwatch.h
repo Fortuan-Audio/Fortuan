@@ -75,6 +75,23 @@ private:
     }
 };
 
+// Pitches the soundcheck's song did not have (no cymbals, no deep bass) are added when a later song has them, as long as nothing is wrong
+class Learner {
+public:
+    void reset() { *this = Learner(); }
+    bool look(Check& c, const Heard& h, const Differs& d, bool calm, double seconds) {
+        bool more = false;
+        for (int b = 0; b < kBands; b++) {
+            if (c.sure[b] || !d.ok || !calm || !h.sure[b]) { held[b] = 0; continue; }
+            if ((held[b] += seconds) < 10) continue;
+            c.level[b] = h.level[b] - d.level; c.sure[b] = more = true;
+        }
+        return more;
+    }
+private:
+    double held[kBands] = {};
+};
+
 class Listener {
 public:
     explicit Listener(double rate_ = 48000) : rate(rate_), n(rate_ > 64000 ? 8192 : 4096), fft(n), win(n), L(fft.bins()), R(L), Y(L), s(fft.bins()) {
@@ -85,7 +102,7 @@ public:
     void feed(const float* l, const float* r, const float* mic, size_t count) {
         pl.insert(pl.end(), l, l + count); pr.insert(pr.end(), r, r + count); pm.insert(pm.end(), mic, mic + count);
     }
-    void gap() { pl.clear(); pr.clear(); pm.clear(); at = 0; late = -1; }   // samples were lost: the two sides no longer fit
+    void gap() { pl.clear(); pr.clear(); pm.clear(); at = 0; late = -1; again = 0; }   // samples were lost: the two sides no longer fit
     // everything that came is looked at
     Heard look() {
         h.seconds = counted;
@@ -99,8 +116,11 @@ public:
             else if (strong < 7) { if (late < 0) h.state = Heard::Finding; else if (++lost >= 3) h.state = Heard::Unsure; }
             else {
                 lost = 0;
-                if (late >= 0 && std::fabs(t - late) > rate * .0015) { h.moved = true; std::fill(s.begin(), s.end(), Sums()); counted = 0; }
-                if (late < 0 || std::fabs(t - late) > rate * .0002) late = t;
+                // another time: believed when it is found at the same one four times in a row. A loop, a steady note or a beat look like it for once
+                if (late >= 0 && std::fabs(t - late) > rate * .0015) {
+                    again = again > 0 && std::fabs(t - other) < rate * .0007 ? again + 1 : 1; other = t;
+                    if (again >= 4) { h.moved = true; std::fill(s.begin(), s.end(), Sums()); counted = 0; late = t; again = 0; }
+                } else { again = 0; if (late < 0 || std::fabs(t - late) > rate * .0002) late = t; }
             }
         }
         if (late >= 0) {
@@ -133,6 +153,11 @@ private:
         f.inverse(A.data(), x.data());
         size_t best = 0; double sum = 0; for (size_t i = 0; i < reach; i++) { sum += x[i] * x[i]; if (std::fabs(x[i]) > std::fabs(x[best])) best = i; }
         strong = std::fabs(x[best]) / (std::sqrt(sum / (double)reach) + 1e-30);
+        if (late >= 0) {                                           // where it was before is still there: an echo or a beat later does not count
+            const size_t w = (size_t)(.0015 * rate), a = (size_t)std::max(0.0, late - (double)w), b = std::min(reach, (size_t)late + w); size_t q = a;
+            for (size_t i = a; i < b; i++) if (std::fabs(x[i]) > std::fabs(x[q])) q = i;
+            if (q < reach && std::fabs(x[q]) > .3 * std::fabs(x[best])) return (double)q;
+        }
         const size_t first = (size_t)(.03 * rate), top = best;    // the direct sound, not an echo that is a little stronger
         for (size_t i = top > first ? top - first : 0; i < top; i++) if (std::fabs(x[i]) > .5 * std::fabs(x[top])) { best = i; break; }
         return (double)best;
@@ -171,7 +196,7 @@ private:
         if (lost < 3) h.state = sure >= 6 ? Heard::Watching : Heard::Unsure;
     }
     const double rate; const size_t n; dsp::RealFft<double> fft; std::vector<double> win, tmp; std::vector<C> L, R, Y; std::vector<Sums> s;
-    std::vector<float> pl, pr, pm; size_t at = 0, keep = 0, seen = 0; double late = -1, counted = 0; int lost = 0; Heard h;
+    std::vector<float> pl, pr, pm; size_t at = 0, keep = 0, seen = 0; double late = -1, other = 0, counted = 0; int lost = 0, again = 0; Heard h;
 };
 
 }  // namespace show

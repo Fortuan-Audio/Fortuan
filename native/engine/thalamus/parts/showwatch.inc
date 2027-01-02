@@ -7,10 +7,10 @@
 //     where it stood after all; {"cmd":"showwatch","on":false}: ends
 //   {"ev":"showwatch","state":"silent"|"finding"|"watching"|"unsure"|"resting"|"gone","late":ms,"share":0..1,"peak":dB,"moved":b,
 //     "compares":b,"level":dB,"bands":[dB or null, 22 of them],"warnings":[{"id","db","hz"}],"fresh":[the same, what just came],
-//     "check":[[dB,sure],...] once, after "action":"check"}: every second. resting = something else is measured. gone = no microphone any more, it has ended
+//     "check":[[dB,sure],...] once, after "action":"check"; "more": the same list, when a later song added pitches}: every second. resting = something else is measured. gone = no microphone any more, it has ended
 static void showWatchRun() {
     using namespace al::show;
-    const double rate = E.rate.load(); Listener ear(rate); Watchman man; Heard h; double counted = 0; uint64_t o = SWT.ow.load(), i = SWT.iw.load(); double part = 0;
+    const double rate = E.rate.load(); Listener ear(rate); Watchman man; Learner learner; Heard h; double counted = 0; uint64_t o = SWT.ow.load(), i = SWT.iw.load(); double part = 0;
     const uint64_t epoch0 = gInputEpoch.load(); uint64_t epoch = epoch0; int still = 0; bool rested = false; std::string ended;
     std::vector<float> a, b, c; auto next = std::chrono::steady_clock::now();
     for (int k = 0; !SWT.quit.load(); k++) {
@@ -38,13 +38,16 @@ static void showWatchRun() {
         h = ear.look(); std::string took;
         if (SWT.same.exchange(false)) { ear.forgetMoved(); h.moved = false; }
         Check check;
+        const auto listed = [](const Check& x) { std::string s = "["; for (int q = 0; q < kBands; q++) s += (q ? ",[" : "[") + jnum(std::round(x.level[q] * 100) / 100) + (x.sure[q] ? ",1]" : ",0]"); return s + "]"; };
         if (SWT.take.load() && h.state == Heard::Watching && h.seconds >= 8) {   // enough sound since it began to count
-            SWT.take = false; ear.forgetMoved(); h.moved = false; man.reset(); check.ok = true; took = ",\"check\":[";
-            for (int q = 0; q < kBands; q++) { check.level[q] = h.level[q]; check.sure[q] = h.sure[q]; took += (q ? ",[" : "[") + jnum(std::round(h.level[q] * 100) / 100) + (h.sure[q] ? ",1]" : ",0]"); }
-            took += "]"; std::lock_guard<std::mutex> g(SWT.cm); SWT.check = check;
+            SWT.take = false; ear.forgetMoved(); h.moved = false; man.reset(); learner.reset(); check.ok = true;
+            for (int q = 0; q < kBands; q++) { check.level[q] = h.level[q]; check.sure[q] = h.sure[q]; }
+            took = ",\"check\":" + listed(check); std::lock_guard<std::mutex> g(SWT.cm); SWT.check = check;
         } else { std::lock_guard<std::mutex> g(SWT.cm); check = SWT.check; }
         const Differs d = h.moved ? Differs() : differs(h, check); std::vector<Warning> fresh;
-        const std::vector<Warning> now = man.look(d, std::max(0.0, h.seconds < counted ? 0 : h.seconds - counted), &fresh); counted = h.seconds;
+        const std::vector<Warning> now = man.look(d, std::max(0.0, h.seconds < counted ? 0 : h.seconds - counted), &fresh);
+        if (check.ok && learner.look(check, h, d, now.empty() && !h.moved, std::max(0.0, h.seconds - counted))) { took += ",\"more\":" + listed(check); std::lock_guard<std::mutex> g(SWT.cm); if (!SWT.take.load()) SWT.check = check; }
+        counted = h.seconds;
         const auto list = [](const std::vector<Warning>& v) { std::string s = "["; for (size_t q = 0; q < v.size(); q++) s += std::string(q ? "," : "") + "{\"id\":" + jstr(v[q].id) + ",\"db\":" + jnum(std::round(v[q].db * 10) / 10) + ",\"hz\":" + jnum(std::round(v[q].hz)) + "}"; return s + "]"; };
         static const char* const names[] = {"silent", "finding", "watching", "unsure"};
         std::string s = std::string("{\"ev\":\"showwatch\",\"state\":\"") + (rests ? "resting" : names[h.state]) + "\",\"late\":" + jnum(std::round(h.lateMs * 10) / 10) + ",\"share\":" + jnum(std::round(h.share * 100) / 100) + ",\"peak\":" + jnum(dbOf(SWT.peak.exchange(0)))

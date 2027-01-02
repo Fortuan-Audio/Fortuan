@@ -33,5 +33,11 @@ what left and right explain of the microphone at each pitch. No device or clock 
 
 `native/tests/showwatch_check.cpp`: a made-up hall with an echo: people come in, talk, sing one note, the treble goes, all gets quieter, a
 crowd drowns the music, the microphone is moved. `tools/native-lab/np_showwatch_check.py`: the whole engine on the pretend device.
+`alshowwatchcheck soak SONGS.f32 MINUTES SEED` plays songs for hours, louder and quieter, with people who talk and sing. Six evenings of
+20 minutes on 2 Jan 2027 (4.5 minutes of our own test sounds, over and over): no false warning, never thought it was moved, and each time
+it said that the treble was gone, that all was 6 dB quieter and that the microphone had been moved. Before the repair of that day it
+believed about three times a minute that it had been moved, and then stopped comparing. Another arrival now has to be found four
+times in a row, and pitches that the soundcheck's song did not have are added from a later song.
+
 **Simulated only.** Not tried with a real microphone, a real hall or a real crowd. First thing to find out there: false warnings in an
 hour of music, before anything is ever allowed to act on it.
