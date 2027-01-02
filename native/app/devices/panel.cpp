@@ -1552,6 +1552,7 @@ void DevicePanel::addChoice(View* cr, const ChoiceDef* ch, bool tick) {
       emit("c:" + ch->k);
     };
   } else {
+    if (fD.type == "voice" && k == "learn") b->onRightClick = [this] { partMenu(); };
     b->onClick = [this, ch, b] {
       if (ch->action()) { act(*ch); return; }
       const SkRect r = b->winRect();
@@ -2724,6 +2725,14 @@ void DevicePanel::tilesPicked(const std::string& key) {
 // ---- the Volume Shaper (vol_shape.h)
 bool DevicePanel::keyed() const { return !fS.keySrc.empty() && (fD.type != "ftvs" || vshape::start(fS) != vshape::Start::Bars); }
 
+void DevicePanel::voiceKeyed(const std::string& key) {
+  if (fD.type != "voice" || fD.inst || (key != "c:harm" && key != "c:scaleN" && key != "preset")) return;
+  if (vshape::idle("voice", fS, "ksrcT") || !fS.s["ksrcT"].empty() || !fHost || !fHost->keysTrack) return;
+  const std::string from = fHost->keysTrack();
+  if (!from.empty()) { fS.s["ksrcT"] = from; sync(); }
+  else if (window()) window()->notify("Add an instrument track to play the notes on", 0);
+}
+
 void DevicePanel::volShaped(const std::string& key) {
   if (fD.type != "ftvs" || fD.inst) return;
   if (key == "c:trig") {
@@ -2948,6 +2957,36 @@ void DevicePanel::toolsMenu(SkPoint at) {
   openMenu(*window(), std::move(items), at);
 }
 
+// the notes Voice Effects pulls a singer to ("" = none); forget: also what it learned of them live
+void DevicePanel::setPart(const std::string& notes, bool forget) {
+  fS.s["part"] = notes;
+  if (forget) {
+    fS.s["mem"].clear();
+    if (fHost && fHost->forgetNotes) fHost->forgetNotes(fS.id);
+  }
+  const bool tuneToo = !notes.empty() && fS.get(fD, "corr") <= 0;  // without correction the part would do nothing
+  if (tuneToo) { fS.v["corr"] = 100; fS.v["spd"] = 25; }
+  fS.preset.clear();
+  sync();
+  emit("c:part");
+  if (forget) emit("c:mem");
+  if (tuneToo) { emit("corr"); emit("spd"); }
+}
+
+void DevicePanel::learnFrom(const std::string& track) {
+  if (!fHost || !fHost->learnPart) return;
+  if (const std::string notes = fHost->learnPart(track); !notes.empty()) setPart(notes, false);
+}
+
+void DevicePanel::partMenu() {
+  if (!window() || !fHost || !fHost->partSources) return;
+  std::vector<ui::MenuItem> items;
+  for (const auto& [id, name] : fHost->partSources()) items.push_back(ui::MenuItem{id.empty() ? name : "Melody of " + name, [this, id = id] { learnFrom(id); }});
+  if (items.empty()) { learnFrom(""); return; }  // it says what is missing
+  for (auto& [k, b] : fChoices)
+    if (k == "learn") openMenu(*window(), std::move(items), {b->winRect().left(), b->winRect().bottom() + 2});
+}
+
 // a button that does something at once: the words Proxima Centauri speaks, State B and the way to it (Quasar, Proxima Centauri)
 void DevicePanel::act(const ChoiceDef& ch) {
   const std::string& what = ch.opts[0].first;
@@ -2973,25 +3012,12 @@ void DevicePanel::act(const ChoiceDef& ch) {
     sync();
     fPic->invalidate();
     emit("c:swap");
-  } else if (what == "@learn" || what == "@forget") {  // Voice Effects: sing it once
-    std::string notes;
-    if (what == "@learn") {
-      if (!fHost || !fHost->learnPart) return;
-      notes = fHost->learnPart();
-      if (notes.empty()) return;
-    }
-    fS.s["part"] = notes;
-    if (what == "@forget") {
-      fS.s["mem"].clear();
-      if (fHost && fHost->forgetNotes) fHost->forgetNotes(fS.id);
-    }
-    const bool tuneToo = !notes.empty() && fS.get(fD, "corr") <= 0;  // without correction the part would do nothing
-    if (tuneToo) { fS.v["corr"] = 100; fS.v["spd"] = 25; }
-    fS.preset.clear();
-    sync();
-    emit("c:part");
-    if (what == "@forget") emit("c:mem");
-    if (tuneToo) { emit("corr"); emit("spd"); }
+  } else if (what == "@learn") {  // Voice Effects: sing it once. Without a take to learn from, another track's melody
+    const auto from = fHost && fHost->partSources ? fHost->partSources() : std::vector<std::pair<std::string, std::string>>();
+    if (from.empty() || from[0].first.empty()) learnFrom("");
+    else partMenu();
+  } else if (what == "@forget") {
+    setPart("", true);
   } else if (what == "@vocal") {  // the Vocal window
     if (fHost && fHost->vocal) fHost->vocal();
   } else if (what == "@bpm") {  // Gaia: the song's tempo, not its own
@@ -3554,7 +3580,9 @@ void DevicePanel::sync() {
     fKeyBtn->setText(fS.keySrc.empty() ? "Sidechain" : "Sidechain: " + fHost->sidechainName(fS));
     fKeyBtn->setOn(keyed());
   }
-  if (std::string from = fS.keySrc.empty() || !fHost || !fHost->sidechainName ? std::string() : fHost->sidechainName(fS); from != fPic->from) {
+  std::string from = fS.keySrc.empty() || !fHost || !fHost->sidechainName ? std::string() : fHost->sidechainName(fS);
+  if (!fD.inst && fD.type == "voice" && !vshape::idle(fD.type, fS, "ksrcT")) if (const ChoiceDef* ch = fD.choice("ksrcT")) from = choiceSays(ch);
+  if (from != fPic->from) {
     fPic->from = std::move(from);
     fPic->invalidate();
   }
@@ -3719,6 +3747,7 @@ void DevicePanel::emit(const std::string& k) {
   }
   if (fD.inst && fD.type == "psyb" && psyRollPicked(fS, k)) sync();  // a ready-made roll brings its steps
   if (!fD.inst && fD.type == "pcorr" && ownNotesPicked(fD, fS, k)) sync();
+  voiceKeyed(k);
   volShaped(k);
   tilesPicked(k);
   syncRemotes();

@@ -154,7 +154,7 @@ struct Throat : Processor {
     }
 
     void process(const float* L, const float* R, float* oL, float* oR, int n) override {
-        const double bpm = double(c.bpm) > 1 ? double(c.bpm) : 120, bpf = bpm / 60 / sr, beat0 = double(c.beat0) + (winStart + winOff) * bpf; const bool plays = RenderContext::rolling();
+        const double bpm = double(c.bpm) > 1 ? double(c.bpm) : 120, bpf = bpm / 60 / sr, beat0 = double(c.beat0) + (winStart + winOff) * bpf; const bool plays = RenderContext::performedRolling();
         if (first) { read(); size = v[SIZE]; envF = envS = envA = 0; start(pipe[0], pieces(size)); pipe[1].on = false; now = 0; fade = 1; mixV = t[MIX] / 100; outV = std::pow(10., t[OUT] / 20); lowV = t[LOWS] / 100; lowG = std::tan(3.14159265 * 150 / sr); }
         const float *kl = keyL ? keyL + keyPos : nullptr, *kr = keyR ? keyR + keyPos : nullptr; const double aF = 1 - std::exp(-1 / (.002 * sr)), rF = 1 - std::exp(-1 / (.03 * sr)), aS = 1 - std::exp(-1 / (.09 * sr)), kA = 1 - std::exp(-1 / (.006 * sr)), rA = 1 - std::exp(-1 / (.07 * sr)), kG = 1 - std::exp(-1 / (.008 * sr));
         const auto& K = dsp::WideKernel::get(); const double topIn = std::exp(-1 / (.5 * sr)), topOut = std::exp(-1 / (.06 * sr)), giveDown = 1 - std::exp(-1 / (.0012 * sr)), giveUp = 1 - std::exp(-1 / (.08 * sr));

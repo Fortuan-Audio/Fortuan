@@ -31,11 +31,13 @@
 #include "core/app_core.h"
 #include "feedback/feedback.h"
 #include "core/ui/materials.h"
+#include "core/ui/relief.h"
 #include "core/ui/glass_windows.h"
 #include "core/head_fix.h"
 #include "rest/filter_test.h"
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
+#include "core/speaker_set.h"
 #include "core/sound_page.h"
 #include "core/ui/resources.h"
 #include "core/ui/anim.h"
@@ -624,11 +626,12 @@ void AppCore::wireSettings() {
     }
     fArr->mixerColours(p.text("mixer.buttonColours"));
     fArr->setDensity(p.text("look.density"));
+    ui::ReliefCanvas::on = p.flag("look.depth");
   };
   fArr->onHeadWidth = [this](float w) { if (fFrame->prefs.number("tracks.width") != w) fFrame->prefs.set("tracks.width", frame::Json((double)w)); };
   look();
   p.observe([this, look](const std::string& id) {
-    if (id != "look.density" && id != "look.trackColour" && id != "look.trackShade" && id.rfind("tracks.", 0) != 0 && id != "look.clipAlpha" && id != "look.clipFill" && id != "look.caliper" && id != "look.waveScale" && id != "look.waveTone" && id != "look.waveHover" && id != "look.noteContrast" && id != "look.sketches" && id != "look.lfoOrbit" && id != "look.loudSettle" && id != "look.barShrink" && id != "look.barMoreTab" && id != "look.barIslands" && id != "look.barWords" && id != "look.mixerButton" && id != "mixer.buttonColours" && id.rfind("look.grid", 0) != 0 && id.rfind("picker.", 0) != 0 && id != "performance.lightest") return;
+    if (id != "look.density" && id != "look.depth" && id != "look.trackColour" && id != "look.trackShade" && id.rfind("tracks.", 0) != 0 && id != "look.clipAlpha" && id != "look.clipFill" && id != "look.caliper" && id != "look.waveScale" && id != "look.waveTone" && id != "look.waveHover" && id != "look.noteContrast" && id != "look.sketches" && id != "look.lfoOrbit" && id != "look.loudSettle" && id != "look.barShrink" && id != "look.barMoreTab" && id != "look.barIslands" && id != "look.barWords" && id != "look.mixerButton" && id != "mixer.buttonColours" && id.rfind("look.grid", 0) != 0 && id.rfind("picker.", 0) != 0 && id != "performance.lightest") return;
     look();
     fUi.invalidateAll();
   });
@@ -758,13 +761,14 @@ void AppCore::wireSettings() {
     m->dropListen = [this] { fSound->keepListenLevel(false); };
     m->setOutput = [this](float v) { fSound->setVolume(v); };
     m->askOutput = [this] { fSound->findDevices(false); };
-    fSound->onVolume = [this, m] { m->outputChanged(); if (fRoom) fRoom->send(); if (fHead) fHead->send(); if (fCards) fCards->apply(); };  // a room's correction is for one output
+    fSound->onVolume = [this, m] { m->outputChanged(); if (fRoom) fRoom->send(); if (fHead) fHead->send(); if (fCards) fCards->apply(); if (fSpeakers) fSpeakers->apply(); };  // a room's correction is for one output
   }
   fRoom = std::make_unique<RoomFix>(*this);
   fHead = std::make_unique<HeadFix>(*this);
   rest::installFilterTest(*this);
   fCards = std::make_unique<SoundCards>(*this);
-  fSound->onCards = [this](const frame::Json& j) { fCards->event(j); };
+  fSpeakers = std::make_unique<SpeakerSet>(*this);
+  fSound->onCards = [this](const frame::Json& j) { if (j.get("ev") == "speakerline") fSpeakers->event(j); else fCards->event(j); };
   fSound->onRoom = [this](const frame::Json& j) {
     if (headIf() && headIf()->measuring()) headIf()->event(j);
     else fRoom->event(j);

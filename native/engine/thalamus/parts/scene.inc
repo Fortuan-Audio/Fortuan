@@ -193,7 +193,7 @@ static StKept stCarry(BusGraph* old, BusGraph* g, const std::vector<StPlan>& pla
                 for (int p = 0; p < 128; ++p) if (!o.fingerOwners[p]) n.fingerOwners[p] += n.pedMain[p];
             }
             n.clipEpoch = o.clipEpoch;
-            n.clipOwners = o.clipOwners;
+            n.clipOwners = o.clipOwners; n.rung = o.rung;
             n.clipPhrase = std::move(o.clipPhrase);
             n.clipPhrase.silent = {};
             n.clipPhrase.silentCount = 0;

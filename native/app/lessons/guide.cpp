@@ -457,7 +457,7 @@ Guide::Guide(Runner& r) : R(r) {
   fHow = m->add<Label>("", 2, Label::Lab);
   fHow->lines(3);
   fBridge = m->add<Label>("", 2, Label::Mut);  // the term tied to what they know (path.h)
-  fBridge->lines(2);
+  fBridge->lines(6);
   fPoints = m->add<View>();
   fPoints->gap(5);
   for (int k = 0; k < 3; ++k) fPoint[k] = fPoints->add<Label>("", 2, Label::Ink);
@@ -706,9 +706,12 @@ void Guide::more() {
   fLike->setOn(teach && preferred(R));
   fSay->setHidden(!(teach && end && R.finished && !ask));
   fAlone->setHidden(!(end && R.finished && !ask && round >= 1 && std::string(R.les->goal) != "Mixing" && std::string(R.les->goal) != "Arranging" && std::string(R.les->id) != "lm.saveExport"));
-  const char* bridge = end || quiet || asks ? "" : bridgeFor(R.step().check, R.app.frame().prefs.text("you.knows"));
+  std::string bridge = end || quiet || asks ? "" : bridgeFor(R.step().check, R.app.frame().prefs.text("you.knows"));
+  // a beginner's own sentence, kept as a card (report.h), at the start of its tutorial
+  if (!end && !quiet && !asks && R.les && R.i == 0)
+    if (const std::string card = cardOf(R.app, R.les->id); !card.empty()) bridge = "A beginner said: \u201c" + card + "\u201d";
   fBridge->setText(bridge);
-  fBridge->setHidden(!*bridge);
+  fBridge->setHidden(bridge.empty());
   if (e && w == Steps) {
     const char* lines[3] = {e->find, e->act, e->hear};
     for (int k = 0; k < 3; ++k) fPoint[k]->setText(std::to_string(k + 1) + (k == 0 ? "  Find: " : k == 1 ? "  Do: " : "  Hear: ") + lines[k]);

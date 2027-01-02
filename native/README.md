@@ -8,7 +8,7 @@ gives a number that is not true.
 
 | Folder | What |
 |---|---|
-| `native/app/` | what you see: window, arrangement, Mixer, devices, Settings. Drawn with Skia, one picture clock |
+| `native/app/` | what you see: window, arrangement, Mixer, devices, Settings. Drawn with Skia, one picture clock. The 3D look (`core/ui/relief.h`) sits between the views and the kept picture |
 | `native/engine/thalamus/` | 421Thalamus: `engine.cpp` with its `parts/`, and `thalamus.h`, the calls the app makes |
 | `native/engine/mix/` | the song as the engine plays it: tracks, groups, sends, master |
 | `native/engine/core/` | instruments and effects |

@@ -607,6 +607,7 @@ static std::string speakersCmd(const Msg& m) {
         if (const JValue* q = x.get("r")) w.r = q->num(9);
         if (const JValue* q = x.get("db")) w.db = q->num(9);
         if (const JValue* q = x.get("ms")) w.ms = q->num(-1);
+        if (const JValue* q = x.get("top")) w.top = q->num(9);
         if (const JValue* q = x.get("buses")) {   // its share of a bus's left and right (np_buses.h)
             if (q->t != JValue::Array) return "\"ok\":false,\"error\":\"buses: a list of {b, l, r}\"";
             for (auto& y : q->a) {
@@ -615,8 +616,8 @@ static std::string speakersCmd(const Msg& m) {
                 w.bus[2 * (int)k] = l; w.bus[2 * (int)k + 1] = r;
             }
         }
-        if (w.id.empty() || !(ch >= 0 && ch < al::np::Cards::OUTS && ch == std::floor(ch)) || !(std::fabs(w.l) <= 1 && std::fabs(w.r) <= 1) || !(w.db >= -60 && w.db <= 0) || !(w.ms >= 0 && w.ms <= 500))
-            return "\"ok\":false,\"error\":\"a speaker has an id, ch 0 to 31, l and r -1 to 1, db -60 to 0, ms 0 to 500\"";
+        if (w.id.empty() || !(ch >= 0 && ch < al::np::Cards::OUTS && ch == std::floor(ch)) || !(std::fabs(w.l) <= 1 && std::fabs(w.r) <= 1) || !(w.db >= -60 && w.db <= 0) || !(w.ms >= 0 && w.ms <= 500) || !(w.top >= -60 && w.top <= 0))
+            return "\"ok\":false,\"error\":\"a speaker has an id, ch 0 to 31, l and r -1 to 1, db and top -60 to 0, ms 0 to 500\"";
         for (auto& o : v) if (o.id == w.id) return "\"ok\":false,\"error\":\"a speaker stands in the list once\"";
         w.ch = (int)ch; v.push_back(w);
     }
@@ -693,7 +694,7 @@ static std::string lineCmd(const Msg& m, bool each) {
         for (int k = 0; armed && k < (int)(NPK.seconds() * 100) + 200 && !NPK.done() && !NPK.cancel.load(); k++) rest(10);
         const bool full = armed && NPK.done(); NPK.disarm(); std::string result;
         if (!NPK.cancel.load()) {
-            int which = -1; std::vector<double> t, lv; if (full) t = NPK.measure(&which, &lv);
+            int which = -1; std::vector<double> t, lv; std::vector<int> sign; if (full) t = NPK.measure(&which, &lv, &sign);
             const bool ok = t.size() == was.size() && (!each || lv.size() == was.size());
             if (!each) {
                 std::string l; if (ok) {
@@ -711,7 +712,7 @@ static std::string lineCmd(const Msg& m, bool each) {
                     for (size_t i = 0; i < t.size(); i++) { at[i] = t[i] * 1000 - was[i]; level[i] = lv[i] - wasDb[i]; first = std::min(first, at[i]); last = std::max(last, at[i] + own[i]); loud = std::max(loud, level[i]); quiet = std::min(quiet, level[i]); }
                     for (size_t i = 0; i < t.size(); i++) {
                         const double ms = last - at[i] - own[i], d = std::max(-60.0, quiet - level[i]); apart = apart || ms > 500;
-                        l += std::string(i ? "," : "") + "{\"id\":" + jstr(ids[i]) + ",\"at\":" + jnum(std::round((at[i] - first) * 1000) / 1000) + ",\"level\":" + jnum(std::round((level[i] - loud) * 100) / 100)
+                        l += std::string(i ? "," : "") + "{\"id\":" + jstr(ids[i]) + ",\"at\":" + jnum(std::round((at[i] - first) * 1000) / 1000) + ",\"level\":" + jnum(std::round((level[i] - loud) * 100) / 100) + ",\"sign\":" + std::to_string(i < sign.size() ? sign[i] : 1)
                             + ",\"ms\":" + jnum(std::round(std::min(500.0, ms) * 1000) / 1000) + ",\"db\":" + jnum(std::round(d * 100) / 100) + "}";
                     }
                 }
