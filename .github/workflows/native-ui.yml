@@ -630,6 +630,8 @@ jobs:
           retention-days: 14
 
   linux-app:
+    # not on pull requests (1 Jan 2027, as 'web'); linux-packages is skipped with it
+    if: github.event_name != 'pull_request'
     # the Linux window app and its packages. Built on Ubuntu 22.04, so that they run on every distribution from 2022 on
     runs-on: ubuntu-24.04
     container: ubuntu:22.04
@@ -792,6 +794,11 @@ jobs:
       - name: Build (clang-cl, like Skia)
         env:
           RUSTFLAGS: '-C target-feature=+crt-static'   # RustFFT wrapper with the static C runtime, as Skia's /MT
+          # MSBuild compiled one file at a time inside each library (--parallel only runs projects side by side): the
+          # build took 85 minutes. These three make it compile files side by side, at most one per core.
+          UseMultiToolTask: 'true'
+          EnforceProcessCountAcrossBuilds: 'true'
+          CL_MPCount: '4'
         run: |
           set -o pipefail
           SK=$(tools/native-app/fetch_skia.sh windows-Release-x64 ~/skia)
@@ -1036,7 +1043,7 @@ jobs:
           C="$(command -v ccache)"
           {
             echo "CCACHE_DIR=$HOME/ccache-mac"
-            echo "CCACHE_MAXSIZE=900M"
+            echo "CCACHE_MAXSIZE=2G"
             echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
             echo "CCACHE_COMPILERCHECK=content"
             for L in C CXX OBJC OBJCXX; do echo "CMAKE_${L}_COMPILER_LAUNCHER=$C"; done
@@ -1059,7 +1066,7 @@ jobs:
           "$TB/engine-lab/aldacrendercheck"
       - name: Compile cache use
         if: always() && env.CCACHE_DIR != ''
-        run: ccache --show-stats
+        run: ccache --show-stats --verbose
       - uses: actions/cache/save@v4
         if: always() && env.CCACHE_DIR != '' && github.ref == 'refs/heads/main'
         with:
@@ -1227,6 +1234,9 @@ jobs:
         run: rm -rf build-arm64 build-arm64.txt cmake-arm64.txt alvst3.txt nui-out "$RUNNER_TEMP/vst3sdk"; df -m . | tail -1
 
   web:
+    # not on pull requests (1 Jan 2027): GitHub runs about 20 jobs at once and the queue was over 150 jobs deep.
+    # main and a hand-started run on a branch still build it.
+    if: github.event_name != 'pull_request'
     # the same C++ app built to WebAssembly (Skia on WebGL 2): the browser preview, 'tools/native-app/dev.sh preview'
     runs-on: ubuntu-24.04
     timeout-minutes: 75   # a slow machine needed 40 for compiling alone (30 Dec 2026)   # the build alone takes 17 to 28 minutes
