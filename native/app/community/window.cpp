@@ -12,6 +12,7 @@
 #include "arrange/arrange.h"
 #include "community/client.h"
 #include "core/app_core.h"
+#include "core/safe_text.h"
 #include "core/ui/menu_icons.h"
 #include "core/ui/text_area.h"
 #include "core/ui/theme.h"
@@ -86,9 +87,10 @@ std::string trimmed(const std::string& s) {
   return a == std::string::npos ? "" : s.substr(a, s.find_last_not_of(" \n\t") - a + 1);
 }
 
-// what others wrote: cleaned, and never run through the app's translations
+// what others wrote: cleaned, and never run through the app's translations. Whole up to 20000 bytes: the server lets a text be
+// 5000 characters, at most 3 bytes each
 Label* theirs(View* into, const std::string& text, int size, Label::Role role, int weight = 400, int lines = 0) {
-  Label* l = into->add<Label>(clean(text, lines == 0).substr(0, 6000), size, role, weight);
+  Label* l = into->add<Label>(utf8::cut(clean(text, lines == 0), 20000), size, role, weight);
   l->typed();
   if (lines) l->lines(lines);
   return l;
@@ -726,7 +728,7 @@ class CommunityWindow : public Box {
     fD->say.clear();
     if (trimmed(fD->shareTitle).empty()) {
       const auto stem = std::filesystem::path(std::u8string(path.begin(), path.end())).stem().u8string();
-      fD->shareTitle = std::string(stem.begin(), stem.end()).substr(0, 120);
+      fD->shareTitle = utf8::cut(std::string(stem.begin(), stem.end()), 120);
     }
     fShown.clear();
   }
