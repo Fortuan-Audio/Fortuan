@@ -1,3 +1,4 @@
+v1.880 [new Look] 3D look. Buttons, dials and faders stand out, fields lie deeper. It starts off: Settings, General, 3D look.
 v1.880 [new Look] Closed devices leave a strip. It shows each device's picture, preset and level; click one to open it. Right-click changes its look.
 v1.880 [better Instruments] Device Builder. Device Workshop has its new name. Find it under Window, Device Builder.
 v1.880 [better Mixer] Seven faders are back. Arrow Right, Slim, Flat Cap, Block, Zones, Number Cap and Dots, on a right-click on any fader.
