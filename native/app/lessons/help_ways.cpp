@@ -112,6 +112,7 @@ void setWay(int w) {
   Runner* R = runner();
   if (!running() || R->ended || !explainOf(*R)) return;
   R->way = (w % kWays + kWays) % kWays;
+  R->seen |= 1u << R->way;
   R->lost = LostNone;
   R->app.frame().prefs.set("lessons.way", frame::Json(R->way));
   if (R->way == Hand && !R->ok && !R->hand.on) showMe();
