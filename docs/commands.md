@@ -16,6 +16,8 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Keep this version now |  | `project.snapshot` |
 | Add a sample folder… |  | `smp.addFolder` |
 | Look for new samples |  | `smp.rescan` |
+| Account… |  | `settings.account` |
+| Community… |  | `community.open` |
 | Save As… | Cmd/Ctrl+Shift+S | `file.saveAs` |
 | Export… | Cmd/Ctrl+Shift+R | `file.export` |
 | Upsample file… |  | `file.improve` |
@@ -101,7 +103,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Smaller interface | Cmd/Ctrl+- | `view.zoomOut` |
 | Standard size | Cmd/Ctrl+0 | `view.zoomReset` |
 | Close all floating windows |  | `view.closeWindows` |
-| Performance… |  | `view.performance` |
+| Performance test… |  | `view.performance` |
 | Frame-rate read-out |  | `view.hud` |
 | Workshop: every setting by its id |  | `view.workshop` |
 | What is changed |  | `view.whatIsChanged` |
@@ -122,8 +124,9 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Push window |  | `view.push` |
 | Live setup: your songs, parts and dials for the Push |  | `push.liveSetup` |
 | Shapeshift: play a song on Push |  | `push.song` |
-| Shapeshift: keep my timing in the song |  | `push.ownTiming` |
 | Shapeshift: use this whole song |  | `push.ownSong` |
+| Shapeshift: keep my timing in the song |  | `push.ownTiming` |
+| Grow: variations of this clip on Push pads |  | `push.grow` |
 | Shapeshift window: the Push in 3D |  | `push.window3d` |
 | Push: light check |  | `push.lightCheck` |
 | Push editor (what the buttons do and how they light) |  | `ctl.pushEditor` |
@@ -182,6 +185,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Map: reference song as a line |  | `ref.line` |
 | OSC remote control… |  | `osc.panel` |
 | Phone as controller… |  | `phone.panel` |
+| Helper computer… |  | `helper.panel` |
 | Energy arc on / off (loudness, tracks playing and brightness) |  | `ni.energyArc` |
 | Draw your energy line |  | `ni.drawArc` |
 | Harmonic ruler on / off (note names along every spectrum view) |  | `ni.harmonicRuler` |
@@ -291,12 +295,19 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Run benchmark, Light only… |  | `help.benchmarkLight` |
 | Stop benchmark |  | `help.benchmarkStop` |
 | Connect Claude… |  | `help.connectClaude` |
-| Assistant |  | `help.assistant` |
+| Engineers |  | `help.assistant` |
 | Command palette (every command, and Assistant) |  | `help.palette` |
 | Key sheet (every shortcut at a glance) | Shift+/ | `help.keySheet` |
+| Why no sound? |  | `help.noSound` |
+| Words I've Met |  | `help.words` |
+| Warm-Up |  | `help.warmUp` |
 | Tutorials… |  | `help.lessons` |
 | Look around |  | `help.tour` |
 | Help menu |  | `help.menu` |
+| Tutorial: Your first sound |  | `lm.firstSound` |
+| Tutorial: Faster and slower |  | `lm.tempo` |
+| Tutorial: A bass line |  | `lm.bassLine` |
+| Tutorial: Your own sound |  | `lm.ownSound` |
 | Tutorial: Look around |  | `lm.lookAround` |
 | Tutorial: Your first beat |  | `lm.firstBeat` |
 | Tutorial: Loops and their keys |  | `lm.loops` |
@@ -453,6 +464,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Double vocal… |  | `clip.vocalDouble` |
 | Warp tool: widen an audio clip in place and drag its hits | Shift+W (arrangement) | `wz.tool` |
 | Fair compare: the selected track's last effect off and on |  | `fx.fair` |
+| Blind test: selected track's last effect |  | `fx.blind` |
 | Delta: hear only what the last effect changes, or the song again |  | `fx.difference` |
 | End fair compare: switch the compared device back on |  | `fx.fairOff` |
 | Limiter: learn loudness from whole song |  | `limiter.learn` |
@@ -699,6 +711,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Add Crystal Forest to selected track |  | `fx.obsid.add` |
 | Add Serpent to selected track |  | `fx.serp.add` |
 | Proxima Centauri: play the test note for a second |  | `inst.acen.preview` |
+| Device Builder… |  | `device.workshop` |
 | Add a device from a file |  | `device.import` |
 
 ## Devices
@@ -754,6 +767,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Forget notes played so far |  | `capture.forget` |
 | Go to start | Home | `transport.home` |
 | Stop |  | `transport.stop` |
+| Stand Still |  | `transport.still` |
 | Cycle (loop) on / off | L | `transport.loop` |
 | Next best loop | Alt+Shift+L | `loop.smartNext` |
 | Metronome | O | `transport.metronome` |
@@ -855,6 +869,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Spectral: delete selection |  | `audio.spectralDelete` |
 | Spectral: extract the selection to a new track |  | `audio.spectralExtract` |
 | Spectral: heal selection |  | `audio.spectralHeal` |
+| Spectral: find instrument in selection |  | `audio.spectralFind` |
 
 ## Clip
 
@@ -914,6 +929,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Live: Record makes always layers into the part |  | `live.recordTo.part` |
 | Live: ready check, then go live |  | `live.ready` |
 | Room correction |  | `room.correct` |
+| Headphone correction |  | `head.correct` |
 
 ## Mixer
 
@@ -937,6 +953,7 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 |---|---|---|
 | Start my mix (levels, EQ and dynamics to accept) |  | `mix.start` |
 | Fit to headroom (the loudest moments and the tracks behind them) |  | `mix.mfit` |
+| Master chain: hear each effect, and what clippers and limiters take off |  | `mix.chain` |
 
 ## Film
 
@@ -974,6 +991,12 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Connect main device by itself: on or off |  | `audio.byRank` |
 | ASIO: driver settings, or use sound card's ASIO driver |  | `audio.asio` |
 | Look for sound cards again |  | `audio.refresh` |
+| Howl guard |  | `audio.howlguard` |
+| Freeze howl guard |  | `audio.howlFreeze` |
+| Undo howl notch |  | `audio.howlUndo` |
+| Howl guard change log |  | `audio.howlLog` |
+| Last howl warning was wrong |  | `audio.howlWrong` |
+| A howl was missed |  | `audio.howlMissed` |
 | Stop all sound |  | `audio.panic` |
 | Restart audio engine |  | `audio.restartEngine` |
 | Test tone on or off |  | `audio.tone` |
@@ -986,7 +1009,9 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Use Recording setup |  | `audio.setupRecord` |
 | Fill Recording setup by itself |  | `audio.setupAuto` |
 | Use recommended sound card settings |  | `audio.recommended` |
+| Back to listening level |  | `audio.listenLevel` |
 | Sound card's own volume at 100 % |  | `audio.volumeFull` |
+| Compare two filters blind |  | `audio.filterTest` |
 | Several sound cards |  | `audio.cards` |
 
 ## Notes
@@ -1068,4 +1093,4 @@ Keys are those of a fresh install; own keys are set in the Workshop. A key works
 | Note editor: taller rows |  | `note.rowsTaller` |
 | Note editor: lower rows |  | `note.rowsLower` |
 
-972 commands.
+999 commands.
