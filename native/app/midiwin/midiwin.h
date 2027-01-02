@@ -34,6 +34,7 @@ class Hub {
   // Chord Match's notes: half 0 = chords (top track), 1 = notes (bottom track); track = its id ("" = the selected track).
   // install() points this at the engine's live notes (task NGP2); tests set their own.
   std::function<void(int half, const std::string& track, int pitch, float vel, bool on)> noteOut;
+  std::function<void(int pitch, bool on)> tapKey;  // the small keyboard in the Capture window plays like the keyboard piano
   PadSink* push = nullptr;                // the Push profile (controllers stage) when one is connected
   // the presets on the Push's pads (as holding Note), without holding: set while a Push 1 is on, else empty
   std::function<bool()> presetsOnPads;

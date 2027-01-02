@@ -849,6 +849,8 @@ class ArrangeScreen : public View, public ClipsHost {
   void autoMakeRoom();          // folds the devices panel where the window is too low for the editor
   bool fAutoFolded = false;     // the editor folded it: it comes back when the editor closes
   void setAutoTall(float h);                                  // the open lane's height, dragged at its header
+  std::set<std::string> fThinLanes;  // "track|key"
+  float laneBase(int t, int l, float full) const;
   bool autoLane(int t, int l) const { return t == fAutoT && l == fAutoL && t >= 0 && fAutoRoom.k > 0; }
   SkRect autoSlot() const;                                    // the lane with the controls, in the timeline's points; empty = none
   float autoShade() const { return fAutoRoom.k; }             // 0..1: how far what is around it is darkened
@@ -952,6 +954,10 @@ class ArrangeScreen : public View, public ClipsHost {
   float laneHeight(int track, int lane) const;  // of its line: the same for all, but for the one the Automation editor is open on
   float laneSlot(int track, int lane) const;    // with the editor's controls
   float lanesHeight(int track) const;           // all of a track's lanes
+  float lanesBase(int track, float full) const;  // the same without the Automation editor, for lanes of that height
+  bool laneThin(int track, int lane) const;     // a lane with little in it, drawn low until it is clicked (auto_room.cpp)
+  void setLaneThin(int track, int lane, bool thin);
+  void lanesOpened(int only = -1);              // the lanes were just shown: decides which are thin (-1 = of every track)
   int laneAt(int track, float in) const;        // the lane so far under the track's own row
   int trackUnder(SkPoint win, SkRect& shown) const;  // the track whose header or row lies there (its header), -1 = the Master row, -2 = none
   int trackAtY(float yContent, int* lane = nullptr) const;  // -1 = below the last

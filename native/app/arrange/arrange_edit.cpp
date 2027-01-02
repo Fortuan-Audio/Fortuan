@@ -978,6 +978,7 @@ std::vector<MenuItem> ArrangeScreen::laneMenuItems(int ti, int li) {
         (void)p; (void)end;
         return std::vector<song::Pt>{a}; }));
   items.push_back({"-"});
+  add(laneThin(ti, li) ? "Full height" : "Thin lane", [this, ti, li, thin = laneThin(ti, li)] { setLaneThin(ti, li, !thin); });
   add(L.off ? "Turn on" : "Bypass", [this, ti, L] { if (fSong->setLaneOff(ti, L.key, !L.off)) { edited(false); autoChanged(); } });
   add("Add automation lane…", [this, ti] {
     if (!window()) return;
@@ -1021,7 +1022,7 @@ void ArrangeScreen::allLanes(bool hide) {
     }
   }
   (hide ? fLanesPrev : fLanesHid).clear();
-  if (fSong->setAllLanes(to)) edited(false);
+  if (fSong->setAllLanes(to)) { lanesOpened(); edited(false); }
   fHeaders->invalidate();
 }
 
@@ -1704,6 +1705,10 @@ bool ArrTimeline::press(const PointerEvent& e, SkPoint p) {
     if (h.clip >= 0 && h.zone != ArrHit::Lane && fPick.empty()) {  // the background never selects a track
       fS->selectTrack(h.track); fS->fHeaders->invalidate(); }
     if (h.zone == ArrHit::Lane && h.track >= 0 && h.lane >= 0 && S->tracks[h.track].lanes[h.lane].take >= 0 && e.button != 2) return takePointer(e, p, h.track, h.lane);
+    if (h.zone == ArrHit::Lane && e.button == 0 && !e.mods && h.track >= 0 && h.lane >= 0 && fS->laneThin(h.track, h.lane)) {  // a thin lane opens first
+      fS->setLaneThin(h.track, h.lane, false);
+      return true;
+    }
     bool pan = false;
     if ((!rangePress || fHand->onDot(p, h)) && fHand->pointer(e, p, h, &pan)) {  // a lane; its empty background is dragged like paper
       fG = pan ? G::Hand : G::None;
@@ -3795,7 +3800,7 @@ bool ArrHeaders::pointer(const PointerEvent& e, SkPoint p) {
       } else if (laneButton(ti, lane, 1).makeOutset(2, 2).contains(p.x(), p.y()) || e.button == 1) {
         if (e.button == 1) fS->laneMenu(ti, lane, at);
         else fS->laneRemoveAsk(ti, lane, at);
-      }
+      } else if (e.button == 0 && fS->laneThin(ti, lane)) fS->setLaneThin(ti, lane, false);
       return true;
     }
     if (const int v = versionAt(ti, p); v >= 0) {
@@ -3884,7 +3889,7 @@ bool ArrHeaders::pointer(const PointerEvent& e, SkPoint p) {
         return true;
       }
       if (hb == 6) {  // the lanes button: open / close the lanes
-        if (S->toggleLanes(ti)) fS->edited(false);
+        if (S->toggleLanes(ti)) { fS->lanesOpened(ti); fS->edited(false); }
         return true;
       }
       if (!grp && volRect(ti).contains(p.x(), p.y())) {  // the volume box: drag sideways (or up), double click = 0 dB
