@@ -34,7 +34,9 @@
 #include "json.h"
 #include "lessons/find.h"
 #include "lessons/guide.h"
+#include "lessons/help_ways.h"
 #include "lessons/lessons.h"
+#include "lessons/path.h"
 #include "lessons/pics.h"
 #include "lessons/runner.h"
 #include "mixer/mixer.h"
@@ -297,7 +299,7 @@ int main(int argc, char** argv) {
       ok = ok && seen == (int)l.steps.size() && l.parts.size() >= 2 && l.parts.size() <= 5;
       check(ok, std::string(l.title) + ": its own id, few steps, short words, a place and a picture for every action");
     }
-    check(lessons::all().size() == 18 && lessons::ordered().size() == 18, "eighteen tutorials, each under a goal");
+    check(lessons::all().size() == 21 && lessons::ordered().size() == 21, "twenty-one tutorials, each under a goal");
     clean(lessonSong());
     // ---- the search reads what is meant
     auto is = [](const char* typed, const char* text, bool loose = false) { return lessons::matches(lessons::readQuery(typed), text, loose); };
@@ -587,6 +589,45 @@ int main(int argc, char** argv) {
     if (!R->added().empty()) { lessons::keep(true); settle(.5); }
     shot("help-alone-end");
     lessons::end();
+    lessons::quick = false;
+  }
+
+  // the first rounds (path.h): order by what they know, every action can be done and is explained, help fades
+  if (part("rounds")) {
+    lessons::quick = true;
+    lessons::goesOn = false;
+    check(lessons::rounds("").size() == 8 && lessons::rounds("")[1] == "lm.firstBeat", "eight rounds");
+    check(lessons::rounds("play")[1] == "lm.bassLine" && lessons::rounds("tech")[2] == "lm.ownSound" && lessons::rounds("dj").size() == 7, "the order follows what they know");
+    check(*lessons::bridgeFor("os.attack", "play tech") && !*lessons::bridgeFor("os.attack", "dj"), "a term is tied to what they know");
+    for (const std::string& id : lessons::rounds("")) {
+      clean(lessonSong());
+      app->frame().prefs.set("lessons.done", frame::Json("{}"));
+      check(lessons::start(id), id + " starts");
+      const lessons::LessonDef& l = *lessons::find(id);
+      for (int i = 0; i < (int)l.steps.size(); ++i) {
+        lessons::jump(i);
+        settle(.6);
+        check(lessons::explainOf(*R) != nullptr, id + " " + l.steps[(size_t)i].check + " is explained in more ways");
+        if (!lessons::stepOk()) { lessons::doIt(); settle(.8); }
+        check(lessons::stepOk(), id + " " + l.steps[(size_t)i].check + " can be done (" + lessons::liveLine() + ")");
+        shot("round-" + id.substr(3) + "-" + std::to_string(i + 1));
+      }
+      lessons::end();
+    }
+    // done twice by themselves: the marks wait until they are asked for or a while has passed
+    clean(lessonSong());
+    app->frame().prefs.set("lessons.done", frame::Json("{\"playing\":2}"));
+    check(lessons::start("lm.firstSound"), "round 1 again");
+    settle(1);
+    check(lessons::faded(), "the third time nothing points at it");
+    shot("rounds-faded");
+    check(button("Help") && !lessons::faded(), "Help brings the marks");
+    lessons::end();
+    lessons::start("lm.firstSound");
+    settle(9);
+    check(!lessons::faded(), "and they come by themselves after a wait");
+    lessons::end();
+    app->frame().prefs.set("lessons.done", frame::Json("{}"));
     lessons::quick = false;
   }
 
