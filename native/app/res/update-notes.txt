@@ -1,3 +1,4 @@
+v1.880 [better Look] Calmer transport bar. Its light outline is now the same quiet line as on other panels.
 v1.880 [new! Sound] Stand Still. The chord under the playhead goes on sounding while you edit. Right-click Play.
 v1.880 [new Tracks] Compare With Old Take. Sing a line and Fortuan says what differs: louder, duller, more noise. Right-click the record button.
 v1.880 [new Sound] Blind spots. The EQ shades what your room hides at your seat, once Room correction has measured it.
