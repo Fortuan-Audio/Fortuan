@@ -21,6 +21,19 @@ namespace {
 constexpr size_t kMaxTabs = 7;  // as in song_tabs.cpp
 fs::path u8(const std::string& s) { return fs::u8path(s); }
 std::string str(const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
+// what lies beside the copy: its name and a line about it
+std::string sideOf(const std::string& name, const fm::Value& root) {
+  Json j = Json::object();
+  j.set("name", name);
+  j.set("path", std::string());
+  size_t clips = 0;
+  const fm::Value T = root.get("tracks");
+  for (size_t k = 0; k < T.size(); ++k) clips += T.at(k).get("clips").size();
+  char info[80];
+  std::snprintf(info, sizeof info, "%.0f BPM, %d track%s, %d clip%s", root.get("bpm").isNum() ? root.get("bpm").num() : 120.0, (int)T.size(), T.size() == 1 ? "" : "s", (int)clips, clips == 1 ? "" : "s");
+  j.set("info", std::string(info));
+  return j.dump(true);
+}
 }  // namespace
 
 std::string AppCore::tabName(int i) const {
@@ -75,9 +88,7 @@ std::string AppCore::addLiveTake(fm::Value root) {
     fTabs.push_back(std::move(b));
     showTabs();
   }
-  // Keep the take before confirming it. Playback need not stop to make the file.
-  writeLiveTakes(s);
-  if (std::any_of(fLiveTakes.begin(), fLiveTakes.end(), [&](const LiveTake& pending) { return pending.kept == t.kept; })) return "";
+  if (fArr->playing()) writeTakeBeside(); else writeLiveTakes();
   if (room)
     fUi.notify("live.take", "What you played is a new song: \xE2\x80\x9C" + t.name + "\xE2\x80\x9D", 1, {{"Open it", [this, kept = t.kept] {
       for (size_t i = 0; i < fTabs.size(); ++i) if (fTabs[i].kept == kept || (fTabs[i].song && fTabs[i].song->keepId == kept)) { switchTab((int)i); return; }
@@ -86,10 +97,39 @@ std::string AppCore::addLiveTake(fm::Value root) {
   return t.name;
 }
 
+// The take is in memory only until it is written, and a set can go on for an hour. Plug-ins are not asked for their newest settings, as
+// with the safety copy; when playing stops, a take that is not on the disk yet is written the usual way.
+void AppCore::writeTakeBeside() {
+  if (fLiveTakes.empty() || fTakeBeside.busy()) return;
+  const LiveTake& t = fLiveTakes.front();
+  const fs::path dir = u8(fHost.settingsDir()) / "autosave";
+  std::error_code ec;
+  fs::create_directories(dir, ec);
+  song::Song::CopyJob job = t.from->copyJob();
+  job.song = t.root;
+  job.history = {};
+  job.withHistory = false;
+  job.info.noHistory = true;
+  fTakeBeside.start(std::move(job), t.kept, 0, str(dir / u8(t.kept + ".421")), str(dir / u8(t.kept + ".json")), sideOf(t.name, t.root), [this] { fHost.wakeFromThread(); });
+}
+
+void AppCore::takesPump() {
+  KeepBeside::Done d;
+  if (!fTakeBeside.take(d)) return;
+  const auto it = std::find_if(fLiveTakes.begin(), fLiveTakes.end(), [&](const LiveTake& t) { return t.kept == d.id; });
+  if (it == fLiveTakes.end()) return;
+  if (!d.ok) return;  // tried again when playing stops, and said then
+  fLiveTakes.erase(it);
+  fSessionLive = true;
+  noteSession();
+  writeTakeBeside();
+}
+
 bool AppCore::writeLiveTakes(const song::Song* from) {
   if (fWritingLiveTakes) return false;  // settling a plug-in can deliver another recording callback
   fWritingLiveTakes = true;
   struct Reset { bool& writing; ~Reset() { writing = false; } } reset{fWritingLiveTakes};
+  fTakeBeside.drop();
   bool all = true;
   for (size_t i = 0; i < fLiveTakes.size();) {
     LiveTake& t = fLiveTakes[i];
@@ -104,18 +144,9 @@ bool AppCore::writeLiveTakes(const song::Song* from) {
       ++i;
       continue;
     }
-    Json j = Json::object();
-    j.set("name", t.name);
-    j.set("path", std::string());
-    size_t clips = 0;
-    const fm::Value T = t.root.get("tracks");
-    for (size_t k = 0; k < T.size(); ++k) clips += T.at(k).get("clips").size();
-    char info[80];
-    std::snprintf(info, sizeof info, "%.0f BPM, %d track%s, %d clip%s", t.root.get("bpm").isNum() ? t.root.get("bpm").num() : 120.0, (int)T.size(), T.size() == 1 ? "" : "s", (int)clips, clips == 1 ? "" : "s");
-    j.set("info", std::string(info));
     fs::path side = file;
     side.replace_extension(".json");
-    frame::writeFileAtomic(str(side), j.dump(true));
+    frame::writeFileAtomic(str(side), sideOf(t.name, t.root));
     fSessionLive = true;
     fLiveTakes.erase(fLiveTakes.begin() + (long)i);
     noteSession();

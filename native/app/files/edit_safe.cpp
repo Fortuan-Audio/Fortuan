@@ -124,7 +124,8 @@ struct EditSafe::Work {
   // ---- the thread's side
   std::string root, run;
   RunLock lock;
-  struct Journal { std::string dir, kept; FILE* f = nullptr; Value state; uint32_t n = 0; size_t size = 0, first = 0; std::vector<Sound> owed; };
+  struct Journal { std::string dir, kept; FILE* f = nullptr; Value state; uint32_t n = 0; size_t size = 0, first = 0; };
+  std::map<std::string, std::vector<Sound>> owed;             // by keepId: handed over, not on the disk yet
   std::unique_ptr<Journal> now;
   std::vector<std::pair<std::string, std::string>> dirs;     // keepId, folder
   int made = 0;
@@ -201,6 +202,7 @@ struct EditSafe::Work {
   }
   void remove(const std::string& kept) {
     if (now && now->kept == kept) close();
+    owed.erase(kept);
     std::error_code ec;
     for (auto it = dirs.begin(); it != dirs.end();) {
       if (it->first != kept) { ++it; continue; }
@@ -230,13 +232,14 @@ struct EditSafe::Work {
 
   bool write(Item& i, std::string& why) {
     if (now && now->kept != i.kept) close();
+    std::vector<Sound>& owes = owed[i.kept];  // (by song: what could not be written waits here while another song is edited)
+    owes.insert(owes.end(), i.fresh.begin(), i.fresh.end());
     if (!now && !begin(i.kept, why)) return false;
     Journal& J = *now;
-    J.owed.insert(J.owed.end(), i.fresh.begin(), i.fresh.end());
-    while (!J.owed.empty()) {  // a sound first, then the edit that uses it
-      const Sound& s = J.owed.back();
+    while (!owes.empty()) {  // a sound first, then the edit that uses it
+      const Sound& s = owes.back();
       if (!fm::pf::writeSync(str(u8(J.dir) / u8(fm::pf::baseOf(s.part))), *s.bytes)) { why = "the disk is full, or cannot be written"; return false; }
-      J.owed.pop_back();
+      owes.pop_back();
     }
     fm::ObjBuilder b;
     b.set(fm::key("kept"), Value::str(i.kept));
@@ -330,6 +333,11 @@ void EditSafe::done(const song::Song& s) {
   i.kept = s.keepId;
   i.done = true;
   W.put(std::move(i));
+}
+
+void EditSafe::undone(const song::Song& s) {
+  done(s);
+  if (fWork && !s.newParts().empty()) fWork->has.erase(s.keepId);
 }
 
 std::string EditSafe::trouble() {

@@ -8,7 +8,9 @@
 import argparse, collections, concurrent.futures, glob, os, re, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKS = ["engine_project_test", "nb_record_check", "nb_live_check", "nb_edit_check", "nb_twobuf_check", "nb_midi_check", "nb_params_check", "nb_seam_check",
-          "nb_switch_check", "nb_tap_check", "nb_cores_check", "nb_parts_check", "nb_setlist_check", "nb_stop_hush_check", "np_cards_check"]
+          "nb_switch_check", "nb_tap_check", "nb_cores_check", "nb_parts_check", "nb_setlist_check", "nb_stop_hush_check", "np_cards_check",
+          "nb_record_lost_check", "nb_early_check", "nb_difference_check", "nb_played_check", "nb_mixed_check", "nb_joined_check", "nb_loopseam_check", "nb_lowbuffer_check",
+          "nb_autofreeze_check", "nb_mod_check", "np_room_check", "howl_output_check", "np_speaker_tracks_check", "stage_test_sound_check", "card_change_check"]
 # Giving a lock back after try_lock does not wait. A lock that is waited for is reported at the lock itself.
 SUPPRESS = "call-stack-contains:pthread_mutex_unlock\nfunction-name-matches:pthread_mutex_unlock\n"
 

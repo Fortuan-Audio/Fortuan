@@ -2469,6 +2469,7 @@ void AppCore::engineReady() {
   cloudPump();   // a song was sent, or one came
   togetherPump();  // what the others sent, or a drag that was refused
   besidePump();  // the safety copy is written
+  takesPump();
   if (fVideo) fVideo->pump();  // a frame, the cuts or the sound of the film
 }
 

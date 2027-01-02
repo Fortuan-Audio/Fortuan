@@ -527,7 +527,7 @@ class Song {
     fm::pf::SaveInfo info;
     fm::pf::History history;
     bool withHistory = false;
-    bool pack(std::string& bytes, fm::pf::PieceCache& pieces, std::string& err);
+    bool pack(fm::pf::Song& written, fm::pf::PieceCache& pieces, std::string& err);  // written: the file, read back
   };
   CopyJob copyJob() const;
   bool saveCopyOf(const fm::Value& song, const std::string& path, std::string& err, bool history = false) const;  // another state of this song, with its sounds
@@ -1506,7 +1506,6 @@ class Song {
   mutable std::unordered_map<std::string, std::string> fCovers;  // cover pictures seen in this session (SHA-256 -> JPEG or PNG bytes)
   void addCovers(fm::pf::SaveInfo& info, const fm::Value& root) const;
   void addAudioCuts(fm::pf::SaveInfo& info) const;
-  bool packReadable(const fm::Value& root, const fm::pf::SaveInfo& info, fm::pf::Song& written, std::string& err) const;
   void readEven();
   std::set<std::string> fRecorded;                    // the buffers addRecording made (this run)
   std::vector<fm::pf::SaveInfo::Part> fNewParts;      // audio added since the file was read (written at the next save)

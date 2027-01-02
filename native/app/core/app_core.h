@@ -377,6 +377,7 @@ class AppCore {
   int tabWithFile(const std::string& path, int except = -1) const;
   void parkTab(SongTab& t, std::unique_ptr<song::Song> s);
   void lookBack(SongTab& t, bool place = true);  // place: the playhead too
+  int tabWithFile(const std::string& path, int except = -1) const;
   friend class SetList;
   friend class cloud::Cloud;
   std::unique_ptr<cloud::Cloud> fCloud;  // songs in the user's own cloud (cloud/); null in the web build and while the app closes
@@ -420,6 +421,8 @@ class AppCore {
   void songGone(std::unique_ptr<song::Song> s);  // a song that closes: kept in memory while a take still needs its sound
   std::deque<LiveTake> fLiveTakes;
   bool fWritingLiveTakes = false;
+  void takesPump();        // it is there
+  void writeTakeBeside();  // while it plays: the next of them goes to the disk on a thread of its own
   std::string addLiveTake(fm::Value root);
   bool writeLiveTakes(const song::Song* from = nullptr);  // null = all; false = one could not be written
   void wireLiveTakes();
@@ -472,7 +475,7 @@ class AppCore {
   double fMoveDue = 0;      // when nowAndThen() has something to do; 0 = nothing waits
   bool fSessionLive = false;  // the last session was looked at, or a song was opened: from now on this run writes it
   double fFileSaveT = -1, fAutosaveT = -1, fSnapT = -1;
-  KeepBeside fBeside;
+  KeepBeside fBeside, fTakeBeside;  // (the second: a live take that ended while the song goes on playing)
   // the Time Machine (core/song_versions.cpp): fSnapT = when the changes since the last version began, fSeenT = the last one
   bool keepVersion(const std::string& kind, const std::string& label);
   void versionTick();

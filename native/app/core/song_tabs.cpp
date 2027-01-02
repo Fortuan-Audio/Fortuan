@@ -99,6 +99,27 @@ void AppCore::parkTab(SongTab& t, std::unique_ptr<song::Song> s) {
   t.cableBends = fArr->trackCables()->takeBends();
 }
 
+int AppCore::tabWithFile(const std::string& path, int except) const {
+  if (path.empty() || fNoSong) return -1;
+  const fs::path file = u8(path);
+  std::error_code fileError;
+  const fs::path resolved = fs::weakly_canonical(file, fileError);
+  for (int i = 0; i < (int)fTabs.size(); ++i) {
+    if (i == except) continue;
+    const SongTab& t = fTabs[i];
+    const song::Song* s = i == fTab ? fArr->song() : t.song.get();
+    const std::string& other = s ? s->path : t.path;
+    if (other.empty()) continue;
+    std::error_code ec;
+    const fs::path otherFile = u8(other);
+    if (other == path || fs::equivalent(file, otherFile, ec)) return i;
+    if (fileError) continue;
+    const fs::path otherResolved = fs::weakly_canonical(otherFile, ec);
+    if (!ec && resolved == otherResolved) return i;
+  }
+  return -1;
+}
+
 void AppCore::lookBack(SongTab& t, bool place) {
   fArr->trackCables()->restoreBends(std::move(t.cableBends));
   if (!t.look) return;

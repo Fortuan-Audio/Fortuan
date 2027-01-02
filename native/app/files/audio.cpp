@@ -824,7 +824,17 @@ std::string reportText(const std::string& title, const PostReport& r, const std:
 }  // namespace fn::files
 
 namespace fn::song {
+std::string floatBytes(const std::vector<float>& L, const std::vector<float>& R);  // song.cpp
+// The song file's copy of a sound. 24 bit hold nothing louder than full scale: such a sound (a floating-point file, a bounce)
+// stays as it is. A sound that is 24 bit already is kept bit for bit, without dither.
 std::string flacBytes(const std::vector<float>& L, const std::vector<float>& R, double sr, int bits) {
+  bool whole = true;
+  if (bits == 24)
+    for (const auto* c : {&L, &R})
+      for (const float x : *c) {
+        if (std::fabs(x) > 1) { if (std::string f = floatBytes(L, R); !f.empty()) return f; }
+        if (whole && (x >= 1 || std::nearbyint(x * 8388608.f) != x * 8388608.f)) whole = false;
+      }
   files::Pcm p;
   p.L = L;
   p.R = R;
@@ -832,7 +842,7 @@ std::string flacBytes(const std::vector<float>& L, const std::vector<float>& R, 
   files::WriteOpts o;
   o.bits = bits;
   o.flacBest = false;
-  o.dither = bits != 16;  // 16-bit recordings come here rounded already (Song::addRecording)
+  o.dither = bits == 24 && !whole;  // 16-bit recordings come here rounded already (Song::addRecording)
   return files::encodeFlac(p, o);
 }
 }  // namespace fn::song

@@ -197,6 +197,8 @@ bool decodePart(const std::string& bytes, const Audio& a, std::vector<float>& L,
   return true;
 }
 
+}  // namespace
+
 // The other way round: the bits of each sample as the difference to the one before, sorted into planes of bytes and deflated.
 // Quickly, because it runs when a recording ends.
 std::string floatBytes(const std::vector<float>& L, const std::vector<float>& R) {
@@ -217,6 +219,17 @@ std::string floatBytes(const std::vector<float>& L, const std::vector<float>& R)
   if (!fm::zip::deflateRaw(pl, z, 1)) return "";
   for (uint32_t v : {1u, (uint32_t)ch, (uint32_t)n}) for (int b = 0; b < 4; ++b) out += (char)(v >> (8 * b));
   return out + z;
+}
+
+namespace {
+
+// does this FLAC hold these samples bit for bit (they are on the steps of its 16 or 24 bits)
+bool onGrid(const std::vector<float>& L, const std::vector<float>& R, const std::string& flac) {
+  if (flac.size() < 42) return false;
+  const int bits = ((flac[20] & 1) << 4 | ((unsigned char)flac[21] >> 4)) + 1;
+  const float k = std::ldexp(1.f, bits - 1);
+  for (const auto* c : {&L, &R}) for (const float x : *c) if (!(x >= -1 && x < 1) || std::nearbyint(x * k) != x * k) return false;
+  return true;
 }
 
 // The short fades of a track's clips (Clip::ef), in seconds. Where the clip cuts into its recording a hard edge clicks. None where
@@ -296,7 +309,8 @@ bool Song::open(const std::string& p, std::string& err) {
   std::string n = fm::pf::baseOf(p);
   size_t dot = n.find_last_of('.');
   if (dot != std::string::npos && dot > 0) n = n.substr(0, dot);
-  if (const std::string title = text(s.manifest.get("title")); !s.isAudiolab && !title.empty()) n = title;
+  // the name its tab was given; not when the file was renamed outside since
+  if (const std::string title = text(s.manifest.get("title")); !s.isAudiolab && !title.empty() && text(s.manifest.get("name")) == fm::pf::baseOf(p)) n = title;
   peaks.clear();
   audio.clear();
   fWav.clear();
@@ -514,19 +528,6 @@ void Song::setViewValue(const char* key, Value v, bool unsaved) {
 
 bool Song::nothing() const { return tracks.empty() && path.empty() && !(value().get("arch").isArr() && value().get("arch").size()); }
 
-bool Song::packReadable(const Value& root, const fm::pf::SaveInfo& info, fm::pf::Song& written, std::string& err) const {
-  const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
-  std::string bytes;
-  if (!fm::pf::pack(root, fFile.view, old, info, fPieces, bytes, err)) {
-    fPieces.keepOnly({});
-    return false;
-  }
-  if (!fm::pf::open421(std::move(bytes), written, err)) return false;
-  if (!written.lost.empty()) { err = "Could not read back track \"" + written.lost.front() + "\""; return false; }
-  if (!fFile.view.isNull() && written.view.isNull()) { err = "Could not read back saved view"; return false; }
-  return true;
-}
-
 void Song::addAudioCuts(fm::pf::SaveInfo& info) const {
   for (const auto& [id, a] : audio) {
     std::vector<Value> cuts;
@@ -555,8 +556,8 @@ bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bo
   info.drop = standbyDropped();
   sealForSave(info);
   addCovers(info, v);
-  fm::pf::Song written;
-  return packReadable(v, info, written, err) && fm::pf::writeFile(p, written.bytes, 0, err);
+  const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
+  return fm::pf::save(p, v, fFile.view, old, info, fPieces, err, 0);
 }
 
 Song::CopyJob Song::copyJob() const {
@@ -571,15 +572,17 @@ Song::CopyJob Song::copyJob() const {
   j.info.parts = fNewParts;
   j.info.drop = standbyDropped();
   sealForSave(j.info);
-  if (j.withHistory) j.info.history = &j.history;
+  j.info.title = std::string();
+  addAudioCuts(j.info);
+  if (j.withHistory) j.info.history = &j.history;  // (pack() sets it again: j moves)
   addCovers(j.info, j.song);
   j.info.history = nullptr;
   return j;
 }
 
-bool Song::CopyJob::pack(std::string& bytes, fm::pf::PieceCache& pieces, std::string& err) {
+bool Song::CopyJob::pack(fm::pf::Song& written, fm::pf::PieceCache& pieces, std::string& err) {
   if (withHistory) info.history = &history;
-  return fm::pf::pack(song, file.view, hasFile ? &file : nullptr, info, pieces, bytes, err);
+  return fm::pf::packRead(song, file.view, hasFile ? &file : nullptr, info, pieces, written, err);
 }
 
 bool Song::save(const std::string& to, std::string& err) {
@@ -615,7 +618,7 @@ bool Song::save(const std::string& to, std::string& err) {
     }
   if (beforeSave) beforeSave(p);
   fm::pf::Song written;
-  if (!packReadable(value(), info, written, err)) return false;
+  if (!fm::pf::packRead(value(), fFile.view, !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr, info, fPieces, written, err)) return false;
   // (no backups by the file code: beforeSave keeps them in "song backups", as many as Settings says)
   if (!fm::pf::writeFile(p, written.bytes, 0, err)) return false;
   fSavedSeq = fStore.seq();
@@ -1732,21 +1735,29 @@ std::string Song::addAudioAs(const std::string& id, const std::vector<float>& L,
   std::error_code ec;
   std::filesystem::create_directories(fAudioDir, ec);
   std::string fname = "a_" + id + ".wav";
-  if (!writeWav(fAudioDir + "/" + fname, L, R, (int)std::lround(sr))) { err = "cannot write " + fname; return ""; }
-  fWav[id] = fname;
-  peaksFrom(L, R, sr, peaks[id]);
+  if (flac.empty()) flac = flacBytes(L, R, sr);
+  if (flac.empty()) { err = "the audio cannot be kept"; return ""; }
+  const bool exact = flac.compare(0, 4, "FZ01") == 0;  // floating point (floatBytes)
   Audio a;
   a.id = id;
-  const bool exact = flac.compare(0, 4, "FZ01") == 0;  // floating point (floatBytes)
   a.part = "audio/" + id + (exact ? ".f32z" : ".flac");
   a.enc = exact ? "f32z" : "flac";
+  // what plays is what is saved: a sound that the file rounds plays rounded from now on, not only after it is opened again
+  std::vector<float> l, r;
+  double rate = sr;
+  std::string e;
+  const bool rounded = !exact && !onGrid(L, R, flac) && decodePart(flac, a, l, r, rate, e) && l.size() == L.size();
+  const std::vector<float>&pL = rounded ? l : L, &pR = rounded ? r : R;
+  if (!writeWav(fAudioDir + "/" + fname, pL, pR, (int)std::lround(sr))) { err = "cannot write " + fname; return ""; }
+  fWav[id] = fname;
+  peaksFrom(pL, pR, sr, peaks[id]);
   a.sr = sr;
   a.ch = R.empty() ? 1 : 2;
   a.len = (int64_t)L.size();
   audio[id] = a;
   fm::pf::SaveInfo::Part p;
   p.name = a.part;
-  p.bytes = flac.empty() ? flacBytes(L, R, sr) : std::move(flac);
+  p.bytes = std::move(flac);
   fm::ObjBuilder o;
   o.set(fm::key("id"), Value::str(id));
   o.set(fm::key("part"), Value::str(a.part));

@@ -418,6 +418,12 @@ static int cmdPfcheck() {
             large.name.assign(pf::kMaxManifest, 'x');
             check(!pf::save(path, song, Value(), nullptr, large, c2, err), "a manifest larger than the reader accepts cannot replace a song");
         }
+        {   // a million notes on one track are about 60 MB: written by every version, turned down at the next opening when the limit was 64 MB
+            const Value track = objWith(song.get("tracks").at(0), key("description"), Value::str(std::string(70u << 20, 'x')));
+            pf::PieceCache scratch; pf::Song again;
+            check(pf::save(dir + "/Big.421", objWith(song, key("tracks"), makeArr({track})), Value(), nullptr, info, scratch, err) && pf::open(dir + "/Big.421", again, err) && again.lost.empty(),
+                  "a track of 70 MB is there after opening again " + err);
+        }
         {
             const Value description = Value::str(std::string(pf::kMaxJson, 'x'));
             const Value track = objWith(song.get("tracks").at(0), key("description"), description);
