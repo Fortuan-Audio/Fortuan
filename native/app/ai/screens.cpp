@@ -1602,7 +1602,9 @@ class SplitView : public Panel {
     if (!fLast.empty()) {
       const std::vector<std::pair<std::string, std::string>> two = {{"new", "New: " + (fLastShown ? fLastSays : fSays)}, {"last", "Last: " + (fLastShown ? fSays : fLastSays)}};
       auto* seg = fListen->add<frame::SegRow>(two, "result", [this](const std::string& v) {
-        fAi.jobs.post([this, v, l = life()] { if (!l.expired()) other(v == "last"); });  // it takes this row away
+        fAi.work([this, v, l = life()](Jobs::Cancel) -> std::function<void()> {  // a moment later: it takes this row away
+          return [this, v, l] { if (!l.expired()) other(v == "last"); };
+        });
       });
       seg->width(frame::SegRow::widthOf(two));
       seg->setValue(fLastShown ? "last" : "new");
