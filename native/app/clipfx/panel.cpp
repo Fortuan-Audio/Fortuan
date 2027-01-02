@@ -786,6 +786,12 @@ void ClipFx::menuItems(const std::string& id, std::vector<ui::MenuItem>& items) 
   kid("Slice to drum pads", [this, id] { toDrumPads(id); });
   if (c.get("cdu").isObj()) kid("Uncommit clip devices", [this, id] { uncommit(*fM, id); });
   if (hasChain()) kid("Paste Clip FX", [this, id] { auto s = fM->selection(); if (s.empty()) s = {id}; pasteChain(*fM, s); });
+  ui::MenuItem fit; fit.label = "Fit to Chords"; fit.check = true; fit.checked = fM->job(c).cf.on;
+  fit.run = [this, id, on = fit.checked] {
+    const Value v = fM->clip(id).get("cd").get("cf");
+    setCd(*fM, id, {{"cf", fm::objWith(v.isObj() ? v : fm::emptyObj(), fm::key("on"), on ? Value() : Value::boolean(true))}}, "Chord Fit on / off");
+  };
+  ed.kids.push_back(fit);
   items.push_back(ed);
 }
 
