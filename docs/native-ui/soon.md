@@ -27,7 +27,7 @@ cannot be clicked, dragged or chosen with the keys, and it does not count in a g
 | Cortex as an effect | Browser, Effects | docs/cortex-device.md: instrument and effect |
 | Google Drive, Dropbox, OneDrive | File > Cloud… | Ilja's pick, 27 Dec 2026 |
 | Fortuan account | File > Cloud… | Ilja, 28 Dec 2026: email link or Google |
-| Synced setup, playing style, lessons, phone pairing, sharing, work together, community, proof of authorship, early builds, bug news, storage | Settings > Account | Ilja, 1 Jan 2027: all of them |
+| Synced setup, playing style, lessons, phone pairing, work together, proof of authorship, early builds, bug news, storage | Settings > Account | Ilja, 1 Jan 2027: all of them |
 | On My Page | Share Device window (Grid > Device…) | Ilja asked for own devices, 27 Dec 2026; needs accounts |
 
 Not marked: the small "+ effect" search box, which is for adding something at once.
