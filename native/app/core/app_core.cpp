@@ -1317,6 +1317,9 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   fB1->silent = [this](bool on) { if (fSound) fSound->hush(on); rest::syncHold(on); };
   B("help.benchmarkStop", "Stop benchmark", [this] { fB1->stopRun(); }, "performance test cancel");
   fAi = std::make_unique<ai::AiServices>(fUi, *fFrame, songBridge());
+  // the assistant's tabs and cards follow the selection and the song
+  fArr->onTrackShown = [this, was = fArr->onTrackShown] { if (was) was(); if (fAi) fAi->songMoved(); };
+  fArr->onNumbers = [this, was = fArr->onNumbers] { if (was) was(); if (fAi) fAi->songMoved(); };
   fAi->assistant.moved = [this] {
     if (fArr && fArr->askButton()) fArr->askButton()->think(fAi->assistant.busy());
   };
@@ -1469,6 +1472,16 @@ ai::SongBridge AppCore::songBridge() {
   };
   b.mixTrim = [this](float g) { fArr->engine().mixTrim(g); };
   b.selectTrack = [this](int t) { if (fArr->song() && t >= 0 && t < (int)fArr->song()->tracks.size()) fArr->selectTrack(t); };
+  b.shownTrack = [this] {
+    const song::Song* s = fArr->song();
+    if (!s || s->empty() || fArr->noTrackSelected()) return -1;
+    return fArr->masterSelected() ? (int)s->tracks.size() : fArr->selTrack;
+  };
+  b.showTrack = [this](int t) {
+    const song::Song* s = fArr->song();
+    if (!s || t < 0 || t > (int)s->tracks.size()) return;
+    if (t == (int)s->tracks.size()) fArr->selectMaster(); else fArr->selectTrack(t);
+  };
   b.selectedClips = [this] { return fArr->selected(); };
   b.markedRange = [this](song::RangeSel& r) {
     double a, z;

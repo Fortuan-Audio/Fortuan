@@ -484,7 +484,7 @@ const std::map<std::string, Entry>& table() {
       {"midi.sync", {"MIDI clock…", [](const P& p) { p.ring(-7, 0, 8, p.hi, 1.5f); p.line(-7, 0, -7, -5, p.acc, 1.5f); p.line(-7, 0, -3.5f, 2, p.acc, 1.5f); p.arrow(5, -3, 16, -3, p.ok, 2.8f); p.arrow(16, 4, 5, 4, p.lo, 2.8f); }}},
       {"phone.panel", {"Phone…", [](const P& p) { p.frame(-9, -11, 18, 22, p.hi, 3); for (int i = 0; i < 4; ++i) p.ring(-4 + (i % 2) * 8.f, -4 + (i / 2) * 8.f, 2.6f, i ? p.lo : p.acc, 1.5f); }}},
       {"osc.panel", {"OSC remote…", [](const P& p) { p.frame(-16, -10, 12, 20, p.hi, 2.5f); p.line(-12, 6.5f, -8, 6.5f, p.lo, 1.4f); for (int i = 0; i < 3; ++i) p.arc(-2, 0, 5 + i * 5.f, -40, 80, p.dim(p.acc, 1 - i * 0.25f), 1.5f); }}},
-      {"help.assistant", {"Assistant", [](const P& p) { p.box(-15, -9, 30, 15, p.face, 4); p.poly({{-8, 5}, {-8, 11}, {-2, 5}}, p.face, 1, true); for (int i = 0; i < 3; ++i) p.dot(-7 + i * 7, -1.5f, 1.8f, i == 1 ? p.acc : p.hi); }}},
+      {"help.assistant", {"Engineers", [](const P& p) { p.box(-15, -9, 30, 15, p.face, 4); p.poly({{-8, 5}, {-8, 11}, {-2, 5}}, p.face, 1, true); for (int i = 0; i < 3; ++i) p.dot(-7 + i * 7, -1.5f, 1.8f, i == 1 ? p.acc : p.hi); }}},
       {"midi.clickRec", {"Click: recording", [](const P& p) { click(p, 1); }}},
       {"midi.clickCount", {"Click: count-in", [](const P& p) { click(p, 2); }}},
       {"midi.recQuantize", {"Quantize", [](const P& p) { for (int i = 0; i <= 4; ++i) p.line(-18 + i * 8, -10, -18 + i * 8, 10, p.dim(p.lo, 0.6f), 1); for (int i = 0; i < 3; ++i) p.box(-18 + i * 8 + (i == 1 ? 8 : 0), -6 + i * 4.5f, 7, 3.4f, p.org, 1.5f); p.dot(15, -8, 3, p.rec); }}},

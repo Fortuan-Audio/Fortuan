@@ -1,3 +1,4 @@
+v1.877 [new Help] Engineers. Assistant's new name. Picks while you type, a tab per track, cards with an Amount slider and A/B.
 v1.877 [new! Files] Find where sound changed. Time Machine finds the version where these bars began to sound like this, and what changed.
 v1.877 [better Look] Notices. They come out under the bell at the top right; on and off share one. Only important ones use the bottom right corner.
 v1.877 [better Playing] Effects that see the band coming. A Ducker, Compressor or Gate that listens to another track no longer delays you live.

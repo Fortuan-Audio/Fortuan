@@ -85,7 +85,6 @@
     {"As big as interface, ", "As Big as Interface, "},
     {"As long as its notes (", "As Long as Its Notes ("},
     {"Ask before using a credit", "Ask Before Using a Credit"},
-    {"Assistant settings", "Assistant Settings"},
     {"At playhead", "At Playhead"},
     {"Audio Clip device…", "Audio Clip Device…"},
     {"Auto: while this track is armed or records", "Auto: While This Track Is Armed or Records"},
