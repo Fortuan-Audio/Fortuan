@@ -16,6 +16,11 @@ click: Switch on Listen along
 listen: It says when speakers sound different
 show: live.listenAlong
 
+== Small signs
+menu: Right-click a button with a corner
+click: Click a small arrow for its list
+drag: Drag a dial up or down
+
 == Speakers
 add: Press Add and pick a pair
 drag: Drag speakers and seat into place

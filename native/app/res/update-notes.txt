@@ -1,3 +1,4 @@
+v1.882 [new! Help] Small signs. First start shows what the corner on a button means: right-click it. Try it there, with the arrow, dials and hint line.
 v1.882 [new! Controllers] Your own song on Push pads. Shapeshift takes your open song track by track, a part or the whole song, section by section. Nothing is split by AI.
 v1.882 [new Controllers] Rehearse in Shapeshift. It asks which pad is which when two sounds always come together, and says what you missed in which bar.
 v1.882 [new Controllers] Keep Timing. Notes in your song move to where you played them on the pads, in one undo step.

@@ -5,6 +5,7 @@
 // question has its drawings and writes real settings, the app builds up, and "Set up again" keeps or puts back each group.
 //   fortuan_native_setup_test --out DIR      (exit 0 = every check passed; DIR gets the pictures)
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -25,6 +26,7 @@
 #include "pianoroll/piano_roll.h"
 #include "platform/fontmgr.h"
 #include "setup/setup.h"
+#include "setup/signs.h"
 
 namespace fs = std::filesystem;
 using namespace fn;
@@ -157,6 +159,10 @@ void testFirst(int w, int h, const std::string& tag) {
     r.shot(tag + "who");
     r.S()->level("daw");
     r.settle(.8);
+    check(r.S()->step() == Setup::kSigns && r.S()->signs(), tag + "a DAW user sees the small signs first");
+    check(SkRect::MakeWH((float)w, (float)h).contains(r.S()->cardRect()) && !r.S()->cardScrolls(), tag + "signs: all on the card, inside the window");
+    r.shot(tag + "signs-daw");
+    r.next();
     check(r.P().text("setup.done") == "open", tag + "it is noted as begun");
     check(r.tracks() == 4, tag + "over the example song");
     check(r.S()->covered(Setup::Middle) && r.S()->covered(Setup::Foot), tag + "the app is nearly empty");
@@ -181,6 +187,11 @@ void testFirst(int w, int h, const std::string& tag) {
     bool none = true;
     for (int i = 0; i < Setup::kCovers; ++i) none = none && !r.S()->covered((Setup::Cover)i);
     check(r.S()->step() == Setup::kLast && none, tag + "at the end the whole app is there");
+    r.S()->act(Setup::SeeSigns);
+    r.settle(.8);
+    check(r.S()->step() == Setup::kSigns && r.S()->signs(), tag + "the last page opens the small signs again");
+    r.next();
+    check(r.S()->step() == Setup::kLast, tag + "and comes back to the last page");
     r.shot(tag + "last");
     r.settle(1);
     int asked = 0;  // (a wake that waits keeps the clock running; what counts is that nothing is painted)
@@ -199,6 +210,69 @@ void testFirst(int w, int h, const std::string& tag) {
   Rig r(d, true, w, h);
   r.settle(1);
   check(!r.S(), tag + "the second start does not ask");
+}
+
+// the small signs: each is a real control, and trying it ticks its row
+void testSigns(Rig& r, const SkRect& win, const std::string& tag) {
+  using setup::Signs;
+  ui::Window& U = r.app->ui();
+  auto S = [&] { return r.S()->signs(); };
+  auto mid = [](const ui::View* v) { const SkRect q = v->winRect(); return SkPoint{q.centerX(), q.centerY()}; };
+  auto click = [&](SkPoint p, int button, int clicks = 1) {
+    U.pointer({PointerEvent::Move, p.x(), p.y()});
+    U.pointer({PointerEvent::Down, p.x(), p.y(), button, clicks, 0});
+    U.pointer({PointerEvent::Up, p.x(), p.y(), button, clicks, 0});
+    r.settle(.4);
+  };
+  check(win.contains(r.S()->cardRect()) && !r.S()->cardScrolls(), tag + "signs: all on the card, inside the window");
+  check(S()->triedCount() == 0, tag + "signs: nothing is ticked before it is tried");
+  check(r.rests(), tag + "signs: the page comes to rest");
+  r.shot(tag + "signs", r.S()->cardRect().makeOutset(8, 8));
+  // the corner mark: a right-click opens a real menu
+  const size_t layers = U.layers().size();
+  click(mid(S()->corner()), 0);
+  check(U.layers().size() == layers && S()->corner()->on() && !S()->tried(Signs::Corner), tag + "signs: a left click only presses the corner button");
+  click(mid(S()->corner()), 1);
+  check(U.layers().size() == layers + 1 && S()->tried(Signs::Corner), tag + "signs: a right-click on the corner button opens its menu");
+  r.shot(tag + "signs-menu", r.S()->cardRect().makeOutset(8, 60));
+  check(!S()->cornerMenu().empty() && S()->cornerMenu()[0].head, tag + "signs: the menu says what it is");
+  U.closeLayer(U.layers().back());
+  r.settle(.3);
+  // the arrow: a click opens a list, a pick is written on the button
+  click(mid(S()->arrow()), 0);
+  check(U.layers().size() == layers + 1 && S()->tried(Signs::Arrow), tag + "signs: a click on the arrow button opens its list");
+  r.shot(tag + "signs-list", r.S()->cardRect().makeOutset(8, 60));
+  U.closeLayer(U.layers().back());
+  r.settle(.3);
+  auto list = S()->arrowList();
+  list[0].run();
+  check(S()->arrow()->describe().find("1/4") != std::string::npos, tag + "signs: the pick stands on the button (" + S()->arrow()->describe() + ")");
+  // the dial: a drag turns it, a double-click puts it back
+  const SkPoint d = mid(S()->dial());
+  U.pointer({PointerEvent::Move, d.x(), d.y()});
+  U.pointer({PointerEvent::Down, d.x(), d.y(), 0, 1, 0});
+  for (int k = 1; k <= 8; ++k) U.pointer({PointerEvent::Move, d.x(), d.y() - 5.f * k});
+  U.pointer({PointerEvent::Up, d.x(), d.y() - 40, 0, 1, 0});
+  r.settle(.3);
+  check(S()->dial()->value() > .55f && S()->tried(Signs::Turn), tag + "signs: a drag turns the dial");
+  const SkPoint top{d.x(), S()->dial()->winRect().top() + 10};
+  click(top, 0, 2);
+  check(std::fabs(S()->dial()->value() - .5f) < .01f, tag + "signs: a double-click puts it back");
+  // the hint line reads what the pointer is on
+  const SkPoint c = mid(S()->corner());
+  U.pointer({PointerEvent::Move, c.x(), c.y()});
+  r.settle(.3);
+  check(S()->hint().find("Example button") != std::string::npos && S()->tried(Signs::Hint), tag + "signs: the hint line reads the button under the pointer (" + S()->hint() + ")");
+  check(S()->triedCount() == Signs::kTried, tag + "signs: every tried row is ticked");
+  r.shot(tag + "signs-tried", r.S()->cardRect().makeOutset(8, 8));
+  U.pointer({PointerEvent::Move, 2, 2});
+  check(r.rests(), tag + "signs: tried, it rests again");
+  // Back returns to the pads, and the signs come again
+  r.S()->act(Setup::Back);
+  r.settle(.8);
+  check(r.S()->step() == Setup::kHear && !r.S()->signs(), tag + "signs: Back goes to the pads");
+  r.S()->act(Setup::Heard);
+  r.settle(.8);
 }
 
 // somebody new to music programs: three pages, their own sound, then round 1 over the example song
@@ -222,6 +296,11 @@ void testNewcomer(int w, int h, const std::string& tag) {
   check(r.S()->padsHeard() == 1 && r.app->keyPiano()->presses == 1, tag + "a pad plays a note");
   r.shot(tag + "hear");
   r.S()->act(Setup::Heard);
+  r.settle(.8);
+  check(r.S() && r.S()->step() == Setup::kSigns && r.S()->signs(), tag + "after their sound: the small signs");
+  if (!r.S() || !r.S()->signs()) return;
+  testSigns(r, win, tag);
+  r.S()->act(Setup::Next);
   r.settle(1.5);
   check(!r.S() && r.P().text("setup.done") == "done", tag + "the welcome is done");
   check(r.tracks() == 4, tag + "the example song stays");
