@@ -58,9 +58,9 @@ def running():
 
 def speed(seconds=2.0):
     """Beats the song moved per beat the tempo asks for."""
-    a, ta = cmd(cmd="status"), time.time()
+    a, ta = cmd(cmd="status"), time.monotonic()
     time.sleep(seconds)
-    b, tb = cmd(cmd="status"), time.time()
+    b, tb = cmd(cmd="status"), time.monotonic()
     return (b.get("beat", 0) - a.get("beat", 0)) / (tb - ta) / (145 / 60)
 
 
@@ -76,14 +76,29 @@ with open(song, "w") as f:
     json.dump({"sr": 48000, "quantum": 128, "bpm": 145, "frames": 48000 * 200, "master": 0.8, "masterFx": [],
                "nodes": [{"id": "kick", "kind": "midi", "inst": {"preset": "kick"}, "clips": [{"s": 0, "l": 400, "off": 0, "notes": notes}], "vol": 0.8, "pan": 0, "fx": []}],
                "inputs": {"@master": [{"from": "kick"}]}}, f)
+# before every update (1 Jan 2027): the test song plays at its tempo on a 48 kHz card as on a 44.1 kHz one
+# A 3% tolerance catches either rate mix-up. Five seconds limits the effect of status timing jitter.
+o = cmd(cmd="open", uid="al-null-1", rate=48000, buffer=256)
+check(o.get("ok"), "open the null output at 48 kHz", o)
+o = cmd(cmd="project", path=song)
+check(o.get("ok"), "a song is loaded", o)
+o = cmd(cmd="play", beat=0)
+check(o.get("ok"), "it plays", o)
+time.sleep(0.5)   # let the device apply the jump to beat 0 before sampling status
+s = speed(seconds=5.0)
+check(0.97 < s < 1.03, "at its own speed at 48 kHz", s)
+cmd(cmd="stop")
+time.sleep(0.3)
+
 o = cmd(cmd="open", uid="al-null-1", rate=44100, buffer=256)
 check(o.get("ok"), "open the null output at 44.1 kHz", o)
 o = cmd(cmd="project", path=song)
 check(o.get("ok"), "a song is loaded", o)
 o = cmd(cmd="play", beat=0)
 check(o.get("ok"), "it plays", o)
-s = speed()
-check(0.9 < s < 1.1, "at its own speed", s)
+time.sleep(0.5)   # the jump to beat 0 has happened: status no longer shows the first play's place
+s = speed(seconds=5.0)
+check(0.97 < s < 1.03, "at its own speed at 44.1 kHz", s)
 
 # a change the system told about, and no app that opens the output again
 cmd(cmd="null", change="rate", value=96000, id=1)
