@@ -1499,6 +1499,13 @@ ai::SongBridge AppCore::songBridge() {
     if (t == (int)s->tracks.size()) fArr->selectMaster(); else fArr->selectTrack(t);
   };
   b.selectedClips = [this] { return fArr->selected(); };
+  fArr->onCarryVersions = [this] {
+    ai::AiServices* A = ai();
+    if (!A || A->assistant.busy()) return false;
+    A->openAssistant();
+    A->assistant.send("Keep going into the drop");
+    return true;
+  };
   b.markedRange = [this](song::RangeSel& r) {
     double a, z;
     if (!fArr->song() || !fArr->timeRange(a, z)) return false;

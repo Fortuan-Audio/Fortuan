@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # job name and SYSTEM=: what it protects, shortest pause in hours, what makes it due, whether it also runs when usage is tight
 CHECKS = {
     'installed': ('whether the released app starts', 168, 'release', True),
+    'songs': ('whether real songs sound as before, and the scoreboard', 168, 'release', True),
     'tests': ('the whole test suite', 24, 'commit', True),
     'bugs': ('random clicks and pictures (bug watch)', 44, 'commit', False),
     'reports': ('crash reports people sent', 5, 'time', True),
@@ -85,6 +86,15 @@ def reminders(release, head, now):
     return work
 
 
+def unnamed(tag, files):
+    """A release whose crash reports could not be read: no function names were published with it."""
+    ver, build = re.fullmatch(r'fortuan-([0-9.]+)-build(\d+)', tag).groups()
+    have = any(f.startswith(f'symbols-{ver}-') and int(f.split('-')[2]) >= int(build) - 5 for f in files)   # systems can differ by a build
+    return [] if have or int(build) <= 2035 else [
+        f'Release {tag} has no function names in the release crash-symbols, so its crashes cannot be read: see the '
+        'make_symbols lines in .gitlab-ci.yml and the publish jobs\' log.']
+
+
 def call(url, body=None, method=None):
     req = urllib.request.Request(url, data=body and json.dumps(body).encode(), headers={'Content-Type': 'application/json'} if body else {}, method=method)
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -104,7 +114,8 @@ def read(tight=False):
     out_at = when(latest['published_at'])
     commit = call(f'{LATEST.rsplit("/releases", 1)[0]}/commits/{latest["tag_name"]}')['sha']
     start, work = judge(jobs, head, out_at, now, tight)
-    return start, work + reminders((latest['tag_name'], out_at, commit), head, now)
+    files = [a['name'] for a in call(f'{LATEST.rsplit("/", 1)[0]}/tags/crash-symbols')['assets']]
+    return start, work + unnamed(latest['tag_name'], files) + reminders((latest['tag_name'], out_at, commit), head, now)
 
 
 def run_check(name):
@@ -146,7 +157,7 @@ def open_branches(job):
             env.setdefault('NODE_EXTRA_CA_CERTS', bundle)
         out = subprocess.run(['node', str(ROOT / 'tools/bugs/watch.mjs'), 'open', os.path.join(tmp, 'found')],
                              env=env, capture_output=True, text=True, check=True).stdout.strip()
-    return out + '\nRepair each "opened" branch: docs/bugs/FIX.md.' if out else 'crash reports read, all known'
+    return out + '\nRepair each "opened" branch: docs/bugs/FIX.md.' if out else 'crash reports read, nothing new to repair'
 
 
 def look():

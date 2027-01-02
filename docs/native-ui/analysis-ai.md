@@ -99,12 +99,17 @@ calls into one undo step. The built-in skills still answer their sentences first
 
 ## Unmix, and splits beside the app (task UNM, 30 Dec 2026)
 
-Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other. The band comes from HTDemucs 6 (Fast) or BS-RoFormer SW, Sax & Brass from
-the "wind" part of ZFTurbo's 53-instrument BS-RoFormer, better vocals in High from Mel-Band Kim. The parts always add up to the song:
+Vocals, Drums, Bass, Guitar, Piano, Sax & Brass, Other; behind More also Kick, Snare, Toms, Strings and Synth. The band comes from HTDemucs 6 (Fast) or BS-RoFormer SW, Sax & Brass from
+the "wind" part of ZFTurbo's 53-instrument BS-RoFormer, cleaner vocals, drums and bass in High from Meta's Stem Fission (small). The parts always add up to the song:
 Other is the song minus every ticked part.
 
-- Fast: `n6`, then `wind`. Balanced: `sw6`, then `wind` on what is left. High: the same, then `sw6` and `vox` again on the song
-  without the horns, the vocals half and half. "Sax & Brass first" runs `wind` before the band; the list in the window moves with it.
+- Fast: `n6`, then `wind`. Balanced: `sw6`, then `wind` on what is left. High: the same, then vocals, drums
+  and bass from `fis` and guitar and piano from `sw6`, on the song without the horns.
+- Own order: dragging a part up in the list takes it out alone before the parts under it; neighbours still in the usual order share
+  a pass (`unmixPlan`). Each later pass hears the song without what is gone. It is slower and often less clean than the usual
+  order, which is why the window only offers it.
+- Two results: the last one stays beside the new one, switched while it plays at the same place (only when it takes under an eighth
+  of the memory).
 - The horns are taken from the song without the whole band, also when the band is not ticked: that is 2 to 3 dB.
 - Measured on 12 s of three MUSDB18 test songs with real horns (URMP) mixed in at -6 dB. SDR in dB, higher is cleaner:
 
@@ -117,15 +122,29 @@ Other is the song minus every ticked part.
 | Song 3, Balanced | 8.9 | 11.0 | 13.2 | 13.8 | 7.5 |
 | Song 3, High | 9.6 | 11.0 | 13.4 | 13.8 | 7.6 |
 
+- High since 2 Jan 2027 takes vocals, drums and bass from Stem Fission instead of `sw6` and `vox`. Song 1 by Meta's own program, same
+  mix and seconds: 14.0, 11.2 and 11.7 dB where High had 13.8, 10.6 and 10.9. The app's path against that program on 8 s of song 3:
+  11.4, 12.1, 14.9 against 11.6, 12.3, 15.1. It needs about 2 minutes for every 4 seconds on 3 slow busy cores.
+- The kit out of Drums or out of the song (programmed kits from one-shots in two songs, dB): kick 20.2 and 4.9 against 14.9 and 3.0,
+  snare 3.8 and 7.9 against 5.1 and 7.1. Strings (two real string stems in songs): 8.3 after the whole band against 3.1 out of the
+  song; the other one failed both ways (0.2 and 0.3). So parts behind More depend on the song, much more than the first seven.
 - Tried and left out: Kim's vocals before the band (worse than Balanced), left and right swapped and averaged (0.05 dB for twice the
   time), the horns once more after the second pass (0.5 to 0.6 dB worse). Three short clips are few: measure again before
   trusting a difference under half a dB. Nobody has judged it by ear yet.
+- `fis`, Stem Fission v1-Small: two published weight files (1.7 GB), our own two small graphs beside them
+  (`tools/native-app/make_fission_graphs.py`) that read the weights in place. `StemSplitter::fission` goes chunk by
+  chunk: `fissionMel` and the encoder (what it hears is 80 MB for 8 seconds, too much to keep for a song), then the separator.
+  The spectrum goes in as left real, left imaginary, right real, right imaginary; the masks come back with all real parts first.
+  Mixing that up cost 7 dB and no error. Their sizes stay open through the
+  input `one`: with known sizes ONNX Runtime holds on to freed values (7.9 GB). Same output as Meta's program: 123 and 126 dB.
+  On Linux `splitWork` also tells the C library to hand memory back.
 - Every model but Quick runs in a program of its own: this same program with `--split-work <folder>` (`splitChild`, first in every
   `main`). It has the lowest priority, leaves two cores free, holds one model at a time and gives nothing back into the app but WAV
   files. The app looks five times a second (`limits.h`): over 60 % of the computer's memory, or too little left for the rest,
   and it is stopped with a message. Peak seen: about 4 to 5 GB. A crash there is a message too. If the app goes, so does it.
-- Licences: Kim's vocals MIT. HTDemucs, BS-RoFormer SW and the 53-instrument weights have no licence of their own stated (the code
+- Licences: Stem Fission and Kim's vocals MIT. HTDemucs, BS-RoFormer SW and the 53-instrument weights have no licence of their own stated (the code
   around them is MIT), so they are downloads the user starts and never part of the app.
 - `wind`: the download is the published checkpoint; `unpackWind` turns it into the two weight files that our two small graphs read
-  (made by `tools/native-app/make_bsr53_graphs.py`). The trunk is the same in all of that model's instrument files, so more
-  instruments (strings, synth, kick, snare, toms) can share one pass.
+  (made by `tools/native-app/make_bsr53_graphs.py`). The trunk is the same in all of that model's instrument files and lies once, in
+  the folder `wind`; kick, snare, toms, strings and synth each add their own 25 MB. Strings and synth come out in the same pass as the
+  horns. The kit comes out of Drums (`UnmixStep::from`), which then shows as "Rest of drums".

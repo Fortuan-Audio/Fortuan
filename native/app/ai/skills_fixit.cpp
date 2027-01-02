@@ -23,6 +23,8 @@
 namespace fn::ai {
 namespace {
 
+int barOf(double beat) { return (int)std::floor(beat / 4 + 1e-6) + 1; }  // the energy map reads a song in blocks of 4 beats
+
 using Then = Studio::Then;
 Then saying(const std::string& t) { return [t] { return t; }; }
 double half(double v) { return std::round(v * 2) / 2; }

@@ -1646,7 +1646,7 @@ static bool asMenu(const DeviceDef& d, const ChoiceDef& ch) { return d.type == "
 
 static float choiceRoom(const ChoiceDef& ch) {
   size_t longest = 0;
-  for (auto& o : ch.opts) longest = std::max(longest, o.second.size());
+  for (auto& o : ch.opts) longest = std::max(longest, ch.onButton(o).size());
   return 18 + 6.8f * (float)(ch.label.size() + (ch.opts.empty() ? 0 : 2 + longest));
 }
 
@@ -3487,11 +3487,11 @@ void DevicePanel::sync() {
       // "Name: choice". The page describes some choices in whole sentences: those go in the tip, the button gets a short
       // name or only the choice (task CTX: never a text that stops in the middle)
       const std::string name = shortChoiceName(ch->label);
-      std::string opt;
-      for (auto& [ov, ol] : ch->opts)
-        if (ov == v) opt = ol;
-      std::string shown = name.empty() ? opt : opt.empty() ? name : name + ": " + opt;
-      if (shown.size() > 30 && !opt.empty() && ch->k.size() == 4 && ch->k.compare(1, 3, "pre") == 0) shown = opt;  // a preset says it all
+      std::string opt, words;  // the whole answer (the hint) and what the button says of it
+      for (auto& o : ch->opts)
+        if (o.first == v) opt = o.second, words = ch->onButton(o);
+      std::string shown = name.empty() ? words : words.empty() ? name : name + ": " + words;
+      if (shown.size() > 30 && !words.empty() && ch->k.size() == 4 && ch->k.compare(1, 3, "pre") == 0) shown = words;  // a preset says it all
       if (fD.inst && k == "buf" && !v.empty() && v[0] != '@') {  // the song's own audio
         shown = (name.empty() ? "" : name + ": ") + "your audio";
         if (fHost && fHost->samples) for (auto& [id, file] : fHost->samples()) if (id == v) shown = (name.empty() ? "" : name + ": ") + file;
@@ -3559,7 +3559,9 @@ void DevicePanel::sync() {
     fPic->invalidate();
   }
   auto pale = [&](View* v, const std::string& k) {  // it does nothing as the device stands now
-    const float a = vshape::idle(fD.type, fS, k) ? .45f : 1;
+    const bool idle = vshape::idle(fD.type, fS, k), away = idle && vshape::leaves(fD.type, k);
+    const float a = away ? 0 : idle ? .45f : 1;
+    v->away = away;  // not drawn, its place stays: nothing beside it moves
     if (v->alpha == a) return;
     v->alpha = a;
     v->invalidate();

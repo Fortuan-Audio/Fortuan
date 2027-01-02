@@ -101,6 +101,12 @@ class Deck {
   // ---- the sound thread
   bool active() const { return fWant.load(std::memory_order_relaxed) || fRuns.load(std::memory_order_relaxed); }
   void mix(float* l, float* r, int frames, double rate, int64_t ns);  // adds; ns: now, or 0
+  // how it is played: hits that were played so far, how hard the newest was and its row (0 the lowest .. 1). Any thread
+  uint32_t played(float& vel, float& high) const {
+    const uint32_t n = fPlayed.load(std::memory_order_acquire);
+    vel = fPlayedVel.load(std::memory_order_relaxed); high = fPlayedHigh.load(std::memory_order_relaxed);
+    return n;
+  }
   ~Deck();
 
  private:
@@ -140,7 +146,8 @@ class Deck {
   std::atomic<bool> fWant{false}, fRuns{false}, fBand{true}, fRescue{false}, fAtBar{false}, fFixed{false}, fHoming{false};
   std::atomic<float> fFollow{1}, fReach{.5f};
   std::atomic<double> fBeat{0}, fBpm{0};
-  std::atomic<uint32_t> fSaid{0};
+  std::atomic<uint32_t> fSaid{0}, fPlayed{0};
+  std::atomic<float> fPlayedVel{0}, fPlayedHigh{0};
   std::atomic<int> fLost{0}, fOpen{1}, fTarget{-1}, fPick{-1};
 
   // the sound thread

@@ -99,6 +99,8 @@ list(APPEND _embed "sound/start.wav" "${CMAKE_CURRENT_SOURCE_DIR}/res/sound/star
 # the wireframe axolotl of the Settings card, the About window and the assistant (frame/axolotl.cpp; tools/native-app/axolotl/pack_axolotl.py)
 list(APPEND _embed "ai/bsr53-trunk.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/bsr53-trunk.onnx.gz")  # Unmix, Sax & Brass: graphs without weights (ai/unmix.h)
 list(APPEND _embed "ai/bsr53-head.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/bsr53-head.onnx.gz")
+list(APPEND _embed "ai/fission-encoder.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/fission-encoder.onnx.gz")  # Unmix, vocals, drums and bass
+list(APPEND _embed "ai/fission-separator.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/fission-separator.onnx.gz")
 list(APPEND _embed "art/axolotl.mesh" "${CMAKE_CURRENT_SOURCE_DIR}/res/axolotl.mesh")
 foreach(_n earth.jpg night.jpg clouds.jpg sun.jpg moon.jpg moonh.jpg mercury.jpg venus.jpg mars.jpg jupiter.jpg saturn.jpg rings.png uranus.jpg neptune.jpg pluto.jpg bennu.rock oumua.rock)  # what Gaia shows (devices/gaia_bodies.h)
   list(APPEND _embed "bodies/${_n}" "${CMAKE_CURRENT_SOURCE_DIR}/res/bodies/${_n}")
@@ -972,6 +974,9 @@ if(NOT EMSCRIPTEN)
     # Rebuild Song from Audio: scores against a known song, and bit-exact on the real engine
     add_executable(fortuan_native_rebuild_test tests/rebuild_test.cpp)
     target_link_libraries(fortuan_native_rebuild_test PRIVATE fn_engine_check)
+    # real songs rendered in the whole app, compared release to release (tools/release-watch/songs.py)
+    add_executable(fortuan_native_real_songs tests/real_songs.cpp)
+    target_link_libraries(fortuan_native_real_songs PRIVATE fn_engine_check)
     # the Sound seal: made after a save, compared after opening somewhere else
     add_executable(fortuan_native_seal_test tests/seal_test.cpp)
     target_link_libraries(fortuan_native_seal_test PRIVATE fn_engine_check)

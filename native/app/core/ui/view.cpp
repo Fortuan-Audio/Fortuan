@@ -1642,13 +1642,13 @@ sk_sp<SkImage> Window::still() const { return fBacking ? fBacking->makeImageSnap
 
 View* Window::hitIn(View* v, SkPoint p) const {
   const SkRect f = v->widened(v->fFrame, v->fScale);
-  if (v->fHidden || !f.contains(p.x(), p.y())) return nullptr;
+  if (v->fHidden || v->away || !f.contains(p.x(), p.y())) return nullptr;
   const SkPoint me{(p.x() - v->fFrame.x()) / v->fScale, (p.y() - v->fFrame.y()) / v->fScale};
   SkPoint q{me.x() - v->scrollOff.x(), me.y() - v->scrollOff.y()};
   for (auto it = v->fKids.rbegin(); it != v->fKids.rend(); ++it)
     if (View* h = hitIn(it->get(), q)) return h;
   for (auto& k : v->fKids)  // beside every control: a small one that reaches out this far
-    if (k->hitPad > 0 && !k->fHidden && !k->fFrame.contains(q.x(), q.y()) && k->fFrame.makeOutset(k->hitPad, k->hitPad).contains(q.x(), q.y())) return k.get();
+    if (k->hitPad > 0 && !k->fHidden && !k->away && !k->fFrame.contains(q.x(), q.y()) && k->fFrame.makeOutset(k->hitPad, k->hitPad).contains(q.x(), q.y())) return k.get();
   return v->hitSelf(me) ? v : nullptr;
 }
 
