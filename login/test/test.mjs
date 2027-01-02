@@ -20,7 +20,7 @@ else {
 const q = (s, ...v) => DB.prepare(s).bind(...v);
 
 // Stand-ins for every outside service.
-let mails = [], down = {}, people = {}, jwt = {};
+let mails = [], down = {}, people = {}, jwt = {}, appleSent;
 const HOSTS = { 'api.resend.com': 'resend', 'api.mailjet.com': 'mailjet', 'api.smtp2go.com': 'smtp2go', 'api.brevo.com': 'brevo', 'api.ahasend.com': 'ahasend', 'email.eu-central-1.amazonaws.com': 'ses' };
 const FETCH = async (url, init) => {
   const h = new URL(url).hostname, mail = HOSTS[h];
@@ -31,13 +31,17 @@ const FETCH = async (url, init) => {
     mails.push({ by: mail, body: init.body, ref, sid: JSON.parse(init.body).Messages?.[0].CustomID });
     return Response.json({ id: ref, messageId: ref, MessageId: ref, data: mail === 'ahasend' ? [{ id: ref, status: 'queued' }] : { email_id: ref, succeeded: 1 } });
   }
+  if (h === 'appleid.apple.com') appleSent = init.body;
   if (url.endsWith('/token') || url.endsWith('access_token')) return Response.json({ access_token: 'a', id_token: 'x.' + Buffer.from(JSON.stringify(jwt)).toString('base64url') + '.y' });
   if (url.endsWith('/user/emails')) return Response.json(people.emails);
   return Response.json(people.user);
 };
 const HOOK = 'whsec_' + Buffer.from('resend-secret').toString('base64');
+const appleKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+const applePem = `-----BEGIN PRIVATE KEY-----\\n${Buffer.from(await crypto.subtle.exportKey('pkcs8', appleKeys.privateKey)).toString('base64')}\\n-----END PRIVATE KEY-----`;
 const ENV = { DB, FETCH, SES_KEY_ID: 'AKID', SES_SECRET: 's', HOOK_KEY: 'hk', RESEND_HOOK: HOOK, AHASEND_HOOK: 'aha-whsec-s', AHASEND_KEY: 'k', AHASEND_ACCOUNT: 'acc', ORIGIN: 'https://id.test', MAIL_FROM: 'Fortuan <signin@id.test>', OWNER_KEY: 'o', RESEND_KEY: 'k', MAILJET_KEY: 'k', MAILJET_SECRET: 's', SMTP2GO_KEY: 'k', BREVO_KEY: 'k',
-  ...Object.fromEntries(['GOOGLE', 'MICROSOFT', 'DISCORD'].flatMap(p => [[p + '_ID', 'cid'], [p + '_SECRET', 's']])) };
+  ...Object.fromEntries(['GOOGLE', 'MICROSOFT', 'DISCORD'].flatMap(p => [[p + '_ID', 'cid'], [p + '_SECRET', 's']])),
+  APPLE_ID: 'cid', APPLE_TEAM: 'TEAM1', APPLE_KEY_ID: 'KEY1', APPLE_KEY: applePem };
 beforeEach(async () => { mails = []; down = {}; for (const t of ['accounts', 'ways', 'passkeys', 'sessions', 'requests', 'tickets', 'hits', 'mail', 'sends', 'signin_mail', 'signins', 'owner_proofs', 'owner_sessions', 'owner_actions', 'daily_runs']) await q('DELETE FROM ' + t).run(); });
 
 const call = (method, path, body, headers = {}) => worker.fetch(new Request('https://id.test' + path, { method, body: body && JSON.stringify(body), headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers } }), ENV);
@@ -54,6 +58,25 @@ async function oauth(p, r) {
   return back.status === 303 ? call('POST', back.headers.get('location')) : back;
 }
 const jwtFor = (sub, more) => jwt = { aud: 'cid', sub, exp: Date.now() / 1000 + 60, ...more };
+
+test('Apple: its answer is posted, with a secret signed for it', async () => {
+  const r = await start(), go = await call('GET', `/auth/apple?r=${r.id}`), to = new URL(go.headers.get('location'));
+  assert.equal(to.host, 'appleid.apple.com'); assert.equal(to.searchParams.get('response_mode'), 'form_post');
+  assert(!to.searchParams.has('code_challenge'));
+  const cookie = go.headers.get('set-cookie').split(';')[0]; assert(go.headers.get('set-cookie').includes('SameSite=None'));
+  jwtFor('a1', { iss: 'https://appleid.apple.com', email: 'x1@privaterelay.appleid.com', email_verified: 'true' });
+  const post = headers => worker.fetch(new Request('https://id.test/auth/apple/back', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
+    body: new URLSearchParams({ code: 'c', state: to.searchParams.get('state') }).toString() }), ENV);
+  assert.equal((await post({})).status, 410);  // another browser
+  assert.equal((await call('GET', '/auth/apple/back?code=c&state=' + to.searchParams.get('state'), null, { cookie })).status, 404);
+  const back = await post({ cookie }); assert.equal(back.status, 303);
+  await call('POST', back.headers.get('location'));
+  assert.equal((await wait(r)).email, 'x1@privaterelay.appleid.com');
+  const [head, body, signature] = appleSent.get('client_secret').split('.'), read = t => JSON.parse(Buffer.from(t, 'base64url'));
+  assert.deepEqual(read(head), { alg: 'ES256', kid: 'KEY1' }); assert.equal(read(body).iss, 'TEAM1'); assert.equal(read(body).sub, 'cid');
+  assert(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, appleKeys.publicKey, Buffer.from(signature, 'base64url'), Buffer.from(head + '.' + body)));
+  assert(!appleSent.has('code_verifier'));
+});
 
 test('the code signs in once, with nothing to press in the mail', async () => {
   const r = await start(); await ask(r, 'A@B.co');

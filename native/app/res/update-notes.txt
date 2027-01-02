@@ -3,6 +3,8 @@ v1.874 [new Sound] Compare two filters blind. Your own song, equally loud. It te
 v1.874 [new Sound] Listening level. Save it once under Output volume: a mark on the slider, and one click brings you back.
 v1.874 [new Sound] Crossfeed for headphones. A little of each side in the other ear, as with speakers. Hear without compares fairly.
 v1.874 [better Sound] References in full quality. A reference, a stem or a new voice at another rate is converted once, by the best converter.
+v1.874 [fixed Live] Pulled card stays silent on stage. While Live is on, sound no longer jumps to the computer's speakers.
+v1.874 [better Instruments] Sharing note. Freeze says to check plug-in licence before sharing song.
 v1.874 [new Plug-ins] One computer for Native Instruments. With a helper computer, all its plug-ins run there or all here, as its licence asks.
 v1.874 [better Look] Clearer transport bar. Mixer button shows your faders in silence, words are bigger, the bar stands out.
 v1.874 [new Browser] Same name, two folders. Search results say each folder, and mark the same sample kept twice.

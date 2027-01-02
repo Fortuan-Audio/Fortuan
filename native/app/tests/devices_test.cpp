@@ -3055,6 +3055,41 @@ int main(int argc, char** argv) {
         if (const auto lo = has(ec, eb, "blo")) lo->set(eb, {box.width() * 2, lo->y}, {box.width() * 2, 0});
         check(eb.v["blo"] < eb.v["bhi"], "Echo delay: the edges do not pass each other");
         check(stripY > 0 && echo->twice(ec, eb, box, {box.width() / 2, stripY}, ks2) && eb.s["part"] == "all", "Echo delay: a second double-click lets everything come back");
+        // ---- the picture answers the pointer: Orbit's table and planets, Step FX's steps (roast r13, 2 Jan 2027)
+        for (const char* type : {"orb", "ftsf"}) {
+          const bool inst = std::string(type) == "orb";
+          const DeviceDef& pd = inst ? *Catalog::get().inst(type) : *Catalog::get().fx(type);
+          Rig h(1500, 260);
+          DeviceHost host;
+          host.remotesView = [](const std::string&) { return std::pair<bool, int>(false, 0); };
+          host.setRemotesView = [](const std::string&, bool, int) {};
+          auto* p = h.root->add<DevicePanel>(pd, DeviceState::fresh(pd, "point"), &host);
+          h.settle();
+          const SkRect b = p->picture()->winRect();
+          const auto seen = [&] {
+            h.frame(true);
+            SkPixmap pm;
+            h.surf->peekPixels(&pm);
+            uint64_t sum = 14695981039346656037ull;
+            for (int y = (int)b.top(); y < (int)b.bottom(); ++y)
+              for (int x = (int)b.left(); x < (int)b.right(); ++x) sum = (sum ^ *pm.addr32(x, y)) * 1099511628211ull;
+            return sum;
+          };
+          const uint64_t rest = seen();
+          int lit = 0;
+          // Orbit: a row of the table, a heading; Step FX: two empty steps
+          const std::vector<SkPoint> at = inst ? std::vector<SkPoint>{{20, 36}, {100, 25}} : std::vector<SkPoint>{{70, 40}, {b.width() / 2, 90}};
+          int n = 0;
+          for (const SkPoint q : at) {
+            PointerEvent e;
+            e.kind = PointerEvent::Move;
+            e.x = b.left() + q.x(); e.y = b.top() + q.y();
+            h.win.pointer(e);
+            lit += seen() != rest;
+            h.png(out + "/point/" + std::string(type) + "-" + std::to_string(n++) + ".png", SkIRect::MakeXYWH(0, 0, (int)b.right() + 10, 240));
+          }
+          check(lit == (int)at.size(), std::string(type) + ": what the pointer is on lights up");
+        }
         // ---- Vector Delay
         const DeviceDef& vd = *Catalog::get().fx("vdelay");
         const InstPic* vec = fxPic("vdelay");

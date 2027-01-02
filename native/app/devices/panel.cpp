@@ -431,6 +431,7 @@ void PictureView::paint(SkCanvas* c, const Ctx& x) {
       fInst->paint(c, z, args, fUi);
       ++fPaints;
     }
+    if (fInst->point && hovered() && !fDrag && fUi.at.x() >= 0) fInst->point(c, z, args, fUi);
     paintHandles(c, z, args, handles(), fHot, fDrag);
     c->restore();
     if (!x.th.flat) {
@@ -663,7 +664,7 @@ bool PictureView::handlePointer(const PointerEvent& e, SkPoint p) {
     return true;
   }
   if (e.kind == PointerEvent::Move) {
-    if (fInst->live && fUi.at != p) { fUi.at = p; View::invalidate(); }  // the reading under the pointer
+    if ((fInst->live || fInst->point) && fUi.at != p) { fUi.at = p; View::invalidate(); }  // the reading under the pointer
     if (fPaper) { if (sheetStroke(fS, z, p, 1, e.mods & kShift, keys)) sent(keys); else invalidate(); return true; }
     if (fPen) { if (penMove(fD, fS, fUi, z, p, keys)) sent(keys); return true; }
     if (fHeard) return true;

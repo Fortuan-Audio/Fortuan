@@ -177,6 +177,8 @@ static bool commandLine(const std::string& line) {
         say(re + "\"ok\":" + tf(ok) + (ok ? "" : ",\"error\":" + jstr(e)) + "}");
     }
     else if (c == "close") { { std::lock_guard<std::mutex> g(E.pendLock); E.pending = false; E.pendGen++; } closeDevice(true); say(re + "\"ok\":true}"); }   // task NB 1.03: ends a wait
+    // Live: the card in use is gone and the sound must not move by itself. The song goes on into nothing until an output is opened
+    else if (c == "hold") { E.devGone = true; standIn(); say(re + "\"ok\":true}"); }
     else if (c == "volume") {
         // task NB-R4 (review C6): a ramp, never a jump; louder than the device has been only with "confirm":true
         double want = 0, cur = -1; std::string e; uint32_t dev = E.dev.load();

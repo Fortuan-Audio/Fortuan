@@ -117,6 +117,8 @@ struct InstPic {
   double (*place)(const DeviceDef&, const DeviceState&, const PicClock&) = nullptr;
   SkRect (*head)(SkCanvas*, SkSize, const PicArgs&, double place) = nullptr;
   // the buttons beside it ("c:@tools" in its design line) and its right-click menu; tool does one: true: the state changed, keys: what
+  // drawn over the picture while the pointer rests on it: what stands under the pointer
+  void (*point)(SkCanvas*, SkSize, const PicArgs&, const PicUi&) = nullptr;
   const std::vector<PicTool>* tools = nullptr;
   bool (*tool)(const DeviceDef&, DeviceState&, const std::string& id, std::vector<std::string>& keys) = nullptr;
   // its tools "copy" and "paste": what it shows as a short text, and back (false: the text is none of its)

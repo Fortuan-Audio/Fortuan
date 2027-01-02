@@ -271,7 +271,7 @@ void SoundPage::changed(const std::string& id) {
   else if (id == "audio.output" || id == "audio.input") {  // another card: its own pairs, its own delay
     fHeard = false;
     fMeasured.clear(); fKeySaid.clear();
-    if (id == "audio.output") { fGone.clear(); fUi.dropNote("unplug"); }
+    if (id == "audio.output") { fStaged.clear(); fGone.clear(); fUi.dropNote("unplug"); }
     if (id == "audio.input") { fArr.engine().inputIsNetwork = p.text(id) == "link"; fTested.clear(); if (fTesting) testInput(false); }
     oneAsio(id == "audio.output");
     if (!fBusy) { keepChoice(); if (byRank()) learnPick(id == "audio.output"); }
@@ -296,6 +296,9 @@ void SoundPage::findDevices(bool say, std::function<void()> then) {
     const auto was = lists();
     const std::string chosen = fFrame.prefs.text("audio.output");
     int chans = 2;
+    // the card the sound is on: the chosen one, or what "System sound" leads to
+    const Device* at = fOn.empty() ? nullptr : device(fOn, true);
+    const std::string used = !at ? std::string() : at->playsOn.empty() ? at->uid : at->playsOn;
     fDevices.clear();
     for (auto& x : d->a) {
       const std::string uid = x.get("uid"), name = x.get("name", uid);
@@ -321,12 +324,14 @@ void SoundPage::findDevices(bool say, std::function<void()> then) {
       v.volume = yes("hasVolume") ? x.getNum("volume", -1) : -1;
       v.owner = (int)x.getNum("hogPid", -1);
       v.wire = x.get("physicalFormat");
+      v.playsOn = x.get("playsOn");
       if (uid.empty() || uid.find('|') != std::string::npos) continue;
       fDevices.push_back(v);
       if (n > 0) out.push_back(uid + "|" + name);
       if (x.getNum("inChannels") > 0) in.push_back(uid + "|" + name);
       if (n > 2 && (chosen.empty() ? def && def->boolean() : uid == chosen)) chans = n;
     }
+    if (!used.empty() && std::none_of(fDevices.begin(), fDevices.end(), [&](const Device& k) { return k.uid == used; })) fVanished = used;
     for (int k = 0; k < std::min(32, chans / 2); ++k) pairs.push_back(std::to_string(k) + "|" + std::to_string(2 * k + 1) + " + " + std::to_string(2 * k + 2));
     if (fFrame.prefs.text("link.on") == "on" && fFrame.prefs.text("link.audio") == "on") {  // others on the network (rest/link_sync.cpp)
       in.push_back("link|Ableton Link Audio");
@@ -855,6 +860,41 @@ void SoundPage::lost() {
   fUi.notify("unplug", mode == "wait" ? t + " until it is back" : t, 2, std::move(b), mode == "wait" ? 10 : 0);  // "ask" is a question: it stays
 }
 
+// "No jump to the inside speakers during a show" (Fortuan OS brief). While Live is on, neither the system's default nor the ranks
+// take the sound to another output: the engine goes on into nothing, and a button moves it by hand.
+void SoundPage::holdForShow() {
+  const std::string v = std::exchange(fVanished, std::string());
+  if (v.empty() || !fStaged.empty() || !fArr.livePlay().on()) return;
+  const std::string mode = fFrame.prefs.text("audio.unplug");
+  if (mode == "keep") return;  // asked for: keep playing on the default output
+  fStaged = fGone = v;
+  endPull();
+  if (fArr.playing() && (mode != "hold" || (taking && taking()))) fArr.stop();  // a take ends, so that it is kept
+  fArr.engine().send("{\"cmd\":\"hold\"}", nullptr);
+  const Device* next = device("", true);
+  std::vector<ui::Window::NoteButton> b;
+  if (next) b.push_back({"Play through " + next->name, [this, uid = next->uid] {
+    fStaged.clear();
+    fGone.clear();
+    if (fFrame.prefs.text("audio.output") == uid) fOpen(false);
+    else fFrame.prefs.set("audio.output", frame::Json(uid));
+  }});
+  fUi.notify("unplug", fGoneName + " was unplugged. Live stays silent until it is back", 2, std::move(b), 0);
+}
+
+// back: the card is here, and what was chosen leads to it again (the system moves its default a moment after the card)
+void SoundPage::freed() {
+  const Device* c = device(fStaged, true);
+  if (!c || c->uid != fStaged) return;
+  const std::string chosen = fFrame.prefs.text("audio.output");
+  if (chosen != fStaged) {
+    const Device* d = device(chosen, true);
+    if (!d || !(d->uid == fStaged || d->playsOn == fStaged)) return;
+  }
+  fStaged.clear();
+  cameBack();
+}
+
 void SoundPage::cameBack() {
   fUi.dropNote("unplug");
   fOpen(false);
@@ -1159,6 +1199,8 @@ void SoundPage::event(const std::string& l) {
   } else if (ev == "devices") {
     if (const Device* d = device(fOn, true)) fGoneName = d->name;  // its name, while the list still has it
     findDevices(false, [this] {
+      holdForShow();
+      if (!fStaged.empty()) return freed();
       applyRanks(false, false);  // first: with a next one in the list, nothing stops
       const std::string chosen = fFrame.prefs.text("audio.output");
       if (chosen.empty()) return;  // the system default follows the computer
@@ -1168,6 +1210,8 @@ void SoundPage::event(const std::string& l) {
     });
   } else if (ev == "default-output") {
     findDevices(false, [this] {
+      holdForShow();
+      if (!fStaged.empty()) return freed();
       // Linux without a sound server: "default" keeps its name when it goes to another card, and has to be opened again
       // (its rank, or a pick from the list, can have chosen "default" by name)
       const std::string chosen = fFrame.prefs.text("audio.output");

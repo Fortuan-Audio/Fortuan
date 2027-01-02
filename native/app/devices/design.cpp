@@ -123,13 +123,13 @@ const Line kLines[] = {
      " || Sound > Osc 1: c:w1 / uni= det= | Osc 2: c:w2 / mix* o2 | Sub and noise: c:subw / sub noise drv | Filter: c:fty / cut! + res* fenv fdec"
      " || Shape > Envelope: aa ^ ad / as ar | Gate: c:g16 / c:leg / gl= | ~Output: vol* + dly rev"},
     {"quasar", true,
-     "Start > Fate: c:fate / c:event / c:shot | Voice: voices= glide= tune= fine= | Scale: c:real / msun | Compare: c:ab / c:setb | ~Output: level* / mix + morph"
+     "Start > Note: c:fate / c:event / c:shot | Voice: voices= glide= tune= fine= | Scale: c:real / msun | Compare: c:ab / c:setb | ~Output: level* / mix + morph"
      " || Binary > Spiral: bin! + btime* bratio | Spiral time: c:bsync / c:bnote | Orbit shape: bstart= becc= btilt= | Tone: bharm* bwave bcurve"
      " || Ring > Ring: rng! + rspin* rstrike* rmodes / rlen rover | Drone: drn* dripple dscan / dmoan dcav doct"
      " || Disk > Disk: dsk! + din [] dout / dheat dvisc | Flicker: dflick* dfrate | Colour: dfifth= dspots="
      " || Matter > Wave: c:mtab / mat! + mpos* mwarp | Layers: msub= mnoise= | Filter: mcut* mres"
-     " || Hole > Mass: mass! + depth sense / hold tex | Horizon: c:hsync / c:hnote / hor* plunge edge | Freeze: hang= linger= | Quality: c:pol / c:q"
-     " || Bend > Redshift: c:blue / shift! + bend* dim dilate | Tidal: tilt tstr / smear tear | Gas: grain heat turb"
+     " || Hole > Mass: mass! + depth sense / hold tex | Fall: c:hsync / c:hnote / hor* plunge edge | Freeze: hang= linger= | Quality: c:pol / c:q"
+     " || Bend > Pitch drop: c:blue / shift! + bend* dim dilate | Tone: tilt tstr / smear tear | Gas: grain heat turb"
      " || Spin > Spin: spin! + srate* | Rate: c:ssync / c:snote | Direction: c:sdir | Stereo: kepler= dopp= swid="
      " || Light > Photon ring: ring! + orbits* glow / pgap pfade | Hawking: hawk* htemp hdel / c:hdsync / c:hdnote"
      " || Orbit > Orbit: cap! + oper* | Period: c:osync / c:onote | Loop: odec insp loop*"
