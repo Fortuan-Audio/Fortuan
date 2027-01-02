@@ -130,7 +130,7 @@ def seeds(work):
         put("sound", n + ".wav", w)
     put("sound", "a.aif", aiff())
     for f in sorted((NATIVE / "app/tests/data").iterdir()):
-        if f.stat().st_size < 200000: put("sound", f.name, f.read_bytes())
+        if f.is_file() and f.stat().st_size < 200000: put("sound", f.name, f.read_bytes())
     if shutil.which("ffmpeg"):
         src = work / "tone.wav"; src.write_bytes(wav(n=4000))
         for ext, codec in {"flac": ["-c:a", "flac"], "mp3": ["-c:a", "libmp3lame"], "ogg": ["-c:a", "libvorbis"], "m4a": ["-c:a", "aac"]}.items():

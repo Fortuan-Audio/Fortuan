@@ -137,10 +137,11 @@ add_library(fn_monocypher STATIC "${_mono}/src/monocypher.c" "${_mono}/src/optio
 target_include_directories(fn_monocypher PUBLIC "${_mono}/src" "${_mono}/src/optional")
 
 # the public half of the signing key (empty = not sealed yet); tools/native-app/sign_manifest.py holds releases to it
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt" _update_key REGEX "^[A-Za-z0-9+/]+=*$")
 
 add_library(fn_core STATIC
-  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/speaker_set.cpp core/speaker_window.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
+  core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/speaker_set.cpp core/speaker_window.cpp core/show_ear.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
   core/sound_page.cpp core/sound_rank.cpp core/sound_own.cpp core/sound_use.cpp
   core/sound_page.cpp
   core/preset_sounds.cpp
@@ -154,7 +155,7 @@ add_library(fn_core STATIC
   frame/time_machine.cpp
   frame/screens.cpp frame/lab_record.cpp
   core/ui/materials.cpp
-  song/song.cpp song/tempo.cpp song/edit.cpp song/env_layers.cpp song/auto_colours.cpp song/notes.cpp song/clip_versions.cpp song/ses.cpp song/launcher.cpp song/engine.cpp song/measure.cpp arrange/arrange.cpp arrange/arrange_edit.cpp arrange/knob_turn.cpp arrange/lane_hand.cpp arrange/lane_box.cpp arrange/lane_trim.cpp arrange/lane_list.cpp arrange/auto_menus.cpp arrange/arrange_clips.cpp arrange/map_box.cpp arrange/hands.cpp arrange/clip_tabs.cpp arrange/aim.cpp arrange/clip_name.cpp arrange/clip_info.cpp arrange/clip_groove.cpp arrange/track_drag.cpp arrange/many_tracks.cpp arrange/timeline_slide.cpp clips/clips.cpp arrange/auto_editor.cpp arrange/auto_room.cpp arrange/auto_tile.cpp arrange/auto_bend.cpp arrange/auto_shapes.cpp arrange/shapes_window.cpp arrange/silence.cpp arrange/clip_bar.cpp arrange/tempo_row.cpp arrange/warp_bar.cpp arrange/warp_bar_draw.cpp arrange/warp_view.cpp arrange/frame_bars.cpp arrange/live_icons.cpp arrange/animals.cpp arrange/live_moves.cpp arrange/settings_mark.cpp arrange/fortuan_logo.cpp arrange/loudness.cpp arrange/float_glass.cpp arrange/bar_menus.cpp mixer/mixer.cpp mixer/mixer_tools.cpp mixer/vca_strip.cpp
+  song/song.cpp song/tempo.cpp song/edit.cpp song/env_layers.cpp song/auto_colours.cpp song/notes.cpp song/clip_versions.cpp song/ses.cpp song/launcher.cpp song/engine.cpp song/measure.cpp arrange/arrange.cpp arrange/arrange_edit.cpp arrange/knob_turn.cpp arrange/lane_hand.cpp arrange/lane_box.cpp arrange/lane_trim.cpp arrange/lane_list.cpp arrange/auto_menus.cpp arrange/arrange_clips.cpp arrange/map_box.cpp arrange/hands.cpp arrange/clip_tabs.cpp arrange/aim.cpp arrange/clip_name.cpp arrange/clip_info.cpp arrange/clip_groove.cpp arrange/track_drag.cpp arrange/many_tracks.cpp arrange/timeline_slide.cpp arrange/slide_pic.cpp clips/clips.cpp arrange/auto_editor.cpp arrange/auto_room.cpp arrange/auto_tile.cpp arrange/auto_bend.cpp arrange/auto_shapes.cpp arrange/shapes_window.cpp arrange/silence.cpp arrange/clip_bar.cpp arrange/tempo_row.cpp arrange/warp_bar.cpp arrange/warp_bar_draw.cpp arrange/warp_view.cpp arrange/frame_bars.cpp arrange/live_icons.cpp arrange/animals.cpp arrange/live_moves.cpp arrange/settings_mark.cpp arrange/fortuan_logo.cpp arrange/loudness.cpp arrange/float_glass.cpp arrange/bar_menus.cpp mixer/mixer.cpp mixer/mixer_tools.cpp mixer/vca_strip.cpp
   arrange/tools.cpp arrange/mouse_tools.cpp arrange/quick.cpp arrange/stand_still.cpp
   arrange/master_pop.cpp arrange/metro_pop.cpp arrange/tutorial.cpp
   song/live.cpp song/parts.cpp song/live_play.cpp song/play_goes.cpp song/live_log.cpp song/live_take.cpp song/env_loop.cpp arrange/song_edge.cpp arrange/clip_look.cpp arrange/live_page.cpp arrange/takes.cpp arrange/take_lanes.cpp arrange/note_art.cpp clips/slot_rec.cpp clips/slot_menu.cpp
@@ -178,8 +179,9 @@ add_library(fn_core STATIC
   ctl/ump.cpp  # MIDI 2.0
   ctl/shapeshift_view.cpp  # the Push in 3D
   ctl/song_maker.cpp  # a song file cut into a loop for the pads
+  ctl/own_song.cpp  # the open song as such a loop: every track rendered alone
   ctl/direct.cpp  # what is played, straight to the engine
-  ../perform/shapes.cpp ../perform/links.cpp ../perform/stage.cpp ../perform/deck.cpp ../perform/macros.cpp ../perform/adapt.cpp ../perform/grow.cpp  # Push live performer: shapes on the pads, which pad is which sound
+  ../perform/shapes.cpp ../perform/links.cpp ../perform/stage.cpp ../perform/deck.cpp ../perform/macros.cpp ../perform/adapt.cpp ../perform/rehearse.cpp ../perform/grow.cpp  # Push live performer: shapes on the pads, which pad is which sound
   keyboard/quick_keys.cpp  # and the computer's keys
   devices/design.cpp devices/fx_pics.cpp devices/fx_pics2.cpp devices/fx_pics3.cpp devices/fx_pics4.cpp devices/fx_pics5.cpp devices/fx_pics6.cpp devices/fx_pics7.cpp devices/fx_pics8.cpp devices/fx_pics9.cpp devices/fx_pics10.cpp devices/fx_pics_plate.cpp devices/gauge.cpp devices/choice_strip.cpp devices/vol_shape.cpp devices/pic_tools.cpp  # the redesigned devices
   devices/fx_pics_abac.cpp devices/fx_pics_colib.cpp devices/fx_pics_catch.cpp devices/catch_panel.cpp devices/fx_pics_bsig.cpp devices/fx_pics_pcard.cpp devices/fx_pics_loopr.cpp devices/fx_pics_outb.cpp devices/fx_pics_strip.cpp  # creative devices, group Time
@@ -241,7 +243,8 @@ target_include_directories(fn_core PRIVATE ../third_party ../third_party/llvm-li
 target_compile_definitions(fn_core PRIVATE LIBC_NAMESPACE=__llvm_libc_al)
 target_link_libraries(fn_core PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(fn_core PUBLIC fn_monocypher)
-target_compile_definitions(fn_core PRIVATE FN_UPDATE_KEY="${_update_key}")
+# on the one file that reads it, so a new key rebuilds nothing else
+set_source_files_properties(frame/frame.cpp PROPERTIES COMPILE_DEFINITIONS "FN_UPDATE_KEY=\"${_update_key}\"")
 # task NGP spectral: repair devices + spectral editor of audio clips (native/app/spectral/)
 target_sources(fn_core PRIVATE spectral/dsp.cpp spectral/repair.cpp spectral/edits.cpp spectral/layers.cpp spectral/view.cpp spectral/song_model.cpp)
 # task NGP (midiwin): Capture and Chord Match
@@ -380,7 +383,7 @@ target_include_directories(fn_core PUBLIC ..)  # perform/: the Push live perform
 target_link_libraries(fn_core PUBLIC fn_skia fn_yoga fn_model)
 # task NGP clipfx: audio clip devices (render-once pipeline, gain line, Clip FX, Slice & Rearrange, Remove silence, Bounce)
 target_sources(fn_core PRIVATE clipfx/audio.cpp clipfx/settings.cpp clipfx/effects.cpp clipfx/pitch.cpp clipfx/slices.cpp
-  clipfx/pipeline.cpp clipfx/song_model.cpp clipfx/render.cpp clipfx/tools.cpp clipfx/kind.cpp clipfx/silence.cpp clipfx/silence_win.cpp clipfx/panel.cpp clipfx/dock.cpp clipfx/dock_pics.cpp clipfx/gain_edit.cpp clipfx/install.cpp clipfx/spectral_stages.cpp)
+  clipfx/pipeline.cpp clipfx/chord_fit.cpp clipfx/song_model.cpp clipfx/render.cpp clipfx/tools.cpp clipfx/kind.cpp clipfx/silence.cpp clipfx/silence_win.cpp clipfx/panel.cpp clipfx/dock.cpp clipfx/dock_pics.cpp clipfx/gain_edit.cpp clipfx/install.cpp clipfx/spectral_stages.cpp)
 target_include_directories(fn_core PRIVATE ../third_party/signalsmith)
 target_include_directories(fn_core PRIVATE ../third_party/ptformat)  # Pro Tools sessions (imports/ptx_read.cpp)
 
@@ -465,7 +468,7 @@ target_sources(fn_core PRIVATE rest/rest_a.cpp rest/rest_clips.cpp rest/clip_men
 target_sources(fn_core PRIVATE labs/lab_mixer.cpp labs/lab_folder.cpp labs/lab_desk.cpp labs/labs.cpp)  # Settings > Developer > Labs: the web's Labs inside Fortuan, in step with them
 # projects of other programs (Ableton Live first): read into one neutral model, translated device by device, built as a song
 target_sources(fn_core PRIVATE imports/als_read.cpp imports/daw_read.cpp imports/bitwig_read.cpp imports/rpp_read.cpp imports/cpr_read.cpp imports/logic_read.cpp imports/flp_read.cpp imports/s1_read.cpp imports/ptx_read.cpp ../third_party/ptformat/ptformat.cc imports/plug_state.cpp imports/translate.cpp imports/build.cpp imports/als_write.cpp imports/unbuild.cpp)
-target_sources(fn_core PRIVATE cmds/arrange_commands.cpp cmds/live_commands.cpp song/arrange_time.cpp arrange/sections.cpp arrange/section_name.cpp arrange/swatches.cpp arrange/track_name.cpp song/arrange_range.cpp song/carry.cpp song/range_shape.cpp arrange/range.cpp arrange/range_box.cpp arrange/marquee_draw.cpp arrange/range_stretch.cpp arrange/snap.cpp arrange/loop_hand.cpp arrange/kept_loops.cpp arrange/places.cpp song/kept_loops.cpp arrange/live_row.cpp arrange/live_screen.cpp arrange/live_signs.cpp arrange/live_paint.cpp song/links.cpp song/warp_group.cpp song/warp_how.cpp song/warp_edits.cpp song/groove.cpp song/stretch.cpp song/turn.cpp song/echo_parts.cpp devices/echo_cells.cpp devices/echo_panel.cpp devices/fx_pics_echo.cpp song/lane_carry.cpp song/auto_trim.cpp song/try_clips.cpp song/clip_hold.cpp song/edit_group.cpp song/clip_group.cpp song/blend.cpp song/rotate.cpp arrange/clip_marks.cpp arrange/clip_blend.cpp song/pieces.cpp song/repeats.cpp arrange/clip_repeats.cpp song/track_versions.cpp arrange/track_versions.cpp arrange/rename_many.cpp arrange/notes_mark.cpp arrange/turn_mark.cpp arrange/tool_aim.cpp song/smart_loop.cpp arrange/smart_loop.cpp)
+target_sources(fn_core PRIVATE song/structure.cpp cmds/arrange_commands.cpp cmds/live_commands.cpp song/arrange_time.cpp arrange/sections.cpp arrange/section_name.cpp arrange/swatches.cpp arrange/track_name.cpp song/arrange_range.cpp song/carry.cpp song/range_shape.cpp arrange/range.cpp arrange/range_box.cpp arrange/marquee_draw.cpp arrange/range_stretch.cpp arrange/snap.cpp arrange/loop_hand.cpp arrange/kept_loops.cpp arrange/places.cpp song/kept_loops.cpp arrange/live_row.cpp arrange/live_screen.cpp arrange/live_signs.cpp arrange/live_paint.cpp song/links.cpp song/warp_group.cpp song/warp_how.cpp song/warp_edits.cpp song/groove.cpp song/stretch.cpp song/turn.cpp song/echo_parts.cpp devices/echo_cells.cpp devices/echo_panel.cpp devices/fx_pics_echo.cpp song/lane_carry.cpp song/auto_trim.cpp song/try_clips.cpp song/clip_hold.cpp song/edit_group.cpp song/clip_group.cpp song/blend.cpp song/rotate.cpp arrange/clip_marks.cpp arrange/clip_blend.cpp song/pieces.cpp song/repeats.cpp arrange/clip_repeats.cpp song/track_versions.cpp arrange/track_versions.cpp arrange/rename_many.cpp arrange/notes_mark.cpp arrange/turn_mark.cpp arrange/tool_aim.cpp song/smart_loop.cpp arrange/smart_loop.cpp)
 target_sources(fn_core PRIVATE arrange/clip_dials.cpp)  # Live: four dials beside Hold for the clip that plays
 target_sources(fn_core PRIVATE arrange/track_look.cpp)  # the tracks in full colour
 target_sources(fn_core PRIVATE song/song_key.cpp rest/song_key_window.cpp song/voice_split.cpp rest/voice_window.cpp)  # the song to another key, one track per voice
@@ -1063,6 +1066,8 @@ if(NOT EMSCRIPTEN)
   add_executable(fortuan_native_arrtime_test tests/arrtime_test.cpp)  # task W1-C: song time, sections, markers
   target_compile_definitions(fortuan_native_arrtime_test PRIVATE FN_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
   target_link_libraries(fortuan_native_arrtime_test PRIVATE fn_core)
+  add_executable(fortuan_native_structure_test tests/structure_test.cpp)  # song structure: parts, shapes, borders, score
+  target_link_libraries(fortuan_native_structure_test PRIVATE fn_core)
   add_executable(fortuan_native_carry_test tests/carry_test.cpp)  # wishes on the song: keep going into the drop
   target_link_libraries(fortuan_native_carry_test PRIVATE fn_core)
   # task RST-A: the track menus, freeze and bounce, the spectrum overlay
@@ -1238,6 +1243,7 @@ if(NOT EMSCRIPTEN)
   add_test(NAME play_style COMMAND fortuan_native_play_style_test)
   add_test(NAME arrtime COMMAND fortuan_native_arrtime_test --out ${CMAKE_BINARY_DIR}/arrtime-out)
   add_test(NAME carry COMMAND fortuan_native_carry_test)
+  add_test(NAME structure COMMAND fortuan_native_structure_test)
   add_test(NAME trackmenu COMMAND fortuan_native_trackmenu_test --out ${CMAKE_BINARY_DIR}/trackmenu-out)
   add_test(NAME headers COMMAND fortuan_native_headers_test --out ${CMAKE_BINARY_DIR}/headers-out)
   add_test(NAME ngp3 COMMAND fortuan_native_ngp3_test --out ${CMAKE_BINARY_DIR}/ngp3-out)

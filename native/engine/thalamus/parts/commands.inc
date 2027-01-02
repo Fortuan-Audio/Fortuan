@@ -387,11 +387,13 @@ static bool commandLine(const std::string& line) {
     else if (c == "cardline") say(re + cardLineCmd(m) + "}");   // answers at once; {"ev":"cardline"} says when each has to play
     else if (c == "cardlinestop") { NPK.cancel = true; say(re + "\"ok\":true}"); }
     else if (c == "speakers") say(re + speakersCmd(m) + "}");   // every output of every card a speaker of its own (np_cards.h)
+    else if (c == "speakerroom") say(re + speakerRoomCmd(m) + "}");
+    else if (c == "showwatch") say(re + showWatchCmd(m) + "}");   // a microphone that listens along during a show
     else if (c == "speakerstat") say(re + speakerStatCmd() + "}");
     else if (c == "speakerroutes") say(re + speakerRoutesCmd(m) + "}");   // a track or group to speakers of its own (np_buses.h)
     else if (c == "speakerfind") say(re + speakerFindCmd(m) + "}");
     else if (c == "speakerline") say(re + lineCmd(m, true) + "}");   // answers at once; {"ev":"speakerline"} says when and how loud each arrives
-    else if (c == "roomstop") { NPW.cancel = true; say(re + "\"ok\":true}"); }
+    else if (c == "roomstop") { NPW.cancel = true; if (NPK.calibrating.load()) NPK.cancel = true; say(re + "\"ok\":true}"); }
     else if (c == "roomlisten") say(re + roomListenCmd(m) + "}");
     else if (c == "roomeq") say(re + roomEqCmd(m) + "}");
     else if (c == "headeq") say(re + headEqCmd(m) + "}");
@@ -595,6 +597,7 @@ static void shutdownEngine() {
     E.mtRun = false; if (E.mtThread.joinable()) E.mtThread.join();   // task NB, meters
     if (E.recRun.load()) { Msg off; off.v["off"] = "true"; recordCmd(off); }   // task NB, recording: the takes are closed
     NPX.cancel = true; if (gTripThread.joinable()) gTripThread.join();
+    SWT.on = false; SWT.end();
     NPW.cancel = true; NPW.listens = false; NPK.cancel = true; gRoomQuit = true; if (gRoomThread.joinable()) gRoomThread.join(); gRoomQuit = false;
     inStop();
     E.source = 0;

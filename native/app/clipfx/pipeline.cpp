@@ -9,6 +9,7 @@
 #include <map>
 #include <mutex>
 
+#include "clipfx/chord_fit.h"
 #include "clipfx/effects.h"
 #include "clipfx/pitch.h"
 #include "clipfx/slices.h"
@@ -25,6 +26,7 @@ std::map<int, Stage>& reg() {
     s[30] = {"slices", nullptr, nullptr, true};
     s[50] = {"repair (empty slot)", nullptr, nullptr, true};
     s[55] = {"spectral (empty slot)", nullptr, nullptr, true};
+    s[60] = {"chordfit", nullptr, nullptr, true};
     s[80] = {"clipfx", nullptr, nullptr, true};
     s[85] = {"gainline", nullptr, nullptr, true};
     s[90] = {"post", nullptr, nullptr, true};
@@ -93,6 +95,14 @@ Buf renderClip(const ClipJob& j, const Buf& recording) {
       continue;
     }
     if (order == 30 && j.sl.on) renderSlices(x, j);
+    if (order == 60 && j.cf.on) {
+      std::vector<ChordSpan> c = j.chords;
+      if (j.rev) {  // the part is turned round after this (order 90): the chords go in turned round too
+        const double end = n / sr;
+        for (ChordSpan& s : c) s = {end - std::min(s.b, end), end - std::min(s.a, end), s.pcs, s.name};
+      }
+      chordFit(x, c, j.cf);
+    }
     if (order == 80 && (j.fxOn() || j.tail > 0)) {
       size_t used = x.frames();
       x.resize(used + (size_t)std::llround((j.secAt(j.len + j.tail) - j.lenSec()) * sr));

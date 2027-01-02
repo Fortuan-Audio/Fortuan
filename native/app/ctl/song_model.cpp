@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NUI stage 12): ctl::Model over the open song (see song_model.h).
 #include "devices/plug_face.h"
+#include "ctl/own_song.h"
 #include "ctl/song_model.h"
 #include "core/parts_live.h"
 #include "core/safe_text.h"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <iterator>
 #include <set>
 
@@ -236,6 +238,28 @@ std::vector<CDevice> SongModel::devices(int track) {
 }
 
 void SongModel::padSong(std::shared_ptr<perform::Deck> d) { fArr.engine().padSong(std::move(d)); }
+int SongModel::ownTiming(const std::vector<OwnTiming>& t, std::string& err) {
+  auto* s = fArr.song();
+  if (!s) { err = "No song is open"; return 0; }
+  if (recording()) { err = "Stop recording first"; return 0; }
+  for (auto& x : t) if (x.song != (s->name.empty() ? "Song" : s->name)) { err = "This loop is not from the open song"; return 0; }
+  return keepTiming(*s, t, err);
+}
+std::unique_ptr<OwnRender> SongModel::ownSong(bool whole, std::function<void(std::shared_ptr<OwnSound>, std::string)> done, std::string& err) {
+  auto* s = fArr.song();
+  if (!s) { err = "No song is open"; return nullptr; }
+  if (recording()) { err = "Stop recording first"; return nullptr; }
+  OwnPlan p;
+  p.whole = whole;
+  if (!planOwn(*s, whole ? ownArrangement(*s) : std::vector<OwnBars>{ownStretch(*s, beat())}, p, err)) return nullptr;
+  p.name = s->name.empty() ? "Song" : s->name;
+  p.scale = 0;
+  for (int d : scale()) p.scale |= 1u << (((keyRoot() + d) % 12 + 12) % 12);
+  if (!p.scale) p.scale = 0xfff;
+  if (app.rendering) app.rendering(1);
+  return std::make_unique<OwnRender>(fArr.engine(), *s, std::move(p), (std::filesystem::temp_directory_path() / "fortuan-render").string(),
+                                     std::move(done), [end = app.rendering] { if (end) end(-1); });
+}
 song::LiveSink SongModel::liveSink() { return fArr.engine().liveSink(); }
 
 void SongModel::note(int track, bool on, int pitch, float vel) { noteIn(0, track, on, pitch, vel); }

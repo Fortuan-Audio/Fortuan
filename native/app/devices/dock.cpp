@@ -140,6 +140,7 @@ DevicesDock::DevicesDock() {
     return noteTrackItems(fTracks, own ? std::string() : trackId(), current, std::move(pick));
   };
   fHost.triggerTrack = [this](const DeviceState& s, bool notes) { return triggerFor(fTracks, trackId(), s.keySrc, notes); };
+  fHost.keysTrack = [this] { return keysFor(fTracks, trackId()); };
   fHost.trackNotes = [this](const std::string& id) { return notesOf(fTracks, id); };
   fHost.starts = [this](const DeviceState& s) -> const std::vector<double>& {
     Starts& k = fStarts[s.id];
@@ -196,7 +197,8 @@ DevicesDock::DevicesDock() {
   fHost.tablesEditor = [this] { if (tablesEditor && fTrack >= 0) tablesEditor(trackId()); };
   fHost.vocal = [this] { if (vocal) vocal(); };
   fHost.forgetNotes = [this](const std::string& id) { if (const auto s = al::noteSense(trackId() + ":" + id, false)) s->clear(); };
-  fHost.learnPart = [this] { return learnPart && fTrack >= 0 ? learnPart(trackId()) : std::string(); };
+  fHost.learnPart = [this](const std::string& from) { return learnPart && fTrack >= 0 ? learnPart(trackId(), from) : std::string(); };
+  fHost.partSources = [this] { return partSources && fTrack >= 0 ? partSources(trackId()) : std::vector<std::pair<std::string, std::string>>(); };
   fHost.rackWindow = [this](const std::string& id) { if (rackWindow && fTrack >= 0) { flush(); rackWindow(trackId(), id); } };
   fHost.tables = [this] { return tables ? tables() : std::vector<std::pair<std::string, std::string>>(); };
   fHost.casts = [this] { return casts ? casts() : std::vector<std::pair<std::string, std::string>>(); };
@@ -3331,6 +3333,9 @@ DeviceHost* DevicesDock::floatHost(const std::string& tid) {
   h->sidechainMenu = within(tid, fHost.sidechainMenu);
   h->noteTracks = within(tid, fHost.noteTracks);
   h->triggerTrack = within(tid, fHost.triggerTrack);
+  h->keysTrack = within(tid, fHost.keysTrack);
+  h->learnPart = within(tid, fHost.learnPart);
+  h->partSources = within(tid, fHost.partSources);
   h->touch = within(tid, fHost.touch);
   h->trainAsk = within(tid, fHost.trainAsk);
   h->useModel = within(tid, fHost.useModel);

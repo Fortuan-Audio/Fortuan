@@ -16,6 +16,7 @@
 
 #include "perform/follow_you.h"
 #include "perform/links.h"
+#include "perform/rehearse.h"
 #include "perform/shapes.h"
 #include "perform/deck.h"
 #include "perform/stage.h"
@@ -809,6 +810,32 @@ static void deck() {
   const auto wantL = sum(*m.a, false), wantR = sum(*m.a, true);
   const double fpb = m.a->rate * 60 / m.s.bpm;
   const int turn = (int)m.a->frames;
+  for (const double rate : {m.a->rate, 48000.}) {
+    Deck clocked, plain;
+    for (auto* deck : {&clocked, &plain}) {
+      deck->load(loop);
+      deck->follow(0);
+      deck->play(true);
+    }
+    constexpr int frames = 127;
+    constexpr int64_t start = 1000000000;
+    bool same = true, timed = true;
+    for (int block = 0; block < 18; ++block) {
+      const auto ns = start + (int64_t)(block * frames / rate * 1e9);
+      const auto clock = clocked.beginBlock(rate, ns);
+      const double beat = block * frames / rate * m.s.bpm / 60;
+      timed &= clock.rolling && clock.ns == ns && std::fabs(clock.bpm - m.s.bpm) < 1e-8 &&
+               std::fabs(clock.beat - beat) < 1e-8;
+      std::array<float, frames> l{}, r{}, x{}, y{};
+      clocked.mix(l.data(), r.data(), frames, rate, ns);
+      plain.mix(x.data(), y.data(), frames, rate, ns);
+      same &= l == x && r == y;
+    }
+    clocked.play(false);
+    timed &= !clocked.beginBlock(rate, start + 50000000).rolling;
+    ok(timed, "deck clock starts on beat zero, stays on the output samples and stops at " + num(rate, 0) + " Hz");
+    ok(same, "reading the deck clock keeps the pad samples exact at " + num(rate, 0) + " Hz");
+  }
   auto run = [&](Deck& d, int frames, double rate, const std::vector<std::pair<double, int>>& at, double early, std::vector<float>& l, std::vector<float>& r) {
     l.assign((size_t)frames, 0); r = l;
     size_t k = 0;
@@ -1024,6 +1051,173 @@ static void deck() {
 }
 
 // adapting in Perform: made hits, no sound
+// ---- the parts of a song, one after the other
+static void parts() {
+  std::printf("\nthe parts of a song, one after the other\n");
+  const MadeLoop m = made(true, true, true), q = made(true, false, true);
+  auto loop = [](const MadeLoop& x, const char* name) { auto l = std::make_shared<fn::perform::Loop>(); l->name = name; l->stems = x.a; l->song = x.s; l->varied = x.v; return l; };
+  const auto A = loop(m, "A"), B = loop(m, "B"), C = loop(q, "C");
+  const auto wantL = sum(*m.a, false), wantR = sum(*m.a, true), otherL = sum(*q.a, false);
+  const int turn = (int)m.a->frames;
+  const double fpb = m.a->rate * 60 / m.s.bpm;
+  auto run = [&](Deck& d, int frames, double rate, std::vector<std::pair<double, int>> at, std::vector<float>& l, std::vector<float>& r, int block = 256, bool tick = true) {
+    l.assign((size_t)frames, 0); r = l;
+    std::sort(at.begin(), at.end());
+    size_t k = 0;
+    long long t = 1000000000;
+    for (int i = 0; i < frames;) {
+      const int n = std::min(block, frames - i);
+      for (; k < at.size() && at[k].first * fpb < i; ++k) d.hit(at[k].second, .6f, t - (long long)((i - at[k].first * fpb) / rate * 1e9));
+      d.mix(&l[(size_t)i], &r[(size_t)i], n, rate, t);
+      if (tick) d.tick();
+      i += n; t += (long long)(n / rate * 1e9);
+    }
+  };
+  auto off = [&](const std::vector<float>& x, const std::vector<float>& want, int from, int n, int at = 0) { double w = 0; for (int i = 0; i < n; ++i) w = std::max(w, (double)std::fabs(x[(size_t)(from + i)] - want[(size_t)((i + at) % turn)])); return w; };
+  std::vector<float> l, r;
+  for (int block : {64, 1024}) {
+    Deck d;
+    d.load(A);
+    d.after(B);
+    d.play(true);
+    run(d, turn * 2, m.a->rate, {}, l, r, block);
+    const double a = off(l, wantL, 0, turn * 2), b = off(r, wantR, 0, turn * 2);
+    ok(a < 1e-6 && b < 1e-6 && d.loop() == B && !d.coming(), "the next part comes in to the sample, blocks of " + std::to_string(block) + " (" + num(std::max(a, b) * 1e6, 2) + " millionths beside it), and loop() is " + d.loop()->name);
+  }
+  {
+    Deck d;
+    d.load(A);
+    d.after(C);
+    d.play(true);
+    run(d, turn * 3, m.a->rate, {}, l, r);
+    const double a = off(l, wantL, 0, turn - 132), b = off(l, otherL, turn, turn * 2);
+    ok(a == 0 && b < 1e-6 && d.loop() == C, "another part: the first to its end, then the other, which goes round (" + num(b * 1e6, 2) + ")");
+    d.after(A, {}, 4);
+    run(d, turn, m.a->rate, {}, l, r);
+    ok(off(l, otherL, 0, (int)(4 * fpb) - 132) == 0 && off(l, wantL, (int)(4 * fpb), turn - (int)(4 * fpb)) < 1e-6 && d.loop() == A, "a jump waits for the bar only");
+    d.after(C); d.after(nullptr);
+    run(d, turn * 2, m.a->rate, {}, l, r);
+    ok(d.loop() == A, "called off: it stays");
+    d.after(C);
+    run(d, 2000, m.a->rate, {}, l, r);
+    d.play(false);
+    run(d, turn * 2, m.a->rate, {}, l, r);
+    ok(d.loop() == A && off(l, std::vector<float>((size_t)turn), 2000, turn) == 0, "stopped: silence, and no part comes");
+  }
+  {
+    Deck d;
+    d.load(A); d.after(C); d.end(true);
+    d.play(true);
+    run(d, turn * 3, m.a->rate, {}, l, r);
+    ok(!d.playing() && d.ended() && !d.ended() && d.loop() == C && off(l, otherL, turn, turn - 132) < 1e-6 && off(l, std::vector<float>((size_t)turn), turn * 2, turn) == 0, "the last part ends: it stops, and says so once");
+    d.play(true);
+    run(d, 4000, m.a->rate, {}, l, r);
+    ok(d.playing() && off(l, otherL, 0, 4000) == 0, "and starts again");
+  }
+  {  // one pad for each kind, the map goes along; the hands are 15 ms early, also for the first beat of the next part
+    std::map<std::pair<int, int>, int> pad;
+    std::vector<std::pair<double, int>> at;
+    for (auto& x : m.s.slices) {
+      const auto key = std::make_pair(x.stem, x.kind * 1000 + x.note);
+      if (!pad.count(key)) { const int n = (int)pad.size(); pad[key] = n % 4 + n / 4 * 8; }
+      at.push_back({x.at, pad[key]});
+    }
+    Deck d;
+    d.load(A);
+    d.play(true);
+    run(d, turn, m.a->rate, at, l, r);
+    d.learn(false);
+    const Learned map = d.learned();
+    d.follow(0);
+    d.play(false); run(d, 1000, m.a->rate, {}, l, r);
+    Learned gone;
+    d.left = [&](auto& was, const Learned& x) { if (was == A) gone = x; };
+    d.after(B, map);
+    d.play(true);
+    std::vector<std::pair<double, int>> two;
+    for (int k = 0; k < 2; ++k) for (auto& [b, p] : at) two.push_back({std::max(0., b + 16 * k - .03), p});
+    d.heard();
+    run(d, turn * 2, m.a->rate, two, l, r);
+    const auto said = d.heard();
+    int wrong = 0, first = 0;
+    for (auto& h : said) wrong += h.kind != Plays::Song, first += h.beat < .05;
+    ok(d.loop() == B && map.links.size() == pad.size() && gone.links.size() == map.links.size() && d.learned().links.size() == map.links.size(), "the map goes along: " + std::to_string(d.learned().links.size()) + " pads");
+    ok(!wrong && said.size() == at.size(), "every hit of the next part is a hit of the song: " + std::to_string(said.size()) + " of " + std::to_string(at.size()) + ", " + std::to_string(wrong) + " not");
+    ok(first == 2 && d.lost() == 0, "an early first beat is the next part's: " + std::to_string(first) + " sounds");
+    double quiet = 9;  // the first beat sounds in both rounds alike
+    double e0 = 0, e1 = 0;
+    for (int i = 0; i < 8000; ++i) e0 += l[(size_t)i] * l[(size_t)i], e1 += l[(size_t)(turn + i)] * l[(size_t)(turn + i)];
+    quiet = e1 / e0;
+    ok(quiet > .8 && quiet < 1.25, "and it sounds as strong as the first time (" + num(quiet, 2) + ")");
+    const double s0 = step({l.begin(), l.begin() + turn}), s1 = step({l.begin() + turn - 2000, l.end()});
+    ok(s1 < s0 * 1.05, "no click: the largest step is " + num(s1, 3) + ", " + num(s0, 3) + " in the first part");
+  }
+  {  // a map taken to another part
+    fn::perform::Loop a, b;
+    a.stemNames = {"kick", "bass", "chords"}; b.stemNames = {"bass", "kick", "lead"};
+    a.song.slices = {{0, 0, 0, -1, 0, 1}, {1, 0, 0, -1, 1, 1}, {2, 0, 0, -1, 2.5, 1}, {3, 1, 4, 36, 0, 1}, {4, 1, 4, 43, 1, 1}, {5, 2, 5, 128, 0, 4}};
+    b.song.slices = {{0, 0, 4, 43, 0, 1}, {1, 0, 4, 36, 1, 1}, {2, 0, 4, 34, 2, 1}, {3, 1, 0, -1, 0, 1}, {4, 1, 0, -1, 2.5, 1}, {5, 2, 6, 72, 0, 1}};
+    a.song.len = b.song.len = 4;
+    Learned x;
+    x.late = .01;
+    x.links = {{0, 0, 0, -1, 1, {0, 1, 2}, {0, 1}}, {1, 1, 4, 36, 1, {3}, {}}, {2, 1, 4, 43, 1, {4}, {}}, {3, 2, 5, 128, 1, {5}, {}}};
+    const Learned y = fn::perform::carried(a, x, b);
+    const Link *kick = y.of(0), *low = y.of(1), *high = y.of(2);
+    ok(y.links.size() == 3 && !y.of(3) && y.late == .01, "a map for another part: pads whose sound is not there are free");
+    ok(kick && kick->stem == 1 && kick->slices == std::vector<int>{3, 4} && kick->heads == std::vector<int>{3}, "the kick stays the kick, and what followed by itself still does");
+    ok(low && low->stem == 0 && low->slices == std::vector<int>{1, 2} && low->note == -1 && high && high->slices == std::vector<int>{0} && high->note == 43, "the bass notes stay, a new one goes to the nearest");
+  }
+  {  // a card at another rate, and the app's thread late
+    Deck d;
+    d.load(A); d.after(C); d.play(true);
+    run(d, (int)(turn * 48000. / 44100 * 1.5), 48000, {}, l, r, 256, false);
+    ok(d.loop() == A, "the app's thread has not looked yet");
+    d.tick();
+    ok(d.loop() == C && d.beat() > 7.5 && d.beat() < 8.5, "then it knows: " + d.loop()->name + ", beat " + num(d.beat()));
+  }
+}
+
+// ---- what a rehearsal tells
+static void rehearsing() {
+  std::printf("\nwhat a rehearsal tells\n");
+  Section s;
+  s.len = 8;
+  for (int b = 0; b < 8; ++b) s.slices.push_back({b, 0, 0, -1, (double)b, .5}), s.slices.push_back({10 + b, 1, 4, 36, (double)b, .5});  // kick and bass together
+  for (int b = 0; b < 4; ++b) s.slices.push_back({20 + b, 2, 1, -1, b * 2 + 1., .5});
+  Learned l;
+  l.links = {{0, 0, 0, -1, .9f, {0, 1, 2, 3, 4, 5, 6, 7}, {}}, {8, 1, 4, 36, .9f, {10, 11, 12, 13, 14, 15, 16, 17}, {}}, {3, 2, 1, -1, .9f, {20, 21, 22, 23}, {}}};
+  auto d = doubts(s, l);
+  ok(d.size() == 1 && d[0].a == 0 && d[0].b == 8, "kick and bass always together: one question, the snare is none");
+  Learned x = l;
+  if (!d.empty()) swapped(x, d[0]);
+  ok(x.of(0) && x.of(0)->stem == 1 && x.of(8)->stem == 0 && doubts(s, x).empty(), "the other way round, and it is not asked again");
+  x = l;
+  if (!d.empty()) confirmed(x, d[0]);
+  ok(x.of(0)->stem == 0 && doubts(s, x).empty(), "as it is, and it is not asked again");
+
+  Rehearsal r;
+  r.load(&s);
+  bool news = false;
+  for (int round = 0; round < 3; ++round)
+    for (double b = 0; b < 8; b += 1) {
+      const double t = round * 8 + b;
+      news |= r.look(l, t - .1);
+      const int i = (int)b;
+      if (!(round == 1 && i >= 5)) r.hit(l, i, t - .02);  // the kick a little early; the second time it stops in bar 2
+      r.hit(l, 10 + i, t);
+      if (i % 2) r.hit(l, 20 + i / 2, t + .05);           // the snare late
+      if (round == 1 && i == 1) ok(news && r.last().of == 20 && r.last().hit == 20, "a round without a miss: " + std::to_string(r.last().hit) + " of " + std::to_string(r.last().of));
+      if (round == 2 && i == 1) ok(r.last().missed == 3 && r.last().bar == 1 && r.last().slice >= 5 && r.last().slice <= 7, "then three missed, in bar " + std::to_string(r.last().bar + 1));
+    }
+  const auto& f = r.feel();
+  ok(f.size() == 20 && std::fabs(f.at(1).off + .02) < 1e-9 && std::fabs(f.at(21).off - .05) < 1e-9 && std::fabs(f.at(12).off) < 1e-9, "how each part was played: the kick early, the snare late, the bass in its place");
+  ok(std::fabs(f.at(0).off + .02) < 1e-9, "also over the end of the loop");
+  for (int i = 0; i < 8; ++i) r.hit(l, i, 24 + i);
+  ok(r.finish(l) && r.last().hit == 8 && r.last().missed == 12 && !r.finish(l), "left at its end, the last round counts: " + std::to_string(r.last().hit) + " of " + std::to_string(r.last().of));
+  r.begin();
+  ok(!r.look(l, 3) && !r.look(l, 5) && r.last().any(), "started again in the middle: no round is told that was not played");
+}
+
 static void adapting() {
   std::printf("\nadapting in Perform\n");
   using fn::perform::Adapt;
@@ -1137,6 +1331,8 @@ int main(int argc, char** argv) {
   sound();
   unclear();
   deck();
+  parts();
+  rehearsing();
   adapting();
   std::printf("\n%d checks, %d failed\n", gAll, gBad);
   return gBad ? 1 : 0;

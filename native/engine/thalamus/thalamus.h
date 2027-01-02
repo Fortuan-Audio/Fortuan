@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "../../common/performed_clock.h"
 
 namespace al { struct SceneDoc; struct JValue; }
 namespace thal {
@@ -221,6 +222,8 @@ struct LiveSource {
     virtual bool active() const = 0;
     // somebody is about to play it: the card then takes its small buffer, as for an armed track (parts/low_buffer.inc)
     virtual bool wanted() const { return active(); }
+    // the beat and tempo of its first sample in the block that mix() fills next; tempo-synced effects go by it while the song stands (docs/live/one-clock.md)
+    virtual al::PerformedClock beginBlock(double, int64_t) { return {}; }
     virtual void mix(float* l, float* r, int frames, double rate, int64_t ns) = 0;
     // how it is played, for "Your playing" (core/hands.h): the hits so far, how hard the newest was and where (0 low .. 1 high). Any sound thread
     struct Played { uint32_t hits = 0; float vel = 0, high = 0; };

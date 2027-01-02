@@ -81,6 +81,8 @@ bool editorNoisePrint(const std::string& clipId, std::vector<float>& out);
 void editorSetTool(SpectralEditor* e, const std::string& tool);  // time | freq | box | lasso | harm | brush
 void editorZoom(SpectralEditor* e, double b0, double b1);        // visible beats
 double editorLastMs(SpectralEditor* e);                          // the last render (repair + edits + picture), ms
+int editorDrawn(SpectralEditor* e);                              // how many pictures were worked out from the sound
+void editorQuietest(SpectralEditor* e, double db);               // the quietest level drawn (Axis menu), -60 to -120 dB
 double editorHead(SpectralEditor* e);                            // the window's play head, beats
 bool editorPlaying(SpectralEditor* e);
 ui::View* editorCanvas(SpectralEditor* e);                       // the spectrogram (pointer tests)

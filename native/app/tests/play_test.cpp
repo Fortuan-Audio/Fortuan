@@ -6,6 +6,7 @@
 //   fortuan_native_play_test --dials <song>   (a dial while the song is made anew)
 //   fortuan_native_play_test --reductions   (what the gain reduction bars read, one effect after the other)
 //   fortuan_native_play_test --pads <song, or new>  (new: the empty song the app starts with; Shapeshift: a loop from the pads through the real engine, also out of its rest)
+//   fortuan_native_play_test --own <song> [part, or whole]   (Shapeshift: the open song itself on the pads, its tracks rendered by the real engine)
 //   fortuan_native_play_test --starts <song, or new>  (the start of --pads only: loads, wakes and plays, no tempo check)
 //   fortuan_native_play_test --ara <folder with an ARA VST3>        (task ARA: the app's ARA host with the real engine;
 //                            then --ara-again <folder>: the saved song in a new run)
@@ -53,6 +54,25 @@
 namespace thal { bool resting(); }
 
 namespace {
+int quitPluginCommand(const char* argv0) {
+  fn::song::useThalamus(argv0);
+  auto engine = fn::song::makeEngine();
+  const std::string list = R"({"cmd":"editor","action":"list"})";
+  bool ready = false, windows = false;
+  engine->send(list, [&](const std::string& reply) {
+    windows = reply.find("\"windows\":true") != std::string::npos;
+    ready = true;
+  });
+  if (!engine->waitFor([&] { return ready; }, 5) || !windows) {
+    std::fprintf(stderr, "FAIL plug-in UI thread was not attached\n");
+    return 1;
+  }
+  engine->send(list, {});
+  engine.reset();  // the queued command needs the UI thread during destruction
+  std::puts("ok   quit with a plug-in UI command queued");
+  return 0;
+}
+
 // task NUI13: the plug-in path through the linked engine: scan (child processes = this program), load the first plug-in
 // found as a track's instrument or effect, read its parameters, set one, load a preset, ask for its window
 int pluginsCheck(const char* argv0, const std::string& folder) {
@@ -926,6 +946,92 @@ int playLoadCheck(const std::string& path) {
   return ok ? 0 : 1;
 }
 
+// the open song on the pads (ctl/own_song.h) with the real engine: its tracks rendered alone, its notes as the parts. what: "part" or "whole"
+int ownCheck(const std::string& path, const std::string& what) {
+  using Clock = std::chrono::steady_clock;
+  using namespace fn;
+  namespace fs = std::filesystem;
+  bool all = true;
+  auto need = [&](bool c, const std::string& w) { std::printf("%s %s\n", c ? "ok  " : "FAIL", w.c_str()); all &= c; };
+  const fs::path dir = fs::temp_directory_path() / ("fn-own-" + what);
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  fs::create_directories(dir / "audio");
+  song::Song s;
+  std::string err;
+  need(s.open(path, err), "the song opens " + err);
+  s.writeAudio((dir / "audio").string(), err);
+  song::useThalamus();
+  auto e = song::makeEngine();
+  ctl::SongPads pads((dir / "Push songs").string());
+  fs::create_directories(pads.dir());
+  pads.record = [&](bool whole, ctl::OwnRender::Done done, std::string& er) -> std::unique_ptr<ctl::OwnRender> {
+    ctl::OwnPlan p;
+    p.whole = whole; p.name = "Test";
+    if (!ctl::planOwn(s, whole ? ctl::ownArrangement(s) : std::vector<ctl::OwnBars>{ctl::ownStretch(s, 130)}, p, er)) return nullptr;
+    return std::make_unique<ctl::OwnRender>(*e, s, std::move(p), (dir / "render").string(), std::move(done));
+  };
+  const auto t0 = Clock::now();
+  const auto secs = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };
+  double rendered = 0;
+  pads.own(what == "whole");
+  need(pads.making(), "its tracks are rendered " + pads.error());
+  while (pads.making() && secs() < 900) { e->poll(); pads.tick(); if (!rendered && pads.step() == ctl::SongPads::Step::Cutting) rendered = secs(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+  while (pads.loading()) { pads.tick(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+  double size = 0;
+  for (auto& f : fs::recursive_directory_iterator(pads.dir())) if (f.is_regular_file()) size += (double)f.file_size();
+  need(pads.ready() && pads.error().empty(), "it is on the pads after " + std::to_string((int)secs()) + " s (" + std::to_string((int)rendered) + " s of them rendering), " + std::to_string((int)(size / 1e6)) + " MB, " + std::to_string(pads.parts().size()) + " parts " + pads.error());
+  if (!pads.ready()) return 1;
+  std::vector<std::string> folders;
+  for (auto& p : pads.parts()) folders.push_back(p.folder);
+  if (folders.empty()) folders.push_back(pads.songs()[0]);
+  for (size_t k = 0; k < folders.size(); ++k) {
+    const auto l = ctl::readPadSong(folders[k], err);
+    need(l != nullptr, folders[k].substr(folders[k].size() - 3) + " can be read " + err);
+    if (!l) continue;
+    const auto& a = *l->stems;
+    const double fpb = (double)a.frames / l->song.len;
+    std::string say = l->name + ", " + std::to_string((int)l->song.len) + " beats at " + std::to_string((int)std::lround(l->song.bpm)) + ":";
+    std::vector<double> mix((size_t)a.frames);
+    double rest = 0, whole = 0;
+    for (size_t t = 0; t < a.stem.size(); ++t) {
+      double sum = 0;
+      for (long long i = 0; i < a.frames; ++i) { const double v = a.stem[t].l[(size_t)(a.pre + i)]; mix[(size_t)i] += v; sum += v * v; }
+      if (l->stemNames[t] == "rest") rest = sum;
+      say += " " + l->stemNames[t] + " " + std::to_string(std::count_if(l->song.slices.begin(), l->song.slices.end(), [&](auto& x) { return x.stem == (int)t; })) + ",";
+    }
+    for (double v : mix) whole += v * v;
+    std::printf("     %s %zu variations, rest %.1f dB under the song\n", say.c_str(), l->varied.size(), 10 * std::log10((whole + 1e-12) / (rest + 1e-12)));
+    // a drum begins where its part begins: louder just after it than just before
+    int hits = 0, right = 0;
+    for (auto& x : l->song.slices) {
+      if (x.kind > 1 || x.len < .2) continue;
+      const long long at = a.pre + std::llround(x.at * fpb);
+      double before = 1e-9, after = 1e-9;
+      const auto& w = a.stem[(size_t)x.stem].l;
+      for (int i = 0; i < 900; ++i) before += std::pow(w[(size_t)(at - 1000 + i)], 2), after += std::pow(w[(size_t)(at + i)], 2);
+      if (before + after < 1e-4) continue;
+      ++hits; right += after > before;
+    }
+    if (!k && what != "whole") {  // the player's timing: every second part of the first track with notes late by .04, the rest in place
+      const auto b = ctl::ownStretch(s, 130);
+      ctl::OwnTiming t;
+      t.from = b.from; t.beats = b.beats;
+      int late = 0;
+      for (auto& x : l->song.slices) if (l->stemNames[(size_t)x.stem] != "rest" && x.len < 3.9 && x.kind != 8) { const bool on = x.stem == l->song.slices[0].stem && x.at > .01 && (int)t.hits.size() % 3 == 1; late += on; t.hits.push_back({l->stemNames[(size_t)x.stem], x.at, .01 + (on ? .04 : 0)}); }
+      const auto sum = [&] { double n = 0; for (auto& tr : s.tracks) for (auto& c : tr.clips) if (c.midi) for (auto& e : s.clipNotes(c.id)) n += e.s; return n; };
+      const double was = sum();
+      const int moved = ctl::keepTiming(s, {t}, err);
+      const double now = sum();
+      need(late > 0 && moved >= late && std::fabs(now - was - moved * .04) < moved * .002, "  your timing in the song: " + std::to_string(moved) + " notes of " + std::to_string(late) + " parts .04 beats later, what all have in common left out " + err);
+      s.undo();
+      need(std::fabs(sum() - was) < 1e-6, "  one undo step");
+    }
+    if (hits > 3) need(right >= hits * 9 / 10, "  kicks and snares begin at their parts: " + std::to_string(right) + " of " + std::to_string(hits));
+  }
+  return all ? 0 : 1;
+}
+
 // a loop played from the pads: the way from a hit to the sound card's callback, with the engine asleep before it. FN_PAD_SONG = a
 // loop's folder; without it one of sixteen notes at 120.
 int padsCheck(const std::string& path, bool startOnly = false) {
@@ -1075,9 +1181,14 @@ int padsCheck(const std::string& path, bool startOnly = false) {
       if (ok) fn::files::readAudio(j.out, p, bad);
       return p.L;
     };
+    const auto alone = [&] { s.editTrack(at0, "Solo", [](fm::Value& t) { t = fm::objWith(t, fm::key("solo"), fm::Value::boolean(true)); return true; }); };  // a song around it would count in the levels
+    alone();
     const auto moved = out("moved.wav");
+    s.undo();
     s.undo(); while (s.pauto.count(vol) && !s.pauto[vol].empty() && s.undo()) {}
+    alone();
     const auto still = out("still.wav");
+    s.undo();
     double worst = 0, deep = 0; int windows = 0;
     const double beat = s.bpm / 60. / 48000;
     for (size_t i = 0; i + 960 <= std::min(moved.size(), still.size()) && i < 48000 * 5; i += 960) {
@@ -1161,8 +1272,10 @@ int main(int argc, char** argv) {
   if (argc > 2 && (std::string(argv[1]) == "--ara" || std::string(argv[1]) == "--ara-again")) return araCheck(argv[0], argv[2], std::string(argv[1]) == "--ara-again");
   if (argc > 2 && std::string(argv[1]) == "--plugins-apart") return pluginsApart(argv[0], argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--plugins") return pluginsCheck(argv[0], argv[2]);
+  if (argc > 1 && std::string(argv[1]) == "--quit-plugin-command") return quitPluginCommand(argv[0]);
   if (argc > 1 && std::string(argv[1]) == "--reductions") return reductionsCheck();
   if (argc > 2 && std::string(argv[1]) == "--pads") return padsCheck(argv[2]);
+  if (argc > 2 && std::string(argv[1]) == "--own") return ownCheck(argv[2], argc > 3 ? argv[3] : "part");
   if (argc > 2 && std::string(argv[1]) == "--starts") return padsCheck(argv[2], true);
   if (argc > 2 && std::string(argv[1]) == "--stop") return stopCheck(argv[2]);
   if (argc > 2 && std::string(argv[1]) == "--play-load") return playLoadCheck(argv[2]);
@@ -1396,7 +1509,7 @@ int main(int argc, char** argv) {
       int a, b;
       s.findClip(id, a, b);
       std::string key, raw = dir + "/w.raw", wav = dir + "/w.wav";
-      std::string job = s.warpJob(s.tracks[a].clips[b], dir + "/audio", raw, key);
+      std::string job = s.warpJob(s.tracks[a].clips[b], raw, key);
       if (job.empty()) continue;
       auto w0 = std::chrono::steady_clock::now();
       std::string r = e->runJob(job);

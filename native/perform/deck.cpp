@@ -60,11 +60,62 @@ template <class F> void Rate::run(float* l, float* r, int n, double to, F&& more
   }
 }
 
+// ---------------------------------------------------------------- a map for another part
+Learned carried(const Loop& from, const Learned& map, const Loop& to) {
+  struct Voice { int kind = 0, note = 0; std::vector<const Slice*> in; int link = -1; };
+  Learned out;
+  out.late = map.late;
+  for (size_t t = 0; t < to.stemNames.size(); ++t) {
+    const auto was = (int)(std::find(from.stemNames.begin(), from.stemNames.end(), to.stemNames[t]) - from.stemNames.begin());
+    std::vector<Voice> voices;
+    for (auto& s : to.song.slices) {
+      if (s.stem != (int)t) continue;
+      auto v = std::find_if(voices.begin(), voices.end(), [&](auto& x) { return x.kind == s.kind && x.note == s.note; });
+      if (v == voices.end()) v = voices.insert(v, {s.kind, s.note, {}, -1});
+      v->in.push_back(&s);
+    }
+    // who plays what in `from`
+    struct Has { int link, kind, note; };
+    std::vector<Has> has;
+    for (int i = 0; i < (int)map.links.size(); ++i)
+      for (int id : map.links[(size_t)i].slices)
+        for (auto& s : from.song.slices) if (s.id == id && s.stem == was && std::none_of(has.begin(), has.end(), [&](auto& h) { return h.link == i && h.kind == s.kind && h.note == s.note; })) has.push_back({i, s.kind, s.note});
+    for (auto& v : voices) {
+      int least = 1 << 20;
+      for (auto& h : has) if (const int d = h.kind == v.kind ? std::abs(h.note - v.note) : 1 << 20; d < least) least = d, v.link = h.link;
+    }
+    for (int i = 0; i < (int)map.links.size(); ++i) {
+      const Link& k = map.links[(size_t)i];
+      std::vector<const Slice*> mine;
+      int kinds = 0;
+      const Voice* one = nullptr;
+      bool same = false;
+      for (auto& v : voices) if (v.link == i) mine.insert(mine.end(), v.in.begin(), v.in.end()), ++kinds, one = &v, same |= std::any_of(has.begin(), has.end(), [&](auto& h) { return h.link == i && h.kind == v.kind && h.note == v.note; });
+      if (mine.empty()) continue;
+      std::sort(mine.begin(), mine.end(), [](auto* a, auto* b) { return a->at < b->at; });
+      Link n;
+      n.pad = k.pad; n.stem = (int)t; n.kind = one->kind; n.note = kinds == 1 ? one->note : -1;
+      n.sure = same ? k.sure : k.sure * .6f;  // a guess, and it looks like one
+      for (auto* s : mine) n.slices.push_back(s->id);
+      if (!k.heads.empty()) {  // some of its sounds follow a hit by themselves: those at the same places of a bar do
+        for (auto* s : mine)
+          for (int id : k.heads)
+            if (const auto h = std::find_if(from.song.slices.begin(), from.song.slices.end(), [&](auto& x) { return x.id == id; }); h != from.song.slices.end() && std::fabs(std::remainder(h->at - s->at, 4.)) < .1) { n.heads.push_back(s->id); break; }
+        if (n.heads.empty() || n.heads.size() == n.slices.size()) n.heads.clear();
+      }
+      if (std::none_of(out.links.begin(), out.links.end(), [&](auto& x) { return x.pad == n.pad; })) out.links.push_back(std::move(n));
+    }
+  }
+  out.shapes = shapesOf(to.song, out.links, 8, 8);
+  return out;
+}
+
 // ---------------------------------------------------------------- the app's thread
-Deck::~Deck() { delete fNext.load(); delete fBack.load(); delete fTurn; }
+Deck::~Deck() { delete fNext.load(); delete fBack.load(); delete fThen.load(); delete fThenBack.load(); delete fTurn; delete fAfter; delete fLeaving; }
 
 void Deck::load(std::shared_ptr<const Loop> l) {
   fWant = false;
+  after(nullptr);
   fLoop = std::move(l);
   fMacros.clear();
   fTarget = -1;
@@ -82,10 +133,51 @@ void Deck::give(bool fresh) {
   t->rate = std::make_unique<Rate>();
   t->rate->make(fLoop->stems->rate);
   t->bias = fAdapt.bias();
+  t->part = fPart;
   delete fBack.exchange(nullptr);
   std::unique_ptr<Turn> before(fNext.exchange(nullptr));
   t->fresh = fresh || (before && before->fresh);  // one that was never picked up
   fNext.store(t.release(), std::memory_order_release);
+}
+
+void Deck::after(std::shared_ptr<const Loop> l, Learned known, double every) {
+  auto t = std::make_unique<Turn>();
+  if (l) {
+    std::erase_if(known.links, [](const Link& k) { return k.pad < 0 || k.pad > 63; });
+    if (known.shapes.empty()) known.shapes = shapesOf(l->song, known.links, 8, 8);
+    t->set = Set::make(l->stems, l->song, fLearning ? Learned{} : known, l->varied, 8, 8);
+    if (!t->set) l = nullptr;
+  }
+  if (l) {
+    t->loop = l;
+    t->rate = std::make_unique<Rate>();
+    t->rate->make(l->stems->rate);
+    t->every = every;
+    t->part = ++fParts;
+  }
+  if (!l && !fComing) return;
+  fComing = std::move(l); fComingMap = std::move(known);
+  delete fThenBack.exchange(nullptr);
+  delete fThen.exchange(t.release(), std::memory_order_acq_rel);
+}
+
+// the sound thread went on to the next part
+void Deck::arrive() {
+  if (fLearning && !fHits.empty()) relearn();
+  if (left) left(fLoop, fLearned);
+  fPart = fParts;
+  fLoop = std::move(fComing); fComing = nullptr;
+  fLearned = std::move(fComingMap); fComingMap = {};
+  fUndo = {};
+  fHeard.clear();  // their slices were the other loop's
+  keepIds({}, fLearned.shapes, fNextShape);
+  const auto hands = fAdapt.timings();
+  fAdapt.load(&fLoop->song, fLoop->varied);
+  again();
+  fLearnBeat = fLookBeat = 0;
+  fAdapt.mapped();
+  fAdapt.timings(hands);
+  give(false);
 }
 
 void Deck::play(bool on) {
@@ -137,6 +229,17 @@ void Deck::restore(Learned l) {
   give(false);
 }
 
+void Deck::know(Learned l) {
+  if (!fLoop) return;
+  std::erase_if(l.links, [](const Link& k) { return k.pad < 0 || k.pad > 63; });
+  l.shapes = shapesOf(fLoop->song, l.links, 8, 8);
+  keepIds(fLearned.shapes, l.shapes, fNextShape);
+  fBase = fLearned = std::move(l);
+  fLearnedAt = 0;  // what was hit since stays
+  fAdapt.mapped();
+  give(false);
+}
+
 void Deck::undo() {
   if (!canUndo()) return;
   Learned now = fLearned, to = std::exchange(fUndo, {});
@@ -173,18 +276,24 @@ std::vector<Deck::Heard> Deck::heard() { return std::exchange(fHeard, {}); }
 
 bool Deck::tick() {
   delete fBack.exchange(nullptr);
+  delete fThenBack.exchange(nullptr);
+  bool news = false;
   Told t;
+  const auto come = [&](int part) { if (fComing && part == fParts && part != fPart) arrive(), news = true; };
   while (fOut.take(t)) {
     if (t.start != fStarts) continue;  // from before the last start
+    come(t.part);
+    if (t.part != fPart) continue;
     fHeard.push_back(t.h);
     if (fHeard.size() > 512) fHeard.erase(fHeard.begin());
     if (fLearning) fHits.push_back({t.h.pad, std::max(0., t.h.beat), t.h.vel});
     else fAdapt.hit(fLearned, t.h.pad, t.h.beat, bpm(), t.h.kind, t.h.slice, t.h.vary, t.h.vel, t.h.base);
   }
+  come(fPlaying.load(std::memory_order_acquire));
   if (!fLearning && fLoop && playing())
     if (const double b = beat(); b < fLookBeat || b >= fLookBeat + 2) { fLookBeat = b; if (fAdapt.look(fLearned, b)) return true; }
-  if (!fLearning || !fLoop || fHits.size() == fLearnedAt || fHits.size() < 4) return false;
-  if (const double b = beat(); playing() && b >= fLearnBeat && b < fLearnBeat + 2) return false;  // every two beats, so the shapes are seen growing
+  if (!fLearning || !fLoop || fHits.size() == fLearnedAt || fHits.size() < 4) return news;
+  if (const double b = beat(); playing() && b >= fLearnBeat && b < fLearnBeat + 2) return news;  // every two beats, so the shapes are seen growing
   fLearnBeat = beat();
   relearn();
   return true;
@@ -197,12 +306,34 @@ void Deck::hit(int pad, float vel, int64_t ns) {
 }
 
 // ---------------------------------------------------------------- the sound thread
+// Shortly before the place where the next part begins it is the one the pads play: who is early for its first beat means that beat
+void Deck::turnOver() {
+  constexpr double EARLY = .12;  // beats
+  if (fLeaving && fLeft.gone() && !fThenBack.load(std::memory_order_acquire)) fThenBack.store(std::exchange(fLeaving, nullptr), std::memory_order_release);
+  if (fEnding) { if (fStage.gone()) fEnding = false, fWant.store(false, std::memory_order_relaxed), fEnded.store(true, std::memory_order_release); return; }
+  if (!fTurn || fLeaving) return;
+  if (!fAfter || !fAfter->loop) {
+    if (const double len = fTurn->set->song.len, beat = fStage.beat(), at = (std::floor(beat / len) + 1) * len; fEnd.load(std::memory_order_relaxed) && fTurn->set && at - beat < EARLY && (at - beat) * fTurn->set->fpb >= fTurn->set->stems->lead + 64) fStage.leave(at), fEnding = true;
+    return;
+  }
+  const double beat = fStage.beat(), q = fAfter->every > 0 ? fAfter->every : fTurn->set->song.len, at = (std::floor(beat / q) + 1) * q;
+  if (at - beat > EARLY || (at - beat) * fTurn->set->fpb < fTurn->set->stems->lead + 64) return;
+  fLeft = fStage;
+  fLeft.leave(at);
+  fStage.enter(fAfter->set.get(), at);
+  std::swap(fAfter->rate, fTurn->rate);  // its frames go on
+  fLeaving = fTurn; fTurn = std::exchange(fAfter, nullptr);
+  fPlaying.store(fTurn->part, std::memory_order_release);
+}
+
 // the stage's sound with the effects on it, at the loop's rate
 void Deck::make(float* l, float* r, int n) {
   constexpr int N = 256;
   for (int at = 0; at < n; at += N) {
     const int m = std::min(N, n - at);
-    const double beat = fStage.beat(), bpm = fStage.bpm(), rate = fTurn->set->stems->rate;
+    turnOver();
+    if (fLeaving) fLeft.render(l + at, r + at, m);
+    const double beat = fStage.beat() + (fStage.beat() < 0 ? 64 : 0), bpm = fStage.bpm(), rate = fTurn->set->stems->rate;
     const int want = fTarget.load(std::memory_order_relaxed);
     if (want != fApart && fMacros.hushed()) fApart = want;  // the effects go out before they move to another part
     if (fApart < 0) {
@@ -218,8 +349,7 @@ void Deck::make(float* l, float* r, int n) {
   }
 }
 
-void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
-  if (!(rate > 0) || frames <= 0) return;
+bool Deck::prepareBlock() {
   const bool want = fWant.load(std::memory_order_acquire);
   fStage.band(fBand.load(std::memory_order_relaxed));
   fStage.rescue(fRescue.load(std::memory_order_relaxed));
@@ -227,11 +357,31 @@ void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
   if (!fBack.load(std::memory_order_acquire))  // the slot back is free: the next one may come in
     if (Turn* t = fNext.exchange(nullptr, std::memory_order_acq_rel)) {
       const bool same = fTurn && fTurn->loop == t->loop;
-      if (t->fresh || !same) { fStage.start(t->set.get()); fMacros.silence(); fGain = 1; fPart = -1; fOpen.store(1, std::memory_order_relaxed); fStart = fSaid.load(std::memory_order_relaxed); }
+      if (!t->fresh && fTurn && t->part != fTurn->part) { fBack.store(t, std::memory_order_release); t = nullptr; }  // for the part before, which is over
+      else if (t->fresh || !same) { if (fLeaving) fLeft.cut(); fEnding = false; fStage.start(t->set.get()); fMacros.silence(); fGain = 1; fOpens = -1; fOpen.store(1, std::memory_order_relaxed); fStart = fSaid.load(std::memory_order_relaxed); }
       else { fStage.swap(t->set.get()); std::swap(t->rate, fTurn->rate); }  // its frames go on
-      fBack.store(fTurn, std::memory_order_release);
-      fTurn = t;
+      if (t) fBack.store(fTurn, std::memory_order_release), fTurn = t, fPlaying.store(t->part, std::memory_order_relaxed);
     }
+  if (!fThenBack.load(std::memory_order_acquire))
+    if (Turn* t = fThen.exchange(nullptr, std::memory_order_acq_rel)) {
+      fThenBack.store(std::exchange(fAfter, t), std::memory_order_release);
+    }
+  return want;
+}
+
+al::PerformedClock Deck::beginBlock(double rate, int64_t ns) {
+  fBlockWant = prepareBlock();
+  fPrepared = true;
+  if (!fBlockWant || !fTurn || !(rate > 0)) { fTempo.off(); return {}; }
+  const double sourceRate = fTurn->set->stems->rate, bpm = fStage.bpm();
+  const double ahead = std::fabs(rate - sourceRate) < .5 ? 0 : fTurn->rate->ahead() / sourceRate;
+  return {fStage.beat() - ahead * bpm / 60, fTempo.at(bpm, ns), ns, true};
+}
+
+void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
+  const bool prepared = std::exchange(fPrepared, false);
+  if (!(rate > 0) || frames <= 0) return;
+  const bool want = prepared ? fBlockWant : prepareBlock();
   if (!fTurn) { Finger f; while (fIn.take(f)) {} return; }
   if (!want && fGain <= 0) {
     Finger f;
@@ -243,21 +393,23 @@ void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
   fStage.fader(fFollow.load(std::memory_order_relaxed));
   fStage.reach(fMacros.on(Macro::Vary) ? fMacros.amount(Macro::Vary) : fReach.load(std::memory_order_relaxed));
   fStage.bias(fTurn->bias.get(), !fMacros.on(Macro::Vary));  // with that effect on, its dial alone says which
+  turnOver();
+  fStage.bias(fTurn->bias.get(), !fMacros.on(Macro::Vary));
   Finger f;
   while (fIn.take(f)) {  // as soon as it can sound; the place it is judged by is where the finger came down
     const double ago = ns && f.ns ? std::clamp((double)(ns - f.ns) * 1e-9, 0., .05) : 0;
     fStage.open(fOpen.load(std::memory_order_relaxed));
     const auto s = fStage.hit(f.pad, 0, ago, fFixed.load(std::memory_order_relaxed) ? .6f : f.vel);
-    if (const auto part = (long long)std::floor(fStage.beat() / OPENS); s.kind != Plays::Nothing && s.kind != Plays::Home && part != fPart) {
-      if (fPart >= 0) fOpen.fetch_add(1, std::memory_order_relaxed);
-      fPart = part;
+    if (const auto part = (long long)std::floor(fStage.beat() / OPENS); s.kind != Plays::Nothing && s.kind != Plays::Home && part != fOpens) {
+      if (fOpens >= 0) fOpen.fetch_add(1, std::memory_order_relaxed);
+      fOpens = part;
     }
     fPlayedVel.store(f.vel, std::memory_order_relaxed);
     fPlayedHigh.store(std::clamp(f.pad / 8, 0, 7) / 7.f, std::memory_order_relaxed);
     fPlayed.fetch_add(1, std::memory_order_release);
     Told t;
     t.h = {f.pad, f.vel, fStage.beat() - ago * fStage.bpm() / 60, s.kind, s.slice, s.vary, s.base};
-    t.start = fStart;
+    t.start = fStart; t.part = fTurn->part;
     if (!fOut.put(t)) fLost.fetch_add(1, std::memory_order_relaxed);
   }
   constexpr int N = 256;
@@ -274,7 +426,7 @@ void Deck::mix(float* l, float* r, int frames, double rate, int64_t ns) {
   }
   if (const int h = fStage.homed(); h != fHomed) { fHomed = h; for (int k = 0; k < kMacros; ++k) fMacros.on((Macro)k, false); }  // the effects go too
   fHoming.store(fStage.homing(), std::memory_order_relaxed);
-  fBeat.store(fStage.beat(), std::memory_order_relaxed);
+  fBeat.store(std::max(0., fStage.beat()), std::memory_order_relaxed);
   fBpm.store(fStage.bpm(), std::memory_order_relaxed);
 }
 

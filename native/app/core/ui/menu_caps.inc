@@ -333,6 +333,7 @@
     {"Listen before its fader and mute", "Listen Before Its Fader and Mute"},
     {"Listen: hear", "Listen: Hear"},
     {"Listen: play it with microphone", "Listen: Play It with Microphone"},
+    {"Listening microphone…", "Listening Microphone…"},
     {"Live automation", "Live Automation"},
     {"Load a file\xE2\x80\xA6", "Load a File\xE2\x80\xA6"},
     {"Lock this pad", "Lock This Pad"},

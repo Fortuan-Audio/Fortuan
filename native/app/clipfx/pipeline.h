@@ -4,6 +4,7 @@
 // Fortuan Native (task NGP clipfx): the render-once pipeline of an audio clip (the page's task CDV, CDV_HOOKS.stage).
 // A clip with active clip devices plays a cached render of its used audio instead of its recording. Stages run in order:
 //   10 pitch / stretch (warp, then transpose + formant)   30 Slice & Rearrange   50 repair*   55 spectral*
+//   60 Chord Fit (notes onto the chord track's chords)
 //   80 Clip FX (+ tail)   85 gain line   90 post (swap, mono, polarity, reverse of the used part)
 // (* empty slots filled through registerStage: native/app/spectral's stages, registerSpectralStages()). Gain and fades stay
 // live in the engine.
@@ -31,7 +32,7 @@ struct StageCtx {
 using StageFn = std::function<void(Buf& audio, const StageCtx& ctx)>;
 using ActiveFn = std::function<bool(const fm::Value& clip)>;  // true = this clip needs the stage (so the clip renders)
 
-// Registers (or replaces, by order) a stage. Call at start-up, before the first render. Built-in orders: 10, 30, 80, 85, 90.
+// Registers (or replaces, by order) a stage. Call at start-up, before the first render. Built-in orders: 10, 30, 60, 80, 85, 90.
 void registerStage(int order, StageFn run);
 void registerStage(int order, const std::string& name, StageFn run, ActiveFn active);
 struct StageInfo { int order; std::string name; bool builtin; };

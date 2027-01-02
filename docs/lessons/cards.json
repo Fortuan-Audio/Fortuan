@@ -179,7 +179,9 @@
    "the size of one entry is known"
   ],
   "not_when": [
-   "the stored result can go stale without anybody noticing: first make every change mark it"
+   "the stored result can go stale without anybody noticing: first make every change mark it",
+   "only a name or a text changes",
+   "the part stores nothing (no pictures, no results)"
   ],
   "proof": [
    {
@@ -224,6 +226,21 @@
     "where": "native/app/arrange/float_glass.cpp",
     "result": "open",
     "note": "not looked at"
+   },
+   {
+    "where": "3D look of buttons, dials and faders (PR 2379)",
+    "result": "better",
+    "note": "a blur for each shadow in each frame -> 9 kept pictures, 19 KB, for the whole window"
+   },
+   {
+    "where": "native/app/picker/",
+    "result": "same",
+    "note": "does not fit: the picker stores no pictures or results"
+   },
+   {
+    "where": "native/app/devices/fold_strip.cpp",
+    "result": "same",
+    "note": "does not fit: the strip keeps no pictures, only its own rectangle is redrawn"
    }
   ]
  },
@@ -438,6 +455,21 @@
     "where": "scheduled tasks that wake a large thread (about $2 a quiet wake)",
     "result": "open",
     "note": "a script asks first; the thread wakes only on a change"
+   },
+   {
+    "where": "tools/release-watch/conductor.py on GitLab (PR 2390)",
+    "result": "better",
+    "note": "checks started by any commit -> only by a commit that touches their part"
+   },
+   {
+    "where": "tools/release-watch/release_start.py (PR 2372)",
+    "result": "better",
+    "note": "nothing built main by itself -> a small job looks every half hour and builds only when a version with news is not out"
+   },
+   {
+    "where": "the sound thread check (PR 2360)",
+    "result": "better",
+    "note": "checked never -> once after a change, at most daily"
    }
   ]
  },
@@ -561,8 +593,7 @@
    "its look (width, ends, joins, gaps) can be matched"
   ],
   "not_when": [
-   "the line is drawn once and kept",
-   "round ends and joins are part of the look and the band cannot match them"
+   "the line is drawn once and kept"
   ],
   "proof": [
    {
@@ -574,11 +605,17 @@
     "where": "Pro EQ's picture, native/app/devices/eq.cpp",
     "number": "4.7 -> 0.5 ms a frame",
     "when": "2026-12-24"
+   },
+   {
+    "where": "singer's pitch line, native/app/vocal/roll.cpp",
+    "number": "3.5 -> 1.7 ms a frame at 200 % (Linux)",
+    "when": "2027-01-02"
    }
   ],
   "traps": [
-   "gaps in the line: one band per piece",
-   "a thicker or brighter piece is its own band"
+   "gaps in the line: a draw for each short piece is worse than the stroked path (7.8 against 3.5 ms in the singer's pitch line): put all pieces in one mesh (ui::LineMesh)",
+   "a thicker or brighter piece is its own mesh",
+   "round ends and corners: ui::LineMesh::pen matches them"
   ],
   "check": "The bench test compares the band with the path it stands for (native/app/tests/bench_test.cpp); compare the pictures too.",
   "adapt": [
@@ -608,8 +645,8 @@
    },
    {
     "where": "native/app/vocal/roll.cpp",
-    "result": "open",
-    "note": "the sung and hand-drawn pitch lines are stroked paths with round ends (paintPitch); Astra's candidate, not measured"
+    "result": "better",
+    "note": "3.5 -> 1.7 ms a frame at 200 %, old and new in turns (PR 2382). The shape changed: one draw for each short piece was worse (7.8 ms), all pieces in one mesh won"
    }
   ]
  },
@@ -631,10 +668,17 @@
     "where": "tools/release-watch/songs.py",
     "number": "a track turned down by 0.2 dB must be noticed in every run, or the job fails with THE CHECK IS BLIND",
     "when": "2027-01-02"
+   },
+   {
+    "where": "the AI's own exam, native/app/ai/own_model.cpp",
+    "number": "planted wrong answers rejected 1 of 22 -> 22 of 22 (Linux)",
+    "when": "2027-01-02"
    }
   ],
   "traps": [
-   "one planted mistake proves one kind of sight: plant the kinds that matter (level, pitch, timing, a thing too many)"
+   "one planted mistake proves one kind of sight: plant the kinds that matter (level, pitch, timing, a thing too many)",
+   "a right answer with something extra wrong beside it is the kind most often missed (15 of the 22 in the AI's exam)",
+   "keep a few differently worded right answers in the run, so the check does not become too strict"
   ],
   "check": "Take the planted mistake out of the check's sight on purpose once: the run must fail.",
   "adapt": [
@@ -659,8 +703,57 @@
    },
    {
     "where": "native/app/ai/own_model.cpp",
-    "result": "open",
-    "note": "the AI's own exam compares two summaries of the song (ownRight); Astra suspects it cannot see a wrong pitch or a note too many. Not confirmed: plant them and see"
+    "result": "better",
+    "note": "the AI's own exam rejected 1 of 22 planted wrong answers, now 22 of 22; five other right ways still pass (PR 2382)"
+   }
+  ]
+ },
+ {
+  "id": "work-apart-from-look",
+  "name": "Keep the finished work apart from how it is shown",
+  "for": "A setting changes only how a result looks (a range, a colour, a brightness), and the whole result is worked out again.",
+  "trick": "Store the result before the step that turns it into a picture. A change of look redoes only that last step.",
+  "why": "The costly part (analysing sound, searching, laying out) does not depend on the look; only the cheap last step does.",
+  "needs": [
+   "the setting touches only the last step",
+   "the stored result has a known size"
+  ],
+  "not_when": [
+   "the setting changes what is worked out, not only how it shows",
+   "the stored result would be larger than the memory it may take"
+  ],
+  "proof": [
+   {
+    "where": "spectrum editor, quietest shown level, native/app/spectral/view.cpp",
+    "number": "337 -> 7.6 ms on a minute of stereo, 0 pixels differ from a fresh picture (Linux); up to 3 MB while the spectrum is open",
+    "when": "2027-01-02"
+   }
+  ],
+  "traps": [
+   "follow every reader of the stored result: the tone finder reads the same stored levels",
+   "a choice made while a result is on its way must hold for that result too",
+   "say what it costs in memory, and when it is given back"
+  ],
+  "check": "Change the setting and compare with a picture worked out afresh: 0 pixels differ.",
+  "adapt": [
+   "Which step is costly, and which settings does it really depend on?",
+   "Who else reads the stored result?",
+   "How large is it at the longest song, and when is it freed?",
+   "What happens to a change made while the costly step is still running?"
+  ],
+  "fits": {
+   "paths": [
+    "native/app/spectral/*.cpp",
+    "native/app/arrange/analyser.cpp",
+    "native/app/vocal/roll.cpp",
+    "native/app/devices/eq.cpp"
+   ]
+  },
+  "tried": [
+   {
+    "where": "native/app/spectral/view.cpp",
+    "result": "better",
+    "note": "337 -> 7.6 ms (PR 2382); Astra's candidate, taken from how Real Singer keys its finished work"
    }
   ]
  }

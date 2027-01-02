@@ -47,6 +47,7 @@ struct Tape {
     Mem now, old; std::vector<float> peak;       // stereo, frame by frame; old: as it was before the last layer, where that layer is
     State st = Empty, next = Empty; double at = 0;      // next: what happens at beat `at` (st == next: nothing waits)
     int len = 0, made = 0;                       // frames; made: frames recorded so far (with the tail past the end)
+    int madeAtClockChange = 0; bool lastRoll = false, lastPads = false;
     double pos = 0; bool joined = true; int join = 0;   // join: how much of the seam is blended
     // the last layer: from `from`, `done` frames on in direction `way`; undone: it is not heard
     int from = 0, done = 0, way = 1; bool undone = false; double un = 0; int settle = -1;
@@ -103,15 +104,15 @@ struct Looper : Processor {
     // ---- where the song is
     double perFrame() const { const double b = c.bpm; return (b > 1 ? b : 120) / 60 / sr; }
     double beatNow() const { return (double)c.beat0 + ((double)c.currentFrame + winOff) * perFrame(); }
-    bool rolls() const { return RenderContext::rolling() && sync > 0; }
+    bool rolls() const { return RenderContext::performedRolling() && sync > 0; }
     double edge(double b) const {   // the next beat or bar from b on
         if (sync == 1) return std::ceil(b - 1e-6);
-        if (const Bars* bars = RenderContext::bars()) { const auto q = bars->at(b); return b - q.start < 1e-6 ? q.start : q.start + q.n * 4. / q.d; }
+        if (const Bars* bars = RenderContext::performedBars()) { const auto q = bars->at(b); return b - q.start < 1e-6 ? q.start : q.start + q.n * 4. / q.d; }
         return std::ceil(b / 4 - 1e-6) * 4;
     }
     double last(double b) const {   // the one before it
         if (sync == 1) return std::floor(b + 1e-6);
-        if (const Bars* bars = RenderContext::bars()) return bars->at(b).start;
+        if (const Bars* bars = RenderContext::performedBars()) return bars->at(b).start;
         return std::floor(b / 4 + 1e-6) * 4;
     }
     void presses(double b) {
@@ -197,7 +198,18 @@ struct Looper : Processor {
         if (!R) R = L;
         if (!T) { for (int i = 0; i < n; i++) { oL[i] = L[i]; oR[i] = R[i]; } wants = 0; return; }
         Tape& t = *T; const double b0 = beatNow(), db = perFrame(); const bool roll = rolls();
-        if (wants) presses(b0);
+        const bool pads = RenderContext::padClock() != nullptr;
+        if (t.st == Recording && (!t.lastRoll || pads != t.lastPads || std::fabs(b0 - t.lastBeat) > db * .5))
+            t.madeAtClockChange = t.made;
+        t.lastRoll = roll; t.lastPads = pads;
+        int late = 0;
+        if (wants) {
+            const bool recording = t.st == Recording && t.next == Recording;
+            presses(b0);
+            // Only a late press can trim frames. A pending stop closes on the first frame that reaches its beat.
+            if (recording && t.next == Playing && roll && t.at > -1e17)
+                late = (int)std::lround(std::clamp((b0 - t.at) / db, 0., (double)(t.made - t.madeAtClockChange)));
+        }
         if (t.settle >= 0 && t.len) {   // the layer that was taken back is gone for good once another begins
             const int m = std::min(32768, t.done - t.settle);
             for (int k = 0; k < m; k++) { int i = (t.from + t.way * (t.settle + k)) % t.len; if (i < 0) i += t.len; std::memcpy(frame(t.now.get(), i), frame(t.old.get(), i), 2 * sizeof(float)); }
@@ -211,13 +223,12 @@ struct Looper : Processor {
         for (int i = 0; i < n; i++) {
             const double b = b0 + i * db, x = L[i], y = R[i];
             if (t.st != t.next && (!roll || b + db * .5 >= t.at)) {
-                if (t.st == Waiting) { t.st = t.next = Recording; t.made = 0; t.len = 0; t.startBeat = roll ? (t.at > -1e17 ? t.at : b) : NAN; }
+                if (t.st == Waiting) { t.st = t.next = Recording; t.made = t.madeAtClockChange = 0; t.len = 0; t.startBeat = roll ? (t.at > -1e17 ? t.at : b) : NAN; }
                 else if (t.st == Recording) {
-                    const double e = roll && t.at > -1e17 ? t.at : b; const int full = roll && !std::isnan(t.startBeat) ? (int)std::lround((e - t.startBeat) / db) : t.made;
-                    const int over = t.made - full; std::pair<double, double> ends{t.startBeat, e};
-                    close(full, ends.first, ends.second); t.pos = over > 0 ? over : 0;
-                    if (over > 0) {   // pressed late: the end is behind already, and its tail is on the tape
-                        const int m = std::max(0, std::min(t.tail, over - early));
+                    const double e = roll && t.at > -1e17 ? t.at : b;
+                    close(t.made - late, t.startBeat, e); t.pos = late;
+                    if (late > 0) {   // pressed late: the end is behind already, and its tail is on the tape
+                        const int m = std::max(0, std::min(t.tail, late - early));
                         for (t.join = 0; t.join < m; t.join++) { const float* q = frame(t.now.get(), t.len + t.join); const double f = (t.join + 1.) / (t.tail + 1); float* o = frame(t.now.get(), t.join); o[0] = (float)(o[0] * f + q[0] * (1 - f)); o[1] = (float)(o[1] * f + q[1] * (1 - f)); }
                         t.joined = t.join >= t.tail;
                     }

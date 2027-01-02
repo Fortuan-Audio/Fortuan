@@ -84,7 +84,7 @@ struct Echo : Processor {
 
     void process(const float* L, const float* R, float* oL, float* oR, int len) override {
         if (dirty || bpm != double(c.bpm)) hand();
-        const bool roll = RenderContext::rolling(), minds = num("minds", 1, 0, 1) >= .5, held = num("hold", 0, 0, 1) >= .5;
+        const bool roll = RenderContext::performedRolling(), minds = num("minds", 1, 0, 1) >= .5, held = num("hold", 0, 0, 1) >= .5;
         const bool open = p.orStr("feed", "all") == "all" || !roll || held || !n;
         const double room = num("room", 55, 0, 100) / 100, level = dsp::dbToGain(num("lev", -7, -60, 12)), bpf = std::max(20.0, double(c.bpm)) / 60 / sr;
         const double beat0 = double(c.beat0) + (winStart + winOff) * bpf, ramp = .003 * sr, fade = .012 * sr;

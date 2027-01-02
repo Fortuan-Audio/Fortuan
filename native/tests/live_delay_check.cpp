@@ -219,14 +219,22 @@ void checkPads(const std::string& references) {
     source->deck.follow(0);
     source->deck.play(true);
 
-    Stereo pattern(frames);
+    Stereo pattern(frames), meters(frames);
+    const int source0 = E.source.exchange(4);   // the song stands: its output is silent, the pads are all there is
     size_t next = 0;
     for (int at = 0; at < frames; at += block) {
         if (next < std::size(hits) && hits[next] == at)
             source->deck.hit(static_cast<int>(next++), .6f, 0);
         float* output[] = {pattern.l.data() + at, pattern.r.data() + at};
+        const uint64_t before = E.mrW.load();
         render(nullptr, output, 2, block);
+        for (int i = 0; i < block && E.mrW.load() == before + block; ++i) {
+            meters.l[at + i] = E.mrL[(before + i) & (Eng::MRN - 1)];
+            meters.r[at + i] = E.mrR[(before + i) & (Eng::MRN - 1)];
+        }
     }
+    E.source = source0;
+    check(meters.l == pattern.l && meters.r == pattern.r, "the meters and what is kept have the pads, sample for sample as heard");
     for (int hit : hits) {
         const int left = onset(pattern.l, hit, hit + block);
         const int right = onset(pattern.r, hit, hit + block);

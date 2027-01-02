@@ -57,10 +57,10 @@ void KeepBeside::start(song::Song::CopyJob job, const std::string& id, uint64_t 
 }
 
 void KeepBeside::work(const std::shared_ptr<Job>& j) {
-  std::string bytes;
-  if (!j->song.pack(bytes, *j->pieces, j->done.err)) return;
+  fm::pf::Song written;
+  if (!j->song.pack(written, *j->pieces, j->done.err)) return;
   const std::string tmp = fm::pf::dirOf(j->file) + "/.~" + fm::pf::baseOf(j->file) + ".beside.nosync";
-  if (!fm::pf::writeSync(tmp, bytes)) { j->done.err = "cannot write " + tmp; fm::pf::removeFile(tmp); return; }
+  if (!fm::pf::writeSync(tmp, written.bytes)) { j->done.err = "cannot write " + tmp; fm::pf::removeFile(tmp); return; }
   if (j->slowS > 0) std::this_thread::sleep_for(std::chrono::duration<double>(j->slowS));
   std::lock_guard<std::mutex> g(j->m);
   if (j->dropped) { fm::pf::removeFile(tmp); return; }

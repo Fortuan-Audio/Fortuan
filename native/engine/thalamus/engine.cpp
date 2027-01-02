@@ -703,6 +703,7 @@ static al::np::RoundTrip NPX;
 static std::thread gTripThread;
 #include "../mix/key_delay.h"   // the measured delay from a key to the ear
 static al::np::KeyDelay KEYD;
+#include "../mix/np_showwatch.h"
 #include "../mix/np_room.h"   // room correction: the sweep and the bells, past every meter
 static al::np::RoomEq NPQ;
 #include "../mix/np_head.h"   // headphone correction: the sound matched by ear; its curve is a second RoomEq
@@ -711,6 +712,7 @@ static al::np::HeadTone NPHT;
 static double eqLead() { return NPQ.leadFrames() + NPH.leadFrames(); }
 static void eqPrepare(double rate) { NPQ.prepare(rate); NPH.prepare(rate); }
 static al::np::RoomSweep NPW;
+static al::np::ShowWatch SWT;   // a microphone that listens along during a show
 static std::thread gRoomThread;
 #include "../mix/np_cards.h"   // several sound cards in step
 #include "../mix/carry_on.h"
@@ -807,7 +809,7 @@ void (*gLinkEnd)() = nullptr;                  // set by it once Link was used: 
 #include "parts/difference.inc"
 #include "parts/levels.inc"
 #include "parts/rest.inc"
-static void renderProject(float* L, float* R, int frames);
+static void renderProject(float* L, float* R, int frames, const al::PerformedClock& pads);
 #include "parts/link.inc"
 #include "parts/daw_follow.inc"   // Fortuan Bridge: the song keeps the place of the DAW it is in
 #include "parts/howl.inc"

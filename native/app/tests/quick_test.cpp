@@ -332,6 +332,21 @@ void testChop(Rig& R) {
   check(ns.size() == 6 && half == 4 && R.S->tracks[1].clips.size() == 1, "Chop: selected notes in the note editor, the clip stays whole (" + std::to_string(ns.size()) + " notes)");
   R.tap(Key::Z, kPrimary);
   check(R.song() == was, "Chop: one undo for the notes");
+  const size_t undoBeforeShortNote = R.S->history().undoSteps().size();
+  auto shortNotes = R.S->clipNotes("m1");
+  shortNotes[0].l = 0.04;
+  R.S->setClipNotes("m1", shortNotes, false, "Short note");
+  A->edited(true);
+  P->songChanged();
+  P->selectIdx({0}, false);
+  R.down(Key::E, kPrimary);
+  R.down(Key::Up, kPrimary);
+  check(P->notes.size() == shortNotes.size() + 1, "short note can be chopped into two");
+  R.down(Key::Up, kPrimary);
+  R.up(Key::E, kPrimary);
+  check(R.S->clipNotes("m1").size() == shortNotes.size() + 1, "a finer chop that does not fit keeps the two pieces");
+  while (R.S->history().undoSteps().size() > undoBeforeShortNote && R.S->undo()) {}
+  A->edited(true);
   P->close();
   A->focus();
   R.settle();

@@ -1,1 +1,2 @@
-# The public half of Fortuan's signing key, one line of base64. Empty: releases are not sealed yet.
+# The public half of Fortuan's signing key, one line of base64. With it there, nothing unsigned is published or accepted.
+w3cYyb2PXHmWi4TPBPLhUioCefqsRL3oo6Lp6bkwHC4=

@@ -699,6 +699,66 @@ void testWindow(const std::string& out) {
   check(currentEditor() == nullptr, "closing the window forgets it (commands go off)");
   check(!R.find("audio.spectralDelete")->enabled(), "Delete is off with no Spectrum view open");
 
+  // the quietest level drawn: only the colours change, and the picture is the one a fresh look at the sound gives
+  {
+    FakeModel q;
+    auto y = noise(-70, 60, 5);
+    for (int k = 0; k < 12; ++k) addTo(y, tone(110 * (k + 1), 0.3 / (1 << k), 4), S(4.5 * k));
+    q.audio = {y, y};
+    bool good = false;
+    q.spv = Json::parse(R"({"rp":{"hum":{"on":true,"p":{"f":0,"h":4,"d":30,"w":12}}},"edits":[]})", &good);
+    auto seen = [&](SpectralEditor* e) {
+      settle(.3);
+      app->draw(surf->getCanvas(), W, H, 1, now, true);
+      const SkRect r = editorCanvas(e)->winRect();
+      SkPixmap pm;
+      surf->peekPixels(&pm);
+      std::vector<SkColor> v;
+      for (int y2 = (int)(r.top() * z); y2 < (int)(r.bottom() * z); ++y2)
+        for (int x2 = (int)(r.left() * z); x2 < (int)(r.right() * z); ++x2) v.push_back(pm.getColor(x2, y2));
+      return v;
+    };
+    auto shut = [&] { app->ui().closeLayer(app->ui().topLayer()); settle(.3); };
+    auto apart = [](const std::vector<SkColor>& a, const std::vector<SkColor>& b) {
+      size_t n = a.size() == b.size() ? 0 : a.size();
+      for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) n += a[i] != b[i];
+      return n;
+    };
+    SpectralEditor* e = openSpectral(app->ui(), q, "c1");
+    editorFlush(e);
+    const auto at100 = seen(e);
+    const int drawn = editorDrawn(e);
+    std::vector<double> ms;
+    for (double d : {-60., -120., -80., -60., -120., -80.}) {
+      const auto a = std::chrono::steady_clock::now();
+      editorQuietest(e, d);
+      editorFlush(e);
+      ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count());
+    }
+    std::sort(ms.begin(), ms.end());
+    std::printf("quietest level changed on a minute of stereo: %.1f ms (middle of %zu)\n", (ms[2] + ms[3]) / 2, ms.size());
+    check(editorDrawn(e) == drawn, "another quietest level works nothing out again (" + std::to_string(editorDrawn(e) - drawn) + " new pictures in 6 changes)");
+    const auto at80 = seen(e);
+    check(apart(at80, at100) > at80.size() / 10, "and is seen");
+    shut();
+    e = openSpectral(app->ui(), q, "c1");
+    editorFlush(e);
+    const size_t off = apart(at80, seen(e));
+    check(off == 0, "the same picture as a fresh one at that level (" + std::to_string(off) + " of " + std::to_string(at80.size()) + " pixels differ)");
+    // chosen while a picture is on its way: that one comes in the new colours
+    q.spv.set("n", 4096.0);
+    editorSongChanged(&q);
+    settle(.02);
+    editorQuietest(e, -100);
+    editorFlush(e);
+    const auto late = seen(e);
+    shut();
+    e = openSpectral(app->ui(), q, "c1");
+    editorFlush(e);
+    check(apart(late, seen(e)) == 0, "chosen while the picture is being worked out, it holds for that picture too");
+    shut();
+  }
+
   // the bars over a long clip, from any place
   {
     LongModel lm;
