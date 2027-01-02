@@ -414,6 +414,9 @@ draws them and holds their short moves (`MovingButton`), `arrange/live_moves.cpp
 - While Low latency mode acts, everything that only decorates stands still (`MovingButton::calm`). With Fewer animations all
   of it does; keys, moon and the open book still show.
 - `notify(text, ui::kMustSee)` is for the very few errors that cost work if nobody sees them. An error is kind 3.
+- Where a notice stands (Ilja, 2 Jan 2027): at the top right under the bell, the newest first, going down. The bottom right
+  corner, more in the face, is only for `kMustSee` (it stays until clicked) and for a question that waits for an answer.
+- The same thing switched again ("… on", then "… off") takes the place of its notice; it never stacks a second one.
 
 ### The picture on a button
 

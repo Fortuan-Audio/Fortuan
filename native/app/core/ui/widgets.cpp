@@ -2643,7 +2643,7 @@ class Tooltip : public Box {
 
 class Toast : public Box {
  public:
-  Toast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds) : Box(Box::None), fKind(kind), fStays(!buttons.empty() && seconds <= 0), fSmall(!buttons.empty() && seconds > 0), fSeconds(seconds > 0 ? seconds : fStays ? 0 : 4) {
+  Toast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds, bool there) : Box(Box::None), fKind(kind), fStays(!buttons.empty() && seconds <= 0), fSmall(!buttons.empty() && seconds > 0), fThere(there), fSeconds(seconds > 0 ? seconds : fStays || kind >= kMustSee ? 0 : 4) {
     cursor = Cursor::Point;  // a click closes it
     row().alignItems(1).gap(fSmall ? 8 : 10).padding(fSmall ? 5 : 10, fSmall ? 10 : 14);
     YGNodeStyleSetMaxWidth(node(), fSmall ? 440 : 320);
@@ -2653,7 +2653,7 @@ class Toast : public Box {
     View* in = this;
     if (fStays) { in = add<View>(); in->gap(8).shrink(1).grow(); }
     auto* l = in->add<Label>(text, fSmall ? 1 : 2, Label::Ink);
-    l->lines(fStays ? 6 : fSmall ? 2 : 3).shrink(1);
+    l->lines(fSeconds <= 0 ? 6 : fSmall ? 2 : 3).shrink(1);
     if (!buttons.empty()) {  // under the text; in a small notice beside it
       View* bs = in->add<View>();
       bs->row().gap(6);
@@ -2671,19 +2671,19 @@ class Toast : public Box {
       }
     }
     outset = 8;
-    alpha = 0;
+    alpha = fThere ? 1 : 0;
   }
   void paint(SkCanvas* c, const Ctx& x) override {
     const Theme& t = x.th;
     c->drawRRect(SkRRect::MakeRectXY(bounds(), t.radiusL, t.radiusL), fill(t.flat ? t.panel : mix(t.panel2, t.glass, 0.5f)));
     c->drawRRect(SkRRect::MakeRectXY(bounds().makeInset(0.5f, 0.5f), t.radiusL, t.radiusL), stroke(t.flat ? t.tipEdge : t.line, 1));
-    SkColor dc = fKind == 1 ? t.ok : fKind == 2 ? t.warn : fKind == 3 ? t.over : t.accent;
+    SkColor dc = fKind == 1 ? t.ok : fKind == 2 ? t.warn : fKind >= 3 ? t.over : t.accent;
     SkRect d = children()[0]->frame();
     c->drawCircle(d.centerX(), d.centerY(), 4, fill(dc));
   }
   bool tick(double now) override {
     if (fT0 < 0) {  // first frame: start the fade-in and the stay (4 s) (Window::notify starts the ticks)
-      fT0 = now;
+      fT0 = fThere ? now - 0.18 : now;  // one that takes another's place is there at once
       if (fSeconds > 0) wakeAt(now + fSeconds);
     }
     float a = fOut < 0 ? (float)std::min(1.0, (now - fT0) / 0.18) : (float)std::max(0.0, 1 - (now - fOut) / 0.25);
@@ -2713,6 +2713,7 @@ class Toast : public Box {
   void leave(double now) { fOut = now; animate(); }
   int fKind;
   bool fStays, fSmall;  // it waits for a click; it has buttons but goes by itself: one low line
+  bool fThere;  // it took the place of one about the same thing
   bool fHeld = false;
   double fSeconds;
   double fT0 = -1, fOut = -1;
@@ -2805,9 +2806,9 @@ std::unique_ptr<View> makeTooltip(const std::string& text) {
   t->movable = false;
   return t;
 }
-std::unique_ptr<View> makeToast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds) {
+std::unique_ptr<View> makeToast(const std::string& text, int kind, std::vector<Window::NoteButton> buttons, double seconds, bool there) {
   if (noticeHeard) noticeHeard(text, kind);
-  auto t = std::make_unique<Toast>(text, std::min(kind, 3), std::move(buttons), seconds);
+  auto t = std::make_unique<Toast>(text, kind, std::move(buttons), seconds, there);
   t->movable = false;
   return t;
 }
