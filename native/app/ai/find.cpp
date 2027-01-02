@@ -68,11 +68,9 @@ const std::vector<Instrument>& instruments() {
   return v;
 }
 
-uint32_t instrumentColor(const std::string& key) {
-  static const uint32_t c[] = {0xff4cd6e0, 0xffe58fd0, 0xff8ea2ff, 0xffffb13d, 0xffa3e06a, 0xffff8f73, 0xffc58cff};  // colour: a part has the same colour in every theme
-  size_t i = 0;
-  while (i < instruments().size() && key != instruments()[i].key) ++i;
-  return c[i % std::size(c)];
+uint32_t guessColor(size_t rank) {
+  static const uint32_t c[kGuesses] = {0xff4cd6e0, 0xffe58fd0, 0xffffb13d, 0xff8ea2ff, 0xffa3e06a};  // colour: a part has the same colour in every theme
+  return c[rank % kGuesses];
 }
 
 double findFrom(const Mark& m, double len) {

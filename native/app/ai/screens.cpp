@@ -1823,6 +1823,7 @@ class FindView : public ListenPanel {
     fBusy = true;
     fCancel = std::make_shared<std::atomic<bool>>(false);
     fGo->setText("Stop");
+    fGo->setHidden(false);
     fBar->set(0);
     for (Button* b : fTake) b->setEnabled(false);
     AiServices* A = &fAi;
@@ -1851,7 +1852,8 @@ class FindView : public ListenPanel {
         if (!alive()) return;
         fBusy = false;
         fSign->rest();
-        fGo->setText(fParts.empty() ? "Find" : "Find again");
+        fGo->setText("Find");
+        fGo->setHidden(!fFound.empty() || ok);  // the same mark gives the same answer
         for (Button* b : fTake) b->setEnabled(true);
         if (!ok) { fBar->set(0); fPhase->setText(err == "stopped" ? "Stopped." : "Could not do it: " + err); return; }
         fBar->set(1);
@@ -1867,7 +1869,7 @@ class FindView : public ListenPanel {
     work(w, "Listening for 53 instruments\u2026", [this](SplitResult& r, const Audio& in) -> std::function<void()> {
       auto v = std::make_shared<std::vector<Heard>>();
       v->push_back(heardOf(in, in, "Everything", 0xffc9ccd6));  // colour: as the original in a split
-      for (size_t i = 0; i < r.stems.size(); ++i) v->push_back(heardOf(std::move(r.stems[i]), in, r.found[i].name, instrumentColor(r.found[i].key)));
+      for (size_t i = 0; i < r.stems.size(); ++i) v->push_back(heardOf(std::move(r.stems[i]), in, r.found[i].name, guessColor(i)));
       return [this, v, found = r.found] { show(std::move(*v), found); };
     });
   }
@@ -1901,7 +1903,7 @@ class FindView : public ListenPanel {
     SplitWant w;
     w.key = "one:" + fFound[i - 1].key;
     const std::string name = fFound[i - 1].name;
-    const uint32_t color = instrumentColor(fFound[i - 1].key);
+    const uint32_t color = guessColor(i - 1);
     work(w, "Taking " + name + " out of the whole clip\u2026", [this, name, color](SplitResult& r, const Audio& in) -> std::function<void()> {
       auto h = std::make_shared<Heard>(heardOf(std::move(r.stems[0]), in, name, color));
       return [this, h] {

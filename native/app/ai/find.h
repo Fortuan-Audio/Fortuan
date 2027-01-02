@@ -16,7 +16,7 @@ namespace fn::ai {
 
 struct Instrument { const char *key, *name, *sha256; };
 const std::vector<Instrument>& instruments();  // all 53, in the order of the model's file
-uint32_t instrumentColor(const std::string& key);
+uint32_t guessColor(size_t rank);  // 0 = the best
 
 constexpr int kGuesses = 5;
 constexpr int kFindSamples = 861 * 512;  // what the model hears at once, at 44100 Hz: ten seconds

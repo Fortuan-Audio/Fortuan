@@ -86,7 +86,6 @@ const StemModel* stemModel(const std::string& key) {
       w.key = "one:" + key;
       w.label = i.name;
       w.stems = {i.name};
-      w.colors = {instrumentColor(key)};
       w.file = mf(key, repo + "BS-Roformer-MVSep-Mega-53-stems/resolve/0677941f9cdfd891a6bc3336229244e197035327/v1/bs_mega_53stem_" + key + "_mvsep.ckpt", key + ".ckpt", 74, lic);
       w.file.sha256 = i.sha256;
       v.push_back(w);
@@ -95,7 +94,6 @@ const StemModel* stemModel(const std::string& key) {
       w.key = key;
       w.label = "Sax & Brass and more";
       w.stems = {"Sax & Brass", "Kick", "Snare", "Toms", "Strings", "Synth"};
-      w.colors.clear();
       w.ns = 6;
       v.push_back(std::move(w));
     }
