@@ -2,6 +2,8 @@ v1.876 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers i
 v1.876 [fixed Clips] Spectral edits. They stay on their sound after a trim or a tempo change; Extract takes only what you marked.
 v1.876 [new Sound] Look ahead. Loudness window and Map show clipped bars before you play. Waits while you play. Settings, Performance.
 v1.876 [new Sound] Howl guard. It watches live mics on speakers and warns of ringing. It cuts only once you let it. Settings, Audio.
+v1.876 [better Map] Played part in colour. The song strip behind the playhead takes the Heat line colours.
+v1.876 [new Map] Strip tick. Beside Bars, Loud and Follow: it shows or hides the song strip.
 v1.876 [new! Sound] Spare computer. A second computer plays along silently and is heard if this one stops. Helper Computer.
 v1.876 [better Files] Ableton songs sound closer. Nine more of its effects come along, matched against recordings from Live.
 v1.875 [better Sound] Start-up sound. A soft tick, then Arrival in glass.
