@@ -1,3 +1,5 @@
+v1.881 [new Help] Coming from another program. One page with their words, keys and your old projects.
+v1.881 [new Help] Say it back. A friend's own sentence from a tutorial can become a card, in Tutorial report.
 v1.881 [fixed Files] Long Community posts show whole. Texts in Cyrillic, Greek or Japanese letters no longer stop halfway.
 v1.881 [fixed Help] Fortuan's own model. It starts again after a crash, counts bars right in 3/4, and copies a clip on a full track without covering another.
 v1.881 [fixed Automation] Dots in thin lanes. Rings and hints sit on the dots you selected.

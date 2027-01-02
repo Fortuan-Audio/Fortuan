@@ -702,6 +702,50 @@ int main(int argc, char** argv) {
         check(find(chat, "Speak") != nullptr, "ready for the next");
       }
     }
+
+    // say it back: a sentence kept in the report becomes a card at the tutorial's start
+    clean(lessonSong());
+    P.set("lessons.report", frame::Json("{\"lm.firstSound/said\":\"Press the big triangle\"}"));
+    P.set("lessons.cards", frame::Json("{}"));
+    lessons::openReport(*app);
+    settle(.4);
+    ui::View* make = find(layer("help.report"), "Make card");
+    check(make != nullptr, "the report offers a card");
+    if (make) press(centre(make->winRect()));
+    settle(.3);
+    check(lessons::cardOf(*app, "lm.firstSound") == "Press the big triangle" && find(layer("help.report"), "Remove card"), "kept, and can be taken away");
+    shot("habits-card-kept");
+    app->ui().closeLayer(layer("help.report"));
+    check(lessons::start("lm.firstSound"), "its tutorial");
+    settle(1);
+    std::function<bool(ui::View*)> said = [&](ui::View* v) {  // a Label: find() looks for buttons
+      if (!v || v->hidden()) return false;
+      if (v->asLabel() && v->describe() == "A beginner said: \u201cPress the big triangle\u201d") return true;
+      for (auto& k : v->children()) if (said(k.get())) return true;
+      return false;
+    };
+    check(said(layer("tutorial")), "the card stands at its start");
+    shot("habits-card");
+    lessons::end();
+    P.set("lessons.cards", frame::Json("{}"));
+
+    // the door from another program
+    P.set("keys.set", frame::Json("fl"));
+    C.run("help.coming");
+    settle(.5);
+    ui::View* door = layer("help.coming");
+    check(door && find(door, "Back to Fortuan keys") && find(door, "Open FL Studio project…"), "the page is about the program the keys came from");
+    shot("habits-coming");
+    if (ui::View* b = find(door, "Ableton Live")) press(centre(b->winRect()));
+    settle(.3);
+    ui::View* use = find(layer("help.coming"), "Use Ableton Live keys");
+    check(use != nullptr, "another program by its button");
+    if (use) press(centre(use->winRect()));
+    settle(.3);
+    check(P.text("keys.set") == "live", "its keys, by one press");
+    shot("habits-coming-live");
+    app->ui().closeLayer(layer("help.coming"));
+    P.set("keys.set", frame::Json("fortuan"));
     lessons::goesOn = false;
     lessons::quick = false;
   }
