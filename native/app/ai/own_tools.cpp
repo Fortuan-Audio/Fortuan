@@ -5,8 +5,10 @@
 #include "ai/own_tools.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <map>
 
 #include "ai/song_edit.h"
@@ -14,6 +16,7 @@
 #include "edits.h"
 #include "scene.h"
 #include "song/song_key.h"
+#include "song/tempo.h"
 
 namespace fn::ai {
 
@@ -127,6 +130,9 @@ std::string keyName(const Value& song) {
   return std::string(n[k.root % 12]) + (k.minor ? " minor" : " major");
 }
 
+// the bars it reads and names are the ruler's: as long as the song's time signature says. The bar a stretch ends in, its first is `from`
+double endBar(const song::SigMap& sigs, double from, double to) { return std::max(from, (double)sigs.number(sigs.barEnd(to - 1e-6)) - 1); }
+
 // its clips are "A", "B", ... in the order they start
 std::vector<Value> clipsInOrder(const Value& track) {
   std::vector<Value> c = listOf(track.get("clips"));
@@ -144,6 +150,7 @@ bool plain(const Value& track) {
 
 std::string ownState(const Value& song, std::vector<std::string>& ids) {
   const std::vector<Value> tracks = listOf(song.get("tracks"));
+  const song::SigMap sigs = song::sigsOf(song);
   ids.clear();
   Json list = Json::array();
   std::map<std::string, int> number;
@@ -165,7 +172,8 @@ std::string ownState(const Value& song, std::vector<std::string>& ids) {
     for (size_t i = 0; i < cs.size(); ++i) {
       const double a = numOf(cs[i].get("start")), len = numOf(cs[i].get("len"), 4);
       Json c = Json::object();
-      c.set("start_bar", std::floor(a / 4) + 1).set("end_bar", std::max(std::floor(a / 4) + 1, std::ceil((a + len) / 4 - 1e-6)));
+      const double first = sigs.number(a);
+      c.set("start_bar", first).set("end_bar", endBar(sigs, first, a + len));
       c.set("transpose", 0).set("grid", Json()).set("strength", 0).set("repeats", 0);
       clips.set(std::string(1, (char)('A' + i)), c);
     }
@@ -188,8 +196,9 @@ std::string ownState(const Value& song, std::vector<std::string>& ids) {
   if (fm::scene::truthy(song.get("loop"))) {
     const Value r = song.get("loopRange");
     loop = Json::array();
-    loop.push(std::floor(numOf(r.get("a")) / 4) + 1);
-    loop.push(std::ceil(numOf(r.get("b"), 16) / 4 - 1e-6));
+    const double first = sigs.number(numOf(r.get("a")));
+    loop.push(first);
+    loop.push(endBar(sigs, first, numOf(r.get("b"), 16)));
   }
   s.set("loop", loop);
   std::string out;
@@ -215,10 +224,11 @@ bool ownParse(const std::string& answer, Json& calls) {
 namespace {
 
 struct Run {
+  Value song;
   Edit e;
   std::vector<std::string> ids;
   OwnDone out;
-  Run(const Value& song, const std::vector<std::string>& i) : e(song), ids(i) {}
+  Run(const Value& s, const std::vector<std::string>& i) : song(s), e(s), ids(i) {}
 
   // a track by the model's number or by name; -1 = none
   int track(const Json& ref) const {
@@ -258,8 +268,9 @@ struct Run {
       const double last = ex && ex->boolean() ? w - 1 : w;
       if (last < v) return miss("Loop ends before it starts");
       fm::ObjBuilder r;
-      r.set(fm::key("a"), vNum((v - 1) * 4));
-      r.set(fm::key("b"), vNum(last * 4));
+      const song::SigMap sigs = song::sigsOf(song);
+      r.set(fm::key("a"), vNum(sigs.startOfNumber((int)std::lround(v))));
+      r.set(fm::key("b"), vNum(sigs.startOfNumber((int)std::lround(last) + 1)));
       e.setTop("loop", vBool(true));
       e.setTop("loopRange", r.build());
       return did("Loop bars " + num(v) + " to " + num(last));
@@ -397,7 +408,7 @@ struct Run {
     }
     if (!number(c, "times", 1, 32, w)) return miss("Repeat 1 to 32 times");
     const double start = numOf(was.get("start")), len = numOf(was.get("len"), 4), end = start + len * (1 + std::round(w));
-    for (auto& o : cs)  // never over another clip
+    for (auto& o : listOf(e.tracks[(size_t)t].get("clips")))  // never over another clip, also one it was not told about
       if (textOf(o.get("id")) != id && numOf(o.get("start")) < end - 1e-6 && numOf(o.get("start")) + numOf(o.get("len")) > start + len + 1e-6)
         return miss(name + ": no room after clip " + letter);
     e.editClips(t, [&](std::vector<Value>& all) {
