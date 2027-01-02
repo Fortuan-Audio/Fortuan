@@ -26,6 +26,7 @@ def cards_ok(cards):
                 re.compile(rule or '')
             except re.error as e:
                 found.append(f'card "{name}": its {key} pattern cannot be read: {e}')
+        found += [f'card "{name}": "{k}" names {x}, which is not a file here' for k in ('already',) for x in c.get(k, []) if not os.path.exists(os.path.join(ROOT, x))]
         if not any(p.get('number') for p in c.get('proof', [])):
             found.append(f'card "{name}" has no measured proof: a lesson without a number is not a card')
     return found
