@@ -71,6 +71,13 @@ void Push1::songPad(int i, bool on, int vel) {
   if (!midiSounded()) fHub.songPads().deck().hit(i, vel / 127.f, midiNowNs());  // the Push window's pads
 }
 
+static perform::Macro dialMacro(SongPads& s, int dial, int lastRow) {
+  const auto& m = s.deck().macros();
+  const bool up = m.on(s.slot(dial, 0)), low = m.on(s.slot(dial, 1));
+  // Both on: the last switched on. Both off: the last touched, so it can be set before it is heard.
+  return s.slot(dial, up == low ? lastRow : low);
+}
+
 void Push1::songDial(int i, int clicks) {
   SongPads& s = fHub.songPads();
   if (i == fSongTouch) fSongTouch = -1, songPick(-1);  // turned: it is no longer held still
@@ -78,9 +85,7 @@ void Push1::songDial(int i, int clicks) {
   if (!s.ready()) return;
   fSongDialT = fHub.now();
   auto& m = s.deck().macros();
-  const bool up = m.on(s.slot(i, 0)), low = m.on(s.slot(i, 1));
-  // the one that is on. Both: the one switched on last (Ilja's pick). None: the last touched, so it can be set before it is heard
-  const auto x = s.slot(i, up == low ? fSongRow[(size_t)i] : low);
+  const auto x = dialMacro(s, i, fSongRow[(size_t)i]);
   m.amount(x, m.amount(x) + .01f * (float)clicks), fSongTurned = (int)x, fSongTurnT = fHub.now();
 }
 
@@ -124,9 +129,29 @@ void Push1::songButton(int cc, bool down) {
   }
 }
 
-// a dial is turned. Ilja, 30 Dec 2026: one that has to be exact is one big bar, an effect that is a pattern in time draws it over the whole
-// screen, and with the others only the part under the dial changes
-static void turnScreen(std::array<std::string, 4>& L, perform::Macro m, float v, const std::string& on) {
+static void dialScreen(std::array<std::string, 4>& L, int dial, perform::Macro m, float v, bool on) {
+  using M = perform::Macro;
+  std::string value = std::to_string((int)std::lround(v * 100)) + "%";
+  if (m == M::Pitch) {
+    const int steps = perform::macroHalfSteps(v);
+    value = (steps > 0 ? "+" : "") + std::to_string(steps) + " st";
+    v = (steps + 12) / 24.f;
+  } else if (m == M::Filter) {
+    const int amount = (int)std::lround((v - .5f) * 200);
+    value = (amount > 0 ? "+" : "") + std::to_string(amount) + "%";
+  }
+  const size_t at = dial * 8 + (dial + 1) / 2;  // same paired columns as cells8
+  std::array<std::string, 4> cell{(on ? kSelGlyph : ' ') + std::string(perform::macroName(m)),
+                                 bar(v, perform::macroMiddle(m)), value, ""};
+  for (size_t line = 0; line < L.size(); ++line) {
+    L[line].resize(68, ' ');
+    cell[line].resize(8, ' ');
+    L[line].replace(at, 8, cell[line]);
+  }
+}
+
+// Some effects get a full-width amount or pattern while turning (Ilja, 30 Dec 2026).
+static void turnScreen(std::array<std::string, 4>& L, int dial, perform::Macro m, float v, bool active, const std::string& on) {
   using M = perform::Macro;
   std::string much = std::to_string((int)std::lround(v * 100)) + "%";
   if (m == M::Pitch) { const int n = perform::macroHalfSteps(v); much = (n > 0 ? "+" : "") + std::to_string(n) + " half steps"; }
@@ -147,7 +172,7 @@ static void turnScreen(std::array<std::string, 4>& L, perform::Macro m, float v,
     std::string head = std::string(" ") + perform::macroName(m) + " " + much;
     head.resize(17, ' ');
     L[0].replace(0, 17, head);
-  }
+  } else dialScreen(L, dial, m, v, active);
 }
 
 void Push1::wantSongPads(Want& w) {
@@ -158,6 +183,9 @@ void Push1::wantSongPads(Want& w) {
   }
   const auto& loop = s.deck().loop();
   const auto& mac = s.deck().macros();
+  const double now = fHub.now();
+  const int turnedDial = fSongTurned >= 0 && now - fSongTurnT < 2 ? s.dialOf((perform::Macro)fSongTurned) : -1;
+  const int heldDial = fSongTouch >= 0 ? fSongTouch : now - fSongTurnT < 1.5 ? turnedDial : -1;
   const double beat = s.deck().beat() + .01 * s.deck().bpm() / 60;  // half the time to the next look: as often early as late
   const int part = s.deck().target();
   const bool moves = s.deck().playing() && fSongMacro >= 0 && part >= 0 && mac.on((perform::Macro)fSongMacro);
@@ -215,8 +243,7 @@ void Push1::wantSongPads(Want& w) {
     for (int k = 0; k < perform::kMacros; k++) {
       const int d = k / 2, row = k & 1;
       const auto m = s.slot(d, row);
-      const bool held = fSongTurned >= 0 && s.dialOf((perform::Macro)fSongTurned) == d && fHub.now() - fSongTurnT < 1.5;
-      uint8_t c = macroButton(m, mac.on(m), mac.amount(m), beat, s.deck().playing(), held);
+      uint8_t c = macroButton(m, mac.on(m), mac.amount(m), beat, s.deck().playing(), d == heldDial);
       if (fSongPick >= 0) c = d == fSongPick && row == fSongPickRow ? macroButton(m, true, 0, 0, false, true) : kOff;  // only the one that changes
       w.btn[(row ? Row2 : Row1) + d] = c;
     }
@@ -249,7 +276,7 @@ void Push1::wantSongPads(Want& w) {
       for (int k = 0; k < perform::kMacros; k++) {
         const auto m = s.slot(k / 2, k & 1);
         cell[(size_t)(k & 1) * 2].push_back((mac.on(m) ? kSelGlyph : ' ') + std::string(perform::macroName(m)));
-        cell[(size_t)(k & 1) * 2 + 1].push_back(mac.on(m) ? bar(mac.amount(m), perform::macroMiddle(m)) : "");
+        cell[(size_t)(k & 1) * 2 + 1].push_back(bar(mac.amount(m), perform::macroMiddle(m)));
       }
     }
     const auto n = std::to_string(d.learned().links.size());
@@ -268,7 +295,10 @@ void Push1::wantSongPads(Want& w) {
     }
     else if (dials && !fShift) {
       for (size_t i = 0; i < 4; i++) L[i] = cells8(cell[i]);
-      if (fSongTurned >= 0 && fHub.now() - fSongTurnT < 2) turnScreen(L, (perform::Macro)fSongTurned, mac.amount((perform::Macro)fSongTurned), part < 0 ? "Whole song" : loop->stemNames[(size_t)part]);
+      if (turnedDial >= 0) {
+        const auto m = (perform::Macro)fSongTurned;
+        turnScreen(L, turnedDial, m, mac.amount(m), mac.on(m), part < 0 ? "Whole song" : loop->stemNames[(size_t)part]);
+      }
     }
     else if (dials) L[1] = cells8(cell[1]), L[2] = cells8(cell[2]);
     // Ilja's pick while performing: the pad shapes, each one in miniature, flashing with the song. A cell is a pad: its left half
@@ -343,6 +373,10 @@ void Push1::wantSongPads(Want& w) {
     }
     if (fSongSelect && !d.learning()) L[3] = "  Hit a free pad: it keeps its variation, or lets it go";
     else if (offer.any() && !dials && fSongPick < 0) L[3] = "  New shape: " + s.offerText().substr(0, 26) + ". New: map. Delete: no";
+    if (fSongTouch >= 0 && fSongPick < 0 && !fShift) {
+      const auto m = dialMacro(s, fSongTouch, fSongRow[(size_t)fSongTouch]);
+      dialScreen(L, fSongTouch, m, mac.amount(m), mac.on(m));
+    }
   }
   for (auto& l : L) { l.resize(68, ' '); for (auto& c : l) if ((unsigned char)c > 127) c = '?'; }
 }

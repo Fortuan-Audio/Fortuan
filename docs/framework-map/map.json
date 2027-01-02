@@ -19,8 +19,8 @@
      "kind": "notes",
      "icon": "keys",
      "name": "MIDI controllers",
-     "sub": "keyboards, Push, MPE, keypads, game pads, finger pads",
-     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. Other programs link through MIDI clock, time code, Machine Control and, on the Mac, a port of its own called Fortuan. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. A window shows the Push in 3D with the shapes you play.",
+     "sub": "keyboards, Push, MPE, ready layouts",
+     "now": "Straight to the engine, then to the screen. Notes in 1.871, 0.03 ms typical on the Mac mini. Bend, wheels, pressure and pads in 1.872. Every note then sounds the same short moment after you play it, so your timing stays as played. Two keyboards play a track each. Other programs link through MIDI clock, time code, Machine Control and, on the Mac, a port of its own called Fortuan. A song's own loop can be played from Push: it learns which pad is which sound, then follows your speed. While you play it adapts to your timing, to variations you repeat and to new shapes, each with a switch. The dials turn sixteen effects on it, and the lights show what each does. Touch a dial to see its value. A window shows the Push in 3D with the shapes you play.",
      "goal": "Under 0.1 ms, also with a busy screen.",
      "next": "Time it with your own keyboard. Windows MIDI Services is built in and starts by itself once Windows has it (2027).",
      "step": 1
@@ -86,10 +86,8 @@
      "list": [
       "Knows its screen, fits size and lines to it",
       "HDR light on HDR screens (Mac, Windows)",
-      "Screen readers: VoiceOver, Narrator, NVDA",
       "Arrangement with cable bends per tab",
       "Clip launcher (Live)",
-      "Clip dials beside Hold (Live)",
       "Piano roll",
       "Vocal window: words to singing, rap flow grid",
       "Devices",
@@ -97,14 +95,12 @@
       "Automation",
       "Browser",
       "Help and tutorials",
-      "Terminal (commands and pasted fixes)",
       "Fortuan links (Mac and Windows): open a view",
       "Sound Lab",
       "Artist Name Lab, with names for songs",
       "Most seen words in Dutch, Spanish, German, French"
      ],
      "code": [
-      "native/app/core/ui",
       "native/app/core/screen_find.cpp",
       "native/app/core/place_link.h",
       "native/app/core/song_tabs.cpp",
@@ -113,8 +109,7 @@
       "native/app/pianoroll",
       "native/app/vocal",
       "native/app/devices",
-      "native/app/lessons",
-      "native/app/terminal"
+      "native/app/lessons"
      ],
      "now": "Drawn with Skia at the screen's own rate, up to 240. Playhead and levels wait for the ear: you see what you hear, on Bluetooth too (1.872). Dropped pictures are not counted yet.",
      "goal": "240 a second, none dropped, every edge sharp at any size.",
@@ -134,14 +129,12 @@
       "Upsample File",
       "Own tunings, scale files",
       "Group tracks edited together",
-      "Magnet and Play cable assignments",
-      "Clean Up Project, your layout kept"
+      "Magnet and Play cable assignments"
      ],
      "code": [
       "native/model",
       "native/app/mixer/cables.h",
-      "native/app/mixer/cables.cpp",
-      "native/app/tidy"
+      "native/app/mixer/cables.cpp"
      ]
     }
    ]
@@ -197,14 +190,12 @@
       "native/engine/core/magnet_learning.h",
       "native/engine/mix/harmony.h",
       "native/engine/mix/bus_graph.h",
-      "native/engine/thalamus/parts/clips_live.inc",
       "native/app/core/magnet_learning.h",
-      "native/app/devices/dock.cpp",
       "native/app/ctl/push1_chords.cpp",
       "native/app/files/note_rec.cpp",
       "native/app/mixer/cables.cpp"
      ],
-     "now": "Follow song chords, played pitches or recognised leader chords. Held notes can ring, move or stop. Written harmony follows the track’s clock. Auto learns by project, track and input. Record keeps played and corrected pitches."
+     "now": "Follow song chords, played pitches or recognised leader chords. Auto learns by project, track and input. Record keeps played and corrected pitches."
     },
     {
      "id": "plugins",
@@ -216,7 +207,7 @@
       "native/engine/plug",
       "native/host"
      ],
-     "note": "A second computer can run heavy ones (View, Helper Computer). Proven, light plug-ins share one process; new, heavy and once crashed ones each run alone. One that crashes turns grey and is loaded again. ARA plug-ins too, one process for each kind.",
+     "note": "Proven, light plug-ins share one process; new, heavy and once crashed ones each run alone. One that crashes turns grey and is loaded again. ARA plug-ins too, one process for each kind.",
      "now": "Every system: kept apart, no added delay. ARA plug-ins (Melodyne) too.",
      "goal": "A broken plug-in never stops the music.",
      "next": "Try the ARA way with Melodyne itself.",
@@ -237,14 +228,17 @@
      "kind": "notes",
      "icon": "mod",
      "name": "Modulation",
-     "sub": "moves any dial, and learns from your hand as you play"
+     "sub": "moves any dial"
     },
     {
      "id": "record",
      "kind": "sound",
      "icon": "rec",
      "name": "Recorder",
-     "sub": "takes, Capture, play styles, kept through a power cut"
+     "sub": "takes, Capture, play styles, kept through a power cut",
+     "now": "No count of lost or stuck notes yet.",
+     "goal": "Not one in a million notes.",
+     "next": "A test that plays a million notes and counts them."
     }
    ]
   },
@@ -263,39 +257,15 @@
       "Linux: ALSA",
       "First start picks and ranks by itself",
       "Straight to DAC, nothing mixed in",
-      "Upsampling to DAC, off at start",
-      "One choice: Best sound, Playing live, Own",
-      "Two filters compared blind",
-      "Listening level, marked on the slider",
-      "Headphone correction, by ear or lavalier mic",
-      "Crossfeed for headphones"
+      "Upsampling to DAC, off at start"
      ],
      "code": [
       "native/common"
      ],
-     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only. An output guard mutes a blast, a feedback howl or a stuck signal, and \"Why no sound?\" says what is in the way.",
+     "now": "Mac mini, looped back: 2.5 ms from played to back at 128 samples. Settings > Audio measures key to ear. Straight to DAC tried on pretend sound cards only.",
      "goal": "Key to sound under 3 ms on Fortuan OS with a fast sound card.",
      "next": "The same with a real sound card and a cable.",
      "step": 2
-    },
-    {
-     "id": "howl",
-     "kind": "sound",
-     "icon": "mic",
-     "name": "Howl guard",
-     "sub": "live mic monitoring",
-     "list": [
-      "Warns about a ringing tone",
-      "Watch only at start, counts false alarms and misses",
-      "Cuts only when you let it",
-      "Freeze, undo and change log"
-     ],
-     "code": [
-      "native/engine/mix/howl_guard.h",
-      "native/engine/thalamus/parts/howl.inc",
-      "native/app/core/sound_page.cpp"
-     ],
-     "next": "Try it with a real speaker and microphone."
     },
     {
      "id": "gear",
@@ -307,21 +277,6 @@
       "native/engine/mix",
       "native/app/rest/ltc_sync.cpp"
      ]
-    },
-    {
-     "id": "spare",
-     "kind": "sound",
-     "icon": "out",
-     "name": "Spare computer",
-     "sub": "takes over",
-     "code": [
-      "native/engine/thalamus"
-     ],
-     "note": "A second computer plays the same song silently and is heard when the first one stops making sound (View, Helper Computer).",
-     "now": "Proven with two programs on one computer. Not yet tried on two computers.",
-     "goal": "A show that a dead computer cannot stop.",
-     "next": "Try it on two Macs.",
-     "step": 2
     },
     {
      "id": "asio",
@@ -349,9 +304,9 @@
      "code": [
       "native/app/visuals"
      ],
-     "now": "Your videos follow the tempo and start on your sounds. Not tried on a real second screen.",
+     "now": "Light follows the notes you play.",
      "goal": "One cable to a projector, video synced to the song.",
-     "next": "Try it on your screen.",
+     "next": "Video clips in time with your playing.",
      "step": 1
     }
    ]

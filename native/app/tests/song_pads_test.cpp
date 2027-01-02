@@ -209,6 +209,10 @@ void songPadsChecks(Model& model, const std::string& out, const std::function<vo
     hub.tick();
     const std::string gate = p->lcd()[0];
     check(mac.on(perform::Macro::Gate) && std::fabs(mac.amount(perform::Macro::Gate) - .9f) < 1e-4f && s.deck().target() < 0, "dial 2 and its upper button: Gate, on the whole song");
+    check(gate[9] == p1::kSelGlyph && p->lcd()[2].substr(9, 8) == " Echo   " &&
+          p->lcd()[1].substr(9, 8) == p1::bar(mac.amount(perform::Macro::Gate), false) &&
+          p->lcd()[3].substr(9, 8) == p1::bar(mac.amount(perform::Macro::Echo), false),
+          "dial overview shows both effects and amounts, with an arrow only for the active effect");
     fresh(); m.sent.clear(); run(1, early); count();
     check(differ(beat) > turn / 8, "Gate is heard");
     check(kinds(p1::Row1 + 1) == 2 && bt / (turn / a.rate) < 20, "its button goes on and off with it, " + std::to_string((int)(bt / (turn / a.rate))) + " messages a second");
@@ -223,7 +227,10 @@ void songPadsChecks(Model& model, const std::string& out, const std::function<vo
     check(full(turned(1)[1]) == 68, "Filter turns: one bar over the whole screen, " + p->lcd()[0]);
     press(p1::Row1 + 1); press(p1::Row1 + 1);
     check(turned(2)[0].find("Gate") == 1 && full(p->lcd()[3]) == 68, "Gate turns: its pattern fills the screen, " + p->lcd()[0]);
-    check(turned(10)[0].find("Drive") != std::string::npos && p->lcd()[0].find("Stutter") != std::string::npos, "Drive turns: only its own place, " + p->lcd()[0]);
+    const auto drive = turned(10);
+    check(drive[0].substr(43, 8) == " Drive  " && drive[1].substr(43, 8) == p1::bar(.51, false) &&
+          drive[2].substr(43, 8) == "51%     " && drive[0].find("Stutter") != std::string::npos,
+          "Drive turns: name, bar and number under its own dial");
     check(p->button(p1::Row1 + 5) == p1::kGreenDim && p->button(p1::Row1 + 3) == p1::kAmberDim, "green is the dial in the hand, the others amber");
     press(p1::Row1 + 2); press(p1::Row2 + 2);
     const float pump = mac.amount(perform::Macro::Pump), room = mac.amount(perform::Macro::Reverb);
@@ -271,6 +278,20 @@ void songPadsChecks(Model& model, const std::string& out, const std::function<vo
     auto touch = [&](int d, bool on) { m.inject("in:p1", {0x90, (uint8_t)d, (uint8_t)(on ? 127 : 0)}); };
     auto wait = [&](double secs) { now += secs; hub.tick(); };
     now += 3; hub.tick();
+    const auto beforeTouch = p->lcd();
+    touch(2, true);
+    const auto touched = p->lcd();
+    bool outsideSame = true;
+    for (size_t line = 0; line < touched.size(); ++line)
+      outsideSame &= touched[line].compare(0, 17, beforeTouch[line], 0, 17) == 0 &&
+                     touched[line].compare(25, 43, beforeTouch[line], 25, 43) == 0;
+    check(outsideSame && touched[0].substr(17, 8) == " Pump   " && touched[1].substr(17, 8) == p1::bar(.5, false) &&
+          touched[2].substr(17, 8) == "50%     ", "touching a dial shows its name, bar and number in its own column");
+    check(p->button(p1::Row1 + 2) == p1::kGreenDim && p->button(p1::Row1 + 3) == p1::kAmberDim,
+          "only the touched dial's upper button turns green");
+    touch(2, false);
+    check(p->lcd() == beforeTouch && p->button(p1::Row1 + 2) == p1::kAmberDim,
+          "releasing a dial without turning restores its display and light");
     touch(2, true); wait(.1);
     check(p->lcd()[2].find("top pad") == std::string::npos, "a touch alone does not take the pads");
     cc(p1::Enc0 + 2, 1); wait(1);
