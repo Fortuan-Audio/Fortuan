@@ -288,10 +288,18 @@ int main(int argc, char** argv) {
   settle(0.3);
   S = A->song();
   check(clips(kept).size() == 1 && same(clips(kept)[0].start, 300) && same(clips(kept)[0].len, 6) && steps() == u2 + 1, "it becomes a clip at the cursor, in one undo step (" + std::to_string(clips(kept).size()) + " clips, " + std::to_string(steps() - u2) + " steps)");
+  // ---- the microphone against the old take: words, and nothing else
+  auto told = [&] { return FS.takeSaid; };
+  const size_t uc = steps();
+  FS.compareTake(S->trackIndex(kept));
+  for (int i = 0; i < 300 && told().empty(); ++i) { app->engineReady(); settle(0.05); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+  check((told().find("old take") != std::string::npos || told().find("Old take") != std::string::npos || told().rfind("Now: ", 0) == 0) && steps() == uc && clips(kept).size() == 1, "compared with the old take, only words: " + told());
   A->undo();
   settle(0.1);
   S = A->song();
   check(clips(kept).empty(), "undo takes it away");
+  FS.compareTake(S->trackIndex(kept));
+  check(told().rfind("No old take", 0) == 0, "no take there: it says so");
 
   // ---- the setting
   fr.prefs.set("rec.early", frame::Json("10"));

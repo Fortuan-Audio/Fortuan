@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native: Live with parts (song/parts.cpp, song/live_play.h; docs/native-ui/live-engine.md), headless.
-//   fortuan_native_parts_test --out DIR [--engine 0 | tempo]   (0: without 421Thalamus, tempo: only the part with a tempo change; exit code 0 = every check passed)
+//   fortuan_native_parts_test --out DIR [--engine 0 | tempo | inside]   (0: without 421Thalamus, tempo: only the part with a tempo change, inside: one that comes in at its second bar; exit code 0 = every check passed)
 // The song's side (parts beside the song, rules, old scenes and Live pages, undo, saving, exports), Live on the test clock, the
 // commands in the app, and with the engine built the app with 421Thalamus: what is played there against the same song written out.
 #include <algorithm>
@@ -15,6 +15,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <random>
 #include <string>
 #include <thread>
 
@@ -28,6 +29,7 @@
 #include "platform/fontmgr.h"
 #include "song/engine.h"
 #include "song/live_play.h"
+#include "song/play_goes.h"
 #include "song/song.h"
 
 namespace fs = std::filesystem;
@@ -341,6 +343,80 @@ void clocked() {
   check(side && e->beat(now) < 1.3, "from a part beside the song it goes to the song's start (" + n3(e->beat(now)) + ")");
 }
 
+// Live follows what you play (song/part_ear.h, song/play_goes.h): four parts, each with a melody of its own over the same bass
+std::string riff(std::mt19937& r, double start, double len, std::vector<std::pair<double, int>>* out) {
+  static const int scale[] = {0, 2, 4, 5, 7, 9, 11, 12};
+  std::string s;
+  for (double t = 0; t < len;) {
+    const double l = 0.5 * (1 + (int)(r() % 3));
+    const int p = 60 + scale[r() % 8];
+    s += (s.empty() ? "" : ",") + std::string("{\"s\":") + n3(t) + ",\"l\":" + n3(std::min(l, len - t) * 0.9) + ",\"p\":" + std::to_string(p) + ",\"v\":0.8}";
+    if (out) out->push_back({t, p});
+    t += l;
+  }
+  return "{\"id\":\"m" + n3(start) + "\",\"start\":" + n3(start) + ",\"len\":" + n3(len) + ",\"notes\":[" + s + "]}";
+}
+void follows() {
+  int right = 0, quick = 0, stray = 0;
+  for (unsigned seed = 1; seed <= 20; ++seed) {
+    std::mt19937 r(seed);
+    std::normal_distribution<double> slip(0, 0.04);
+    std::vector<std::vector<std::pair<double, int>>> mel(4);
+    std::string clips, sec;
+    for (int i = 0; i < 4; ++i) {
+      clips += (i ? "," : "") + riff(r, i * 16, 16, &mel[(size_t)i]);
+      sec += std::string(i ? "," : "") + "{\"name\":\"P" + std::to_string(i) + "\",\"start\":" + std::to_string(i * 16) + ",\"len\":16}";
+    }
+    song::Song S;
+    S.openValue(parse("{\"bpm\":120,\"tracks\":[" + track("t1", clips) + "," + track("t2", clip("bass", 0, 64, 36, 1)) + "],\"sections\":[" + sec + "]}"), "follow");
+    auto e = song::makeSimEngine();
+    e->loadScene(S.sceneLive(48000, ""), "", true, [](bool, std::string) {});
+    e->poll();
+    song::LivePlay L;
+    song::PlayGoes G;
+    G.on = true;
+    L.bind(&S, e.get());
+    L.start = [&](double b) { b = L.playFrom(b); e->play(b); L.transport = true; };
+    S.nameParts();
+    auto id = [&](int i) { return S.sections[(size_t)at(S, "P" + std::to_string(i))].id; };
+    double now = 0, beat = 0;
+    const int to = 1 + (int)(seed % 3);
+    // plays `notes` from the next bar line on; the beats until another part was sent for, -1 = none was
+    auto play = [&](std::vector<std::pair<double, int>> notes, double beats) {
+      const double t0 = L.now().tick + 4 - std::fmod(beat, 4);
+      for (auto& n : notes) n.first = std::max(0.0, n.first + slip(r));
+      size_t k = 0;
+      while (L.now().tick < t0 + beats) {
+        now += 1 / 60.0;
+        beat = e->beat(now);
+        L.update();
+        while (k < notes.size() && t0 + notes[k].first <= L.now().tick) { G.heard(L, notes[k].second, beat - (L.now().tick - t0 - notes[k].first)); ++k; }
+        if (G.look(S, L, 2)) return L.now().tick - t0;
+      }
+      return -1.0;
+    };
+    L.launch(id(0), 0);
+    for (int i = 0; i < 30; ++i) { now += 1 / 60.0; beat = e->beat(now); L.update(); }
+    stray += play(mel[0], 16) >= 0;  // the part that plays
+    std::vector<std::pair<double, int>> own;  // making something up in the same key
+    for (double t = 0; t < 16; t += 0.5 * (1 + (int)(r() % 3))) own.push_back({t, mel[r() % 4][r() % 8].second});
+    stray += play(own, 16) >= 0;
+    const double took = play(mel[(size_t)to], 15);
+    const bool ok = took >= 0 && L.waiting() == id(to);
+    right += ok;
+    quick += ok && took <= 8.5;
+    if (!ok || seed > 1) continue;
+    const double tick = L.now().tick, t0 = tick - took;
+    while (L.part() != id(to) && L.now().tick < tick + 8) { now += 1 / 60.0; beat = e->beat(now); L.update(); }
+    const double want = to * 16 + L.now().tick - t0;
+    check(L.part() == id(to) && std::fabs(beat - want) < 0.1, "the band comes in at the bar you are in (" + n3(beat) + ", you " + n3(want) + ")");
+    for (int i = 0; i < 60 * 12; ++i) { now += 1 / 60.0; const double was = beat; beat = e->beat(now); L.update(); if (beat < was - 1) { check(std::fabs(beat - to * 16) < 0.2, "its next round is whole (" + n3(beat) + ")"); break; } }
+    G.heard(L, 60, beat);
+  }
+  check(right >= 18 && quick >= 16, "20 songs: the right part " + std::to_string(right) + " times, " + std::to_string(quick) + " of them within two bars");
+  check(stray == 0, "the playing part and made up melodies send the band nowhere (" + std::to_string(stray) + ")");
+}
+
 struct Rig {
   TestHost host;
   std::unique_ptr<AppCore> app;
@@ -458,6 +534,16 @@ std::vector<float> written(song::Engine& e, const std::string& dir, const std::s
     }
     return fm::objWith(fm::objWith(fm::objWith(c, fm::key("start"), fm::Value::num(to)), fm::key("len"), line(c.get("len").num())), fm::key("notes"), fm::makeArr(std::move(notes)));
   };
+  // what is left of a clip from `by` beats on; a note held there starts there
+  auto cut = [&](const fm::Value& c, double by) {
+    std::vector<fm::Value> notes;
+    for (size_t i = 0; i < c.get("notes").size(); ++i) {
+      const fm::Value n = c.get("notes").at(i);
+      const double b = n.get("s").num() - by, z = b + n.get("l").num();
+      if (z > 1e-6) notes.push_back(fm::objWith(fm::objWith(n, fm::key("s"), fm::Value::num(std::max(0.0, b))), fm::key("l"), fm::Value::num(z - std::max(0.0, b))));
+    }
+    return fm::objWith(fm::objWith(fm::objWith(c, fm::key("start"), fm::Value::num(c.get("start").num() + by)), fm::key("len"), fm::Value::num(c.get("len").num() - by)), fm::key("notes"), fm::makeArr(std::move(notes)));
+  };
   auto lay = [&](int t, const std::vector<std::pair<double, double>>& segs) {
     std::string o;
     double to = 0;
@@ -466,6 +552,8 @@ std::vector<float> written(song::Engine& e, const std::string& dir, const std::s
       for (auto& c : S.songClips(S.tracks[(size_t)t].id))
         if (const double cs = c.get("start").num(); cs >= s - 1e-6 && cs < z - 1e-6)
           o += (o.empty() ? "" : ",") + fm::json::toText(fm::objWith(stretched(c, to + S.tempo.line(cs) - S.tempo.line(s)), fm::key("id"), fm::Value::str("w" + std::to_string(t) + "_" + std::to_string(n++))));
+        else if (cs < s && cs + c.get("len").num() > s + 1e-6)
+          o += (o.empty() ? "" : ",") + fm::json::toText(fm::objWith(stretched(cut(c, s - cs), to), fm::key("id"), fm::Value::str("w" + std::to_string(t) + "_" + std::to_string(n++))));
       to += S.tempo.line(z) - S.tempo.line(s);
     }
     return o;
@@ -484,7 +572,8 @@ std::vector<float> written(song::Engine& e, const std::string& dir, const std::s
   return readWav(j.out);
 }
 // beats: how much is compared, at 120
-void sound(const std::string& home, const std::string& what, const std::string& more, double beats) {
+// inside: A, then B comes in at its second bar and goes round whole (LivePlay::launchInside)
+void sound(const std::string& home, const std::string& what, const std::string& more, double beats, bool inside = false) {
   song::useThalamus();
   const std::string dir = home + "/" + what, file = dir + "/song.421";
   fs::create_directories(dir);
@@ -515,6 +604,10 @@ void sound(const std::string& home, const std::string& what, const std::string& 
     order.push_back("A");
     r.cmd("live.part.1");
     r.run(0.7);
+    if (inside) {
+      check(L.launchInside(S->sections[(size_t)at(*S, "B")].id, 4, 4), "B is sent for at its second bar");
+      r.run(7);
+    } else {
     r.cmd("live.part.3");
     check(comes("C"), "A, then C from beside the song");
     A->selectTrack(1);
@@ -526,6 +619,7 @@ void sound(const std::string& home, const std::string& what, const std::string& 
     r.cmd("live.part.1");
     check(comes("A"), "then A");
     r.run(1.2);
+    }
     check(A->stats.loads == loads, "nothing was loaded again");
     A->stop();
     r.run(0.4);
@@ -537,7 +631,9 @@ void sound(const std::string& home, const std::string& what, const std::string& 
   for (auto& x : order) o += x + " ";
   auto e = song::makeEngine();
   const double c0 = 20;  // where C stands
-  const std::vector<float> got = readWav(rec), want = written(*e, dir, file, {{0, 4}, {c0, c0 + 4}, {4, 12}, {0, 4}}, {{0, 4}, {c0, c0 + 4}, {c0, c0 + 4}, {c0, c0 + 4}, {c0, c0 + 4}});
+  const std::vector<float> got = readWav(rec), want = inside
+      ? written(*e, dir, file, {{0, 4}, {8, 12}, {4, 12}}, {{0, 4}, {8, 12}, {4, 12}})
+      : written(*e, dir, file, {{0, 4}, {c0, c0 + 4}, {4, 12}, {0, 4}}, {{0, 4}, {c0, c0 + 4}, {c0, c0 + 4}, {c0, c0 + 4}, {c0, c0 + 4}});
   auto first = [](const std::vector<float>& x) { size_t i = 0; while (i < x.size() && std::fabs(x[i]) < 1e-9f) ++i; return i / 2 * 2; };
   size_t a = first(got);
   const size_t b = first(want), n = size_t(beats * 24000) * 2;
@@ -566,10 +662,11 @@ int main(int argc, char** argv) {
   partsLive = true;
   fs::create_directories(out);
   out = fs::absolute(out).string();
-  if (engine != "tempo") { model(out); old(out); clocked(); commands(out); }
+  if (engine != "tempo" && engine != "inside") { model(out); old(out); clocked(); follows(); commands(out); }
 #if defined(FN_ENGINE)
   // (one of the two for each run: the engine starts once in a process)
-  if (engine == "tempo") sound(out, "a slower stretch inside a part", ",\"tempo\":[{\"b\":8,\"bpm\":80},{\"b\":12,\"bpm\":120}]", 19.5);
+  if (engine == "inside") sound(out, "a part that comes in at its second bar", "", 15, true);
+  else if (engine == "tempo") sound(out, "a slower stretch inside a part", ",\"tempo\":[{\"b\":8,\"bpm\":80},{\"b\":12,\"bpm\":120}]", 19.5);
   else if (engine != "0") sound(out, "one tempo", "", 18);  // A C B and half of A
 #endif
   std::printf(gFails ? "parts_test: %d FAILED\n" : "parts_test: ok\n", gFails);

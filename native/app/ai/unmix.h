@@ -42,6 +42,8 @@ std::vector<int> unmixOrder(const std::vector<int>& order = {});
 // The models a split needs (without the runtime).
 std::vector<const StemModel*> modelsFor(const SplitWant& w);
 bool haveModel(const ModelStore& store, const StemModel& m);
+// Where the work finds them: key -> file, or the folder for a model of several files. "trunk" = what all instruments share.
+std::vector<std::pair<std::string, std::string>> modelPaths(const ModelStore& store, const std::vector<const StemModel*>& models);
 // An instrument's published file (name: "wind" "kick" ...) -> the weight files its graphs read: its own in `dir`, the part that all
 // instruments share in the folder "wind" beside it.
 bool unpackWind(const std::string& ckpt, const std::string& name, const std::string& dir, std::string& err);

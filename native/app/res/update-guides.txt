@@ -127,3 +127,18 @@ settings: On spare, switch Take over on
 click: Here, give its address and code
 click: Switch Keep it as a spare on
 play: Press Play
+
+== Live follows what you play
+click: Live menu, Follow what I play
+play: Play two bars of another part
+listen: The band goes there at next bar
+
+== Stand Still
+click: Put playhead on a chord
+menu: Right-click Play > Stand Still
+listen: The chord goes on sounding
+click: Mute a track or change a note
+
+== Compare With Old Take
+click: Arm the track, sing a line
+menu: Right-click record > Compare With

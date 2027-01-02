@@ -415,6 +415,7 @@ const BarLine kBar[] = {
     item("Play or Stop", "transport.play"),
     item("Play On from Where It Stopped", "transport.continue"),
     item("Stop", "transport.stop"),
+    item("Stand Still", "transport.still"),
     item("Record", "transport.record"),
     line(),
     item("Go to Start", "transport.home"),
@@ -707,14 +708,10 @@ const BarLine kBar[] = {
     item("Send Feedback…", "help.feedback"),
     item("What Fortuan Learned…", "help.learned"),
     line(),
-    fixed("Run Performance Test…", Command::Benchmark),
+    fixed("Performance Test…", Command::Benchmark),
     sub("Performance"),
-    fixed("Performance…", Command::Performance),
     item("Performance Settings…", "settings.performance"),
     line(),
-    item("Performance Test, Light Only…", "help.benchmarkLight"),
-    fixed("Performance Test with an Instruments Trace…", Command::BenchmarkTrace),
-    item("Heat Test, 4 Minutes…", "help.heatTest"),
     item("Stop Performance Test", "help.benchmarkStop"),
     line(),
     fixed("Show Frame Rate", Command::ToggleHud),
@@ -775,7 +772,7 @@ const char* fixedId(Command c) {
     case Command::BringBack: return "project.openAutosave";
     case Command::SaveTemplate: return "project.saveTemplate";
     case Command::Performance: return "view.performance";
-    case Command::Benchmark: return "help.benchmark";
+    case Command::Benchmark: return "view.performance";
     case Command::BenchmarkTrace: return "help.benchmarkTrace";
     case Command::CheckUpdates: return "help.checkUpdates";
     case Command::About: return "app.about";

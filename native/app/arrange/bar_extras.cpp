@@ -278,6 +278,7 @@ class MinuteWaker {
 };
 
 void ArrangeScreen::stepExtras(double now) {
+  if (stillTick(now)) wake();  // at every drawn frame: a Mute draws its button alone, the tracks may be asleep
   // the work timer, as in the old app: it counts while the song plays and for a minute after every click, key and wheel turn
   if (fSong) {
     if (fSong.get() != fWorkSong) {

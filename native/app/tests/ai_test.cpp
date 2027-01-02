@@ -1117,6 +1117,25 @@ void unmixTest(const std::string&, const fs::path& root) {
     SplitWant w;
     w.keep = k;
     check(modelsFor(w).size() == 7 && modelsFor(w)[1]->key == "wind", "each instrument has a file of its own");
+    {  // the work looks for each half of an instrument where unpacking puts it
+      const fs::path place = root / "models-paths";
+      fs::remove_all(place);
+      ModelStore store(place.string(), nullptr);
+      const StemModel &wind = *stemModel("wind"), &kick = *stemModel("kick");
+      std::map<std::string, std::string> at;
+      for (auto& [k, p] : modelPaths(store, {&wind, &kick, stemModel("sw6")})) at[k] = p;
+      auto lay = [&](const std::string& name, size_t n) {
+        fs::create_directories(fs::path(name).parent_path());
+        std::ofstream(name).put('x');
+        fs::resize_file(name, n);
+      };
+      lay(at["trunk"] + "/trunk.bin", 52657544);
+      lay(at["trunk"] + "/trunk.onnx", 9);
+      lay(at["kick"] + "/head.bin", 24729616);
+      lay(at["kick"] + "/head.onnx", 9);
+      check(at.size() == 4 && haveModel(store, kick) && !haveModel(store, wind), "what instruments share is looked for where it is put: " + at["trunk"]);
+      fs::remove_all(place);
+    }
   }
   { SplitWant w; w.quality = 2; check(modelsFor(w).size() == 3, "a model that works twice is downloaded once"); }
   // stand-in models: each gives a fixed share of what it hears, so the outcome is known
