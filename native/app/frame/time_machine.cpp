@@ -490,7 +490,7 @@ class TmWindow : public Box {
     outset = 16;
     DragBar* head = add<DragBar>(this);
     head->row().alignItems(1).gap(8).padding(0, 10);
-    head->add<Label>(fH.name, 1, Label::Mut)->typed()->oneLine();
+    head->add<Label>(fH.name, 1, Label::Mut)->typed().oneLine();
     fState = head->add<Label>("", 1, Label::Mut);
     head->add<View>()->grow();
     auto* q = head->add<Button>("?");
