@@ -1,3 +1,4 @@
+v1.879 [fixed Look] Devices arrow stands on its panel. It no longer floats above Key Magnet or over transport bar.
 v1.879 [better Instruments] Volumes read in dB. Levels that showed 0.5 or 50 % now say dB. Songs sound exactly as before.
 v1.879 [better Effects] Calmer device cards. A box another choice switches off leaves its place empty, and long answers are short on buttons.
 v1.879 [better Effects] Plain names. True peak limit, Distort's Algorithm from Soft to Rough, 1/8, and Resonant Matter ratios drag in picture.
