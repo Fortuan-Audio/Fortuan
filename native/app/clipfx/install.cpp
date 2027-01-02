@@ -4,8 +4,6 @@
 // Fortuan Native (task NGP clipfx): see install.h.
 #include "clipfx/install.h"
 
-#include <filesystem>
-
 #include "arrange/arrange.h"
 #include "clipfx/panel.h"
 #include "clipfx/pipeline.h"
@@ -32,10 +30,7 @@ class Pump : public ui::View {
 std::weak_ptr<ClipFx> lastInstalled() { return gLast; }
 
 std::shared_ptr<ClipFx> install(frame::Registry& cmds, ui::Window& w, ui::ArrangeScreen& arr, std::string dir) {
-  if (dir.empty()) {
-    std::error_code ec;
-    dir = (std::filesystem::temp_directory_path(ec) / "fortuan-clipfx").string();
-  }
+  if (dir.empty()) dir = arr.workDir() + "/clipfx";
   ui::ArrangeScreen* A = &arr;
   SongHooks h;
   h.song = [A] { return A->song(); };

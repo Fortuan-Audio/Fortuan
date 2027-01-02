@@ -378,6 +378,7 @@ class AppCore {
   void showTabs();
   void parkTab(SongTab& t, std::unique_ptr<song::Song> s);
   void lookBack(SongTab& t, bool place = true);  // place: the playhead too
+  int tabWithFile(const std::string& path, int except = -1) const;
   friend class SetList;
   friend class cloud::Cloud;
   std::unique_ptr<cloud::Cloud> fCloud;  // songs in the user's own cloud (cloud/); null in the web build and while the app closes
@@ -406,7 +407,7 @@ class AppCore {
   void showSetSong(std::unique_ptr<song::Song> own, const song::Song* tab, const ui::ArrangeScreen::Adopted* now);
   bool openSetSong(const std::string& path, std::unique_ptr<song::Song> own, std::string& err);
   void leaveSetTab(int i);             // the tab of the song before
-  bool inNewTab(const std::function<bool()>& open, bool blank = false);
+  bool inNewTab(const std::function<bool()>& open, bool blank = false, bool reload = false);
   bool loadTab(const SongTab& t, std::string& err);
   std::string tabFile(const SongTab& t, bool& kept) const;       // the file a tab is read from; "" = it is not there any more
   void tabRead(const SongTab& t, bool kept, song::Song& s) const;  // a read song gets the tab's name and file back

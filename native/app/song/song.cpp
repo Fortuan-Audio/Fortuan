@@ -28,6 +28,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 #include "../../common/wav64.h"
 #include "devices/add_sketch.h"
@@ -483,14 +484,26 @@ std::string Song::cover(const std::string& id) const {
   fm::zip::Reader z;
   std::string err, out;
   if (fFile.bytes.empty() || fFile.isAudiolab || !z.open(fFile.bytes, err)) return "";
-  for (const char* n : {"cover/cover.jpg", "cover/cover.png"})
+  for (const std::string& n : {"history/covers/" + id, std::string("cover/cover.jpg"), std::string("cover/cover.png")})
     if (z.find(n) && z.get(n, 8u << 20, out, err) && fm::Sha256::hex(out) == id) return fCovers[id] = out;
   return "";
 }
 
-void Song::addCover(std::vector<fm::pf::SaveInfo::Part>& parts) const {
-  const std::string b = cover(text(value().get("info").get("coverId")));
+void Song::addCovers(fm::pf::SaveInfo& info, const Value& root) const {
+  const std::string id = text(root.get("info").get("coverId"));
+  const std::string b = cover(id);
+  auto& parts = info.parts;
   if (!b.empty()) parts.push_back({b.compare(0, 4, "\x89PNG") == 0 ? "cover/cover.png" : "cover/cover.jpg", b, Value()});
+  if (!info.history) return;
+  std::set<std::string> seen{id};
+  for (const auto* history : {&info.history->undo, &info.history->redo}) {
+    for (const auto& step : *history) {
+      const std::string old = text(step.root.get("info").get("coverId"));
+      if (old.empty() || !seen.insert(old).second) continue;
+      std::string bytes = cover(old);
+      if (!bytes.empty()) parts.push_back({"history/covers/" + old, std::move(bytes), Value()});
+    }
+  }
 }
 
 void Song::setViewValue(const char* key, Value v, bool unsaved) {
@@ -516,7 +529,7 @@ bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bo
   info.parts = fNewParts;
   info.drop = standbyDropped();
   sealForSave(info);
-  addCover(info.parts);
+  addCovers(info, v);
   const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
   return fm::pf::save(p, v, fFile.view, old, info, fPieces, err, 0);
 }
@@ -566,7 +579,7 @@ bool Song::save(const std::string& to, std::string& err) {
   info.parts = fNewParts;
   info.drop = standbyDropped();
   sealForSave(info);
-  addCover(info.parts);
+  addCovers(info, value());
   if (previews)  // the song's pictures (stage 16), renewed at every save
     for (auto& [n, png] : previews(*this)) {
       if (!png.empty()) info.parts.push_back({n, png, Value()});
@@ -2057,9 +2070,10 @@ Value Song::sceneFrom(const Value& from, double sr, const std::string& audioDir,
   return withPadSlides(sc, song.get("tracks"));
 }
 
-std::string Song::warpJob(const Clip& c, const std::string& audioDir, const std::string& outRaw, std::string& key) const {
-  auto w = fWav.find(c.buf);
-  if (c.midi || !c.warpOn || w == fWav.end() || c.warp.size() < 2) return "";
+std::string Song::warpJob(const Clip& c, const std::string& outRaw, std::string& key) const {
+  if (c.midi || !c.warpOn || c.warp.size() < 2) return "";
+  const std::string source = wavPath(c.buf);
+  if (source.empty()) return "";
   auto au = audio.find(c.buf);
   const double len = au != audio.end() && au->second.sr > 0 ? (double)au->second.len / au->second.sr : 0;
   const double spb = 60.0 / bpm;
@@ -2096,9 +2110,9 @@ std::string Song::warpJob(const Clip& c, const std::string& audioDir, const std:
   }
   const std::string how = howJob(c.warpHow) + (kinds.empty() ? "" : ",\"kinds\":\"" + kinds + "\"");
   // Re-Pitch 2: read with the long sinc. e: a piece that is not stretched is the recording itself
-  key = c.buf + "|" + c.warpMode + (cx ? c.warpQ + "e" : "") + (c.warpMode == "pitch" ? "2" : "") + "|" + how + "|" + pts;
+  key = source + "|" + c.warpMode + (cx ? c.warpQ + "e" : "") + (c.warpMode == "pitch" ? "2" : "") + "|" + how + "|" + pts;
   std::string j = "{\"cmd\":\"ajob\",\"kind\":\"stretch\",\"mode\":" + fm::json::toText(Value::str(c.warpMode)) + ",\"q\":" + fm::json::toText(Value::str(cx ? c.warpQ : ""));
-  j += ",\"in\":" + fm::json::toText(Value::str(audioDir + "/" + w->second)) + ",\"out\":" + fm::json::toText(Value::str(outRaw)) + how +
+  j += ",\"in\":" + fm::json::toText(Value::str(source)) + ",\"out\":" + fm::json::toText(Value::str(outRaw)) + how +
        ",\"pts\":\"" + pts + "\"}";
   return j;
 }

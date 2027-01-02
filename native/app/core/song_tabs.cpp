@@ -78,6 +78,27 @@ void AppCore::parkTab(SongTab& t, std::unique_ptr<song::Song> s) {
   t.cableBends = fArr->trackCables()->takeBends();
 }
 
+int AppCore::tabWithFile(const std::string& path, int except) const {
+  if (path.empty() || fNoSong) return -1;
+  const fs::path file = u8(path);
+  std::error_code fileError;
+  const fs::path resolved = fs::weakly_canonical(file, fileError);
+  for (int i = 0; i < (int)fTabs.size(); ++i) {
+    if (i == except) continue;
+    const SongTab& t = fTabs[i];
+    const song::Song* s = i == fTab ? fArr->song() : t.song.get();
+    const std::string& other = s ? s->path : t.path;
+    if (other.empty()) continue;
+    std::error_code ec;
+    const fs::path otherFile = u8(other);
+    if (other == path || fs::equivalent(file, otherFile, ec)) return i;
+    if (fileError) continue;
+    const fs::path otherResolved = fs::weakly_canonical(otherFile, ec);
+    if (!ec && resolved == otherResolved) return i;
+  }
+  return -1;
+}
+
 void AppCore::lookBack(SongTab& t, bool place) {
   fArr->trackCables()->restoreBends(std::move(t.cableBends));
   if (!t.look) return;
@@ -96,14 +117,18 @@ void AppCore::lookBack(SongTab& t, bool place) {
 // `open` puts another song into the arrangement: in a tab of its own, or in place of a new song nobody touched
 bool AppCore::openExample(std::unique_ptr<song::Song> s) { return inNewTab([&] { return fArr->openSong(std::move(s)); }, true); }
 
-bool AppCore::inNewTab(const std::function<bool()>& open, bool blank) {
+bool AppCore::inNewTab(const std::function<bool()>& open, bool blank, bool reload) {
   writeLiveTakes();
   if (fDevices) fDevices->flush();  // a dial moved a moment ago belongs to the song on screen, not to the next one
   settlePlugs();
   song::Song* cur = fArr->song();
+  if (reload && cur->dirty()) {
+    fUi.notify("“" + cur->name + "” is open already, with unsaved changes", 0);
+    return true;
+  }
   if (fTabs.empty()) { fTabs.emplace_back(); fTab = 0; }
   if (fFiles2 && fFiles2->taking()) { fUi.notify("Stop recording first (F9)", 2); return false; }
-  const bool reuse = !cur || fNoSong || (fTabs[fTab].blank && !cur->dirty() && cur->path.empty());
+  const bool reuse = reload || !cur || fNoSong || (fTabs[fTab].blank && !cur->dirty() && cur->path.empty());
   if (!reuse && fTabs.size() >= kMaxTabs) {
     fUi.notify("Seven songs are open, the most at once. Close a song tab first", 2);
     return false;
@@ -367,12 +392,16 @@ bool AppCore::duplicateTab(int i) {
 void AppCore::saveACopy() {
   song::Song* s = fArr->song();
   if (!s) return;
-  fHost.saveFileDialog(s->name + " copy.421", [this](std::string p) {
+  fHost.saveFileDialog(s->name + " copy.421", [this, opened = fArr->songsOpened()](std::string p) {
     song::Song* s = fArr->song();
     if (!s || p.empty()) return;
+    if (opened != fArr->songsOpened()) { fUi.notify("Song changed. Open Save a Copy again", 2); return; }
     if (u8(p).extension() != ".421") p += ".421";
     std::string err;
-    if (p == s->path) { fUi.notify("That is the song itself: choose another name", 2); return; }
+    if (const int target = tabWithFile(p); target >= 0) {
+      fUi.notify("Choose a different file. “" + tabName(target) + "” is open", 2);
+      return;
+    }
     if (s->saveCopy(p, err)) fUi.notify("Saved a copy as “" + str(u8(p).filename()) + "”. You keep working on “" + s->name + "”", 1);
     else fUi.notify("Copy could not be saved: " + err, 3);
   });

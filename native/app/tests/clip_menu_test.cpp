@@ -3011,7 +3011,7 @@ void testWarpKinds(Rig& R) {
   fresh();
   song::Song*& S = R.S;
   auto steps = [&] { return S->history().undoSteps().size(); };
-  auto job = [&] { std::string key; return S->warpJob(*R.clip("c1"), S->audioDir(), "x.raw", key); };
+  auto job = [&] { std::string key; return S->warpJob(*R.clip("c1"), "x.raw", key); };
   const SkRect T = R.A->timeline()->winRect();
   auto X = [&](double beat) { return T.left() + (float)((beat - R.A->view().x0) * R.A->view().ppb); };
   const auto rows = [&] { return R.A->timeline()->warpRows(*R.clip("c1"), R.A->timeline()->clipRect(0, 0)); };

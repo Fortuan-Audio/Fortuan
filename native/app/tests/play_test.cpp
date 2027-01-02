@@ -1251,7 +1251,7 @@ int main(int argc, char** argv) {
       int a, b;
       s.findClip(id, a, b);
       std::string key, raw = dir + "/w.raw", wav = dir + "/w.wav";
-      std::string job = s.warpJob(s.tracks[a].clips[b], dir + "/audio", raw, key);
+      std::string job = s.warpJob(s.tracks[a].clips[b], raw, key);
       if (job.empty()) continue;
       auto w0 = std::chrono::steady_clock::now();
       std::string r = e->runJob(job);
