@@ -142,6 +142,7 @@ struct DeviceHost {
   // the Volume Shaper (vol_shape.h): the track its curve should start from, by its notes or by its hits: the one it has if
   // that works, else a likely one ("" = none); the notes a track plays, with their names; where in the song they start
   std::function<std::string(const DeviceState&, bool notes)> triggerTrack;
+  std::function<std::string()> keysTrack;  // the track whose held keys a voice sings (track_pick.h keysFor)
   std::function<std::vector<std::pair<int, std::string>>(const std::string& trackId)> trackNotes;
   std::function<const std::vector<double>&(const DeviceState&)> starts;
   // the Echo (echo_song.h): its picture gets the bars around the song's place; notes are picked for it (song/echo_parts.h
@@ -581,6 +582,7 @@ class DevicePanel : public ui::View {
   bool soundsChoice(const std::string& k) const { return fD.type == "tala" && !fD.inst && k == "own"; }
   void soundsMenu(const ChoiceDef* ch, SkPoint at);
   void tilesPicked(const std::string& key);            // Talavera: Another track asks for the track, My sounds for the sounds
+  void voiceKeyed(const std::string& key);             // Voice Effects told to follow the notes you play: it finds the track itself
   void volShaped(const std::string& key);              // the Volume Shaper: what a new Start, Bands or Follow brings with it
   void syncCombChoices();
   // Ballistic's Source: a table or one of the song's casts
