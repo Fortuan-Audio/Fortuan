@@ -1281,29 +1281,4 @@ v1.774 Warp renders in Smooth, Tones, Texture, Beats and Re-Pitch are made by 42
 v1.773 Hit detection, the loudness map and the sample browser's listening (key, pitch colour, sound words) run in 421Thalamus now, with the same results as before (needs the new app build).
 v1.770 Long audio clips get their waveform (peaks, bands and loudness body) from 421Thalamus now, off the screen thread, with the same picture as before (needs the new app build; the page computes it as before otherwise).
 v1.766 The tabs above the devices are now off by default (more room); turn them on in Settings > Layout > Panels > Device tabs.
-v1.872 [better Look] Logo at the top right. The cartouche, your Settings button, now stands beside the notifications.
-v1.872 [better Look] A calmer, clearer screen. Clip names only when they add something, loop marks by section name, track number lights with its sound.
-v1.872 [better Clips] Clip menu shows what you use most. The rest is under More.
-v1.872 [better Look] Simpler Settings. Performance is one Quiet to Fast slider. Export shows only rows that count.
-v1.872 [better Notes] Chords follow the song's key. Progressions show real chords and play when pointed at.
-v1.872 [better Playing] Keyboard piano plays the nearest instrument. Showing lanes is no longer an undo step.
-v1.872 [better Browser] Sound browser starts with this song. Its recordings come first, and Map shows the song before Play.
-v1.872 [better Look] Pictures where you start. New songs, tutorials and shortcut keys; keys drawn in hints; ready sounds in their own list.
-v1.872 [better Mixer] Stage sounds move apart. Sounds standing on each other no longer hide each other.
-v1.872 [better Speed] Full speed on Windows. It no longer slows Fortuan down in the background. CLAP plug-ins may use several processor cores.
-v1.872 [new Plug-ins] Plug-in crashes stay outside. The plug-in turns grey and loads again, the song plays on.
-v1.872 [new Effects] Freeze one effect, keep its dials. A learned copy for any sound, or exact versions of the track.
-v1.872 [new Files] Copies for missing plug-ins. They play where a plug-in is missing, and your turns come back home.
-v1.872 [new Controllers] Your phone as a controller. Knobs, device window, keys and mixer. Nothing to install.
-v1.872 [new Notes] Own tunings. Edit, Tuning: maqam, makam, gamelan, moods, 432 Hz and more, or load a scale file and drag a key up or down.
-v1.872 [fixed Files] A power cut no longer loses your settings. A damaged file gives way to the last good one.
-v1.872 [new Files] Second place for song backups. Each save is also copied to a folder on another drive, in Settings > Project.
-v1.872 [better Plug-ins] A slow plug-in no longer stops the song. It is left out for a moment, everything else plays on.
-v1.872 [better Controllers] Push 1 pads light at once. The light goes out with the note, not after the screen.
-v1.873 [new Controllers] Keypads, game controllers, finger pads. On a Mac, a Razer keypad gets its own buttons, game controllers play drum pads, and the trackpad turns into pads.
-v1.873 [better Look] One beat counter in the bar. The dots by the bar number count; the Play button stays plain.
-v1.873 [new! Sound] Audio time code. Send it or follow it, for video, lights and other DAWs. Transport menu, Audio Time Code.
-v1.873 [new Help] Loop tutorial. Under ? > Tutorials, Loops and their keys teaches L, the next best loop and your own loop.
-v1.878 [better Effects] Learns you checks itself. It is used only once it helps your voice, and jumps less inside held notes.
-v1.878 [better Playing] Your playing fits soft players. Places you taught close together each keep their own knob position.
-v1.878 [new Playing] Your playing hears Shapeshift. Listens to: its track, or hits on the pads that play a song.
+v1.879 [new Playing] Your playing hears Shapeshift. Listens to: its track, or hits on the pads that play a song.
