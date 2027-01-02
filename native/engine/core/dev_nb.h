@@ -150,6 +150,7 @@ struct Echo : Processor {
         fresh = false;
         const double dif = clampd(p.nnNum("diff", 0), 0, 100) / 100, duck = clampd(p.nnNum("duck", 0), 0, 100) / 100;
         const double ca = std::exp(-1 / (.003 * sr)), cr = std::exp(-1 / (.25 * sr)), cg = std::exp(-1 / (.002 * sr));
+        const double dry = clampd(p.nnNum("dry", 100), 0, 100) / 100;   // the sound beside the repeats; below 100 in imported songs only
         for (int i = 0; i < n; i++) {
             const double D = tm.tick(), g = fb.tick(), m0 = wet.tick();
             const bool gr = gv.on; if (gr) gv.tick(D);
@@ -203,8 +204,8 @@ struct Echo : Processor {
             if (gr) { inl += g * zl; inr += g * zr; }
             d[0].push(sat::soft(inl * 0.8) / 0.8); d[1].push(sat::soft(inr * 0.8) / 0.8);   // linear below about -2 dBFS
             if (colour) chordEcho.colourAt(*this, sr, i, hl, hr);
-            oL[i] = (float)(L[i] + m * hl);
-            oR[i] = (float)(R[i] + m * hr);
+            oL[i] = (float)(dry * L[i] + m * hl);
+            oR[i] = (float)(dry * R[i] + m * hr);
         }
     }
     std::vector<std::pair<std::string, double>> meters() const override { return {{"delayFrames", tm.v}}; }

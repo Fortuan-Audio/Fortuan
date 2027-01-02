@@ -572,6 +572,31 @@ int otherProjects() {
   return 0;
 }
 
+// Live's effects by their own names and numbers: which of ours each becomes, and that a knob lands where it was measured
+void liveEffects() {
+  const auto dev = [](const char* kind, std::initializer_list<std::pair<const char*, double>> values) {
+    imports::FDevice d;
+    d.kind = std::string("ableton:") + kind;
+    d.name = kind;
+    for (auto& v : values) d.num[v.first] = v.second;
+    return d;
+  };
+  const std::vector<imports::FDevice> chain = {
+      dev("Saturator", {{"PreDrive", 18}, {"DryWet", 1}}),  dev("Redux2", {{"BitDepth", 5}, {"SampleRate", 3000}}),
+      dev("AutoFilter2", {{"Filter_Frequency", 800}}),      dev("FilterEQ3", {{"GainLo", 2}, {"GainMid", 1}, {"GainHi", 1}}),
+      dev("Chorus2", {{"Rate", 2}}),                        dev("PhaserNew", {{"Modulation_Frequency", 1}}),
+      dev("Echo", {{"DryWet", 0.7}, {"Feedback", 0.5}}),    dev("DrumBuss", {{"DriveAmount", 0.6}}),
+      dev("MultibandDynamics", {{"BelowRatioMid", 0.76}, {"AboveRatioMid", -0.98}, {"GlobalAmount", 1}})};
+  std::vector<imports::Made> out;
+  imports::Report rep;
+  imports::translateChain(chain, false, out, rep);
+  const char* types[] = {"clip", "crush", "afilt", "eq", "chorus", "phaser", "delay", "dbus", "ott"};
+  bool all = out.size() == 9 && rep.left.empty();
+  for (size_t i = 0; all && i < out.size(); ++i) all = out[i].value.get("type").str() == types[i];
+  check(all, "nine of Live's effects become ours");
+  if (all) check(nearly(out[6].value.get("p").get("dry").num(), 30, 1e-6), "Echo turns the dry sound down");
+}
+
 void measured() {
   check(nearly(al::FadeS(0.5, 0.0).at(0.5f), 0.1651, 2e-4) && nearly(al::FadeS(-0.9, 0.8).at(0.25f), 0.869, 3e-4), "a fade of Live, moved and bent");
   al::PanLaw law;
@@ -708,6 +733,7 @@ int main(int argc, char** argv) {
   studioOneAudio(out);
   damagedFiles(out);
   measured();
+  liveEffects();
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return r || gFails ? 1 : 0;
 }
