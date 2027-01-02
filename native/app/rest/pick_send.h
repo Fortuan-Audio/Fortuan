@@ -60,6 +60,7 @@ class PickSend {
 };
 
 void installPickSend(AppCore& app);
+void picksTimeUp(AppCore& app);    // AppCore::timeUp: the next look, when it is time
 PickSend* pickSend(AppCore& app);  // null before installPickSend
 
 }  // namespace fn::rest

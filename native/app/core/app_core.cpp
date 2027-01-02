@@ -88,6 +88,7 @@
 #include "rest/analysis.h"
 #include "rest/rest_util.h"
 #include "rest/tuning_window.h"
+#include "rest/pick_send.h"
 #include "rest/rest.h"
 #include "imports/build.h"
 #include "lessons/lessons.h"
@@ -2149,6 +2150,7 @@ void AppCore::timeUp() {
   if (fArr) fArr->settingsMark()->turn();
   frame::axolotlTimeUp();
   rest::linkTimeUp(*this, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+  rest::picksTimeUp(*this);
   if (fComfort) fComfort->later();
   energyLater();
   if (fDecks) fDecks->timeUp();
