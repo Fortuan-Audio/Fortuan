@@ -1,3 +1,4 @@
+v1.879 [fixed Controllers] MPE strikes keep bend, pressure and slide. Live playing lost them, and a panic right after a strike left the note held.
 v1.880 [better Look] Calmer transport bar. Its light outline is now the same quiet line as on other panels.
 v1.880 [new! Sound] Stand Still. The chord under the playhead goes on sounding while you edit. Right-click Play.
 v1.880 [new Tracks] Compare With Old Take. Sing a line and Fortuan says what differs: louder, duller, more noise. Right-click the record button.
