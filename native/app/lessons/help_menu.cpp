@@ -9,6 +9,7 @@
 #include "core/ui/win_tab.h"
 #include "feedback/feedback.h"
 #include "include/core/SkPathBuilder.h"
+#include "lessons/path.h"
 #include "lessons/find.h"
 #include "lessons/runner.h"
 #include "tips/stage.h"
@@ -377,7 +378,11 @@ class ListWin : public Box {
     View* L = fList->content();
     YGNodeStyleSetPadding(L->node(), YGEdgeRight, 10);  // the scroll bar's own room
     auto head = [&](const std::string& t) { L->add<Label>(t, 1, Label::Mut, 600)->padding(8, 8); };
-    for (const LessonDef* l : ordered()) {  // one big button for the next tutorial not yet done
+    const std::vector<std::string> first = myRounds();  // path.h: the rounds stand first, in this person's order
+    std::vector<const LessonDef*> order;
+    for (auto& id : first) order.push_back(find(id));
+    for (const LessonDef* l : ordered()) if (!roundOf(l->id)) order.push_back(l);
+    for (const LessonDef* l : order) {  // one big button for the next tutorial not yet done
       const int p = progress(l->id), n = (int)l->steps.size();
       if (p >= n) continue;
       auto* go = L->add<Button>(std::string("Start Here: ") + l->title, [this, id = std::string(l->id)] { later([id] { lessons::start(id, lessons::resumeAt(id)); }); });
@@ -385,18 +390,22 @@ class ListWin : public Box {
       go->height(42);
       break;
     }
-    int kind = 0;
+    auto row = [&](const LessonDef& l, const std::string& before) {
+      const int p = progress(l.id), n = (int)l.steps.size();
+      const std::string id = l.id;
+      int kind = 0;
+      for (auto* g : goals()) { if (std::string(l.goal) == g) break; ++kind; }
+      L->add<HelpLine>(l.title, before + (p > 0 && p < n ? "Step " + std::to_string(l.partAt(p) + 1) + " of " + std::to_string(l.parts.size()) : std::to_string(l.minutes) + " min"),
+                   [this, id] { later([id] { lessons::start(id, lessons::resumeAt(id)); }); }, p >= n ? HelpLine::Done : HelpLine::Open)
+          ->picture(kind, std::hash<std::string>{}(id));
+    };
+    head("First rounds");
+    for (size_t k = 0; k < first.size(); ++k) row(*find(first[k]), "Round " + std::to_string(k + 1) + " · ");
     for (auto* g : goals()) {
-      head(g);
-      for (auto& l : all()) {
-        if (std::string(l.goal) != g) continue;
-        const int p = progress(l.id), n = (int)l.steps.size();
-        const std::string id = l.id;
-        L->add<HelpLine>(l.title, p > 0 && p < n ? "Step " + std::to_string(l.partAt(p) + 1) + " of " + std::to_string(l.parts.size()) : std::to_string(l.minutes) + " min",
-                     [this, id] { later([id] { lessons::start(id, lessons::resumeAt(id)); }); }, p >= n ? HelpLine::Done : HelpLine::Open)
-            ->picture(kind, std::hash<std::string>{}(id));
-      }
-      ++kind;
+      bool any = false;
+      for (auto& l : all()) any = any || (std::string(l.goal) == g && !roundOf(l.id));
+      if (any) head(g);
+      for (auto& l : all()) if (std::string(l.goal) == g && !roundOf(l.id)) row(l, "");
     }
     AppCore* ap = &app;
     std::string area;

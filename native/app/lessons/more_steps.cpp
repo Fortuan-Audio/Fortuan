@@ -30,6 +30,30 @@ void addMoreLessons(std::vector<LessonDef>& L) {
       {"Mute a track", "sliders", {
         {"fs.mute", "Mute", "Click M on the drum track. Only that track goes quiet.", true, false, 2.5},
         {"fs.unmute", "Bring it back", "Click M again. Nothing here can break: {edit.undo} takes a step back.", true, false, 2.0}}}}},
+    // rounds 3 to 5 (path.h): at most three new terms each, and something to hear at the end
+    {"lm.tempo", "Faster and slower", 2, "First steps", {
+      {"Hear your beat", "play", {
+        {"playing", "Play", "Your beat goes round. A beat is one tap of your foot."}}},
+      {"Change its speed", "clock", {
+        {"rt.fast", "Faster", "Drag the big number up by 15 or more. This is Tempo: beats a minute.", true, true, 2.5},
+        {"rt.slow", "Slower", "Now drag it down, 15 or more below where it is.", true, true, 2.5}}},
+      {"Count a bar", "bars", {
+        {"rt.click", "Click on", "Turn Metronome on. Four clicks are one bar: count 1 2 3 4.", true, false, 3.0}}}}},
+    {"lm.bassLine", "A bass line", 3, "First steps", {
+      {"Add a bass", "plus", {
+        {"rb.track", "Add Bass", "Click + Instrument under the tracks and choose a bass."}}},
+      {"Four notes", "note", {
+        {"rb.notes", "Place notes", "Double-click each green place. A box is a note: higher row, higher sound."},
+        {"playing", "Play", "Your bass runs with beat."}}},
+      {"Go low", "wave", {
+        {"rb.octave", "One octave down", "Select all, press Shift and ↓. Down here is Sub: felt more than heard.", true, true, 2.5}}}}},
+    {"lm.ownSound", "Your own sound", 3, "First steps", {
+      {"Play a synth", "play", {
+        {"sy.play", "Play", "Keep it playing: each turn of a dial is heard at once."}}},
+      {"Shape it", "knob", {
+        {"sy.cutoff", "Move Cutoff", "Turn Cutoff. It takes the bright part away or lets it through.", true, true, 2.5},
+        {"os.attack", "Slow Attack", "Turn Attack up: each note swells in.", true, true, 2.5},
+        {"os.decay", "Short Decay", "Turn Decay down: each note is a short hit.", true, true, 2.5}}}}},
     {"lm.lookAround", "Look around", 2, "First steps", {
       {"Play and stop", "play", {
         {"la.play", "Play", "Space does it, too. The song starts where the playhead stands.", true, false, 2.5},
@@ -729,6 +753,112 @@ void addMoreWorks(std::map<std::string, Work>& W) {
     q.fix = [muted](Runner& R) { if (const int t = drumTrk(R); t >= 0 && muted(R)) R.A()->toggleTrack(t, "mute"); return true; };
     W["fs.unmute"] = q;
   }
+  // ---------------------------------------------------------------- Faster and slower
+  {
+    auto beaten = [](Runner& R) { const int t = drumTrk(R); if (t < 0) return false; for (auto& c : T(R, t).clips) if (c.midi && !R.S()->clipNotes(c.id).empty()) return true; return false; };
+    auto need = [beaten](Runner& R) {
+      if (beaten(R)) return;
+      const int t = needDrums(R);
+      if (!makeClip(R, t, 4)) return;
+      for (int k : {0, 1, 2}) putNotes(R, newClip(R, t), beat(k));
+    };
+    for (const bool up : {true, false}) {
+      Work w;
+      auto from = [](Runner& R) { return R.num.count("rt0") ? R.num["rt0"] : R.S()->bpm; };
+      auto want = [up, from](Runner& R) { return std::clamp(from(R) + (up ? 20.0 : -20.0), 40.0, 240.0); };
+      w.check = [up, from](Runner& R) { return up ? R.S()->bpm >= from(R) + 15 : R.S()->bpm <= from(R) - 15; };
+      w.live = [](Runner& R) { return fmt("Tempo %.0f BPM", R.S()->bpm); };
+      w.prepare = need;
+      w.enter = [need](Runner& R) { need(R); R.num["rt0"] = R.S()->bpm; };
+      w.place = [up](Runner& R) {
+        Place p = barPlace(R, "transport.tempo");
+        p.act = Place::Drag;
+        p.by = {0, up ? -40.f : 40.f};
+        if (!p.r.isEmpty()) p.hold = {p.r.left() + p.r.width() * .3f, p.r.centerY()};
+        return p;
+      };
+      w.slide = [want](Runner& R) -> Slide {
+        if (R.S()->tempo.on()) return nullptr;
+        Runner* r = &R;
+        const double a = R.S()->bpm, b = want(R);
+        return [r, a, b](double k) { if (r->A()) r->A()->setBpm(std::round(a + (b - a) * k)); };
+      };
+      w.fix = [want](Runner& R) { R.A()->setBpm(want(R)); return true; };
+      W[up ? "rt.fast" : "rt.slow"] = w;
+    }
+    Work c;
+    c.check = [](Runner& R) { return R.app.frame().prefs.flag("midi.metronome"); };
+    c.live = [](Runner& R) { return std::string(R.app.frame().prefs.flag("midi.metronome") ? "Metronome is on ✓" : "Metronome is off"); };
+    c.place = [](Runner& R) { return barPlace(R, "transport.metronome"); };
+    c.fix = [](Runner& R) { R.app.frame().prefs.set("midi.metronome", frame::Json(true)); return true; };
+    // off again when the step is left, unless it was on before
+    c.enter = [](Runner& R) { R.num["rtClick"] = R.app.frame().prefs.flag("midi.metronome"); };
+    c.leave = [](Runner& R) { if (!R.num["rtClick"]) R.app.frame().prefs.set("midi.metronome", frame::Json(false)); };
+    W["rt.click"] = c;
+  }
+
+  // ---------------------------------------------------------------- A bass line
+  {
+    auto bassTrk = [](Runner& R) { return pick(R, "bass", [&](int t) { return T(R, t).kind == "inst" && !kit(R, t) && (has(T(R, t).name, {"bass"}) || has(R.instOf(t), {"bass"})); }); };
+    auto needBass = [bassTrk](Runner& R) { const int t = bassTrk(R); return t >= 0 ? t : R.newTrack("bass", "bass", "Bass", "#7a8bff", .6, {}, 0); };
+    auto bassClip = [bassTrk](Runner& R) {
+      const int t = bassTrk(R);
+      if (t < 0) return std::string();
+      std::string id = newClip(R, t);
+      if (id.empty() && R.i > 1) if (const song::Clip* c = R.clipOf(t)) id = c->id;  // gone on with later
+      return id;
+    };
+    auto four = [] { Notes L; for (int k = 0; k < 4; ++k) L.push_back(note(k == 3 ? 48 : 45, k + .5, .4)); return L; };
+    Work w;
+    w.check = [bassTrk](Runner& R) { return bassTrk(R) >= 0; };
+    w.live = [bassTrk](Runner& R) { const int t = bassTrk(R); return t < 0 ? std::string("No bass track yet") : T(R, t).name + " is here ✓"; };
+    w.place = [bassTrk](Runner& R) { const int t = bassTrk(R); return t >= 0 ? headPlace(R, t, -1) : addTrackPlace(R, false, "", nullptr, "bass"); };
+    w.fix = [needBass](Runner& R) { return needBass(R) >= 0; };
+    W["rb.track"] = w;
+    Work n;
+    n.check = [bassClip, four](Runner& R) { return wantNotes(R, bassClip(R), four()); };
+    n.live = [bassClip, four](Runner& R) {
+      const std::string c = bassClip(R);
+      return c.empty() ? std::string("First make a clip: double-click the green place") : std::to_string(4 - missing(R, c, four()).size()) + " of 4 notes placed";
+    };
+    n.prepare = [needBass, bassClip](Runner& R) { const int t = needBass(R); if (bassClip(R).empty()) makeClip(R, t, 4); };
+    n.place = [bassTrk, bassClip, four](Runner& R) { const std::string c = bassClip(R); return c.empty() ? emptyPlace(R, bassTrk(R), 4) : notesPlace(R, bassTrk(R), c, four()); };
+    n.slide = [bassClip, four](Runner& R) { const std::string c = bassClip(R); return c.empty() ? Slide() : drawSlide(R, c, missing(R, c, four())); };
+    n.secs = 1.8;
+    n.fix = [needBass, bassClip, four](Runner& R) { const int t = needBass(R); if (bassClip(R).empty()) makeClip(R, t, 4); return putNotes(R, bassClip(R), four()); };
+    n.enter = [bassClip](Runner& R) { bringClip(R, bassClip(R)); };
+    W["rb.notes"] = n;
+    auto top = [](Runner& R, const std::string& c) { int p = 0; for (auto& x : R.S()->clipNotes(c)) p = std::max(p, x.p); return p; };
+    auto down = [](Runner& R, const std::string& c) {
+      Notes L = R.S()->clipNotes(c);
+      for (auto& x : L) x.p = std::max(0, x.p - 12);
+      if (L.empty() || !R.S()->setClipNotes(c, L, false, "Tutorial: one octave down")) return false;
+      R.A()->edited(true);
+      return true;
+    };
+    Work o;
+    o.check = [bassClip, top](Runner& R) { const std::string c = bassClip(R); return !c.empty() && !R.S()->clipNotes(c).empty() && top(R, c) <= (int)R.num["rbTop"] - 12; };
+    o.live = [bassClip, top](Runner& R) { const std::string c = bassClip(R); return c.empty() ? std::string("No bass notes yet. Do it for me adds them.") : std::string(top(R, c) <= (int)R.num["rbTop"] - 12 ? "One octave down ✓" : "Still up high"); };
+    o.prepare = [needBass, bassClip, four](Runner& R) { const int t = needBass(R); if (bassClip(R).empty()) { makeClip(R, t, 4); putNotes(R, bassClip(R), four()); } };
+    o.enter = [bassClip, top](Runner& R) { const std::string c = bassClip(R); bringClip(R, c); R.num["rbTop"] = c.empty() ? 48 : top(R, c); };
+    o.place = [bassTrk, bassClip](Runner& R) {
+      const std::string c = bassClip(R);
+      if (c.empty()) return emptyPlace(R, bassTrk(R), 4);
+      const Notes all = R.S()->clipNotes(c);
+      Place p = notesPlace(R, bassTrk(R), c, {}, &all);
+      if (!p.first.empty()) return p;
+      ui::PianoRoll* P = R.A()->pianoRoll();
+      bool picked = !p.ghost.empty();
+      for (size_t i = 0; i < P->notes.size(); ++i) picked = picked && i < P->sel.size() && P->sel[i];
+      p.ghost.clear();
+      p.r.outset(6, 3);
+      if (picked) { p.act = Place::Keys; p.keys = {"note.octDown"}; } else p.act = Place::Sweep;
+      return p;
+    };
+    o.fix = [bassClip, down](Runner& R) { const std::string c = bassClip(R); return !c.empty() && down(R, c); };
+    W["rb.octave"] = o;
+  }
+
   // ---------------------------------------------------------------- Look around
   {
     auto something = [](Runner& R) { bool any = false; for (auto& t : R.S()->tracks) for (auto& c : t.clips) any = any || c.midi; if (!any) R.newTrack("synth", "keys", "Synth", "#4c8dff", .6, arpeggio(), 8); };
@@ -1315,6 +1445,13 @@ void addMoreWorks(std::map<std::string, Work>& W) {
     W["sy.res"] = synthStep([](Runner&) { return std::vector<Want>{{"res", 5, 14, 8}}; }, 1.4);
     W["sy.pluck"] = synthStep([](Runner&) { return std::vector<Want>{{"d", .01, .3, .18}, {"s", 0, .1, 0}}; }, 2.2);
     W["sy.pad"] = synthStep([](Runner&) { return std::vector<Want>{{"a", .2, 2, .4}, {"s", .5, 1, .8}, {"r", .6, 4, 1.2}}; }, 2.8);
+    // round 5: one dial for one action, set so that the turn is heard
+    Work a = synthStep([](Runner&) { return std::vector<Want>{{"a", .2, 2, .5}}; }, 1.6);
+    a.enter = [](Runner& R) { if (const int t = synthTrk(R); t >= 0 && knobReal(R, instPid(R, t, "a")) >= .2) R.setInst(t, "a", .005); };
+    W["os.attack"] = a;
+    Work d = synthStep([](Runner&) { return std::vector<Want>{{"d", .02, .4, .15}}; }, 1.6);
+    d.enter = [](Runner& R) { if (const int t = synthTrk(R); t >= 0) { R.setInst(t, "a", .005); R.setInst(t, "s", 0); R.setInst(t, "d", 1.2); } };
+    W["os.decay"] = d;
   }
 
   // ---------------------------------------------------------------- Effects

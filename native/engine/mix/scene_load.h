@@ -121,7 +121,8 @@ inline void sceneClipNotes(const JValue& clips, double fpb, bool npOk, std::vect
         };
         for (auto& nt : c["notes"].a) {
             if (nt["m"].t == JValue::Bool && nt["m"].b) continue;
-            const double ns = nt["s"].num(0), nl = held((int)nt["p"].num(60), ns, std::max(1e-3, nt["l"].num(0.25)));
+            const double ns = nt["s"].num(0), keyLen = std::max(1e-3, nt["l"].num(0.25));
+            const double nl = held((int)nt["p"].num(60), ns, keyLen);
             if (ns < off || ns >= off + cl) continue;
             const double endBeat = std::min(cs + ns - off + nl, cs + cl);   // cut at the clip's end
             NoteEv on; on.frame = std::lround((cs + ns - off) * fpb); on.on = 1; on.pitch = (int)nt["p"].num(60); on.vel = nt["v"].num(0.8);
@@ -134,6 +135,7 @@ inline void sceneClipNotes(const JValue& clips, double fpb, bool npOk, std::vect
             noteChance(nt, on.luck);
             NoteEv offE = on; offE.on = 0; offE.frame = std::max(on.frame + 1, std::lround(endBeat * fpb));
             on.len = offE.frame - on.frame;
+            on.keyEnd = std::clamp(std::lround((cs + ns - off + keyLen) * fpb), on.frame + 1, offE.frame);
             if (npX && npOk && nt["nex"].t == JValue::Object) {   // task NP 3
                 const JValue& ps = nt["nex"]["ps"]; const JValue& pp = nt["nex"]["pp"]; const JValue& pt = nt["nex"]["pt"];
                 const bool hs = !npOwn && ps.t == JValue::Array && !ps.a.empty(), hp = pp.t == JValue::Array && !pp.a.empty(), ht = slides && pt.t == JValue::Array && !pt.a.empty();
@@ -507,7 +509,7 @@ inline bool loadScene(const SceneDoc& doc, BusGraph& g, size_t& frames, std::vec
         const bool koDirty = ko && (size_t)koi < opt.keep->dirty.size() && opt.keep->dirty[(size_t)koi];
         BusNode b; b.src = doc.nodes[nodeAt]; b.id = n["id"].str(); b.kind = n["kind"].str("audio");
         b.kmag.read(n["kmag"]);
-        b.magnetPitched = n["magnetPitched"].b || n["kmag"].t == JValue::Object;
+        b.magnetPitched = n["magnetPitched"].t == JValue::Bool ? n["magnetPitched"].b : n["kmag"].t == JValue::Object;
         b.vol = (float)n["vol"].num(1); b.pan = (float)n["pan"].num(0); b.panL = b.panLNow = BusGraph::splitAt(n["panl"].num(-1)); b.panR = b.panRNow = BusGraph::splitAt(n["panr"].num(1)); b.delay = (int)n["delay"].num(0); b.volNow = b.vol; b.panNow = b.pan; b.hush = n["hush"].t == JValue::Bool && n["hush"].b;
         // task NB H29: the timing nudge comes in microseconds (the page's plan at 1 MHz), turned into samples at this rate
         if (n["nudgeUs"].t == JValue::Number) b.nudge = std::max(0, std::min((int)(g.sr * 0.99), (int)std::lround(n["nudgeUs"].num(0) * g.sr / 1e6)));

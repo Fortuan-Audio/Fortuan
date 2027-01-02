@@ -25,6 +25,11 @@ gives a number that is not true.
 2. The sound card asks for a block. Its thread hands the block to the sound thread and leaves in time with what is there
    (`native/engine/thalamus/parts/shield.inc`). The sound thread renders it (`native/engine/thalamus/parts/render.inc`).
 3. Tracks nobody plays live are rendered ahead on other processor cores (`native/engine/thalamus/parts/twobuf.inc`).
+4. Key Magnet maps live keys together at each input sample and reads written leader harmony on the follower's song clock.
+   The prepared graph indexes the written chords for seeks. Pitch groups end clip notes on Stop, and a block allowance limits
+   optional moves and chase attacks.
+   At a loop seam, note effects restore live keys in Move mode at the destination chord's pitches.
+   The original key or clip note still owns its release (`native/engine/mix/bus_graph.h`).
 
 A second computer can stand by: it plays the same song silently and is heard when this one stops asking for sound
 (`native/engine/thalamus/parts/twin.inc`, docs/native-ui/spare.md).

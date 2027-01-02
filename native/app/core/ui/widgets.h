@@ -111,6 +111,7 @@ class Button : public View {
   std::function<void()> onRightClick;  // a right-click on the button (its settings menu)
   bool quiet = false;    // in a list of rows: a faint tint until the pointer is on it (quietFace)
   bool menuMark = true;  // the corner mark; false = its menu only hides and renames it
+  bool menuMarkOnHover = false;  // the corner mark shows only while the pointer is on the button
   void paint(SkCanvas* c, const Ctx& x) override;
   bool pointer(const PointerEvent& e, SkPoint p) override;
   bool key(const KeyEvent& e) override;
