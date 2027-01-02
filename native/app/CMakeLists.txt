@@ -146,7 +146,7 @@ add_library(fn_core STATIC
   core/preset_sounds.cpp
   core/device_profiles.cpp
   core/ui/reader.cpp core/app_reader.cpp
-  core/pointers.cpp core/lang.cpp visuals/show.cpp visuals/wall.cpp visuals/reel.cpp visuals/setup.cpp core/ui/view.cpp core/ui/again.cpp core/ui/soon.cpp core/ui/widgets.cpp core/ui/type_value.cpp core/ui/dial_ruler.cpp core/ui/dial_cap.cpp core/ui/glass_windows.cpp core/ui/win_tab.cpp core/ui/menu_icons.cpp core/ui/face_button.cpp core/ui/live_sign.cpp core/ui/hdr.cpp core/ui/theme.cpp core/ui/theme_maker.cpp
+  core/pointers.cpp core/lang.cpp visuals/show.cpp visuals/wall.cpp visuals/reel.cpp visuals/setup.cpp core/ui/view.cpp core/ui/relief.cpp core/ui/again.cpp core/ui/soon.cpp core/ui/widgets.cpp core/ui/type_value.cpp core/ui/dial_ruler.cpp core/ui/dial_cap.cpp core/ui/glass_windows.cpp core/ui/win_tab.cpp core/ui/menu_icons.cpp core/ui/face_button.cpp core/ui/live_sign.cpp core/ui/hdr.cpp core/ui/theme.cpp core/ui/theme_maker.cpp
   frame/json.cpp frame/store.cpp frame/commands.cpp frame/settings.cpp frame/settings_look.cpp frame/settings_layout.cpp frame/settings_pics.cpp frame/settings_icons.cpp frame/settings_visual.cpp frame/settings_mixer.cpp frame/settings_schema.cpp frame/perf.cpp
   frame/settings_backup.cpp frame/settings_tools.cpp frame/scale_lab.cpp
   frame/updater.cpp frame/update_window.cpp frame/changes.cpp frame/panels.cpp frame/notices.cpp frame/frame.cpp frame/splash.cpp frame/start_sound.cpp frame/axolotl.cpp frame/about.cpp frame/about_map.cpp frame/about_pics.cpp frame/relaunch.cpp core/ui/sharp_hand.cpp
@@ -595,6 +595,8 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(fortuan_native_bench_test PRIVATE -Wl,--no-as-needed EGL GL -Wl,--as-needed)  # Skia is static and comes later in the line
   endif()
   # the song slides while it scrolls: the same pictures as drawing all of it in every frame, and what it saves
+  add_executable(fortuan_native_relief_test tests/relief_test.cpp)
+  target_link_libraries(fortuan_native_relief_test PRIVATE fn_core)
   add_executable(fortuan_native_slide_test tests/slide_test.cpp)
   target_link_libraries(fortuan_native_slide_test PRIVATE fn_core)
   if(FN_BENCH_GL)

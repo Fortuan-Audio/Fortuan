@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 #include "core/ui/menu_icons.h"
 
+#include "core/ui/relief.h"
 #include "core/ui/sharp.h"
 
 #include <algorithm>
@@ -423,7 +424,7 @@ const Fit& fitted(const Glyph& g, float side, float width) {
 void drawGlyph(SkCanvas* c, const Glyph& g, SkPoint centre, SkColor col, float size) {
   if (!g.path) return;
   // on the screen itself, upright: with whole pixels. In a recorded picture nobody knows the pixels yet
-  if (const SkMatrix m = c->getTotalMatrix(); sharp.icons && !g.solid && c->getSurface() && m.isScaleTranslate() && m.getScaleX() > 0 && m.getScaleX() == m.getScaleY()) {
+  if (const SkMatrix m = c->getTotalMatrix(); sharp.icons && !g.solid && surfaceOf(c) && m.isScaleTranslate() && m.getScaleX() > 0 && m.getScaleX() == m.getScaleY()) {
     const float z = m.getScaleX(), side = std::round(size * z);
     if (side >= 7 && side <= 96) {
       const Fit& f = fitted(g, side, std::max(1.f, std::round(1.3f * z) + sharp.iconLine));
