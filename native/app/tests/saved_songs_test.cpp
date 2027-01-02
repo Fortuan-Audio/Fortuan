@@ -118,6 +118,55 @@ int main(int argc, char** argv) {
   fs::create_directories(out);
   out = fs::absolute(out).string();
   std::string err;
+  {
+    const std::string path = out + "/Recording.421";
+    fm::Value root;
+    fm::json::read(R"({"bpm":120,"tracks":[{"id":"rec","name":"Record","kind":"audio","clips":[]}]})", root, err);
+    song::Song recording, reopened;
+    check(recording.openValue(root, "Recording") && recording.save(path, err), "save before recording");
+    const std::string id = recording.addAudio(std::vector<float>(48000, 0.1f), {}, 48000, err);
+    const std::string clip = recording.addAudioClip(0, id, 0, "Take");
+    const std::string sound = recording.soundBytes(id);
+    check(!clip.empty() && !sound.empty(), "pending take has audio");
+    std::string previous, after;
+    fm::pf::readFile(path, previous);
+
+    // The writer can serialise this metadata, but the file reader limits nesting.
+    fm::Value nested = fm::Value::num(1);
+    for (int i = 0; i < 70; ++i) nested = fm::makeArr({nested});
+    auto edit = recording.store().begin("Deep metadata");
+    edit.set({fm::Seg::key(fm::key("testMetadata"))}, nested);
+    edit.commit();
+    check(!recording.save("", err) && recording.dirty() && recording.soundBytes(id) == sound,
+          "unreadable save keeps the recording pending");
+    check(fm::pf::readFile(path, after) && after == previous && !previous.empty(), "prior song survives the failed save");
+    check(recording.undo(), "remove the unreadable metadata");
+
+    auto hook = song::Song::beforeWrite;
+    song::Song::beforeWrite = [](const song::Song&) { return false; };
+    const std::string copy = out + "/Recording copy.421";
+    check(!recording.save("", err) && recording.dirty() && fm::pf::readFile(path, after) && after == previous,
+          "pending plug-in state refuses to replace the saved song");
+    check(!recording.saveCopy(copy, err) && !fs::exists(copy), "pending plug-in state refuses a saved copy");
+    song::Song::beforeWrite = std::move(hook);
+    check(recording.save("", err) && reopened.open(path, err) && reopened.soundBytes(id) == sound && !sound.empty(),
+          "retry saves the complete take");
+
+    std::vector<double> cuts;
+    for (int i = 1; i <= 1050; ++i) cuts.push_back(i / 2000.0);
+    const auto kept = recording.keepMark();
+    recording.setAudioCuts(id, cuts);
+    check(recording.dirty() && recording.keepMark() != kept, "editing only slice markers marks a song for recovery");
+    check(recording.save("", err) && reopened.open(path, err) && reopened.audio.count(id) && reopened.audio.at(id).cuts == cuts,
+          "save and reopen all edited slice markers on archived audio");
+    recording.setAudioCuts(id, {});
+    check(recording.saveCopy(copy, err) && reopened.open(copy, err) && reopened.audio.count(id) && reopened.audio.at(id).cuts.empty(),
+          "a saved copy keeps the removal of slice markers");
+    recording.name = "Vocal edit";
+    recording.setUnsaved();
+    check(recording.save("", err) && reopened.open(path, err) && reopened.name == "Vocal edit", "a tab rename survives opening the file directly");
+  }
+  err.clear();
   {  // more tracks than the readers used to take
     std::string T;
     for (int i = 0; i < 2100; ++i) T += (i ? "," : "") + std::string("{\"id\":\"t") + std::to_string(i) + "\",\"name\":\"T\",\"kind\":\"audio\",\"color\":\"#4cc9f0\",\"clips\":[]}";

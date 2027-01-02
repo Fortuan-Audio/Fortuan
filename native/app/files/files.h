@@ -301,6 +301,7 @@ class FileServices {
   std::function<void()> fFinishRecord;
   double fFinishRecordBy = 0;
   bool fSound = false;                            // a take holds more than exact silence
+  double fRecInputDelay = 0;                       // seconds from the first input sample to its arrival
   song::Song* fRecSong = nullptr;                 // the song it goes into
   bool fWasPlaying = false, fHeardPlay = false;   // it played before Record; playback has begun since
   int fPass = 0, fTakes = 0;

@@ -76,7 +76,9 @@ std::string AppCore::addLiveTake(fm::Value root) {
     fTabs.push_back(std::move(b));
     showTabs();
   }
-  if (!fArr->playing()) writeLiveTakes();
+  // Keep the take before confirming it. Playback need not stop to make the file.
+  writeLiveTakes(s);
+  if (std::any_of(fLiveTakes.begin(), fLiveTakes.end(), [&](const LiveTake& pending) { return pending.kept == t.kept; })) return "";
   if (room)
     fUi.notify("live.take", "What you played is a new song: \xE2\x80\x9C" + t.name + "\xE2\x80\x9D", 1, {{"Open it", [this, kept = t.kept] {
       for (size_t i = 0; i < fTabs.size(); ++i) if (fTabs[i].kept == kept || (fTabs[i].song && fTabs[i].song->keepId == kept)) { switchTab((int)i); return; }
@@ -86,6 +88,9 @@ std::string AppCore::addLiveTake(fm::Value root) {
 }
 
 bool AppCore::writeLiveTakes(const song::Song* from) {
+  if (fWritingLiveTakes) return false;  // settling a plug-in can deliver another recording callback
+  fWritingLiveTakes = true;
+  struct Reset { bool& writing; ~Reset() { writing = false; } } reset{fWritingLiveTakes};
   bool all = true;
   for (size_t i = 0; i < fLiveTakes.size();) {
     LiveTake& t = fLiveTakes[i];

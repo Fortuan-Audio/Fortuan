@@ -5,6 +5,7 @@
 // one frame into the window's single surface when needsFrame() says something changed.
 // Stage 4: the content is the retained view tree (core/ui/), here the widget gallery; the contract with the platform stays.
 #pragma once
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -420,7 +421,8 @@ class AppCore {
   // (writing a big song takes a moment), at the latest when its tab is opened or the song it came from goes
   struct LiveTake { fm::Value root; std::string name, kept; song::Song* from = nullptr; std::shared_ptr<song::Song> own; };  // own: its song is closed, the take could not be written yet
   void songGone(std::unique_ptr<song::Song> s);  // a song that closes: kept in memory while a take still needs its sound
-  std::vector<LiveTake> fLiveTakes;
+  std::deque<LiveTake> fLiveTakes;
+  bool fWritingLiveTakes = false;
   std::string addLiveTake(fm::Value root);
   bool writeLiveTakes(const song::Song* from = nullptr);  // null = all; false = one could not be written
   void wireLiveTakes();
@@ -580,7 +582,7 @@ class AppCore {
   void tellPlugins(bool asked);  // what a look for plug-ins found; asked = also when it was nothing
   void unwirePlugs();
   void addPlugin(const plug::Found& p);  // the plug-ins window's Add
-  void settlePlugs();  // what is set in the plug-ins right now is in the song
+  bool settlePlugs();  // what is set in the plug-ins right now is in the song
   bool fSettling = false;
   // task ARA (core/ara_keep.cpp): ARA plug-ins' edits in the song, the selection in their editors, their transport buttons
   class AraClock;

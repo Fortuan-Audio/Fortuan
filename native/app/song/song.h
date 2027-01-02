@@ -238,10 +238,15 @@ struct Section {
   double glide = 0;       // beats over which the values it brings along move there when it takes over
 };
 
-// Cut and Copy time: the parts of sections and chords, and the markers, of that time (beats from its start)
+// Cut and Copy time: song marks and inactive track versions (beats from the start of the range)
 struct TimeMarks {
   double len = 0;
+  long source = 0;
+  struct TrackState { std::string id, version; };
+  std::vector<TrackState> tracks;
   std::vector<fm::Value> sections, chords, markers, loops;
+  struct Version { std::string track, id; fm::Value clips, lanes; };
+  std::vector<Version> versions;
 };
 
 // a named place in the song (S.markers, task W1-C)
@@ -484,7 +489,7 @@ class Song {
   uint64_t plugEdits = 0;                                               // grows when settings changed
   uint64_t keepMark() const { return fStore.seq() + plugEdits + otherEdits; }  // another number = something to keep (autosave)
   static std::function<void(const std::string& key)> plugCopied;         // a plug-in was duplicated: its settings are wanted now
-  static std::function<void(const Song&)> beforeWrite;                  // a file of this song is about to be made
+  static std::function<bool(const Song&)> beforeWrite;                  // false if a plug-in state read is already settling
   // ---- recordings of tracks with plug-ins (song/standby.cpp): they play where a plug-in is missing, or stand by for one
   static std::function<PlugPlace(const std::string& path, const std::string& uid, const std::string& name)> plugPlace;  // where a song's plug-in is on this computer
   static bool standbyAll;                                                // every track's recording stands by (Fortuan OS), not only the missing ones'
@@ -738,6 +743,7 @@ class Song {
   bool editTime(int op, double a, double b);
   TimeMarks copyMarks(double a, double b) const;
   bool pasteMarks(const TimeMarks& m, double at);  // into the gap that editTime(0, ...) made
+  bool pasteTime(const std::vector<RangeData>& ranges, const TimeMarks& marks, double at, double len);
   // ---- song time, sections, markers (task W1-C, song/arrange_time.cpp), each one undo step. Clips, sections, chords,
   // markers, bar notes and every automation lane go where the pieces of time go.
   bool relayTime(const std::vector<TimeSeg>& segs, const char* label);
@@ -1493,11 +1499,15 @@ class Song {
   std::string named(const char* own) { return fLabel.empty() ? std::string(own) : std::exchange(fLabel, {}); }  // label()'s name for the next step, else its own
   bool lineUpAgain(const std::string& clip, const LinedUp& k, const char* label, bool live);  // song/voice_lineup.cpp
   fm::Tx tx(const char* label, bool live);
+  bool relayTime(fm::Tx& t, const std::vector<TimeSeg>& segs) const;
+  static void pasteMarks(fm::Tx& t, const TimeMarks& m, double at);
   bool done(fm::Tx& t, bool live);
   std::unordered_map<std::string, std::string> fWav;  // buffer id -> wav file name in the audio dir (or an absolute path)
   std::string fAudioDir;
   mutable std::unordered_map<std::string, std::string> fCovers;  // cover pictures seen in this session (SHA-256 -> JPEG or PNG bytes)
   void addCover(std::vector<fm::pf::SaveInfo::Part>& parts) const;
+  void addAudioCuts(fm::pf::SaveInfo& info) const;
+  bool packReadable(const fm::Value& root, const fm::pf::SaveInfo& info, fm::pf::Song& written, std::string& err) const;
   void readEven();
   std::set<std::string> fRecorded;                    // the buffers addRecording made (this run)
   std::vector<fm::pf::SaveInfo::Part> fNewParts;      // audio added since the file was read (written at the next save)

@@ -207,18 +207,29 @@ std::string words(const Did& d, const std::string& label) {
 // ---------------------------------------------------------------- the same on what is selected now ("" = done, else why not)
 std::string applyNotes(Screen* A, song::Song* S, const Did& d, const std::string& label) {
   ui::PianoRoll* R = A->pianoRoll();
+  auto changeNote = [&](song::Song::ENote& n, double first) {
+    n.p = std::clamp(n.p + d.p, 0, 127);
+    n.s = std::max(first, n.s + d.ns);
+    n.l = std::max(1.0 / 64, n.l + d.nl);
+    n.v = std::clamp(n.v + d.nv, 0.01, 1.0);
+  };
   auto change = [&](std::vector<song::Song::ENote>& ns, const std::vector<int>* only) {
     for (size_t i = 0; i < ns.size(); ++i) {
       if (only && std::find(only->begin(), only->end(), (int)i) == only->end()) continue;
-      song::Song::ENote& n = ns[i];
-      n.p = std::clamp(n.p + d.p, 0, 127);
-      n.s = std::max(0.0, n.s + d.ns);
-      n.l = std::max(1.0 / 64, n.l + d.nl);
-      n.v = std::clamp(n.v + d.nv, 0.01, 1.0);
+      changeNote(ns[i], 0);
     }
   };
   if (R && R->isOpen() && R->selCount()) {
     const std::vector<int> sel = R->selected();
+    if (R->several()) {
+      for (int i : sel) {
+        auto& note = R->notes[(size_t)i];
+        changeNote(note, R->partAt(note.part).shift);
+      }
+      const auto root = S->value();
+      R->commit(label.c_str());
+      return S->value().sameNode(root) ? "Nothing changed" : "";
+    }
     std::vector<song::Song::ENote> ns = S->clipNotes(R->clipId);
     if (sel.back() >= (int)ns.size()) return "Close the other clips in the note editor first";
     change(ns, &sel);

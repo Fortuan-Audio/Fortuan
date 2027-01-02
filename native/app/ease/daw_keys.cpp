@@ -428,33 +428,14 @@ bool timeSpan(AppCore* ap, double& lo, double& hi) {
   return false;
 }
 
-// a range over every track and lane, for Cut, Copy and Paste time
-Screen::Range allRows(const song::Song& s, double lo, double hi) {
-  Screen::Range r;
-  for (const song::Track& t : s.tracks) {
-    if (t.hidden) continue;
-    if (r.top.empty()) r.top = t.id + "|";
-    r.bottom = t.id + "|" + (t.lanes.empty() ? "" : t.lanes.back().key);
-  }
-  r.a = lo;
-  r.b = hi;
-  return r;
-}
-
 void timeCopy(AppCore* ap, bool cut) {
   Screen* a = ap->arrangement();
   song::Song* s = a->song();
   double lo, hi;
   if (!s || !timeSpan(ap, lo, hi)) return;
-  const Screen::Range old = a->range;
-  const std::vector<Screen::Range> others = a->more;
-  a->setRange(allRows(*s, lo, hi));
-  const bool ok = a->rangeCopy(false);
-  a->setRange(cut ? Screen::Range{} : old);
-  if (!cut) a->more = others;
-  if (!ok) return;
-  a->keepTimeMarks(lo, hi);
+  a->copyTime(lo, hi);
   if (!cut) { say(ap, "Time copied: Paste time puts it in at the playhead"); return; }
+  a->setRange({});
   if (s->editTime(1, lo, hi)) a->edited(true);
   a->locate(lo);
 }
@@ -465,14 +446,7 @@ void timePaste(AppCore* ap) {
   if (!s) return;
   const double len = a->rangeClipLen(), at = a->cursor();
   if (len <= 0) { say(ap, "Paste time: cut or copy a time range first"); return; }
-  const size_t steps = s->history().undoSteps().size();
-  if (!s->editTime(0, at, at + len)) return;
-  a->edited(true);
-  a->setRange(allRows(*s, at, at + len));  // pasted on the tracks it came from, at the gap
-  a->rangePaste();
-  a->setRange({});
-  if (a->pasteTimeMarks(at)) a->edited(false);
-  s->squashSince(steps, "Paste time");
+  if (!a->pasteTime(at)) say(ap, "Copied time does not fit these tracks");
 }
 
 // ---------------------------------------------------------------------------------------------------- notes

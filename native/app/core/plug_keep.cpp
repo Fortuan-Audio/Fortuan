@@ -289,7 +289,12 @@ void AppCore::wirePlugs(bool atStart) {
     plugBases();
     fArr->plugMoved();
   };
-  song::Song::beforeWrite = [this](const song::Song& s) { if (&s == fArr->song()) settlePlugs(); };
+  song::Song::beforeWrite = [this](const song::Song& s) {
+    if (&s != fArr->song()) return true;
+    if (fSettling) return false;
+    if (!settlePlugs()) fUi.notify("Plug-in settings timed out. Using last known settings.", 2);
+    return true;
+  };
   song::Song::plugCopied = [this](const std::string& key) { fPlug->touched(key); fPlug->readTouched(); };
   dev::plugLeaves = [this](const fm::Value& device) {
     settlePlugs();
@@ -350,11 +355,13 @@ void AppCore::unwirePlugs() {
   fPresets = nullptr;
 }
 
-void AppCore::settlePlugs() {
-  if (!fPlug || fSettling) return;
+bool AppCore::settlePlugs() {
+  if (!fPlug) return true;
+  if (fSettling) return false;
   fSettling = true;  // (an answer that arrives meanwhile may want to save, too)
-  fPlug->settle();
+  const bool ready = fPlug->settle();
   fSettling = false;
+  return ready;
 }
 
 // ---- a plug-in's window and its device (Ilja, 23 Dec 2026) ----------------------------------------------------------

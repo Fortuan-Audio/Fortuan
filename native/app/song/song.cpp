@@ -295,6 +295,7 @@ bool Song::open(const std::string& p, std::string& err) {
   std::string n = fm::pf::baseOf(p);
   size_t dot = n.find_last_of('.');
   if (dot != std::string::npos && dot > 0) n = n.substr(0, dot);
+  if (const std::string title = text(s.manifest.get("title")); !s.isAudiolab && !title.empty()) n = title;
   peaks.clear();
   audio.clear();
   fWav.clear();
@@ -320,7 +321,7 @@ bool Song::open(const std::string& p, std::string& err) {
         a.ch = (int)num(r.get("ch"), 1);
         a.len = (int64_t)num(r.get("len"), 0);
         const Value cuts = r.get("cuts");
-        for (size_t k = 0; k < cuts.size() && k < 1024; ++k) a.cuts.push_back(num(cuts.at(k)));
+        for (size_t k = 0; k < cuts.size(); ++k) a.cuts.push_back(num(cuts.at(k)));
         if (a.id.empty()) continue;
         audio[a.id] = a;
         std::string pk = text(r.get("peaks"));
@@ -444,7 +445,7 @@ int Song::undoKeep = 40;
 std::function<void(Song&)> Song::atSave;
 std::function<void(const std::string&)> Song::beforeSave;
 std::function<void(const Song&)> Song::afterSave;
-std::function<void(const Song&)> Song::beforeWrite;
+std::function<bool(const Song&)> Song::beforeWrite;
 std::function<bool(const Song&, bool, fm::pf::History&)> Song::versionsForFile;
 
 std::vector<fm::pf::History::Version> Song::fileVersions() const {
@@ -500,9 +501,31 @@ void Song::setViewValue(const char* key, Value v, bool unsaved) {
 
 bool Song::nothing() const { return tracks.empty() && path.empty() && !(value().get("arch").isArr() && value().get("arch").size()); }
 
+bool Song::packReadable(const Value& root, const fm::pf::SaveInfo& info, fm::pf::Song& written, std::string& err) const {
+  const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
+  std::string bytes;
+  if (!fm::pf::pack(root, fFile.view, old, info, fPieces, bytes, err)) {
+    fPieces.keepOnly({});
+    return false;
+  }
+  if (!fm::pf::open421(std::move(bytes), written, err)) return false;
+  if (!written.lost.empty()) { err = "Could not read back track \"" + written.lost.front() + "\""; return false; }
+  if (!fFile.view.isNull() && written.view.isNull()) { err = "Could not read back saved view"; return false; }
+  return true;
+}
+
+void Song::addAudioCuts(fm::pf::SaveInfo& info) const {
+  for (const auto& [id, a] : audio) {
+    std::vector<Value> cuts;
+    cuts.reserve(a.cuts.size());
+    for (double at : a.cuts) cuts.push_back(Value::num(at));
+    info.audioCuts.emplace(id, fm::makeArr(std::move(cuts)));
+  }
+}
+
 bool Song::saveCopy(const std::string& p, std::string& err, bool history) const { return saveCopyOf(value(), p, err, history); }
 bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bool history) const {
-  if (beforeWrite) beforeWrite(*this);
+  if (beforeWrite && !beforeWrite(*this)) { err = "Plug-in settings still loading. Try saving again."; return false; }
   fm::pf::SaveInfo info;
   fm::pf::History hist;
   if (history && undoInFile) {
@@ -512,13 +535,15 @@ bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bo
   }
   else info.noHistory = true;
   info.name = name;
+  info.title = std::string();
   info.version = "native";
   info.parts = fNewParts;
+  addAudioCuts(info);
   info.drop = standbyDropped();
   sealForSave(info);
   addCover(info.parts);
-  const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
-  return fm::pf::save(p, v, fFile.view, old, info, fPieces, err, 0);
+  fm::pf::Song written;
+  return packReadable(v, info, written, err) && fm::pf::writeFile(p, written.bytes, 0, err);
 }
 
 Song::CopyJob Song::copyJob() const {
@@ -549,7 +574,7 @@ bool Song::save(const std::string& to, std::string& err) {
     for (size_t i = 0; i < fFile.manifest.get("audio").size(); ++i)
       if (!audio.count(text(fFile.manifest.get("audio").at(i).get("id")))) { err = "a recording in the old file could not be read, so the song is not saved without it"; return false; }
   if (atSave && beforeSave) atSave(*this);  // (without beforeSave: a save the app makes by itself)
-  if (beforeWrite) beforeWrite(*this);
+  if (beforeWrite && !beforeWrite(*this)) { err = "Plug-in settings still loading. Try saving again."; return false; }
   if (p.size() > 9 && p.compare(p.size() - 9, 9, ".audiolab") == 0) p = p.substr(0, p.size() - 9) + ".421";
   fm::pf::SaveInfo info;
   fm::pf::History hist;
@@ -561,9 +586,10 @@ bool Song::save(const std::string& to, std::string& err) {
   }
   else info.noHistory = true;
   info.name = fm::pf::baseOf(p);
+  info.title = p == path && name + ".421" != info.name ? name : std::string();
   info.version = "native";
-  const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
   info.parts = fNewParts;
+  addAudioCuts(info);
   info.drop = standbyDropped();
   sealForSave(info);
   addCover(info.parts);
@@ -573,16 +599,20 @@ bool Song::save(const std::string& to, std::string& err) {
       else if (n.rfind("preview/", 0) == 0) info.noPictures = true;  // switched off: the old ones go too
     }
   if (beforeSave) beforeSave(p);
+  fm::pf::Song written;
+  if (!packReadable(value(), info, written, err)) return false;
   // (no backups by the file code: beforeSave keeps them in "song backups", as many as Settings says)
-  if (!fm::pf::save(p, value(), fFile.view, old, info, fPieces, err, 0)) return false;
+  if (!fm::pf::writeFile(p, written.bytes, 0, err)) return false;
   fSavedSeq = fStore.seq();
   fSavedRoot = fStore.root();
   fViewDirty = false;
   if (p != path || !fNewParts.empty() || again) {
+    written.song = Value();
+    written.view = fFile.view;
+    fFile = std::move(written);
     fNewParts.clear();  // now the .421 is the song's file (raw copies on the next save come from it)
-    fm::pf::Song s;
-    std::string e2;
-    if (fm::pf::open(p, s, e2)) { s.song = Value(); s.view = fFile.view; fFile = std::move(s); fFileIdsKnown = false; fVersions.clear(); }
+    fFileIdsKnown = false;
+    fVersions.clear();
     path = p;
   }
   if (afterSave) afterSave(*this);
@@ -1743,11 +1773,9 @@ std::string Song::soundBytes(const std::string& id) const {
 
 void Song::setAudioCuts(const std::string& buf, std::vector<double> cuts) {
   auto it = audio.find(buf);
-  if (it == audio.end()) return;
-  std::vector<Value> v;
-  for (double s : cuts) v.push_back(Value::num(s));
-  for (auto& p : fNewParts) if (text(p.audio.get("id")) == buf) p.audio = fm::objWith(p.audio, fm::key("cuts"), fm::makeArr(std::move(v)));
+  if (it == audio.end() || it->second.cuts == cuts) return;
   it->second.cuts = std::move(cuts);
+  setUnsaved();
 }
 
 Value Song::sceneFrom(const Value& from, double sr, const std::string& audioDir, const PlayClips* over, const BouncePart* part) const {

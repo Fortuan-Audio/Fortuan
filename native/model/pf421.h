@@ -22,6 +22,7 @@
 #include <ctime>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <unordered_map>
@@ -347,10 +348,12 @@ struct PieceCache {
 
 struct SaveInfo {
     std::string name, platform, version = "native"; int64_t nowMs = 0;
+    std::optional<std::string> title;  // a song tab's title when it differs from the filename
     // new parts (task NUI16: recorded / imported audio as audio/<id>.flac, previews): written stored; an `audio` object
     // (id, part, enc, sr, ch, len) is added to the manifest's audio list when its id is not there yet
     struct Part { std::string name; Bytes bytes; Value audio; };
     std::vector<Part> parts;
+    std::unordered_map<std::string, Value> audioCuts;  // the latest slice markers, including for parts copied from the old file
     std::vector<std::string> drop;   // parts of the old file that are not wanted any more
     // the undo history: null = the old file's history stays as it is; with noHistory the file gets none
     const History* history = nullptr;
@@ -602,11 +605,18 @@ inline bool pack(const Value& song, const Value& view, const Song* old, const Sa
             for (auto& a : al) if (std::string(a.get("id").str()) == id) have = true;
             if (!have) { al.push_back(p.audio); grew = true; }
         }
+        for (auto& a : al) {
+            const auto cuts = info.audioCuts.find(std::string(a.get("id").str()));
+            if (cuts == info.audioCuts.end() || (!cuts->second.size() && !a.find("cuts"))) continue;
+            a = objWith(a, key("cuts"), cuts->second);
+            grew = true;
+        }
         if (grew) M = objWith(M, key("audio"), makeArr(std::move(al)));
     }
     M = objWith(M, key("saveSeq"), Value::num(M.get("saveSeq").num() + 1));
     M = objWith(M, key("saved"), Value::str(isoTime(now)));
     M = objWith(M, key("name"), Value::str(info.name));
+    if (info.title) M = info.title->empty() ? objWithout(M, key("title")) : objWith(M, key("title"), Value::str(*info.title));
     M = objWith(M, key("root"), rootV);
     M = objWith(M, key("view"), vtext ? Value::str(vh) : Value());
     if (ownHistory) M = objWith(M, key("head"), headId.empty() ? Value() : Value::str(headId));

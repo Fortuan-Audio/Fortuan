@@ -1386,8 +1386,8 @@ class ArrangeScreen : public View, public ClipsHost {
   bool rangeCopy(bool cut);
   bool rangePaste();
   bool pasteOrigin();                            // the copied range or clips where they were copied: the same time, the same tracks
-  void keepTimeMarks(double a, double b);        // after rangeCopy: what Paste time brings along besides clips and automation
-  bool pasteTimeMarks(double at);
+  void copyTime(double a, double b);
+  bool pasteTime(double at);
   double rangeClipLen() const;                   // how long the copied range is, in beats (0 = no range was copied last)
   bool rangeDelete();
   bool rangeDuplicate();
