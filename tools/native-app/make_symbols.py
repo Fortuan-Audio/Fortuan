@@ -47,7 +47,9 @@ def windows(path):
         print("::warning title=Symbols::no llvm-undname, the names stay as the linker writes them")
         return found
     plain = {}  # it answers each name with itself, then the readable one, then an empty line
-    out = run(tool, "--no-calling-convention", "--no-return-type", "--no-access-specifier", "--no-member-type", input="\n".join(n for _, n in found if n.startswith("?")) + "\n")
+    # not run(): one name it cannot read makes it end with 1, and all the others are still answered
+    out = subprocess.run([tool, "--no-calling-convention", "--no-return-type", "--no-access-specifier", "--no-member-type"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, errors="replace", input="\n".join(n for _, n in found if n.startswith("?")) + "\n").stdout
     for block in re.split(r"\n\s*\n", out):
         lines = block.strip().splitlines()
         if len(lines) >= 2 and not lines[1].startswith("error"):
