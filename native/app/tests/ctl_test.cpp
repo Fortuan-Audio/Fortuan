@@ -1055,6 +1055,20 @@ static void growPadsChecks() {
   shifted(p1::Double);
   pad(8 + 24);
   check(same(model.growClip.now.notes, tweaked), "kept pads come back with the clip");
+  // the drop moves: their own page on the same pads
+  pad(0);
+  press(p1::Row1 + 3);
+  check(p->lcd()[2].find("Echo") != std::string::npos && p->lcd()[2].find("Goes On") != std::string::npos, "Drop: the display names the moves");
+  check(p->pad(8) != 0 && p->pad(8 + 4) == 0, "Drop: four columns");
+  pad(8);
+  check(!same(model.growClip.now.notes, origin), "a move writes into the clip");
+  pad(0);
+  check(same(model.growClip.now.notes, origin), "and the bottom row takes it out");
+  press(p1::Row1 + 7);
+  check(p->pad(8) != 0 && p->pad(8 + 24) == 0, "Live: short moves only, there although variations are kept");
+  press(p1::Row1 + 6);
+  press(p1::Row1 + 3);
+  check(p->pad(8 + 4) != 0, "Drop again: back to the variations");
   // held past its start: it plays only while held
   auto down = [&](int i) { m.inject("in:p1", {0x90, (uint8_t)(36 + i), 100}); };
   auto up = [&](int i) { m.inject("in:p1", {0x80, (uint8_t)(36 + i), 0}); hub.tick(); };

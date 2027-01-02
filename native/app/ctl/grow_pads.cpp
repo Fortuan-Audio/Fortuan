@@ -63,6 +63,7 @@ std::string GrowPads::open(int track) {
   fPlaying = ORIGINAL, fQueued = NONE;
   fDown = -1;
   fSteer.live = false;
+  fDrop = false;
   fSeed = 1;
   for (char c : g.clip) fSeed = fSeed * 131 + (uint8_t)c;
   fLast = grow::same(g.now);
@@ -92,20 +93,20 @@ bool GrowPads::load(const std::string& text, const CGrow& g) {
     v.knobs = std::move(to);
     return v;
   };
-  if (k) for (auto& [cell, v] : k->o) if (const int c = std::atoi(cell.c_str()); c >= 0 && c < grow::kGrowers * grow::kSteps) fHeld[c] = fit(unpack(v));
+  if (k) for (auto& [cell, v] : k->o) if (const int c = std::atoi(cell.c_str()); c >= 0 && c < 2 * PAGE) fHeld[c] = fit(unpack(v));
   auto marks = [&](const char* key, std::set<int>& to) {
     if (const Json* a = j.find(key)) for (auto& e : a->a) if (const int x = (int)e.num(); fHeld.count(x)) to.insert(x);
   };
   marks("marked", fKept), marks("yours", fYours);
   const grow::Child last = fit(unpack(*l)), origin = fit(unpack(*o));
   const int playing = (int)j.getNum("playing", ORIGINAL);
-  const bool edited = !alike(last.notes, g.now.notes, {}, {}), variation = playing >= 0 && playing < grow::kGrowers * grow::kSteps;
+  const bool edited = !alike(last.notes, g.now.notes, {}, {}), variation = playing >= 0 && playing < 2 * PAGE;
   if (!origin.ok || (edited && !variation)) return false;
   if (edited) fHeld[playing] = fLast, fYours.insert(playing);
   fOrigin.notes = origin.notes;
   for (size_t i = 0; i < fOrigin.knobs.size() && i < origin.knobs.size(); ++i) fOrigin.knobs[i].v = origin.knobs[i];
   fFrom = grow::same(fOrigin);
-  fPlaying = playing >= ORIGINAL && playing < grow::kGrowers * grow::kSteps ? playing : ORIGINAL;
+  fPlaying = playing >= ORIGINAL && playing < 2 * PAGE ? playing : ORIGINAL;
   return true;
 }
 
@@ -124,21 +125,25 @@ void GrowPads::close() {
   fQueued = NONE;
 }
 
-void GrowPads::make() { fBank = grow::bank(fOrigin, fFrom, fSteer, fOthers, fSeed); }
+void GrowPads::make() {
+  fBank = grow::bank(fOrigin, fFrom, fSteer, fOthers, fSeed);
+  fDrops = grow::drops(fOrigin, fFrom, fSteer);
+}
 
 grow::Child GrowPads::shown(int cell) const {
   if (cell == ORIGINAL) return grow::same(fOrigin);
   const auto it = fHeld.find(cell);
-  return it != fHeld.end() ? it->second : fBank.cell[(size_t)cell];
+  return it != fHeld.end() ? it->second : cell < PAGE ? fBank.cell[(size_t)cell] : fDrops.cell[(size_t)(cell - PAGE)];
 }
 
 bool GrowPads::offers(int pad) const {
   if (!fOn || pad < 0 || pad >= 64) return false;
   const int c = cellOf(pad);
   if (c == ORIGINAL || fKept.count(c)) return true;
-  if (fSteer.live && !fKept.empty()) return false;
+  // the drop moves are fixed and known, so Live always has them; kept variations narrow the variations only
+  if (c < PAGE && fSteer.live && !fKept.empty() && *fKept.begin() < PAGE) return false;
   if (fHeld.count(c)) return true;
-  return fBank.cell[(size_t)c].ok;
+  return c < PAGE ? fBank.cell[(size_t)c].ok : fDrops.cell[(size_t)(c - PAGE)].ok;
 }
 
 std::string GrowPads::saved(const grow::Child& now) const {

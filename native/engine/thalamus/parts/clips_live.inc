@@ -237,7 +237,10 @@ using QuantumLiveEvent = Eng::QuantumLiveEvent;
 static bool cancelsAttack(const QuantumLiveEvent& strike, const QuantumLiveEvent& release) {
     const auto& a = strike.event;
     const auto& b = release.event;
-    if (strike.node != release.node || a.player != b.player) return false;
+    if (strike.node != release.node) return false;
+    // a panic ends what was struck before it, whoever struck it: strikes are applied after everything else, so it would stay
+    if (b.kind == LV_PANIC) return strike.node != -2 || std::strcmp(a.id, b.id) == 0;
+    if (a.player != b.player) return false;
     if (strike.node == -2) return b.kind == LV_OFF && a.a == b.a && std::strcmp(a.id, b.id) == 0;
     if (a.kind == LV_MON) return b.kind == LV_MOFF && (a.a >> 8) == (b.a >> 8);
     return b.kind == LV_OFF && a.a == b.a && a.channel == b.channel;
@@ -261,7 +264,15 @@ static void applyLiveGroup(BusGraph* g, QuantumLiveEvent* first, QuantumLiveEven
         if (item.node == -2) applyPush(g, item.event, off);
         else applyLiveOne(g, item.node, item.event, now, off, position, true);
     };
-    for (auto* it = first; it != end; ++it) if (!liveAttackEvent(it->event)) apply(*it);
+    // A finger's bend, pressure or slide that came after its own strike waits until that note is there
+    auto afterStrike = [&](const QuantumLiveEvent* it) {
+        const auto& e = it->event;
+        if (e.kind != LV_MBEND && e.kind != LV_MPRESS && e.kind != LV_MSLIDE) return false;
+        const int ch = (e.a >> 8) & 15;
+        return std::any_of(first, const_cast<QuantumLiveEvent*>(it), [&](const auto& s) {
+            return s.event.kind == LV_MON && s.node == it->node && s.event.player == e.player && ((s.event.a >> 8) & 15) == ch; });
+    };
+    for (auto* it = first; it != end; ++it) if (!liveAttackEvent(it->event) && !afterStrike(it)) apply(*it);
 
     // Preview the raw strikes of every leader before mapping any track's attacks.
     // The preview has no sounding owners and never enters a MIDI or instrument queue.
@@ -298,6 +309,7 @@ static void applyLiveGroup(BusGraph* g, QuantumLiveEvent* first, QuantumLiveEven
         if (n.leaderPreviewReady) g->recogniseMagnet(n.leaderPreview, n.leaderBeforeGroup, off);
     }
     for (auto* it = first; it != end; ++it) if (it->node >= 0 && liveAttackEvent(it->event) && !it->cancelled) apply(*it);
+    for (auto* it = first; it != end; ++it) if (afterStrike(it)) apply(*it);
     for (auto* it = first; it != end; ++it) if (it->node >= 0) {
         auto& n = g->nodes[it->node];
         if (n.magnetLeader && n.leaderSample == off) {

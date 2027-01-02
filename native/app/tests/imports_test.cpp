@@ -695,6 +695,37 @@ void liveEffects() {
   if (all) check(nearly(out[6].value.get("p").get("dry").num(), 30, 1e-6), "Echo turns the dry sound down");
 }
 
+// Live's older devices and its own synths: each finds one of ours, and a synth's octave moves the notes
+void liveOlderAndSynths() {
+  const auto dev = [](const char* kind, std::initializer_list<std::pair<const char*, double>> values) {
+    imports::FDevice d;
+    d.kind = std::string("ableton:") + kind;
+    d.name = kind;
+    for (auto& v : values) d.num[v.first] = v.second;
+    return d;
+  };
+  std::vector<imports::Made> out;
+  imports::Report rep;
+  imports::translateChain({dev("MidiPitcher", {{"Pitch", -12}})}, false, out, rep);
+  check(out.size() == 1 && out[0].noteFx && out[0].shift == -12, "Live's Pitch moves the notes");
+  out.clear();
+  imports::translateChain({dev("AutoFilter", {{"Cutoff", 69}}), dev("Overdrive", {}), dev("Hybrid", {}), dev("ChannelEq", {})}, false, out, rep);
+  const char* types[] = {"afilt", "drive", "hall", "eq"};
+  bool all = out.size() == 4 && rep.left.empty();
+  for (size_t i = 0; all && i < out.size(); ++i) all = out[i].value.get("type").str() == types[i];
+  check(all, "Live's older Auto Filter and three more effects become ours");
+  if (all) check(nearly(out[0].value.get("p").get("freq").num(), 440, 0.5), "its frequency counts in semitones");
+  const std::pair<const char*, const char*> synths[] = {{"Drift", "wtab"}, {"InstrumentVector", "wtab"}, {"UltraAnalog", "wtab"}, {"InstrumentMeld", "wtab"}, {"Operator", "fm6"}};
+  for (auto& [theirs, ours] : synths) {
+    out.clear();
+    auto d = dev(theirs, {{"Globals/Transpose", 12}});
+    d.instrument = true;
+    imports::translateChain({d}, true, out, rep);
+    check(out.size() == 1 && out[0].inst && out[0].value.get("preset").str() == ours, std::string(theirs) + " plays " + ours);
+  }
+  check(out.size() == 1 && out[0].shift == 12, "Operator's octave moves the notes");
+}
+
 void measured() {
   check(nearly(al::FadeS(0.5, 0.0).at(0.5f), 0.1651, 2e-4) && nearly(al::FadeS(-0.9, 0.8).at(0.25f), 0.869, 3e-4), "a fade of Live, moved and bent");
   al::PanLaw law;
@@ -833,6 +864,7 @@ int main(int argc, char** argv) {
   damagedFiles(out);
   measured();
   liveEffects();
+  liveOlderAndSynths();
   std::printf("%d checks, %d failed\n", gChecks, gFails);
   return r || gFails ? 1 : 0;
 }

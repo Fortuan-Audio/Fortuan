@@ -426,7 +426,7 @@ DevicesDock::DevicesDock() {
   bar->row().alignItems(1).justify(0).gap(8).padding(0).height(26);
   YGNodeStyleSetPadding(bar->node(), YGEdgeTop, 2);  // none below: the arrow stands right on what is under it
   auto* arrow = bar->add<ui::PillButton>("Devices", [this] { setFolded(!fFolded); }, true);
-  arrow->onlyArrow(40, 14);
+  arrow->onlyArrow(52, 14);  // the Browser button's width (bar_parts: "top.samples")
   arrow->alignSelf(2);  // on the devices' edge
   YGNodeStyleSetMargin(arrow->node(), YGEdgeLeft, 8);  // the padding of the transport bar (BottomBar::kPad)
   bar->bare = fTrackBtn = arrow;

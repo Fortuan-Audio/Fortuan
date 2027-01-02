@@ -1331,6 +1331,27 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   if (bench::fortuanOS()) B("help.heatTest", "Heat Test, 4 Minutes…", [this] { fB1->start("heat", false); }, "fans hot watts performance test");
   fB1->silent = [this](bool on) { if (fSound) fSound->hush(on); rest::syncHold(on); };
   B("help.benchmarkStop", "Stop benchmark", [this] { fB1->stopRun(); }, "performance test cancel");
+  {  // the one Performance test window (frame/perf.cpp): its tests, and the reports feedback/trouble.cpp collects
+    auto about = [](const std::vector<bench::StepDef>& steps, int songs) {
+      double s = 0;
+      for (auto& d : steps) s += d.seconds;
+      return ", about " + std::to_string(std::max(1, (int)std::lround(songs * (s + 10) / 60))) + " min";
+    };
+    frame::PerfPage& p = fFrame->perfPage;
+    p.tests = {"Quick: light song" + about(bench::steps(), 1), "Full: light, normal, heavy songs" + about(bench::steps(), 3)};
+    if (bench::fortuanOS()) p.tests.push_back("Heat, silent" + about(bench::heatSteps(), 1));
+#if defined(__APPLE__)
+    p.canTrace = true;
+#endif
+    p.run = [this](int test, bool trace) {
+      if (test == 2) fFrame->cmds.run("help.heatTest");
+      else if (test == 1) fFrame->cmds.run(trace ? "help.benchmarkTrace" : "help.benchmark");
+      else fB1->start("light", trace);
+    };
+    p.found = [this] { return feedback::foundLine(*this); };
+    p.foundText = [this] { return feedback::foundText(*this); };
+    p.sendFound = [this] { feedback::sendFound(*this, true); };
+  }
   fAi = std::make_unique<ai::AiServices>(fUi, *fFrame, songBridge());
   // the assistant's tabs and cards follow the selection and the song
   fArr->onTrackShown = [this, was = fArr->onTrackShown] { if (was) was(); if (fAi) fAi->songMoved(); };
@@ -1476,6 +1497,7 @@ ai::SongBridge AppCore::songBridge() {
   b.startLoop = [this](const std::string& g, const ai::MusicKey& k, int bars, uint32_t seed) { return tpl::startLoop(*this, {g, k, bars, seed}); };
   b.setBpm = [this](double v) { fArr->setBpm(v); };
   b.playing = [this] { return fArr->playing(); };
+  b.dropouts = [this] { return fArr->engine().dropouts(); };
   b.selectedTrack = [this] { return fArr->song() ? fArr->selTrack : -1; };
   b.edited = [this] { fArr->edited(true); };
   b.compareRange = [this]() -> std::pair<double, double> {
@@ -2997,7 +3019,7 @@ void AppCore::command(Command c, bool byKey) {
     case Command::BringBack: fFrame->cmds.run("project.openAutosave"); break;
     case Command::SaveTemplate: fFrame->cmds.run("project.saveTemplate"); break;
     case Command::Performance: fFrame->cmds.tap("view.performance"); break;
-    case Command::Benchmark: fFrame->cmds.run("help.benchmark"); break;
+    case Command::Benchmark: fFrame->cmds.tap("view.performance"); break;
     case Command::BenchmarkTrace: fFrame->cmds.run("help.benchmarkTrace"); break;
     case Command::CheckUpdates: fFrame->cmds.tap("help.checkUpdates"); break;
     case Command::About: fFrame->cmds.tap("app.about"); break;
