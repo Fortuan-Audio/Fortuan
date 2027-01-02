@@ -543,11 +543,29 @@ int main(int argc, char** argv) {
     check(sl != nullptr, "Output volume in the Show menu opens it");
     if (sl) {
       const SkRect r = sl->winRect();
-      // above the Mixer when its 64 points, 6 of air and 4 from the window's top fit there (MixerPanel::openVolume), else on it
-      check(r.bottom() < M->winRect().top() || M->winRect().top() < 74, "it floats above the Mixer (its foot at " + std::to_string((int)r.bottom()) + ", the Mixer's top at " + std::to_string((int)M->winRect().top()) + ")");
+      // above the Mixer when its 94 points, 6 of air and 4 from the window's top fit there (MixerPanel::openVolume), else on it
+      check(r.bottom() < M->winRect().top() || M->winRect().top() < 104, "it floats above the Mixer (its foot at " + std::to_string((int)r.bottom()) + ", the Mixer's top at " + std::to_string((int)M->winRect().top()) + ")");
       drag(r.left() + 7 + (r.width() - 14) * 0.4f, r.centerY(), r.left() + 7 + (r.width() - 14) * 0.7f, r.centerY());
       check(std::fabs(got - 0.7f) < 0.01f && M->volumeSlider(), "its slider sets the volume and it stays open (" + std::to_string(got) + ")");
       shot("mixer-volume");
+      // the listening level: saved once, lit on it, one click back
+      float kept = -1;
+      const auto oldOut = M->output;
+      M->output = [&] { return ui::MixerPanel::OutputInfo{"Bose SoundLink Mini II", vol, false, false, kept}; };
+      M->keepListen = [&] { kept = vol; };
+      M->goListen = [&] { vol = kept; };
+      M->dropListen = [&] { kept = -1; };
+      const auto key = [&](const std::string& t) -> ui::View* { for (const auto& k : sl->parent()->children()) if (!k->hidden() && k->describe() == t) return k.get(); return nullptr; };
+      const auto press = [&](const std::string& t) { ui::View* k = key(t); if (k) { const SkRect q = k->winRect(); click(q.centerX(), q.centerY()); } settle(0.1); return k != nullptr; };
+      const float saved = vol;
+      check(press("Save as listening level") && kept == saved && key("At listening level"), "the volume is saved as the listening level, and it is on it");
+      drag(r.left() + 7 + (r.width() - 14) * 0.7f, r.centerY(), r.left() + 7 + (r.width() - 14) * 0.3f, r.centerY());
+      check(kept == saved && std::fabs(vol - 0.3f) < 0.01f && key("Back to listening level") && key("Save new"), "off it: the level stays, and the way back shows");
+      shot("mixer-volume-listen");
+      check(press("Back to listening level") && vol == saved && key("At listening level"), "one click goes back to it");
+      check(press("Remove") && kept < 0 && key("Save as listening level"), "and it can be forgotten");
+      M->keepListen = M->goListen = M->dropListen = nullptr;
+      M->output = oldOut;
       click(b.centerX(), b.centerY());
       check(!M->volumeSlider(), "a second press closes it");
       settle(0.2);

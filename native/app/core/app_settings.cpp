@@ -33,6 +33,7 @@
 #include "core/ui/materials.h"
 #include "core/ui/glass_windows.h"
 #include "core/head_fix.h"
+#include "rest/filter_test.h"
 #include "core/room_fix.h"
 #include "core/sound_cards.h"
 #include "core/sound_page.h"
@@ -749,13 +750,17 @@ void AppCore::wireSettings() {
   fSound = std::make_unique<SoundPage>(*fArr, *fFrame, fUi, [this](bool say) { openAudioDevice(say); });
   {  // the speaker button on the Mixer's tab
     ui::MixerPanel* m = fArr->mixer();
-    m->output = [this] { const SoundPage::Volume v = fSound->volume(); return ui::MixerPanel::OutputInfo{v.name, (float)v.v, v.own, v.bluetooth}; };
+    m->output = [this] { const SoundPage::Volume v = fSound->volume(); return ui::MixerPanel::OutputInfo{v.name, (float)v.v, v.own, v.bluetooth, (float)fSound->listenLevel()}; };
+    m->goListen = [this] { fSound->toListenLevel(); };
+    m->keepListen = [this] { fSound->keepListenLevel(true); };
+    m->dropListen = [this] { fSound->keepListenLevel(false); };
     m->setOutput = [this](float v) { fSound->setVolume(v); };
     m->askOutput = [this] { fSound->findDevices(false); };
     fSound->onVolume = [this, m] { m->outputChanged(); if (fRoom) fRoom->send(); if (fHead) fHead->send(); if (fCards) fCards->apply(); };  // a room's correction is for one output
   }
   fRoom = std::make_unique<RoomFix>(*this);
   fHead = std::make_unique<HeadFix>(*this);
+  rest::installFilterTest(*this);
   fCards = std::make_unique<SoundCards>(*this);
   fSound->onCards = [this](const frame::Json& j) { fCards->event(j); };
   fSound->onRoom = [this](const frame::Json& j) {
@@ -831,9 +836,10 @@ void AppCore::wireSettings() {
     if (id == "project.seal") fSealer->look();
     if (id == "performance.foresight") fForesight->look();
     fSound->changed(id);
-    if (id == "head.on" || id == "audio.bitPerfect") {
+    if (id == "head.on" || id == "head.cross" || id == "audio.bitPerfect") {
       fHead->send();
-      if (id == "head.on" && p.flag(id) && !fHead->set()) openHeadWindow(*this);  // no headphones chosen yet
+      if (fHead->onChanged) fHead->onChanged();  // its window, when the change came from Settings
+      if (id != "audio.bitPerfect" && p.flag(id) && !fHead->set()) openHeadWindow(*this);  // no headphones chosen yet
     }
     if (id == "room.on") {
       fRoom->send();
@@ -843,6 +849,7 @@ void AppCore::wireSettings() {
     if (id == "audio.guard") fArr->engine().guardOn(p.flag(id));
     if (id == "audio.skipSlow") fArr->engine().skipSlow(std::atof(p.text(id).c_str()));
     if (id == "export.seedOn") song::fixedSeed = p.flag(id);
+    if (fSound->applying() && id.rfind("audio.", 0) == 0) return;  // it opens the output itself, once
     if (id == "audio.output" || id == "audio.sampleRate" || id == "audio.buffer" || id == "audio.direct") openAudioDevice(!fSound->switching());
     else if (id == "audio.upsample" || (id == "audio.upsampleFilter" && p.text("audio.upsample") != "off")) { openAudioDevice(false); fSound->sayUpsampling(); }
     else if (id == "audio.swapLR" || id == "audio.monoCheck" || id == "audio.limiter" ||

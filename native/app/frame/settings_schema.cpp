@@ -210,6 +210,7 @@ std::vector<SettingTab> build() {
   }});
   t.push_back({"audio", "Audio", {
     H("Sound card"),
+    C("audio.use", "Sound is for", "own", {"best|Best sound", "live|Playing live", "own|Own settings"}, "Sets sample rate, buffer, upsampling and latency for your sound card", "hifi hi-fi quality dac listening stage low latency preset simple easy"),
     C("audio.output", "Output device", "", {"|System default"}, "", "sound card speakers headphones"),
     C("audio.direct", "Straight to DAC", "auto", {"auto|Automatic: on for DACs", "on|On", "mixed|On, system makes numbers", "off|Off"}, "Only Fortuan plays on it, in its own bits. Other programs are silent there. No sound? Choose the third one", "exclusive hog integer bit-perfect direct dac ifi unmixed wasapi"),
     I("audio.directIs", "What reaches it now", "direct dac exclusive bits khz proof signal path"),
@@ -220,6 +221,7 @@ std::vector<SettingTab> build() {
     C("audio.buffer", "Buffer", "auto", {"auto|Automatic", "32|32", "64|64", "128|128", "256|256", "512|512", "1024|1024", "2048|2048", "4096|4096", "8192|8192"}, "Samples. Smaller: lower latency. Larger: steadier in heavy songs. Automatic: 1024 for Bluetooth, 128 while you play or record"),
     C("audio.upsample", "Upsample to sound card", "off", {"off|Off", "2|2 × the rate", "4|4 × the rate", "8|8 × the rate", "max|Sound card's highest"}, "Higher sample rate to your DAC. 1.5 to 4 dB quieter, so peaks fit", "upsampling oversampling dac converter hi-res 192 384 khz delay"),
     C("audio.upsampleFilter", "Upsampling filter", "reference", {"reference|Reference: flat, safe choice", "apodizing|Apodizing: softens converter ringing", "intermediate|Intermediate phase: little pre-ringing", "minimum|Minimum phase: no pre-ringing, punchy", "gentle|Gentle: short and soft"}, "Live playing: Gentle or Minimum phase add least delay", "upsampling dac ringing linear phase apodising"),
+    A("audio.filterTest", "Compare two filters blind", "On your own song, equally loud. Tells you if you can hear it", "Open…", "abx upsampling filter listening test difference"),
     T("audio.lowMonitor", "Reduced latency when monitoring", true, "The track you play or sing on answers at once, without waiting for slower tracks. With the buffer on Automatic, the sound card takes 128 samples meanwhile", "low delay live play record dual path compensation"),
     T("audio.guard", "Output guard", true, "Mutes output on a very loud blast, a feedback howl or a stuck signal", "safety protect ears speakers feedback blast limiter"),
     C("audio.skipSlow", "Skip slow effects while you play", "off", {"off|Off", "3|Over 3 ms", "6|Over 6 ms", "12|Over 12 ms"}, "The track you play or sing on leaves them out, so you hear yourself sooner. Exports and other tracks keep them", "low latency monitoring record plugin delay compensation constrain bypass"),
@@ -357,6 +359,7 @@ std::vector<SettingTab> build() {
     T("room.on", "Room correction", false, "Only what you hear, never an export. Measure the room first", "live venue acoustics speakers microphone equalizer"),
     A("room.correct", "Measure room…", "With a microphone where you listen", "Open…", "room correction venue acoustics calibrate"),
     T("head.on", "Headphone correction", false, "Only what you hear, never an export", "headphones earphones equalizer by ear"),
+    T("head.cross", "Crossfeed", false, "Headphones: a little of each side in the other ear, as with speakers. Never in an export", "headphones bauer bs2b stereo width speakers ears"),
     A("head.correct", "Set up headphones…", "Your model's curve, then match by ear", "Open…", "headphone correction calibrate"),
     H("How Live shows"),
     C("live.edge", "Window edge", "bar", {"bar|Bar on top", "low|Bar below", "runs|Runs with part", "line|Thin line", "corners|Corners", "top|Line on top", "none|None"}, "Red sign that Live is on. Bar: fills once for each part, a mark at each bar. In a window, a frame too", "live sign indicator red border frame"),
