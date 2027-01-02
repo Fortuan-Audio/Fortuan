@@ -1440,6 +1440,41 @@ static void soundPictures(const std::string& out) {
   shot("own");
 }
 
+// Roast Room, 2 Jan 2027: volumes in dB while the song keeps its number, words on buttons, plain names, boxes that keep their place
+static void roastChecks() {
+  const Catalog& c = Catalog::get();
+  const ParamDef* g = c.inst("saw")->param("gain");
+  check(g && g->format(1) == "0.0 dB" && g->format(.5) == "\xE2\x88\x92" "6.0 dB" && g->format(0) == "off" && g->lo == 0 && g->hi == 1 && g->def == .5,
+        "an instrument's volume reads in dB, its number and its travel as before (" + (g ? g->format(.5) : std::string()) + ")");
+  const ParamDef* lv = c.inst("gaia")->param("dlev");
+  check(lv && lv->format(100) == "0.0 dB" && lv->format(50) == g->format(.5), "a level kept in percent reads in dB too");
+  const ParamDef* vel = c.fx("colny")->param("vel");
+  check(vel && vel->label == "Velocity" && vel->format(80) == "80 %", "the speed of a key is not called volume");
+  check(c.fx("loud")->param("tpmax")->label == "True peak limit", "True peak limit says what it is");
+  const ChoiceDef* alg = c.fx("heat")->choice("metal");
+  check(alg && alg->label == "Algorithm" && alg->opts[0] == std::pair<std::string, std::string>{"clay", "Soft"}, "Distort's list is named for what it does, its values as before");
+  const ChoiceDef* place = c.fx("nffl")->choice("place");
+  check(place && place->label == "Rhythm" && place->onButton(place->opts[0]) == "Spread" && place->opts[0].second == "Each its own place in the beat", "a sentence is one word on its button");
+  check(c.fx("nffl")->choice("rate")->opts[4].second == "1/8", "an eighth is 1/8");
+  DeviceState s;
+  s.s["src"] = "song";
+  check(vshape::idle("ncan", s, "root") && vshape::leaves("ncan", "root") && vshape::leaves("tala", "srcT") && vshape::leaves("rmat", "free8"), "a box another choice switches off is not drawn");
+  check(!vshape::leaves("heat", "metal") && !vshape::leaves("serp", "len"), "what a dial rests, and a dial, stay grey");
+  s.s["shape"] = "Free";
+  const DeviceDef* rm = c.inst("rmat");
+  const SkSize z{320, 185};
+  std::vector<PicHandle> hs;
+  PicUi u;
+  instPic("rmat")->handles(*rm, s, z, u, hs);
+  int ratios = 0;
+  for (auto& h : hs)
+    if (h.id.rfind("free", 0) == 0) {
+      ++ratios;
+      if (h.id == "free3") { DeviceState t = s; h.set(t, {z.width(), h.y}, {0, 0}); check(t.v["free3"] == 16, "Resonant Matter: a ratio's line is dragged in the picture"); }
+    }
+  check(ratios == 8, "Resonant Matter, shape Free: eight lines to drag (" + std::to_string(ratios) + ")");
+}
+
 int main(int argc, char** argv) {
   std::string out = "devices-out", ids = "";
   for (int i = 1; i + 1 < argc; ++i) {
@@ -1454,6 +1489,7 @@ int main(int argc, char** argv) {
   }
   if (argc > 1 && std::string(argv[argc - 1]) == "--touch") {  // only the instrument pictures' grab points
     instPresets();
+    roastChecks();
     instSettings();
     touchPictures(out);
     turnWaves(out);
@@ -1914,6 +1950,7 @@ int main(int argc, char** argv) {
   }
   std::printf("     widest panel %d pt, slowest build %.1f ms (%s), overflowing tabs %d\n", maxW, worstMs, worstName.c_str(), worstOverflow);
 
+  roastChecks();
   instPresets();
   instSettings();
   {
