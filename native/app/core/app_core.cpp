@@ -2281,6 +2281,7 @@ void AppCore::wireClipDock() {
   };
   h.spectral = [cmd](const std::string& id) { cmd(id, "audio.spectral"); };
   h.slicer = [this](const std::string& id) { rest::openSlicer(*this, id); };
+  h.chords = [this] { fArr->pianoRoll()->openChords(); };
   h.hear = [this](const clipfx::Buf& b) {
     if (!b.frames()) return;
     fArr->engine().previewStop();

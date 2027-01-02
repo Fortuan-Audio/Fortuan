@@ -472,6 +472,19 @@
      "next": "Sounds of plug-ins that play live."
     },
     {
+     "id": "chordfit",
+     "kind": "work",
+     "icon": "music",
+     "name": "Chord Fit",
+     "sub": "any audio onto your chords",
+     "about": false,
+     "code": [
+      "native/app/clipfx/chord_fit.cpp"
+     ],
+     "now": "Notes inside a recording, chords too, move onto the chords of the chord track. Harmonics follow their note. Rendered once.",
+     "next": "Listen on real loops; cleaner hits and dense mixes."
+    },
+    {
      "id": "sametake",
      "kind": "work",
      "icon": "mic",
