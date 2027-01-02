@@ -10,6 +10,7 @@
 #include <fstream>
 #include <random>
 
+#include "core/safe_text.h"
 #include "samples/library.h"
 
 namespace fn::community {
@@ -67,7 +68,7 @@ std::string saidOf(const Answer& a) {
   if (a.status / 100 == 2 && a.trouble == Trouble::None) return {};
   if (a.trouble == Trouble::SignedOut) return "Signed out. Sign in again";
   const std::string e = clean(a.json.get("error"));
-  if (!e.empty()) return e.substr(0, 120);
+  if (!e.empty()) return utf8::cut(e, 120);
   if (a.trouble == Trouble::NotThere) return "Community is not online yet";
   return a.status ? "Did not go through. Try again" : "No connection. Try again";
 }

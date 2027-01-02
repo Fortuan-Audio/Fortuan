@@ -2245,6 +2245,29 @@ int main(int argc, char** argv) {
     press(findBtn(app.ui().topLayer(), "Recall"));
     settle(0.2);
     check(std::fabs(S->tracks[2].vol - v0) < 1e-9, "Recall brings the level back (" + std::to_string(S->tracks[2].vol) + ")");
+    // Mute and Solo are ticked apart: one can be recalled while the other stays as it is now
+    for (const char* kept : {"Mute", "Solo"}) {
+      const bool keepMute = std::string(kept) == "Mute";
+      const bool m0 = S->tracks[2].mute, s0 = S->tracks[2].solo;
+      S->setMixValue(2, "mute", fm::Value::boolean(!m0));
+      S->setMixValue(2, "solo", fm::Value::boolean(!s0));
+      M->commit(false);
+      press(findBtn(app.ui().topLayer(), kept));  // unticked
+      settle(0.2);
+      press(findBtn(app.ui().topLayer(), "Recall"));
+      settle(0.2);
+      check(S->tracks[2].mute == (keepMute ? !m0 : m0), std::string("without the ") + kept + " tick: mute");
+      check(S->tracks[2].solo == (keepMute ? s0 : !s0), std::string("without the ") + kept + " tick: solo");
+      press(findBtn(app.ui().topLayer(), kept));
+      settle(0.2);
+      press(findBtn(app.ui().topLayer(), "Recall"));
+      settle(0.2);
+    }
+    {
+      std::tm t{};
+      t.tm_year = 127; t.tm_mon = 0; t.tm_mday = 2; t.tm_hour = 19; t.tm_min = 45; t.tm_isdst = -1;
+      check(copyFileName("Fractals", std::mktime(&t)) == "Fractals 2027-01-02 19.45.421", "Save a Copy suggests song, date and time");
+    }
     shot("mixer-snapshots");
     closeTop();
   }

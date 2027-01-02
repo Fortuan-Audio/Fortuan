@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <ctime>
 #include <vector>
 
 #include "ctl/playable.h"
@@ -73,6 +74,9 @@ class SpeakerSet;
 namespace clipfx { class ClipFx; class ClipDock; }
 
 class SetList;
+
+// what Save a Copy suggests: the song, date and time (local), ".421"
+std::string copyFileName(const std::string& song, std::time_t at);
 
 namespace visuals { class Wall; }
 class AppCore {

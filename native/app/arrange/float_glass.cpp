@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "core/ui/materials.h"
+#include "core/ui/relief.h"
 #include "include/core/SkBitmap.h"
 #include "include/core/SkBlurTypes.h"
 #include "include/core/SkCanvas.h"
@@ -428,7 +429,7 @@ void FloatHolder::paint(SkCanvas* c, const Ctx& x) {
   if (const SkRect g = all(); !glassLook() || g.isEmpty()) fPic.reset();
   // only a frame that has painted everything under the panels can be their picture
   else if (!window()->paintingAside() && (fStale || !fPic || window()->drawingAll()) && c->getLocalClipBounds().makeOutset(0.5f, 0.5f).contains(g)) {
-    SkSurface* from = c->getSurface();
+    SkSurface* from = surfaceOf(c);
     const SkMatrix m = c->getLocalToDeviceAs3x3();
     SkIRect px = reads(m);
     if (!from) fPic.reset();
