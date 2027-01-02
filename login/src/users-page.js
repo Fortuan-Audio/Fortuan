@@ -1,5 +1,6 @@
 import { esc, page } from './util.js';
 import { NEWS_NOTICE } from './account-data.js';
+import { SCRIPT as PASSKEY_SCRIPT } from './passkey.js';
 
 const STYLE = `
 :root{color-scheme:dark;--ink:#edf0f5;--dim:#aab4c2;--line:#303846;--panel:#1b222e;--accent:#a9c7ff}
@@ -73,7 +74,7 @@ function panel(a, owner, values) {
     form('export', a, '<button>Export data</button>') + write + remove}`;
 }
 
-export function dashboard(data, id, { message = '', values = {}, owner, status = 200, headers }) {
+export function dashboard(data, id, { message = '', values = {}, owner, enrol = '', status = 200, headers }) {
   const { rows, help, joined, recent, counts, journal } = data;
   const selected = rows.find(a => a.id === id) || help.find(a => a.id === id);
   const counters = [['Accounts', rows.length], ['New This Week', data.week], ['Active 7 Days', data.active], ['Need Help', help.length], ['Countries', data.countries]];
@@ -85,6 +86,7 @@ export function dashboard(data, id, { message = '', values = {}, owner, status =
   const body = `<div class="toolbar"><p class="dim">Times in UTC</p><form method="post" action="/users/logout"><button>Sign out of Users</button></form></div>
   <dl class="summary">${counters.map(([label, total]) => `<div><dt>${label}</dt><dd>${total}</dd></div>`).join('')}</dl>
   ${message ? `<p class="notice" role="status">${esc(message)}</p>` : ''}
+  ${enrol ? `<p class="notice"><button id="pk" data-make="1" data-t="${enrol}">Add passkey</button> <span id="said" role="status">Sign in next time without a code.</span></p>` : ''}
   <div class="layout"><div>
     <section class="card"><h2>Accounts</h2><label class="find" for="search">Search accounts
       <input id="search" type="search" autocomplete="off" placeholder="Email, country, version…"></label>
@@ -101,5 +103,5 @@ export function dashboard(data, id, { message = '', values = {}, owner, status =
       ${table(['Day', 'Reports'], counts.map(a => cells([a.day, String(a.total)])).join(''), 'No reports yet.')}</article>
     <article class="card"><h2>Recent Owner Actions</h2>${table(['Time', 'Action', 'Result'], journal.map(a => cells([time(a.at), a.action, a.result])).join(''), 'No actions recorded.')}</article>
   </div>`;
-  return page('Users', body, { style: STYLE, script: SCRIPT, headers, status, privatePage: true });
+  return page('Users', body, { style: STYLE, script: enrol ? SCRIPT + PASSKEY_SCRIPT : SCRIPT, headers, status, privatePage: true });
 }

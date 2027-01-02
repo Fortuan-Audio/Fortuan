@@ -26,7 +26,8 @@ Also: `/api/me`, `/api/signout`, `/api/signout-all`, `DELETE /api/account`, `/ap
 
 Target URL: `https://login.fortuan421.com/users`. Set `ORIGIN` to that HTTPS origin without a trailing slash and set
 `OWNER_EMAIL`. The owner can use a code sent to that fixed address or a passkey already enrolled on the account with
-that verified address. Native account keys and `OWNER_KEY` do not open Users. Owner activity has a separate browser
+that verified address. Native account keys and `OWNER_KEY` do not open Users. The passkey button shows only once one is saved; after a
+code sign-in the Users page offers to save it. Owner activity has a separate browser
 session. Set `CURRENT_VERSION` to the current released version (for example `1.873`) to show the Old version flag.
 
 Signed-in apps can send the same three optional fields with their bearer key to `POST /api/presence` at most once per
