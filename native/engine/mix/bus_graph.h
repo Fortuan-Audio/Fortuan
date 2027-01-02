@@ -1932,6 +1932,7 @@ public:
     bool liveOnly = false;
     // task NB, input monitoring: this quantum's input frames (stride monStride floats a frame), null when none is open
     const float* monIn = nullptr; int monCh = 0, monStride = 8;
+    const float* monGuarded = nullptr;  // device only: the direct monitor contribution, after howl protection
 
     // task NB, meters: the sums the page's track meters read (after the fader and the pan)
     // task NB scopes: keep the node's last BusNode::SCN frames (no allocation, the device's or the playback path's thread)
@@ -2236,23 +2237,24 @@ public:
                 }
                 for (int i = 0; i < Q; i++) { L[i] += xl[i] * g; R[i] += xr[i] * g; }
             }
-        if (monIn && nd.monAdd && (nd.monOn || nd.monG > 0.f)) {   // task NP 25: mode "add": the input (mono) added to the track's sound
+        const float* directMonitor = monIn && monGuarded ? monGuarded : monIn;
+        if (directMonitor && nd.monAdd && (nd.monOn || nd.monG > 0.f)) {   // task NP 25: mode "add": the input (mono) added to the track's sound
             if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; }
             const float tg = nd.monOn ? 1.f : 0.f; float gm = nd.monG; const bool k0 = nd.monC0 < monCh, k1 = nd.monC1 < monCh && nd.monC1 != nd.monC0;
             for (int i = 0; i < Q; i++) {
                 gm = tg > gm ? std::min(tg, gm + 1.f / 64) : std::max(tg, gm - 1.f / 64);
-                const float* f = monIn + (size_t)i * monStride;
+                const float* f = directMonitor + (size_t)i * monStride;
                 const float x = (k0 && k1 ? .5f * (f[nd.monC0] + f[nd.monC1]) : k0 ? f[nd.monC0] : k1 ? f[nd.monC1] : 0.f) * nd.monGain * gm;
                 L[i] += x; R[i] += x;
             }
             nd.monG = gm;
         } else
-        if (monIn && (nd.monOn || nd.monG > 0.f) && !nd.inst) {   // task NB, input monitoring: the input in place of the source
+        if (directMonitor && (nd.monOn || nd.monG > 0.f) && !nd.inst) {   // task NB, input monitoring: the input in place of the source
             if (mono) { for (int i = 0; i < Q; i++) R[i] = L[i]; mono = false; }
             const float tg = nd.monOn ? 1.f : 0.f; float gm = nd.monG; const bool k0 = nd.monC0 < monCh, k1 = nd.monC1 < monCh;
             for (int i = 0; i < Q; i++) {
                 gm = tg > gm ? std::min(tg, gm + 1.f / 64) : std::max(tg, gm - 1.f / 64);
-                const float* f = monIn + (size_t)i * monStride; const float a = k0 ? f[nd.monC0] : 0.f, b = k1 ? f[nd.monC1] : 0.f;
+                const float* f = directMonitor + (size_t)i * monStride; const float a = k0 ? f[nd.monC0] : 0.f, b = k1 ? f[nd.monC1] : 0.f;
                 L[i] = L[i] * (1.f - gm) + a * gm; R[i] = R[i] * (1.f - gm) + b * gm;
             }
             nd.monG = gm;

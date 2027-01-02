@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
 
   if (part("looks")) {  // the usual look: every picture is there, in Ilja's order, with its look in colour
     check(M->order() == "OFWSL", "the song first, then the spectrum, the wave, the stereo picture and the levels");
-    check(M->wave()->style == ui::MapWave::Line && M->wave()->whole == ui::MapWave::Strip && M->spectrum()->style == ui::MapSpectrum::Range && O->clipsOn && O->soundOn && O->autoOn && !M->refLine,
+    check(M->wave()->style == ui::MapWave::Line && M->wave()->whole == ui::MapWave::Strip && M->wave()->played == ui::MapWave::Heat && M->spectrum()->style == ui::MapSpectrum::Range && O->clipsOn && O->soundOn && O->autoOn && !M->refLine,
           "the usual looks: heat line, the range in many colours, clips and sound with the automation, no reference line");
     float x = -1;
     bool sorted = true;
@@ -243,6 +243,25 @@ int main(int argc, char** argv) {
     };
     const int at = lit();
     check(at > 200, "and it has a wave in it (" + std::to_string(at) + ")");
+    {  // the Strip tick, pressed as a hand presses it
+      std::function<ui::View*(ui::View*)> find = [&](ui::View* v) -> ui::View* {
+        if (v->tip.rfind("Whole song in a strip", 0) == 0) return v;
+        for (const auto& k : v->children()) if (ui::View* f = find(k.get())) return f;
+        return nullptr;
+      };
+      ui::View* tick = find(M->pane('W'));
+      check(tick && !tick->hidden() && w->strip, "Strip stands ticked beside the wave's switches");
+      if (tick) {
+        click(mid(tick));
+        settle(0.5);
+        check(w->whole == ui::MapWave::Ahead && w->wholeTop() == w->bounds().height(), "one press takes the strip away");
+        check(M->state().find("full:2,") != std::string::npos, "and it is kept");
+        click(mid(tick));
+        settle(0.5);
+        check(w->whole == ui::MapWave::Strip && w->wholeTop() < h - 8, "another brings it back");
+      }
+      away();
+    }
     const int drawn = w->wholeDrawn;
     settle(2);
     check(w->wholeDrawn == drawn, "playing does not draw it anew");
@@ -966,6 +985,12 @@ int main(int argc, char** argv) {
     check(M->wave()->style == ui::MapWave::Line, "a double heat that was only the old standard becomes the heat line");
     M->applyState("2 wave:0,0,0111 whole:1,2");
     check(M->wave()->style == ui::MapWave::Double && M->wave()->whole == ui::MapWave::Full && M->wave()->played == ui::MapWave::Heat, "a double heat chosen since stays, with the whole song's choices");
+    M->applyState("2 whole:0,0");
+    check(M->wave()->played == ui::MapWave::Heat, "the old standard for the played part becomes heat colours");
+    M->applyState("2 full:0,0");
+    check(M->wave()->played == ui::MapWave::Same && M->wave()->strip, "the same colour chosen since stays");
+    M->applyState("2 full:2,2");
+    check(!M->wave()->strip, "no strip, no tick");
     M->applyState(usual);
     M->applyState("nonsense");
     M->applyState("2 order:OOOOO wave:99,99,1 stereo:-4,1 size:nan,0,1,1,1");

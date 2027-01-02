@@ -56,6 +56,7 @@
 #include "rest/autofreeze.h"
 #include "rest/detail_run.h"
 #include "rest/seal.h"
+#include "rest/foresight.h"
 #include "rest/standby.h"
 #include "rest/rest.h"
 #include "sha256.h"
@@ -770,6 +771,7 @@ void AppCore::wireSettings() {
   fDevices->detailTurned = [this](const std::string& id) { fDetail->turned(id); };
   fStandby = fUi.root()->add<rest::Standby>(*this);
   fSealer = fUi.root()->add<rest::Sealer>(*this);
+  fForesight = fUi.root()->add<rest::Foresight>(*this);
   auto apart = [this] {  // the plug-ins in processes of their own; on Fortuan OS the recordings stand by for them
     const bool on = plug::apartHere() && fFrame->prefs.flag("plugins.apart");
     fArr->engine().setPluginsApart(on);
@@ -779,7 +781,7 @@ void AppCore::wireSettings() {
     if (song::Song* s = fArr->song(); s && all) { s->readStandby(); fArr->sendAgain(); }
   };
   apart();
-  fArr->onSettle = [this] { fFreeze->look(); fDetail->look(); fStandby->look(); fSealer->look(); if (fSinger) fSinger->look(); energyCopy(); togetherSettled(); if (!fLiveTakes.empty() && !fArr->playing()) writeLiveTakes(); };
+  fArr->onSettle = [this] { fFreeze->look(); fDetail->look(); fStandby->look(); fSealer->look(); fForesight->look(); if (fSinger) fSinger->look(); energyCopy(); togetherSettled(); if (!fLiveTakes.empty() && !fArr->playing()) writeLiveTakes(); };
   openAudioDevice(false);
   sendListen();
   applyRates();
@@ -825,6 +827,7 @@ void AppCore::wireSettings() {
     auto& p = fFrame->prefs;
     if (id == "plugins.apart" || id == "plugins.standby") { apart(); if (id == "plugins.standby") fStandby->changed(); }
     if (id == "project.seal") fSealer->look();
+    if (id == "performance.foresight") fForesight->look();
     fSound->changed(id);
     if (id == "head.on" || id == "audio.bitPerfect") {
       fHead->send();

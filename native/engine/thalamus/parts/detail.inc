@@ -287,7 +287,7 @@ static std::string detailCmd(const Msg& m, const std::string& re) {
     bool plug = false; for (auto& nd : G->nodes) plug |= nd.plug; if (al::Chain* c = G->masterChain.get()) for (size_t k = 0; k < c->size(); k++) plug |= c->slot(k).type == "vst3";
     const double maxMB = m.num("maxMB", 1024); const size_t room = (size_t)std::max(0.0, maxMB * 1048576.0 - (double)held) / (4 * sizeof(float));
     if (E.bounceThread.joinable()) E.bounceThread.join();
-    E.bounceShares = plug; E.bounceBg = true; E.bounceCancel = false; E.bouncing = true;
+    E.bounceAlone = false; E.bounceShares = plug; E.bounceBg = true; E.bounceCancel = false; E.bouncing = true;
     E.bounceThread = std::thread([=]() mutable {
         al::aj::lowPriority(); const auto t0 = std::chrono::steady_clock::now(); bool cancelled = false; int made = 0;
         std::vector<std::shared_ptr<al::detail::Rec>> rec; const std::string why = dtlRecord(G.get(), AS.get(), at, rec, room, nullptr, 1, cancelled);

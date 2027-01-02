@@ -71,6 +71,8 @@ each device came, or check the result **by ear against the other program**. Thos
 - Sounds: looked for where the file says, then beside the set, then by name anywhere in the set's project folder (so a
   moved or copied project still finds them). WAV, AIFF, FLAC, MP3, OGG, M4A. They are stored inside the song.
 - **VST3 plug-ins**: the same plug-in is loaded with the state Live saved, when it is installed here.
+- Effects: EQ Eight, EQ Three, Compressor, Glue Compressor, Limiter, Gate, Utility, Reverb, Delay, Echo, Saturator, Redux,
+  Auto Filter, Chorus-Ensemble, Phaser-Flanger, Drum Buss, Multiband Dynamics (how close: "How a rule is matched by ear").
 - Racks: an Instrument or Effect Rack plays its first chain; a Drum Rack becomes a kit of 16 pads with its samples.
 
 ### Not carried yet (the report says so each time)
@@ -233,15 +235,28 @@ A rule is only "Close" on paper until it is measured. The check for one device:
    into a table per device; the rule's formulas are tuned until they are as small as the two designs allow.
 4. The pair of files stays in the repository as a test, so a later change cannot make a rule worse.
 
-This needs Ableton Live on a machine the work can reach. It is not installed on the Mac mini (checked 26 Dec 2026), so
-no rule has been matched by ear yet: the formulas come from the file's units and from public tables (DawVert's
-`ableton_univ` table as a reference for units).
+**Measured on 2 January 2027** against Live 13 (beta 13.0b29) on the owner's Mac mini: one test sound (clicks, a sweep,
+noise, drum hits, a chord; 44.1 kHz) through each device at two settings, each track exported by Live. Dry tracks match
+exactly. The recordings are on that Mac, not in the repository, so step 4 is not done: a later change is not checked by itself.
+
+Level: Fortuan minus Live. Spectrum: mean difference over thirds of an octave. Both in dB, at the two settings.
+
+| Live device | Fortuan plays | Level | Spectrum | Still different |
+| --- | --- | --- | --- | --- |
+| Saturator (Analog Clip) | Clipper | 0.0 / -0.3 | 0.0 / 0.4 | its curved types are not measured |
+| Redux | Bitcrusher | 0.0 / -0.1 | 0.3 / 0.2 | |
+| EQ Three | Pro EQ | -0.4 / -0.2 | 0.7 / 0.8 | |
+| Echo (filters, ping-pong) | Echo delay | +0.4 / -1.9 | 0.7 / 1.2 | reverb and modulation not carried |
+| OTT preset | OTT | +0.7 / 0.0 | 1.2 / 0.4 | other Multiband Dynamics settings are not measured |
+| Drum Buss | Strip | +0.1 / +0.5 | 1.5 / 1.4 | |
+| Chorus-Ensemble | Chorus | +0.3 / -1.1 | 1.5 / 1.4 | narrower in Live than ours; Ensemble not measured |
+| Auto Filter (low-pass) | Auto Filter | -0.1 / +1.0 | 2.1 / 3.0 | Live's LFO is stereo, ours is not; other types not measured |
+| Phaser-Flanger (Phaser) | Phaser | +0.6 / -4.5 | 2.2 / 4.6 | with much feedback ours is quieter; Flanger and Doubler not measured |
 
 ## Own ideas, in the order they are worth doing
 
 1. **Listening tests per device** (above). The only way to earn the word "closest".
-2. **More rules**, by how often devices appear in real sets: Auto Filter, Saturator, EQ Three, Chorus-Ensemble,
-   Phaser-Flanger, Echo, Ping Pong / Simple Delay, Redux, Drum Buss, Auto Pan, Overdrive, Multiband Dynamics (OTT).
+2. **More rules**, by how often devices appear in real sets: Auto Pan, Overdrive, Simple Delay.
 3. **Live's synths**: Operator to FM6, Wavetable and Analog to Fortuan's nearest synths, with oscillators, filter and
    envelopes carried. Until a rule exists, an option to **render the track in Ableton** is not possible from here, so
    the stand-in stays honest in the report.

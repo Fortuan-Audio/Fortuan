@@ -20,7 +20,9 @@ namespace fn::spectral {
 struct Edit {
   std::string id;
   bool on = true;
-  std::string op = "att";  // att (Delete = turn down by db) | erase (take out) | heal (fill from the level before/after)
+  std::string op = "att";  // att (Delete = turn down by db) | erase (take out) | heal (fill from the level before/after) | move (to another layer)
+  std::string ly, to;      // layers (layers.h): the one it works on ("" = the whole clip; move: every other one), where a move goes
+  bool onLayers() const { return op == "move" || !ly.empty(); }
   double db = 24;
   std::string k = "box";   // box (time range x frequency band; a time-only or band-only selection is a box) | harm | brush | lasso
   double t0 = 0, t1 = 0;   // beats of the clip's audio
@@ -58,7 +60,10 @@ Chans extract(const Chans& ch, double sr, double spb, const Edit& sel, int n = 2
 // Hear the selection: the selection only, trimmed, with 5 ms fades (for the preview player)
 Chans renderSelection(const Chans& ch, double sr, double spb, const Edit& sel, int n = 2048);
 
-// The pipeline stage (clipfx registerStage order 55): buffer in/out, sample rate, the clip's c.cd.sp, samples per beat.
-void spectralStage(Chans& ch, double sr, const frame::Json& sp, double spb);
+// the sounding edits of the whole clip: those on layers are done before the clip is warped (layers.h)
+std::vector<Edit> clipEdits(const frame::Json& sp);
+// The pipeline stage (clipfx registerStage order 55): buffer in/out, sample rate, the clip's c.cd.sp, samples per beat;
+// b0 = the beat of the clip's audio the buffer starts at (a clip that begins later in its recording).
+void spectralStage(Chans& ch, double sr, const frame::Json& sp, double spb, double b0 = 0);
 
 }  // namespace fn::spectral

@@ -344,6 +344,9 @@ add_executable(alnoisecheck tests/noiseshape_test.cpp)
 add_executable(aldetailcheck tests/detail_test.cpp)
 # upsampling of the live output, inside the streams (native/common/live_rate.h)
 add_executable(alliveratecheck tests/live_rate_check.cpp)
+add_executable(alhowlcheck tests/howl_check.cpp)
+target_link_libraries(alhowlcheck PRIVATE al_rustfft)
+
 add_executable(alkeydelaycheck tests/key_delay_check.cpp)   # the delay from a key to the ear, in made-up rooms
 # task NB H30: Echo Tape's checks (the research's test signals)
 add_executable(aletapecheck tests/echotape_check.cpp)

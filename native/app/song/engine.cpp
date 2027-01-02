@@ -460,6 +460,7 @@ class SimEngine : public Engine {
   void measure(const BounceJob& j, const std::string&,
                std::function<void(bool, std::string)> done) override {
     if (fPlaying || fRecording) { fLater.push_back([done] { done(false, "\"ok\":false,\"busy\":true"); }); return; }
+    if (j.masterOnly) { fLater.push_back([done] { done(false, "\"ok\":false,\"error\":\"no sound here\""); }); return; }
     ++measures;
     al::mm::Result r;
     r.rate = 12000;

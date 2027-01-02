@@ -655,6 +655,7 @@ static al::np::OutGuard NPG;   // the output guard (mix/out_guard.h)
 #include "../mix/pw_click.h"   // task PW 5: the metronome's click in the engine
 static al::pw::Click PWK;
 #include "../mix/early_ring.h"
+#include "../mix/howl_guard.h"
 #include "../../common/cycle_use.h"   // how much of a buffer's time the card gives us
 #include "../mix/np_retro.h"   // task NP 26 (alengine 0.98): the Capture panel's sound buffer on what the project plays
 #include "../mix/np_cin.h"   // task NP 29 (alengine 1.14): the count-in's clicks in the head start of a Play
@@ -807,6 +808,7 @@ void (*gLinkEnd)() = nullptr;                  // set by it once Link was used: 
 static void renderProject(float* L, float* R, int frames);
 #include "parts/link.inc"
 #include "parts/daw_follow.inc"   // Fortuan Bridge: the song keeps the place of the DAW it is in
+#include "parts/howl.inc"
 #include "parts/render.inc"
 #include "parts/shield.inc"   // a block that is late is not heard as a hole
 #include "parts/meters.inc"
