@@ -321,7 +321,7 @@ windows:
       if ($LASTEXITCODE) { Write-Host 'Windows installer failed'; exit 1 }
       # it plays (the engine on the silent device: this machine has no sound card), and the installed app starts
       $bad = $null
-      & .\build\Release\check\fortuan_native_play_test.exe --pads new
+      & .\build\Release\check\fortuan_native_play_test.exe --starts new
       if ($LASTEXITCODE) { $bad = 'The engine did not play' }
       if (!$bad) {
         pwsh -NoProfile -File tools/native-app/windows/test_installer.ps1 -Installer Fortuan-Windows-Setup.exe -Out installer-test
