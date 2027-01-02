@@ -26,6 +26,9 @@ bool teaching(Runner& R);
 void preferWay(Runner& R);          // the way it is explained now is liked best, among those seen
 bool preferred(Runner& R);          // it is marked for this action
 void sayBack(Runner& R, const std::string& words);
+// A sentence in somebody's own words, kept by hand in the report as a card: the tutorial shows it at its start.
+std::string cardOf(AppCore& app, const std::string& lesson);  // "" = none
+void keepCard(AppCore& app, const std::string& lesson, const std::string& words);  // "" takes it away
 
 std::string reportText(AppCore& app);  // the worst steps first
 void clearReport(AppCore& app);

@@ -20,6 +20,7 @@
 #include "arrange/lane_hand.h"
 #include "arrange/master_map.h"
 #include "arrange/warp_bar.h"
+#include "core/ui/relief.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkRRect.h"
@@ -902,7 +903,7 @@ void SongOverview::paint(SkCanvas* c, const Ctx& x) {
 void SongOverview::keep(SkCanvas* c) {
   fGrab = false;
   fGrabbed = true;
-  SkSurface* from = c->getSurface();
+  SkSurface* from = surfaceOf(c);
   const SkMatrix m = c->getLocalToDeviceAs3x3();
   SkIRect px;
   SkMatrix back;

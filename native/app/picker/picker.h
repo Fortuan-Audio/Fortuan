@@ -29,6 +29,7 @@ namespace fn::picker {
 extern double (*clock)();  // seconds; a test has its own
 
 class System;
+class Watch;
 System*& systemOf();  // the app's, for the settings page; null while there is none
 
 class System {
@@ -48,6 +49,9 @@ class System {
   bool show(const std::string& id, SkPoint at);
   // ---- changing the slots, right where the picker stands (picker/edit.h). slot: chosen at once, -1 = none
   Editor* edit(const std::string& id, SkPoint at, int slot = -1, std::function<void()> done = {});
+  // "Watch me": what is done in the app becomes steps of that slot (picker/watch.h)
+  void watch(const std::string& id, int slot, SkPoint at, const SkRect& card);
+  Watch* watching() const { return *fWatch; }
   Editor* editLast();                    // the one used last, where it was; the first one at the pointer
   Editor* editor() const { return *fEditor; }
 
@@ -79,6 +83,9 @@ class System {
   enum class Hand : uint8_t { None, Rows, Slide, Hold };  // what a press inside is doing
   void read();
   Place placeAt(SkPoint p) const;
+  std::vector<std::string> dialsAt(SkPoint p) const;  // of the device under it, as the macro dials count them
+  void tellOver(Layer& l) const;              // the layer says what it was opened over
+  std::string trackAt(SkPoint p) const;       // the track under it by its id, "" = none
   int forPress(uint32_t mods, int button, Place here) const;  // which picker, -1 = none. One made for this place comes first
   int forKey(const KeyEvent& e, Place here) const;
   bool may(SkPoint p, bool byKey, int button) const;
@@ -109,6 +116,8 @@ class System {
   int fToken = 0;
   std::shared_ptr<Layer*> fCell = std::make_shared<Layer*>(nullptr);
   std::shared_ptr<Editor*> fEditor = std::make_shared<Editor*>(nullptr);
+  std::shared_ptr<Watch*> fWatch = std::make_shared<Watch*>(nullptr);
+  void glance();                              // Watch looks as soon as the app has done what this press or key does
   std::string fLastId;                        // the picker that was open last, where and until when
   SkPoint fLastAt{0, 0};
   double fLastT = -1e9;

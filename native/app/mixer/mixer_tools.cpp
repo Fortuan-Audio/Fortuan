@@ -504,7 +504,7 @@ View* MixerPanel::openVca() {
 // ============================================================================================ snapshots
 
 namespace {
-struct SnapOpts { bool lv = true, pn = true, ms = true, sd = true, fx = true; };
+struct SnapOpts { bool lv = true, pn = true, mt = true, so = true, sd = true, fx = true; };
 SnapOpts gSnap;
 
 }  // namespace
@@ -566,7 +566,8 @@ View* MixerPanel::openSnapshots() {
     };
     tick("Levels", &gSnap.lv, "Fader of each track and master");
     tick("Pan", &gSnap.pn, "Pan of each track");
-    tick("Mute and solo", &gSnap.ms, "Mute and solo buttons");
+    tick("Mute", &gSnap.mt, "Mute buttons");
+    tick("Solo", &gSnap.so, "Solo buttons");
     tick("Sends", &gSnap.sd, "Send amounts and before or after the fader");
     tick("Inserts", &gSnap.fx, "Every insert: its switch and all its settings");
     Value L = snaps();
@@ -601,7 +602,7 @@ View* MixerPanel::openSnapshots() {
       row->add<Button>("Recall", [this, x] {
         Value d = x.get("d");
         song()->label("Recall snapshot");
-        song()->recallMix(d.get("tracks"), d.get("master"), gSnap.lv, gSnap.pn, gSnap.ms, gSnap.sd, gSnap.fx);
+        song()->recallMix(d.get("tracks"), d.get("master"), gSnap.lv, gSnap.pn, gSnap.mt, gSnap.so, gSnap.sd, gSnap.fx);
         commit(true);
         valuesChanged();
       })->tip = "Bring this snapshot back (one undo step)";

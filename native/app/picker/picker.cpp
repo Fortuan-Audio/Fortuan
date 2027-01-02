@@ -12,7 +12,9 @@
 
 #include "core/app_core.h"
 #include "core/parts_live.h"
+#include "devices/dock.h"
 #include "mixer/mixer.h"
+#include "picker/watch.h"
 
 namespace fn::picker {
 
@@ -57,9 +59,16 @@ System::System(AppCore& app, Actions::App a) : fApp(app), W(app.ui()), fAct([&] 
   read();
   systemOf() = this;
   fToken = p.observe([this](const std::string& id) { if (id == kPref) read(); });
+  frame::Registry& R = app.frame().cmds;
+  R.onRun = [cell = fWatch, in = std::make_shared<int>(0), before = std::move(R.onRun)](const std::string& id, bool after) {
+    if (before) before(id, after);
+    *in = std::max(0, *in + (after ? -1 : 1));
+    if (after && !*in && *cell) (*cell)->command(id);  // not what a command runs by itself
+  };
 }
 System::~System() {
   if (systemOf() == this) systemOf() = nullptr;
+  if (Watch* w = std::exchange(*fWatch, nullptr); w && W.hasLayer(w)) W.closeLayer(w);
   if (Editor* e = *fEditor) { e->onDone = nullptr; e->done(); }
   endHand();
   drop();
@@ -118,7 +127,16 @@ Editor* System::edit(const std::string& id, SkPoint at, int slot, std::function<
   W.focus(e);
   return e;
 }
+void System::watch(const std::string& id, int slot, SkPoint at, const SkRect& card) {
+  if (*fWatch || !fSets.find(id)) return;
+  auto v = std::make_unique<Watch>(*this, W, id, slot, at, card, fWatch);
+  *fWatch = v.get();
+  W.openLayer(std::move(v), {0, 0}, false, false);
+  fApp.arrangement()->focus();
+}
+void System::glance() { if (*fWatch) fApp.host().callLater(0.03); }
 Editor* System::editLast() {
+  if (*fWatch) { (*fWatch)->stop(); return *fEditor; }
   if (fState != State::Closed) { const std::string id = fNow.id; const SkPoint at = fAt; return edit(id, at); }
   if (clock() - fLastT < 0.5) return edit(fLastId, fLastAt);  // a key closed it just now, and that key was this command's
   const std::string id = fSets.find(fLastId) ? fLastId : fSets.all.empty() ? "" : fSets.all[0].id;
@@ -133,8 +151,32 @@ Place System::placeAt(SkPoint p) const {
   for (const ui::View* v = W.viewUnder(p, *fCell); v; v = v->parent()) {
     if (v == A->pianoRoll()) return Place::Notes;
     if (v == A->mixer()) return Place::Mixer;
+    if (fApp.devicesDock() && v == fApp.devicesDock()) return dialsAt(p).empty() ? Place::Arrange : Place::Device;
   }
   return Place::Arrange;
+}
+
+std::vector<std::string> System::dialsAt(SkPoint p) const {
+  std::vector<std::string> v;
+  const std::string dev = fApp.devicesDock() ? fApp.devicesDock()->deviceAt(p) : "";
+  if (dev.empty()) return v;
+  for (const ctl::CDevice& d : fAct.ground().model->devices(fApp.devicesDock()->track()))
+    for (const std::string& id : d.params) if (id.rfind(dev, 0) == 0) v.push_back(id);
+  return v;
+}
+
+std::string System::trackAt(SkPoint p) const {
+  const ui::ArrangeScreen* A = fApp.arrangement();
+  const song::Song* S = A->song();
+  int t = -2;
+  for (const ui::View* v = W.viewUnder(p, *fCell); v && t == -2; v = v->parent()) {
+    SkRect r;
+    if (v == A->mixer()) t = A->mixer()->trackUnder(p);
+    else if (v == A->pianoRoll()) t = A->pianoRoll()->track;
+    else if (fApp.devicesDock() && v == fApp.devicesDock()) t = A->selTrack;  // it shows the selected one
+    else if (v == A) { t = A->trackUnder(p, r); break; }
+  }
+  return S && t >= 0 && t < (int)S->tracks.size() ? S->tracks[(size_t)t].id : "";
 }
 
 int System::forPress(uint32_t mods, int button, Place here) const {
@@ -192,6 +234,7 @@ void System::begin(int i, SkPoint p) {
   bool notes = false;
   for (const ui::View* v = W.viewUnder(p, nullptr); v; v = v->parent()) notes |= v == fApp.arrangement()->pianoRoll();
   fAct.overNotes(notes);
+  fAct.over(trackAt(p), fPlace == Place::Device ? dialsAt(p) : std::vector<std::string>());
   fAct.noteTool();
 }
 
@@ -208,9 +251,23 @@ bool System::draw(int i) {
   auto v = std::make_unique<Layer>(fNow, fAct, W, fAt, fCell, fFeel);
   Layer* up = *fCell = v.get();
   W.openLayer(std::move(v), {0, 0}, false, false);
+  tellOver(*up);
   up->wakeUp();  // it comes in by itself, the pointer need not move
   if (fState == State::Open) stays();
   return true;
+}
+
+void System::tellOver(Layer& l) const {
+  const bool dials = fPlace == Place::Device;
+  const bool mine = std::any_of(fNow.slots.begin(), fNow.slots.end(), [&](const Slot& s) { return s.how == "here" || (dials && s.id.rfind("dial:", 0) == 0); });
+  const ui::ArrangeScreen* A = fApp.arrangement();
+  const song::Song* S = A->song();
+  const std::string id = mine ? trackAt(fAt) : "";
+  const int t = id.empty() ? -1 : S->trackIndex(id);
+  if (t < 0) return;
+  SkRect row = SkRect::MakeEmpty();
+  if (fPlace == Place::Arrange && A->trackUnder(fAt, row) == t) row.fRight = A->timeline()->winRect().right();
+  l.over(row, S->tracks[(size_t)t].color, dials ? fApp.devicesDock()->deviceName(fAt) : S->tracks[(size_t)t].name);
 }
 
 bool System::rests() const {
@@ -349,6 +406,7 @@ void System::move(SkPoint p, bool hold) {
 }
 
 void System::timeUp() {
+  if (*fWatch) (*fWatch)->look();
   if (fState == State::Closed || !alive()) return;
   const double t = clock() + kEarly;
   if (fState == State::Wait) {
@@ -389,7 +447,7 @@ void System::act(int slot, SkPoint p, bool other) {
   if (slot < 0) { close(-1, p); return; }
   const Slot s = slotAt(slot);
   const std::string id = fNow.id;
-  switch (fAct.kind(s)) {
+  switch (fAct.atOnce(s) ? Kind::Do : fAct.kind(s)) {
     case Kind::None:
       close(-1, p);
       if (onEmpty) onEmpty(id, slot, p);
@@ -415,6 +473,7 @@ void System::act(int slot, SkPoint p, bool other) {
       if (fAct.face(s).dim) { close(-1, p); return; }
       close(slot, p);
       fAct.run(s, other);
+      if (Layer* l = *fCell; l && isSteps(s.id) && W.hasLayer(l)) l->ran(fAct.ran(), fAct.failed());
       return;
   }
 }
@@ -456,6 +515,7 @@ void System::letGo(SkPoint p) {
   if (fHand == Hand::Rows || fUsed) { close(-1, p); return; }  // the left button has done it already
   if (const ListBox* b = l->list()) {
     const int row = b->at(p), slot = b->slot;
+    if (row == ListBox::kNone && !b->r.contains(p.x(), p.y()) && fAct.atOnce(slotAt(slot)) && l->board().L.hit(p, true) == slot) { act(slot, p, fMods & kPrimary); return; }
     if (row == ListBox::kNone) { fState = State::Open; return; }  // beside the rows: it stays for a click
     const std::string id = row >= 0 ? b->list.rows[(size_t)row].id : "";
     const Slot s = slotAt(slot);
@@ -484,6 +544,7 @@ void System::press(SkPoint p, bool other) {
     const int row = b->at(p);
     const Slot s = slotAt(b->slot);
     if (row == ListBox::kClear) { fAct.clear(s); l->renewList(fAct.list(s)); return; }
+    if (row < 0 && !b->r.contains(p.x(), p.y()) && fAct.atOnce(s) && l->board().L.hit(p, false) == b->slot) { act(b->slot, p, other); return; }
     if (row < 0) return;
     const std::string id = b->list.rows[(size_t)row].id;
     if (b->list.toggles) {  // a switch: the list stays, so that several can be set, one by one or in one slide
@@ -521,6 +582,7 @@ void System::pressEnd() {
 // ============================================================================================ what comes in
 
 bool System::pointer(const PointerEvent& e) {
+  if (e.kind == PointerEvent::Up) glance();
   const SkPoint p{e.x / W.zoom(), e.y / W.zoom()};
   if (e.kind != PointerEvent::Leave) fMods = e.mods;
   if (fState != State::Closed) alive();
@@ -620,6 +682,7 @@ void System::pressAsUsual(Key k, uint8_t pos) {
 }
 
 bool System::key(const KeyEvent& e) {
+  if (!e.down) glance();
   if (fPassing) return false;
   if (e.down) fAte = false;
   if (Layer* l = *fCell; l && fState == State::Closed && e.down) drop();  // its last motion: the key is for what is under it
