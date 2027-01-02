@@ -1376,11 +1376,19 @@ void FileServices::renderTracks(const TrackRender& how, std::function<void(const
 void FileServices::saveAs(std::function<void(bool)> done) {
   if (!fArr || !fArr->song()) { fWin.notify("Open a song first", 2); return; }
   song::Song& s = *fArr->song();
+  const int opened = fArr->songsOpened();
   std::string name = (s.name.empty() ? std::string("Song") : s.name) + ".421";
   std::string dir = s.path.empty() ? fFrame.prefs.text("project.folder") : fs::path(s.path).parent_path().string();
-  auto save = [this, done](std::string p) {
+  auto sameSong = [this, opened] {
+    if (fArr->songsOpened() == opened) return true;
+    fWin.notify("Song changed. Open Save As again", 2);
+    return false;
+  };
+  auto save = [this, done, sameSong](std::string p) {
     if (p.empty() || !fArr->song()) { if (done) done(false); return; }
+    if (!sameSong()) { if (done) done(false); return; }
     if (fs::path(p).extension() != ".421") p += ".421";
+    if (savePathAllowed && !savePathAllowed(p)) { if (done) done(false); return; }
     std::string err;
     fArr->finishAutoTrim();
     song::Song& s = *fArr->song();
@@ -1395,8 +1403,9 @@ void FileServices::saveAs(std::function<void(bool)> done) {
   const std::string at = dir.empty() ? name : (fs::path(dir) / name).string();
   if (done || !saveOther) return fHost.saveFileDialog(at, save);  // somebody waits for the song itself
   const std::vector<Host::SaveKind> kinds = {{"Fortuan Song", "421"}, {"Save for Live (.als)", "als"}, {"DAWproject", "dawproject"}};
-  fHost.saveFileDialog(at, kinds, [this, save, kinds](std::string p, int kind) {
+  fHost.saveFileDialog(at, kinds, [this, save, sameSong, kinds](std::string p, int kind) {
     if (p.empty() || kind <= 0 || kind >= (int)kinds.size()) return save(std::move(p));
+    if (!sameSong()) return;
     const std::string& ext = kinds[(size_t)kind].ext;
     fs::path to(p);
     if (to.extension() == ".421") to.replace_extension();

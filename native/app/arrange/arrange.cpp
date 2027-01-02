@@ -215,9 +215,7 @@ ArrangeScreen::ArrangeScreen(std::unique_ptr<song::Engine> engine) : fHear(std::
   fWarpBar = add<WarpBar>(this);  // task WLP: the warp view's round bar under the clip
   fWarpBar->setPill(add<WinTab>("Warp", [this] { setTool(Tool::Pointer); }, nullptr, true));
   fPiano = add<PianoRoll>(this);  // after the round bars: as a floating window it stands over them (under the Mixer)
-  char d[64];
-  std::snprintf(d, sizeof d, "fortuan-native-%d", (int)std::chrono::steady_clock::now().time_since_epoch().count() % 100000);
-  fWorkDir = (std::filesystem::temp_directory_path() / d).string();
+  fWorkDir = (std::filesystem::temp_directory_path() / ("fortuan-native-" + fm::pf::uuid())).string();
   fStatus->setText("Sound: " + fEngine->name());
   fOrbit = add<TempoOrbit>();  // under the Mixer
   fOrbit->ask = [this] { fOrbit->beat(fBeat, fSong.get()); };
@@ -415,7 +413,7 @@ float ArrangeScreen::rowEndShown(int i) const {
 std::unique_ptr<song::Song> ArrangeScreen::read(const std::string& path, std::string& err, std::string& audioErr) const {
   auto s = std::make_unique<song::Song>();
   if (!s->open(path, err)) return nullptr;
-  s->writeAudio(fWorkDir + "/audio", audioErr);  // the song's recordings as WAV files the engine reads
+  s->writeAudio(fWorkDir + "/audio/" + fm::pf::uuid(), audioErr);  // buffer IDs belong to one song
   s->readStandby();
   return s;
 }
@@ -919,7 +917,7 @@ bool ArrangeScreen::openSong(std::unique_ptr<song::Song> s, const Adopted* now) 
   fSlotRec.closed();
   if (fPiano && !fPiano->clipId.empty()) fPiano->close();
   picLand();
-  if (s->audioDir().empty()) { std::string e; s->writeAudio(fWorkDir + "/audio", e); }  // a new song: where its recordings go
+  if (s->audioDir().empty()) { std::string e; s->writeAudio(fWorkDir + "/audio/" + fm::pf::uuid(), e); }
   if (fSong && onPark) onPark(std::move(fSong));
   else if (fSong && onGone) onGone(std::move(fSong));
   fTurns.clear();
@@ -1107,7 +1105,7 @@ void ArrangeScreen::reloadEngine() {
   std::filesystem::create_directories(fWorkDir, ec);
   prepareWarps();
   syncLiveTracks();  // before the scene, so the first load already knows them
-  const fm::Value scene = [&] { const song::SungLive live; return fSong->sceneLive(48000, fWorkDir + "/audio"); }();
+  const fm::Value scene = [&] { const song::SungLive live; return fSong->sceneLive(48000, fSong->audioDir()); }();
   if (onSceneMade) onSceneMade();
   { auto l = fSong->sendLinks(); fLinks = {l.begin(), l.end()}; }
   fEngine->setTempo(fSong->tempo);

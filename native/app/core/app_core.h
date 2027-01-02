@@ -5,6 +5,7 @@
 // one frame into the window's single surface when needsFrame() says something changed.
 // Stage 4: the content is the retained view tree (core/ui/), here the widget gallery; the contract with the platform stays.
 #pragma once
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -380,6 +381,7 @@ class AppCore {
   void showTabs();
   void parkTab(SongTab& t, std::unique_ptr<song::Song> s);
   void lookBack(SongTab& t, bool place = true);  // place: the playhead too
+  int tabWithFile(const std::string& path, int except = -1) const;
   friend class SetList;
   friend class cloud::Cloud;
   std::unique_ptr<cloud::Cloud> fCloud;  // songs in the user's own cloud (cloud/); null in the web build and while the app closes
@@ -408,7 +410,7 @@ class AppCore {
   void showSetSong(std::unique_ptr<song::Song> own, const song::Song* tab, const ui::ArrangeScreen::Adopted* now);
   bool openSetSong(const std::string& path, std::unique_ptr<song::Song> own, std::string& err);
   void leaveSetTab(int i);             // the tab of the song before
-  bool inNewTab(const std::function<bool()>& open, bool blank = false);
+  bool inNewTab(const std::function<bool()>& open, bool blank = false, bool reload = false);
   bool loadTab(const SongTab& t, std::string& err);
   std::string tabFile(const SongTab& t, bool& kept) const;       // the file a tab is read from; "" = it is not there any more
   void tabRead(const SongTab& t, bool kept, song::Song& s) const;  // a read song gets the tab's name and file back
@@ -421,7 +423,10 @@ class AppCore {
   // (writing a big song takes a moment), at the latest when its tab is opened or the song it came from goes
   struct LiveTake { fm::Value root; std::string name, kept; song::Song* from = nullptr; std::shared_ptr<song::Song> own; };  // own: its song is closed, the take could not be written yet
   void songGone(std::unique_ptr<song::Song> s);  // a song that closes: kept in memory while a take still needs its sound
-  std::vector<LiveTake> fLiveTakes;
+  std::deque<LiveTake> fLiveTakes;
+  bool fWritingLiveTakes = false;
+  void takesPump();        // it is there
+  void writeTakeBeside();  // while it plays: the next of them goes to the disk on a thread of its own
   std::string addLiveTake(fm::Value root);
   bool writeLiveTakes(const song::Song* from = nullptr);  // null = all; false = one could not be written
   void wireLiveTakes();
@@ -474,7 +479,7 @@ class AppCore {
   double fMoveDue = 0;      // when nowAndThen() has something to do; 0 = nothing waits
   bool fSessionLive = false;  // the last session was looked at, or a song was opened: from now on this run writes it
   double fFileSaveT = -1, fAutosaveT = -1, fSnapT = -1;
-  KeepBeside fBeside;
+  KeepBeside fBeside, fTakeBeside;  // (the second: a live take that ended while the song goes on playing)
   // the Time Machine (core/song_versions.cpp): fSnapT = when the changes since the last version began, fSeenT = the last one
   bool keepVersion(const std::string& kind, const std::string& label);
   void versionTick();

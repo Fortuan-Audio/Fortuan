@@ -76,7 +76,7 @@ std::string tempoKey(const ClipJob& j);
 // the stages of the Audio Clip device that need a render (registered stages add theirs: see pipeline.h)
 bool builtinActive(const ClipJob& j);
 // the render's identity: everything that changes the rendered audio (gain and fades are played live, not in it)
-std::string renderKey(const ClipJob& j);
+std::string renderKey(const ClipJob& j, const std::string& sourcePath = {});
 
 // value helpers for the edits
 fm::Value gainLineValue(const std::vector<GainPt>& pts);

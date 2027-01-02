@@ -176,6 +176,7 @@ class FileServices {
   void saveAs(std::function<void(bool saved)> done = nullptr);
   std::function<std::string()> exportNote;  // something the finished export should say too, "" = nothing (Vocal: lines still in the sketch voice)
   std::function<void(const std::string& path, const std::string& ext)> saveOther;  // Save As… for another program: "als", "dawproject" (rest/files_c.cpp)
+  std::function<bool(const std::string& path)> savePathAllowed;  // a file held by another song tab cannot be replaced
   std::function<void()> onSavedAs;  // the song has a new name and place (its tab says so)
   void importAudio();
   // "Load a file" of the Sampler: the file becomes the song's own audio, done gets its id (not called when nothing was loaded)
@@ -307,6 +308,7 @@ class FileServices {
   std::function<void()> fFinishRecord;
   double fFinishRecordBy = 0;
   bool fSound = false;                            // a take holds more than exact silence
+  double fRecInputDelay = 0;                       // seconds from the first input sample to its arrival
   song::Song* fRecSong = nullptr;                 // the song it goes into
   bool fWasPlaying = false, fHeardPlay = false;   // it played before Record; playback has begun since
   int fPass = 0, fTakes = 0;

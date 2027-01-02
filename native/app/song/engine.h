@@ -653,6 +653,7 @@ void setSimMeters(bool on);
 void setSimNext(const std::string& how);  // the test clock's set list: "" = made ready, "shares" = refused, the songs share a plug-in
 void setSimEarly(double seconds, std::function<void(const std::string& line)> lines = nullptr);  // sound from before Record in the takes that ask for it; the "early" and "difference" lines the app sends
 void setSimTakeSeconds(double s);  // the length of the test clock's recorded takes (1 s)
+void setSimInputDelay(double seconds);
 // tests: what the test clock's measuring passes find (null = a tone per track)
 void setSimMeasure(std::function<void(const std::string& scene, double seconds, al::mm::Result&)> f);
 // The real engine when the program was built with it (FN_ENGINE), else the sim. argv0 = the program (plug-in scanner).

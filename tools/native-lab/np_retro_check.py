@@ -37,9 +37,10 @@ def peak(v): return max((abs(s) for s in v), default=-1)
 def jump(v): return max((abs(v[i] - v[i - 1]) for i in range(1, len(v))), default=-1)
 def read_wav(p):
     b = open(p, "rb").read()
-    if len(b) < 44 or b[:4] != b"RIFF" or b[36:40] != b"data": return None, 0
-    rate = struct.unpack("<I", b[24:28])[0]; n = struct.unpack("<I", b[40:44])[0] // 4
-    return list(struct.unpack("<%df" % n, b[44:44 + 4 * n])), rate
+    f = b.find(b"fmt ", 0, 200); at = b.find(b"data", 0, 200)   # room before them for the sizes of a file over 4 GB (common/wav64.h)
+    if b[:4] != b"RIFF" or f < 0 or at < 0: return None, 0
+    rate = struct.unpack("<I", b[f + 12:f + 16])[0]; n = struct.unpack("<I", b[at + 4:at + 8])[0] // 4
+    return list(struct.unpack("<%df" % n, b[at + 8:at + 8 + 4 * n])), rate
 
 sp = os.path.join(out, "retro.json")
 json.dump({"sr": SR, "quantum": 128, "bpm": 120, "master": 1, "masterFx": [], "frames": SR * 120,
