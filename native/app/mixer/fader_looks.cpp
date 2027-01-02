@@ -48,6 +48,13 @@ const char* faderName(int n) {
   switch (n) {
     case kCap: return "Cap";
     case kLamps: return "Lamps";
+    case kArrowRight: return "Arrow Right";
+    case kSlim: return "Slim";
+    case kFlatCap: return "Flat Cap";
+    case kBlock: return "Block";
+    case kZones: return "Zones";
+    case kNumberCap: return "Number Cap";
+    case kDots: return "Dots";
     case kFaderLive: return "Live Style";
     case kFaderReaper: return "Reaper Style";
     case kFaderLogic: return "Logic Style";
@@ -72,6 +79,31 @@ void paintColumnGround(SkCanvas* c, int n, bool master, float mid, float top, fl
         }
       marks(c, mid - half - 2, top, bottom, 0, 4, k, true);
       return;
+    case kDots:  // the dark lamps as small round-cornered dots
+      for (float at = bottom; at - s.on >= top - .5f; at -= s.on + s.off)
+        for (int i = 0; i < 2; ++i) {
+          const float l = i ? mid + s.gap / 2 : mid - half, t = at - s.on;
+          const SkColor dim = mix(k.mark, k.well, .55f);
+          slab(c, l + 1, t, l + s.bar - 1, at, dim);
+          slab(c, l, t + 1, l + 1, at - 1, dim);
+          slab(c, l + s.bar - 1, t + 1, l + s.bar, at - 1, dim);
+        }
+      return;
+    case kBlock:
+      slab(c, mid - half, top, mid + half, bottom, k.well);
+      slab(c, mid - half, y, mid + half, bottom, withAlpha(k.track, .2f));
+      return;
+    case kZones: {
+      const float a = markAt(0, top, bottom), b = markAt(-12, top, bottom);
+      slab(c, mid - 15, top, mid + 15, a, mix(pageTheme().rec, k.well, .3f));
+      slab(c, mid - 15, a, mid + 15, b, mix(k.mark, k.well, .55f));
+      slab(c, mid - 15, b, mid + 15, bottom, mix(k.mark, k.well, .3f));
+      return;
+    }
+    case kSlim:
+      slab(c, mid - half - 5, top, mid - half - 4, bottom, k.mark);
+      marks(c, mid + half + 2, top, bottom, 3, 5, k);
+      break;
     case kCap:
       groove(c, mid - 27, 3, top, bottom, k.well);
       marks(c, mid - 9, top, bottom, 4, 7, k, true);
@@ -99,8 +131,30 @@ void paintColumnSign(SkCanvas* c, int n, float mid, float y, const ColumnInks& k
     slab(c, l, y - 1.5f, r, y + 1.5f, withAlpha(SK_ColorBLACK, .4f));
     slab(c, l, y - .5f, r, y + .5f, k.sign);
   };
+  auto bar = [&](float w, float h) {
+    slab(c, mid - w / 2 - 1, y - h / 2 - 1, mid + w / 2 + 1, y + h / 2 + 1, withAlpha(SK_ColorBLACK, .6f));
+    slab(c, mid - w / 2, y - h / 2, mid + w / 2, y + h / 2, k.sign);
+  };
+  auto cap = [&](float w, float h) {  // a flat cap with its line, over the bars
+    slab(c, mid - w / 2 - 1, y - h / 2 - 1, mid + w / 2 + 1, y + h / 2 + 1, k.edge);
+    slab(c, mid - w / 2, y - h / 2, mid + w / 2, y + h / 2, k.cap);
+    slab(c, mid - w / 2, y - 1, mid + w / 2, y + 1, k.sign);
+  };
   // colour: the caps below are light on every theme, as on the desks they follow
   switch (n) {
+    case kArrowRight:
+      hair(mid - 13, mid + 13);
+      arrow(c, mid + 23, mid + 13, y, 6, k.sign);
+      return;
+    case kSlim: arrow(c, mid - 17, mid - 7, y, 6, k.sign); return;
+    case kFlatCap: cap(38, 14); return;
+    case kBlock: slab(c, mid - 19, y - 1.5f, mid + 19, y + 1.5f, k.sign); return;
+    case kZones: bar(42, 4); return;
+    case kNumberCap:  // the channel writes the number on it
+      slab(c, mid - 22, y - 9, mid + 22, y + 9, k.edge);
+      slab(c, mid - 21, y - 8, mid + 21, y + 8, k.sign);
+      return;
+    case kDots: cap(34, 12); return;
     case kCap:
       slab(c, mid - 39, y - 16, mid - 15, y + 16, k.edge);
       slab(c, mid - 38, y - 15, mid - 16, y + 15, k.cap);
