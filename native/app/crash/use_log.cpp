@@ -48,6 +48,7 @@ static_assert(sizeof(Head) == 64);
 char* gMap = nullptr;
 std::string gDir, gStem, gAbout, gFile;
 int gPart = 0;
+std::string gKeep;  // the folder for the texts
 bool gBox = false;
 uint32_t gSize = 0;  // of the mapped file
 uint64_t gStart = 0;
@@ -301,12 +302,15 @@ bool begin(const std::string& dir, const std::string& about) {
 
 bool beginBox(const std::string& dir, const std::string& about) {
   if (gMap) return gBox;
+  keepIn(dir);
   putAway(dir);
   return open(dir, about, true);
 }
 
-std::string keep(const std::string& dir, const std::string& why) {
-  if (!gMap) return "";
+void keepIn(const std::string& dir) { gKeep = dir; }
+
+std::string keep(const std::string& why) {
+  if (!gMap || gKeep.empty()) return "";
   static std::map<std::string, uint64_t> last;
   const uint64_t now = wall();
   uint64_t& l = last[why];
@@ -315,7 +319,7 @@ std::string keep(const std::string& dir, const std::string& why) {
   line("fault", why);
   std::string about = gAbout;
   const std::string lines = tail(gMap + sizeof(Head), head().used - sizeof(Head), about);
-  return store(dir, why, now, about, lines);
+  return store(gKeep, why, now, about, lines);
 }
 
 void end() {
@@ -395,7 +399,10 @@ Busy::~Busy() {
   if (!fWhat || !gMap) return;
   head().busy = 0;
   const uint32_t took = ms() - fFrom;
-  if (took >= 100 && took < 0x7fffffff) line("stall", std::to_string(took) + " ms in " + fWhat);
+  if (took >= 100 && took < 0x7fffffff) {
+    line("stall", std::to_string(took) + " ms in " + fWhat);
+    if (took >= 3000) keep("frozen");
+  }
 }
 
 }  // namespace fn::use

@@ -36,7 +36,7 @@ class StageLock {
   bool holds() {
     if (!active()) return false;
     ++kept;
-    if (say) say("Stage lock: stop the song first");
+    if (say) say("Stage lock: stop song first");
     return true;
   }
 

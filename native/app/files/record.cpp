@@ -138,7 +138,7 @@ bool takesInput(const fm::Value& master, const fm::Value& tracks) {
 
 void FileServices::measureOutboard(const std::string& name, bool synth, std::function<void(bool, double, const std::string&)> done) {
   if (!fArr || !fArr->engine().hasSound()) return done(false, 0, "Audio engine is off.");
-  if (fArr->held()) return done(false, 0, "Stop the song first.");
+  if (fArr->held()) return done(false, 0, "Stop song first.");
   if (fArr->playing()) fArr->stop();
   std::string id;
   fm::json::writeString(id, name);

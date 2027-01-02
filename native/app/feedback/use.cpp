@@ -69,6 +69,7 @@ void state() {
 }  // namespace
 
 std::string useFolder(AppCore& app) { return app.ui().host().settingsDir() + "/use-log"; }
+std::string faultFolder(AppCore& app) { return app.ui().host().settingsDir() + "/last-faults"; }
 
 void installUse(AppCore& app) {
   // a file named "on" in the folder switches it on once, for a computer that is looked after from outside
@@ -79,14 +80,20 @@ void installUse(AppCore& app) {
 }
 
 void useSwitched(AppCore& app) {
-  const bool want = app.frame().prefs.flag("developer.useLog");
-  if (want == use::on()) return;
-  if (!want) return use::end();
+  // the whole log, or only the black box: the last half minute, kept when something goes wrong
+  const bool log = app.frame().prefs.flag("developer.useLog"), box = app.frame().prefs.flag("general.blackBox");
+  const std::string faults = faultFolder(app);
+  use::keepIn(box ? faults : "");
+  if (log ? use::isLog() : box && use::on() && !use::isLog()) return;
+  use::end();
+  if (!log && !box) return;
   gPress = Press{}; gS = Second{}; gM = Minute{}; gGaps = -1; gState.clear();
   Window& ui = app.ui();
   char size[64];
   std::snprintf(size, sizeof size, ", window %.0fx%.0f at %.2f", ui.size().width(), ui.size().height(), ui.zoom());
-  use::begin(useFolder(app), std::string("Fortuan ") + FN_DAW_VERSION + " (" + FN_BUILD_NUMBER + ") " + FN_APP_PLATFORM + ", " + ui.host().systemName() + ", " + ui.host().backendName() + ", " + ui.host().cardName() + size);
+  const std::string about = std::string("Fortuan ") + FN_DAW_VERSION + " (" + FN_BUILD_NUMBER + ") " + FN_APP_PLATFORM + ", " + ui.host().systemName() + ", " + ui.host().backendName() + ", " + ui.host().cardName() + size;
+  if (log) use::begin(useFolder(app), about);
+  else use::beginBox(faults, about);
   state();
 }
 
@@ -156,7 +163,10 @@ void useFrame(AppCore& app, const FrameTiming& t) {
   gS.from = now;
   const ArrangeScreen* A = app.arrangement();
   const long long gaps = A ? app.arrangement()->engine().dropouts() : 0;
-  if (gGaps >= 0 && gaps > gGaps) use::line("gap", std::to_string(gaps - gGaps) + " in the sound");
+  if (gGaps >= 0 && gaps > gGaps) {
+    use::line("gap", std::to_string(gaps - gGaps) + " in the sound");
+    if (app.arrangement()->playing()) use::keep("sound gap");
+  }
   gGaps = gaps;
   if (now - gM.from < 60) return;
   state();

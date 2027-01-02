@@ -564,6 +564,7 @@ jobs:
           build/fortuan_native_stash_test --out nui-out/stash | tee stash.txt
           build/fortuan_native_stash_test --out nui-out/stash-orbit --theme orbit | tee -a stash.txt
           build/fortuan_native_live_screen_test --out nui-out/live-screen | tee live-screen.txt
+          build/fortuan_native_stage_lock_test --out nui-out/stage-lock | tee -a live-screen.txt
           build/fortuan_native_live_screen_test --out nui-out/live-screen-orbit --theme orbit | tee -a live-screen.txt
           build/fortuan_native_saved_songs_test --out nui-out/saved-songs | tee saved-songs.txt
           build/fortuan_native_set_list_test --out nui-out/set-list | tee set-list.txt

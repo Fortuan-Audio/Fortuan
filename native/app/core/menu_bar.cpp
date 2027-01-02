@@ -706,6 +706,7 @@ const BarLine kBar[] = {
     item("Keyboard Shortcuts…", "help.shortcuts"),
     item("What Is New", "help.whatsNew"),
     item("Why No Sound?", "help.noSound"),
+    item("Last Faults…", "help.faults"),
     item("Send Feedback…", "help.feedback"),
     item("What Fortuan Learned…", "help.learned"),
     line(),

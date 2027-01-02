@@ -881,7 +881,7 @@ void AppCore::wireSettings() {
     } else if (id == "audio.armSetup") arming();
     else if (id.rfind("arrange.", 0) == 0 || (id.rfind("live.", 0) == 0 && id != "live.pads" && id != "live.black" && id != "live.light" && id != "live.ground")) wheel();
     else if (id == "general.tooltips") fUi.tipsOn = p.flag(id);
-    else if (id == "developer.useLog") feedback::useSwitched(*this);
+    else if (id == "developer.useLog" || id == "general.blackBox") feedback::useSwitched(*this);
     else if (id.rfind("comfort.", 0) == 0) fComfort->apply(id);
     else if (id == "general.hints") { fArr->hintLine()->on = p.flag(id); fArr->hintLine()->setHint("", 0); }
     else if (id == "look.dragChange") ui::Dial::turnNumber = p.flag(id);

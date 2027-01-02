@@ -24,3 +24,7 @@ a warning. The jobs skip the long test suites and publish nothing.
 
 `own-system` makes the Fortuan OS image of the newest release once its Linux package is out, and does nothing when the image
 is there (tools/own-system/README.md, "On the release page"). It publishes by itself, like the three `publish-` jobs.
+
+## The whole test suite on a branch of your own, before its merge
+Push the branch to GitHub, `POST .../mirror/pull`, and when GitLab has it: `POST .../repository/branches?branch=check-tests-<name>&ref=<branch>`,
+then `POST .../pipeline?ref=check-tests-<name>`. Only the job `tests` runs (16 processors). Delete that GitLab branch afterwards.

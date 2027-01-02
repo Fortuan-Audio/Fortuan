@@ -885,6 +885,7 @@ const std::map<std::string, std::string>& briefs() {
   static const std::map<std::string, std::string> m = {
       {"layout.mapSide", "Place of Map"},
       {"trouble.auto", "Send performance reports"},
+      {"general.blackBox", "Last 30 s before a fault"},
       {"general.dailyRunCount", "Count anonymously"},
       {"look.dayTheme", "By day"},
       {"look.nightTheme", "By night"},

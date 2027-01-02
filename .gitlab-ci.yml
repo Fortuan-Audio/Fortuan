@@ -8,7 +8,7 @@ workflow:
     # one check alone: tools/release-watch/conductor.py makes the branch check-<job> from main and starts it
     - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-installed"'
       variables: { SYSTEM: installed }
-    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-tests"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH =~ /^check-tests(-.*)?$/'   # check-tests-<name>: somebody's own branch, before its merge
       variables: { SYSTEM: tests }
     - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-bugs"'
       variables: { SYSTEM: bugs }

@@ -19,6 +19,16 @@ unplugged card, recording files or any code that reads a file.
 - A device that holds others (Rack, Serpent) works out their new settings in `bring` and hands them over with `Post`; the message carries the
   mark `_brought`. Without the mark (an export, a test) `set` works them out itself.
 
+## Stage lock (2 Jan 2027, for 1.880)
+- Setting `live.lock`, off by default. On while Live is on and the song plays (`song/stage_lock.h`, wired in `core/stage_lock.cpp`).
+- Two kinds. `again("stop")`: Stop, Live and Stop all sound go through with a second press within 3 s. `holds()`: everything else that
+  would end the sound (another song or tab, closing it, quitting, an export, the sound card's settings, measuring) waits for Stop.
+- Ask it where the sound would stop, in the function every button, key, menu, controller and the assistant come by. A command that
+  reaches no such place goes into `AppCore::wireStageLock`; so does a setting that opens the sound card (`Prefs::holds`, only for what a
+  press or a command changes).
+- Never held: the set list, Link, MIDI clock and the DAW around Fortuan, an unplugged card, the computer shutting down.
+- Test: `fortuan_native_stage_lock_test` runs every command once during a Live song, then random clicks. `--off` counts without the lock.
+
 ## Damaged files
 - `native/fuzz`: every reader (songs, zip, JSON, MIDI, sound files, SoundFont, SFZ, Ableton and DAWproject sets) gets millions of
   damaged files, with AddressSanitizer. Check: `tools/native-lab/fuzz_check.py`, native-ci.yml, job `broken-files`.

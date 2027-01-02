@@ -18,10 +18,16 @@ sent. (`use-log/on`, an empty file in the settings folder, switches it on at the
 
 **How it works.** `crash/use_log.*` writes into a file of 1 MB that is mapped into memory, like the crash trail: a line is a copy of a
 few bytes, there is no thread, no timer and no disk call, and the audio thread is never touched. What was written survives a crash.
-At most 40 files, 200 lines a second, nothing with less than 500 MB free. `feedback/use.cpp` says what goes in. Not on Windows yet.
+At most 40 files, 200 lines a second, nothing with less than 500 MB free. `feedback/use.cpp` says what goes in.
 
 **A new feature needs nothing** if it is a command or an undo step. Anything else: `use::line("do", ...)`, UI thread only, `use::clean`
 if a name could be in it.
+
+**The black box** (2 Jan 2027, for 1.880): Settings > General > "Keep last 30 seconds before a fault", on. While the log is off, the same
+lines go round in one file of 192 KB, `last-faults/now.use` (`use::beginBox`), also on Windows. `use::keep("sound gap")` writes the last
+half minute as a text beside it: after a sound gap while playing, a freeze over 3 s, a plug-in that stopped; each kind at most once a
+minute. After a crash the next start does it. 20 texts stay, crashes longest. Help > Last Faults shows them (`feedback/faults.cpp`).
+Nothing of it is sent. Something new that can go wrong: one `use::keep("...")`, UI thread only.
 
 **Looking for trouble** is `tools/use-log/use.py`, a script without AI or network. `use.py install` (Mac) starts it every minute: it finds
 crashes, hangs (with where the program stands), errors, sound gaps, slow pictures, stalls, many undos in a row, and pressing the same

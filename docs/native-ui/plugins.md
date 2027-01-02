@@ -274,6 +274,9 @@ round trip a block, so no delay is added. ARA plug-ins too, see below.
   usually takes. One that needs longer is left out of that block (an effect passes the sound on, an instrument is silent, `Seam` rounds off
   the step), and of the next ones until its answer is there; that answer is dropped, notes in between are kept for it. Exports wait up to
   30 s. Before, one that stopped to think held up everything for up to 25 ms.
+- **Plug-in health** (2 Jan 2027, for 1.880). `plugran` also says how many blocks each plug-in was left out of (`late`) and its slowest block
+  as a share of a block's time (`worst`), not in exports and not in the first 100 blocks after loading. `PluginHost::health` adds the stops;
+  kept by day for 30 days in `plug-ran.json`. View > Plug-ins lists the ones with trouble first.
 - **ARA plug-ins** (Melodyne; engine/plug/apart_ara.inc, for 1.873). All tracks with the same one share a room, `ara <file>`, since they
   share a document. The document is made in that room by the same `ara_link.cpp`; the app's `FarLink` hands on clips, tempo and saved edits.
   The sounds stay in the app: a clip names its sound by a number, and the plug-in's threads read it piece by piece (65536 frames, four at a

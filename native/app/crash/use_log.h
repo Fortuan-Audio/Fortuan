@@ -30,7 +30,8 @@ bool on();     // lines are taken, by the log or by the box
 bool isLog();  // by the log
 bool begin(const std::string& dir, const std::string& about);  // dir = where the files go; false = not possible here (Windows, web, a full disk)
 bool beginBox(const std::string& dir, const std::string& about);  // dir: its file, and a text for every fault
-std::string keep(const std::string& dir, const std::string& why);  // the last half minute as a text in dir; the same `why` at most once a minute. "" = not kept
+void keepIn(const std::string& dir);  // where keep() puts its texts ("" = it keeps nothing); beginBox says it too
+std::string keep(const std::string& why);  // something went wrong: the last half minute as a text; the same `why` at most once a minute. "" = not kept
 void end();
 void line(std::string_view kind, std::string_view text);  // "press", "key", "do", "edit", "says", "slow", "stall", "gap", "stat"...
 void clean(std::string_view kind, const std::string& text);  // the same, the user's names taken out first (crash::names)
