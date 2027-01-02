@@ -1,3 +1,4 @@
+v1.880 [better Look] No glow. Glow playhead line and soft light around pointer are gone, and Butterfly and Vector draw sharp dots and lines.
 v1.880 [fixed Export] Export waits for edited clips. A clip you just changed is in the file as you hear it.
 v1.880 [fixed Live] Recording into clips. Takes across the loop's end start in time; late inputs start without a click; Stop stays stopped.
 v1.880 [fixed Clips] Warp finds slow and fast beats. Songs near 60 or 190 BPM keep their tempo; very slow songs no longer wait seconds.
