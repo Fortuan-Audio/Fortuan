@@ -513,7 +513,7 @@ int main(int argc, char** argv) {
     return std::string(detail == copies::kStandard ? "★ " : "") + copies::kDetails[detail].name + " · " + copies::sizeText(copies::sizeOf(p).bytes);
   };
   auto chosen = [&](const std::string& name) {
-    auto* button = dynamic_cast<ui::Button*>(a.find(name));
+    auto* button = static_cast<ui::Button*>(a.find(name));
     return button && button->on();
   };
   {
