@@ -366,6 +366,8 @@ void Window::fitZoom() {
 void Window::invalidateFrom(const View* v, const SkRect& r) {
   if (onInvalid) onInvalid(v, r);
   keptStale(v, r);  // also what a glass window hides: it comes back into sight later
+  for (View* h : fHearers)
+    for (const View* p = h; p; p = p->fParent) if (!v || p == v) { h->changed(r); break; }
   if (v && (fWinGlass || fPartGlass) && behindGlass(v, r)) return;
   if (v && split()) {  // a window behind the Mixer: what the Mixer hides of it is not drawn (a level that moves there costs nothing)
     const View* top = v;
@@ -516,7 +518,7 @@ void Window::invalidateWin(const SkRect& r) {
                      SkRect::Intersects(d, n.makeOutset(16, 0));
       // rectangles that only touch stay apart when their box would hold much more than they do: the gaps between the floating
       // devices are redrawn without the devices
-      const bool over = SkRect::Intersects(d, n), near = !over && SkRect::Intersects(d, n.makeOutset(2, 2)) && area(j) <= 1.3f * (area(n) + area(d));
+      const bool over = SkRect::Intersects(d, n), near = !over && SkRect::Intersects(d, n.makeOutset(2, 2)) && area(j) <= 1.3f * (area(n) + area(d)) && area(j) - area(n) - area(d) < 20000;  // never for a big part that nothing changed in (the track headers between the ruler and the song)
       if (over || near || (sameRow && area(j) <= 1.8f * (area(n) + area(d)))) {
         n = j;
         fDirty.erase(fDirty.begin() + i);
@@ -560,6 +562,7 @@ bool Window::beat(double t) {
 }
 
 void Window::invalidateAll() {
+  for (View* h : fHearers) h->changed(SkRect::MakeWH(1e6f, 1e6f));
   fAllDirty = true;
   fKept.all = true;
   fDirty.clear();
@@ -1007,7 +1010,7 @@ void Window::useOverlay(View* v) {
   if (std::find(fOverlays.begin(), fOverlays.end(), v) == fOverlays.end()) fOverlays.push_back(v);
 }
 
-void Window::dropOverlay(View* v) { fOverlays.erase(std::remove(fOverlays.begin(), fOverlays.end(), v), fOverlays.end()); }
+void Window::dropOverlay(View* v) { std::erase(fHearers, v); fOverlays.erase(std::remove(fOverlays.begin(), fOverlays.end(), v), fOverlays.end()); }
 
 bool Window::shown(const View* v) const {
   for (; v; v = v->fParent) if (v->fHidden || v->alpha <= 0.004f) return false;
