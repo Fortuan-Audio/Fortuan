@@ -57,12 +57,12 @@ const table = (headers, rows, empty, id = '') => `<div class="scroll"><table><th
   <tbody${id ? ` id="${id}"` : ''}>${rows || `<tr><td colspan="${headers.length}">${empty}</td></tr>`}</tbody></table></div>`;
 const cells = values => '<tr>' + values.map(v => '<td>' + val(v) + '</td>').join('') + '</tr>';
 
-function panel(a, owner, values) {
+function panel(a, owners, values) {
   if (!a) return '<p class="dim">Choose an account or a sign-in attempt.</p>';
   const resend = a.pending ? form('resend', a, `<input type="hidden" name="request" value="${esc(a.pending)}"><button>Resend sign-in mail</button>`)
     : '<p><button disabled>Resend sign-in mail</button><small>User must start sign-in again.</small></p>';
   const confirmed = a.email || 'DELETE';
-  const remove = a.email && a.email === owner ? '' : `<details><summary>Delete account</summary><p>Deletes account data and signs out its computers.</p>
+  const remove = a.email && owners.includes(a.email) ? '' : `<details><summary>Delete account</summary><p>Deletes account data and signs out its computers.</p>
     ${form('delete', a, `<label for="confirm">Type <strong>${esc(confirmed)}</strong> to confirm</label><input id="confirm" name="confirm" required autocomplete="off"><button class="danger">Delete account</button>`)}</details>`;
   const write = a.email && a.news_at && a.news_notice === NEWS_NOTICE
     ? `<details${values.subject || values.body ? ' open' : ''}><summary>Write to them</summary><p>Fortuan news · opted in ${date(a.news_at)}</p>
@@ -74,7 +74,7 @@ function panel(a, owner, values) {
     form('export', a, '<button>Export data</button>') + write + remove}`;
 }
 
-export function dashboard(data, id, { message = '', values = {}, owner, enrol = '', status = 200, headers }) {
+export function dashboard(data, id, { message = '', values = {}, owners, enrol = '', status = 200, headers }) {
   const { rows, help, joined, recent, counts, journal } = data;
   const selected = rows.find(a => a.id === id) || help.find(a => a.id === id);
   const counters = [['Accounts', rows.length], ['New This Week', data.week], ['Active 7 Days', data.active], ['Need Help', help.length], ['Countries', data.countries]];
@@ -95,7 +95,7 @@ export function dashboard(data, id, { message = '', values = {}, owner, enrol = 
     <section class="card"><h2>Needs Help</h2>
       ${table(['Email', 'State', 'Last Seen'], help.map(a => `<tr><td>${person(a, id)}</td><td class="flag">${esc(flags(a))}</td><td>${time(a.last_seen)}</td></tr>`).join(''), 'Nobody needs help.')}
       ${data.version ? `<small>Current version for this list · ${esc(data.version)}</small>` : ''}</section>
-  </div><aside id="actions" tabindex="-1"><h2>Actions</h2>${panel(selected, owner, values)}</aside></div>
+  </div><aside id="actions" tabindex="-1"><h2>Actions</h2>${panel(selected, owners, values)}</aside></div>
   <div class="more">
     <article class="card"><h2>Recent Sign-ups</h2>${table(['Time', 'Email', 'Way In', 'Computer'], joined.map(a => cells([time(a.at), a.email, a.joined_by, a.joined_on])).join(''), 'No sign-ups yet.')}</article>
     <article class="card"><h2>Recent Sign-ins</h2>${table(['Time', 'Email', 'Way In', 'Computer'], recent.map(a => cells([time(a.at), a.email, a.method, a.computer])).join(''), 'No sign-ins recorded.')}</article>
