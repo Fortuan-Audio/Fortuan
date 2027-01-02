@@ -119,6 +119,8 @@ public:
         return 0;
     }
     virtual void setText(const std::string& key, const std::string& v) { (void)key; (void)v; }
+    // the same text is on its way to setText on the sound thread: on the thread that sends it, what has to be read or made for it
+    virtual void bringText(const std::string& key, const std::string& v) { (void)key; (void)v; }
     // a text that may arrive while the song plays, on the audio thread: setText must take it without allocating
     virtual bool liveText(const std::string& key, const std::string& v) const { (void)key; (void)v; return false; }
     // task NI: a sample file the project names (the Sampler's own sample: scene_load reads the file the shell wrote

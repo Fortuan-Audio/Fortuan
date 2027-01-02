@@ -464,6 +464,9 @@ int main(int argc, char** argv) {
       c.setOn(L[0].uid, false);
       a.settle(0.6);
       check(c.along() == 0 && c.later() == 0, "back to one card");
+      c.lead(L[0].uid);  // the pretend microphone is a cable from this one
+      check(a.until([&] { return c.leader() == L[0].uid; }, 4), "the first one leads again");
+      a.settle(0.8);
     }
     a.run("audio.cards");
     // ---- your speakers (docs/native-ui/speaker-setups.md, "The window")
@@ -510,7 +513,8 @@ int main(int argc, char** argv) {
     check(s.busy(), "a line-up begins");
     a.settle(0.3);
     a.png("speakers-4-lining.png");
-    check(a.until([&] { return !s.busy(); }, 14) && s.note() == "Microphone does not hear Right", "the cable hears only the first, and the other is named: " + s.note());
+    a.until([&] { return !s.busy(); }, 14);
+    check(!s.busy() && s.note() == "Microphone does not hear Right", "the cable hears only the first, and the other is named: " + s.note());
     s.addOne(place::Bass);
     s.addOne(place::BackLeft);
     s.addOne(place::BackRight);

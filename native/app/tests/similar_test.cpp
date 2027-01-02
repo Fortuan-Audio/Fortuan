@@ -28,10 +28,12 @@
 #include "json.h"
 #include "platform/fontmgr.h"
 #include "devices/drum_pads.h"
+#include "files/files.h"
 #include "samples/install.h"
 #include "samples/library.h"
 #include "similar/install.h"
 #include "similar/listener.h"
+#include "similar/mosaic.h"
 #include "similar/prints.h"
 #include "similar/sounds.h"
 #include "song/engine.h"
@@ -290,6 +292,66 @@ std::string sampleFolder(const std::string& out) {
     wav(dir + "/loop-120bpm-" + std::to_string(k + 1) + ".wav", L);
   }
   return dir;
+}
+
+// ---------------------------------------------------------------- a loop rebuilt from one-shots (similar/mosaic.h)
+ai::Audio readAudio(const std::string& path) {
+  smp::Pcm p;
+  ai::Audio a;
+  if (!smp::decodeFile(path, p, 60)) return a;
+  a.sr = p.sr;
+  a.ch = {p.L};
+  return a;
+}
+double rmsOf(const ai::Audio& a, size_t from, size_t to) {
+  double s = 0;
+  for (size_t i = from; i < to; ++i) s += (double)a.L()[i] * a.L()[i];
+  return std::sqrt(s / (double)std::max<size_t>(1, to - from));
+}
+void mosaic(const std::string& out) {
+  const std::string dir = sampleFolder(out);
+  std::vector<std::string> names;
+  std::vector<ai::Audio> shots;
+  for (const char* kind : {"kick-", "hat-", "tone-"})
+    for (int k = 1; k <= (std::string(kind) == "tone-" ? 4 : 6); ++k) {
+      names.push_back(kind + std::to_string(k));
+      shots.push_back(readAudio(dir + "/" + names.back() + ".wav"));
+    }
+  std::vector<sim::Print> prints;
+  for (auto& s : shots) prints.push_back(sim::printOfAudio(s.ch[0], {}, s.sr));
+  std::vector<const sim::Print*> pool;
+  for (auto& p : prints) pool.push_back(&p);
+  const ai::Audio loop = readAudio(dir + "/loop-120bpm-2.wav");  // kick, hat, kick, hat ... every quarter second
+  const auto cuts = sim::mosaicCuts(loop, 120);
+  bool even = cuts.size() == 16;
+  for (size_t i = 0; even && i < cuts.size(); ++i) even = std::fabs((double)cuts[i] - (double)i * 12000) < 960;
+  check(even, "mosaic: a two-bar loop of kicks and hats is cut at its 16 hits (" + std::to_string(cuts.size()) + ")");
+  const auto pieces = sim::mosaicPrints(loop, cuts);
+  const auto close = sim::mosaicPick(pieces, pool, 0, 1);
+  int right = 0;
+  for (size_t i = 0; i < close.size(); ++i) right += close[i] >= 0 && starts(names[(size_t)close[i]], i % 2 ? "hat-" : "kick-");
+  check(right == 16, "every kick is answered by a kick and every hat by a hat (" + std::to_string(right) + " of 16)");
+  const auto wild = sim::mosaicPick(pieces, pool, 2, 1);
+  check(wild != close && sim::mosaicPick(pieces, pool, 2, 1) == wild && sim::mosaicPick(pieces, pool, 2, 2) != wild,
+        "Wild strays further; one seed gives one choice, another seed another");
+  std::vector<const ai::Audio*> sounds;
+  for (int p : close) sounds.push_back(p < 0 ? nullptr : &shots[(size_t)p]);
+  const ai::Audio made = sim::mosaicRender(loop, cuts, sounds);
+  check(made.frames() == loop.frames() && made.sr == loop.sr, "the rebuilt loop is as long as the loop");
+  double worst = 0, peak = 0;
+  for (size_t i = 0; i < cuts.size(); ++i) {
+    const size_t b = i + 1 < cuts.size() ? cuts[i + 1] : loop.frames();
+    worst = std::max(worst, std::fabs(20 * std::log10(rmsOf(made, cuts[i], b) / rmsOf(loop, cuts[i], b))));
+  }
+  for (float v : made.ch[0]) peak = std::max(peak, (double)std::fabs(v));
+  check(worst < 3, "every piece is about as loud as the one it replaces (worst " + std::to_string(worst) + " dB)");
+  check(peak <= 1.3, "and nothing runs away (peak " + std::to_string(peak) + ")");
+  ai::Audio quiet;
+  quiet.sr = 48000;
+  quiet.ch = {std::vector<float>(48000, 0.f)};
+  const auto qc = sim::mosaicCuts(quiet, 120);
+  const auto qp = sim::mosaicPick(sim::mosaicPrints(quiet, qc), pool, 0, 1);
+  check(qc.size() == 2 && qp == std::vector<int>({-1, -1}), "silence is cut by the beat and stays silent");
 }
 
 // ---------------------------------------------------------------- the whole app
@@ -621,6 +683,36 @@ void whole(const std::string& out) {
       std::printf("     picture %g x %g at %g,%g  bounds %g x %g  k %g  swap box %g,%g\n", w.width(), w.height(), w.left(), w.top(), pic->bounds().width(), pic->bounds().height(), k, sw.x(), sw.y());
       check(h1.find("similar sound") != std::string::npos && h2.find("play this pad") != std::string::npos, "the hint line names the swap box and the pad: " + h1 + " | " + h2);
     }
+    // ---- a loop rebuilt from the library's one-shots, on a new track
+    {
+      std::string err2;
+      const ai::Audio l = readAudio(dir + "/loop-120bpm-2.wav");
+      const std::string buf = a.song()->addAudio(l.ch[0], {}, l.sr, err2);
+      const std::string id = a.song()->addAudioTrack(-1, "Loop", buf, 0, "Beat", "Add audio");
+      a.app->arrangement()->edited(true);
+      a.settle(0.3);
+      const size_t tracks = a.song()->tracks.size(), undo = a.song()->history().undoSteps().size();
+      sim::rebuildFromSamples(*a.app, id, 0);
+      const bool done = a.waitFor([&] { return a.song()->tracks.size() > tracks; }, 60);
+      a.settle(0.4);
+      check(done && a.song()->tracks.back().name == "Mosaic" && a.song()->tracks.back().clips.size() == 1, "Rebuild loop from my samples puts the new loop on a track below");
+      int t0 = 0, c0 = 0;
+      check(a.song()->findClip(id, t0, c0) && a.song()->clipValue(id).get("mute").isBool() && a.song()->clipValue(id).get("mute").boolean(), "and mutes the loop");
+      check(a.song()->history().undoSteps().size() == undo + 1, "in one undo step");
+      if (done) {
+        const song::Clip& c = a.song()->tracks.back().clips[0];
+        check(c.start == 0 && std::fabs(c.len - 8) < 1e-6, "the new clip lies where the loop lies (" + std::to_string(c.len) + " beats)");
+        files::Pcm made;
+        const bool read = files::readAudio(a.song()->wavPath(c.buf), made, err2);
+        double e = 0;
+        for (float v : made.L) e += (double)v * v;
+        check(read && std::fabs(made.L.size() / made.sr - 4) < 0.01 && std::sqrt(e / std::max<size_t>(1, made.L.size())) > 0.02, "four seconds of sound");
+        a.png("09-mosaic.png");
+        cmds.run("edit.undo");
+        a.settle(0.4);
+        check(a.song()->tracks.size() == tracks, "Undo takes it away");
+      }
+    }
     // ---- nothing runs by itself
     a.settle(6);
     const long f0 = a.frames;
@@ -698,9 +790,10 @@ int main(int argc, char** argv) {
 #ifdef FN_ENGINE
   song::useThalamus(argv[0]);
   if (!to.empty()) prints(out, to);
-  else { pure(); whole(out); }
+  else { pure(); mosaic(out); whole(out); }
 #else
   pure();
+  mosaic(out);
   std::printf("     (no engine in this build: the whole-app part is left out)\n");
 #endif
   std::printf("%d checks, %d failed\n", gChecks, gFails);
