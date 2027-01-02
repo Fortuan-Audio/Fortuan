@@ -271,7 +271,7 @@ struct Obsidian : Processor {
         if (lastPv != pv) { apply(); lastPv = pv; }
         lastFrame = ctx.currentFrame;
         const float* R = R_ ? R_ : L;
-        const double bps = (double(ctx.bpm) > 1 ? double(ctx.bpm) : 120) / (60 * sr), beat = double(ctx.beat0) + (winStart + winOff) * bps; const bool rolling = RenderContext::rolling();
+        const double bps = (double(ctx.bpm) > 1 ? double(ctx.bpm) : 120) / (60 * sr), beat = double(ctx.beat0) + (winStart + winOff) * bps; const bool rolling = RenderContext::performedRolling();
         for (int i = 0; i < n;) {
             if (pos == 0) step(beat + i * bps, rolling);
             const int m = std::min(n - i, kStep - pos); run(L + i, R + i, oL + i, oR + i, m, mix);

@@ -7,6 +7,7 @@
 //   fortuan_native_saved_songs_test --out DIR     (exit 0 = every check passed)
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -14,11 +15,15 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "arrange/arrange.h"
+#include "clipfx/render.h"
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
+#include "devices/dock.h"
+#include "files/audio.h"
 #include "frame/frame.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkSurface.h"
@@ -45,7 +50,14 @@ struct TestHost : Host {
   void setClipboardText(const std::string&) override {}
   std::string clipboardText() override { return {}; }
   void openFileDialog(std::function<void(std::vector<std::string>)> done) override { done({}); }
-  void saveFileDialog(const std::string& s, std::function<void(std::string)> done) override { done(dir + "/" + fs::path(s).filename().string()); }
+  std::function<void(std::string)> saveReply;
+  void saveFileDialog(const std::string&, std::function<void(std::string)> done) override { saveReply = std::move(done); }
+  bool answerSave(const std::string& path) {
+    auto done = std::exchange(saveReply, {});
+    if (!done) return false;
+    done(path);
+    return true;
+  }
   void toggleFullScreen() override {}
   void minimize() override {}
   void quit() override {}
@@ -116,6 +128,52 @@ int main(int argc, char** argv) {
   fs::create_directories(out);
   out = fs::absolute(out).string();
   std::string err;
+  {
+    const std::string path = out + "/Recording.421";
+    fm::Value root;
+    fm::json::read(R"({"bpm":120,"tracks":[{"id":"rec","name":"Record","kind":"audio","clips":[]}]})", root, err);
+    song::Song recording, reopened;
+    check(recording.openValue(root, "Recording") && recording.save(path, err), "save before recording");
+    recording.writeAudio(out + "/recording-audio", err);  // (the app gives each song its audio folder)
+    const std::string id = recording.addAudio(std::vector<float>(48000, 0.1f), {}, 48000, err);
+    const std::string clip = recording.addAudioClip(0, id, 0, "Take");
+    const std::string sound = recording.soundBytes(id);
+    check(!clip.empty() && !sound.empty(), "pending take has audio");
+    std::string previous, after;
+    fm::pf::readFile(path, previous);
+
+    // The writer can serialise this metadata, but the file reader limits nesting.
+    fm::Value nested = fm::Value::num(1);
+    for (int i = 0; i < 70; ++i) nested = fm::makeArr({nested});
+    auto edit = recording.store().begin("Deep metadata");
+    edit.set({fm::Seg::key(fm::key("testMetadata"))}, nested);
+    edit.commit();
+    check(!recording.save("", err) && recording.dirty() && recording.soundBytes(id) == sound,
+          "unreadable save keeps the recording pending");
+    check(fm::pf::readFile(path, after) && after == previous && !previous.empty(), "prior song survives the failed save");
+    check(recording.undo(), "remove the unreadable metadata");
+
+    const std::string copy = out + "/Recording copy.421";
+    check(recording.save("", err) && reopened.open(path, err) && reopened.soundBytes(id) == sound && !sound.empty(),
+          "retry saves the complete take");
+
+    std::vector<double> cuts;
+    for (int i = 1; i <= 1050; ++i) cuts.push_back(i / 2000.0);
+    const auto kept = recording.keepMark();
+    recording.setAudioCuts(id, cuts);
+    check(recording.dirty() && recording.keepMark() != kept, "editing only slice markers marks a song for recovery");
+    check(recording.save("", err) && reopened.open(path, err) && reopened.audio.count(id) && reopened.audio.at(id).cuts == cuts,
+          "save and reopen all edited slice markers on archived audio");
+    recording.setAudioCuts(id, {});
+    check(recording.saveCopy(copy, err) && reopened.open(copy, err) && reopened.audio.count(id) && reopened.audio.at(id).cuts.empty(),
+          "a saved copy keeps the removal of slice markers");
+    recording.name = "Vocal edit";
+    recording.setUnsaved();
+    check(recording.save("", err) && reopened.open(path, err) && reopened.name == "Vocal edit", "a tab rename survives opening the file directly");
+    fs::copy_file(path, out + "/Renamed outside.421");
+    check(reopened.open(out + "/Renamed outside.421", err) && reopened.name == "Renamed outside", "a file renamed outside shows its new name");
+  }
+  err.clear();
   {  // more tracks than the readers used to take
     std::string T;
     for (int i = 0; i < 2100; ++i) T += (i ? "," : "") + std::string("{\"id\":\"t") + std::to_string(i) + "\",\"name\":\"T\",\"kind\":\"audio\",\"color\":\"#4cc9f0\",\"clips\":[]}";
@@ -147,6 +205,147 @@ int main(int argc, char** argv) {
     check(b.open(out + "/Old.421", err) && b.writeAudio(out + "/new-audio", err) == 1 && b.audio.count("b7") && b.audio.at("b7").len == 4800, "the sound is in it " + err);
     auto bytes = [](const std::string& p) { std::ifstream f(p, std::ios::binary); return std::string((std::istreambuf_iterator<char>(f)), {}); };
     check(!bytes(out + "/old-audio/a_b7.wav").empty() && bytes(out + "/old-audio/a_b7.wav") == bytes(out + "/new-audio/a_b7.wav"), "sample for sample");
+  }
+  {  // a sound comes back from the file as it played before: 24-bit sound bit for bit, sound over full scale not cut off, the rest as it was rounded
+    fm::Value root;
+    song::Song s, t;
+    fm::json::read(R"({"bpm":120,"tracks":[{"id":"t","kind":"audio","clips":[]}]})", root, err);
+    s.openValue(root, "Kept");
+    s.writeAudio(out + "/kept-a", err);
+    std::vector<float> grid(20000), loud(20000), fine(20000);
+    uint32_t q = 5;
+    for (size_t i = 0; i < grid.size(); ++i) {
+      q ^= q << 13; q ^= q >> 17; q ^= q << 5;
+      grid[i] = (float)((int)(q % 16000001) - 8000000) / 8388608.f;
+      loud[i] = 1.7f * std::sin(0.05f * (float)i);
+      fine[i] = 0.3f * std::sin(0.031f * (float)i);
+    }
+    const std::pair<const char*, const std::vector<float>*> all[] = {{"grid", &grid}, {"loud", &loud}, {"fine", &fine}};
+    for (auto& [id, x] : all) s.addAudioAs(id, *x, {}, 48000, err);
+    check(s.save(out + "/Kept.421", err) && t.open(out + "/Kept.421", err) && t.writeAudio(out + "/kept-b", err) == 3, "a song with three sounds opens again");
+    for (auto& [id, x] : all) {
+      files::Pcm before, after;
+      const bool read = files::readAudio(s.wavPath(id), before, err) && files::readAudio(t.wavPath(id), after, err);
+      check(read && before.L == after.L && after.L.size() == x->size(), std::string(id) + ": opened again it plays the same samples as before");
+      if (x != &fine) check(read && after.L == *x, std::string(id) + ": and they are the ones that came in");
+    }
+  }
+  {  // two files may use the same buffer and clip IDs for different sounds
+    const std::string one = out + "/Positive.421", two = out + "/Negative.421";
+    fm::Value root;
+    check(fm::json::read(R"({"bpm":120,"tracks":[{"id":"t","kind":"audio","clips":[{"id":"c","buf":"b7","start":0,"len":0.2,"cd":{"pol":true}}]}]})",
+                         root, err), "a clip with a polarity effect");
+    auto make = [&](const std::string& path, float sample) {
+      song::Song s;
+      if (!s.openValue(root, "Audio")) return false;
+      s.writeAudio(path + "-source", err);
+      return s.addAudioAs("b7", std::vector<float>(4800, sample), {}, 48000, err) == "b7" && s.save(path, err);
+    };
+    check(make(one, 0.25f) && make(two, -0.5f), "two files with the same buffer ID and different audio");
+    App a(out + "/audio-tabs", "");
+    clipfx::SongHooks hooks;
+    hooks.song = [&] { return a.song(); };
+    const auto model = clipfx::makeSongModel(hooks);
+    clipfx::RenderCache cache(*model, out + "/audio-tabs/renders");
+    auto firstSample = [&](const std::string& path, float sample) {
+      files::Pcm p;
+      return files::readAudio(path, p, err) && !p.L.empty() && std::abs(p.L.front() - sample) < 0.001f;
+    };
+    auto rendered = [&] {
+      cache.forget();
+      cache.changed(0);
+      cache.waitIdle(0);
+      const auto* state = cache.state("c");
+      return state ? state->file : std::string();
+    };
+    auto warpSource = [&](std::string& key) {
+      song::Clip clip;
+      clip.buf = "b7";
+      clip.warpOn = true;
+      clip.warpMode = "pitch";
+      clip.warp = {{0, 0}, {0.1, 0.2}};
+      fm::Value job;
+      return fm::json::read(a.song()->warpJob(clip, "warp.raw", key), job, err) &&
+             job.get("kind").str() == "stretch" && job.get("in").str() == a.song()->wavPath("b7");
+    };
+    check(a.app->openSong(one) && firstSample(a.song()->wavPath("b7"), 0.25f), "first tab decodes its own recording");
+    const int first = a.app->tab();
+    std::string firstWarp, secondWarp;
+    check(warpSource(firstWarp), "the first warp job reads its song's recording");
+    check(firstSample(rendered(), -0.25f), "first recording with the polarity effect");
+    check(a.app->openSong(two) && firstSample(a.song()->wavPath("b7"), -0.5f), "second tab decodes its own recording");
+    check(warpSource(secondWarp) && firstWarp != secondWarp, "the second warp job reads its own recording and uses a different cache key");
+    check(firstSample(rendered(), 0.5f), "same clip IDs and effects render the second recording");
+    check(a.app->switchTab(first) && firstSample(a.song()->wavPath("b7"), 0.25f), "switching back plays the first recording");
+  }
+  {
+    App a(out + "/save-tabs", "");
+    const std::string one = a.host.dir + "/One.421", alias = a.host.dir + "/./One.421";
+    a.song()->setBpm(101);
+    check(a.song()->save(one, err), "save the first tab");
+    const int first = a.app->tab();
+    check(a.app->newSong("beat", 145), "make a different song in the next tab");
+    const int second = a.app->tab();
+    a.song()->setBpm(146);
+    auto originalOnDisk = [&] {
+      song::Song disk;
+      return disk.open(one, err) && disk.bpm == 101;
+    };
+    auto& cmds = a.app->frame().cmds;
+    cmds.run("project.saveCopy");
+    check(a.host.answerSave(alias) && originalOnDisk(), "Save a Copy cannot replace the file of another open tab");
+    cmds.run("file.saveAs");
+    check(a.host.answerSave(alias) && originalOnDisk() && a.song()->path.empty() && a.song()->dirty(),
+          "Save As cannot give two tabs the same file");
+    const int count = a.app->tabCount();
+    check(a.app->openSong(alias) && a.app->tab() == first && a.app->tabCount() == count,
+          "opening a different spelling of the same path goes to its existing tab");
+    for (const char* command : {"file.saveAs", "project.saveCopy"}) {
+      const std::string to = a.host.dir + "/" + command + ".421";
+      check(a.app->switchTab(second), "return to the song to save");
+      cmds.run(command);
+      check(a.app->switchTab(first) && a.host.answerSave(to) && !fs::exists(to) && a.song()->path == one,
+            std::string(command) + " never saves a different tab after the dialog opens");
+    }
+    auto* arrangement = a.app->arrangement();
+    a.song()->addFx(0, "filter", {{"freq", 800}}, 0);
+    arrangement->selectTrack(0);
+    arrangement->edited(true);
+    a.settle();
+    check(a.song()->save("", err), "save the song before changing a dial");
+    const auto effect = a.song()->fxValue(0, 0);
+    auto* panel = a.app->devicesDock()->chain()->panel(std::string(effect.get("id").str()));
+    check(panel != nullptr, "filter is shown");
+    if (panel) {
+      panel->setValue("freq", 1100);
+      check(!a.song()->dirty(), "the dial is waiting to write its value into the song");
+      check(a.app->openSong(one) && a.app->tab() == first && a.app->tabCount() == count && a.song()->path == one &&
+            a.song()->dirty() && a.song()->fxValue(0, 0).get("p").get("freq").num() == 1100,
+            "reopening the current file settles the dial without switching tabs or detaching the song from its file");
+    }
+  }
+  {
+    App a(out + "/linked-tabs", "");
+    const fs::path folder = a.host.dir;
+    fs::create_directories(folder / "other" / "sub");
+    std::error_code ec;
+    fs::create_directory_symlink(folder / "other" / "sub", folder / "link", ec);
+    if (!ec) {
+      const auto one = folder / "One.421";
+      const auto two = folder / "other" / "One.421";
+      const auto throughLink = folder / "link" / ".." / "One.421";
+      a.song()->setBpm(101);
+      check(a.song()->save(one.string(), err), "save the first One.421");
+      song::Song disk;
+      check(disk.open(one.string(), err), "read the first One.421");
+      disk.setBpm(146);
+      check(disk.save(two.string(), err), "save the other One.421");
+      if (fs::equivalent(throughLink, two, ec)) {
+        const int count = a.app->tabCount();
+        check(a.app->openSong(throughLink.string()) && a.app->tabCount() == count + 1 && a.song()->bpm == 146,
+              "opening through a link and its parent follows the real path to a different song");
+      }
+    }
   }
   const std::string file = out + "/Two computers.421";
   {

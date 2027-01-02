@@ -36,6 +36,7 @@ class EditSafe {
 
   // the song as it is now (it has a keepId). takes: recordings whose sound is in it. Costs next to nothing when nothing changed
   void note(const song::Song& s, std::vector<std::string> takes);
+  void undone(const song::Song& s);           // back at what its file has, by Undo: nothing was written, so Redo needs every sound again
   void done(const song::Song& s);             // it is saved, kept, or as its file has it: its edits are not needed any more
   std::string trouble();                      // why nothing can be written, once per trouble; "" = all is well
   bool settle(double seconds);                // waits until all is written (tests)

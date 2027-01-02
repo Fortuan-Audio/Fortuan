@@ -18,6 +18,18 @@ workflow:
       variables: { SYSTEM: reports }
     - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-rtsan"'
       variables: { SYSTEM: rtsan }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-engine"'
+      variables: { SYSTEM: engine }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-broken-files"'
+      variables: { SYSTEM: broken-files }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-tsan"'
+      variables: { SYSTEM: tsan }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-vst3"'
+      variables: { SYSTEM: vst3 }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-instruments"'
+      variables: { SYSTEM: instruments }
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-login"'
+      variables: { SYSTEM: login }
     # the schedule on main only looks whether a release is due (release-start below); the build it starts is "pipeline"
     - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main"'
       variables: { SYSTEM: start }
@@ -27,7 +39,7 @@ workflow:
 variables:
   SYSTEM:
     value: all
-    options: [all, mac, windows, linux, tests, own-system, bugs, installed, songs, reports, rtsan]
+    options: [all, mac, windows, linux, tests, own-system, bugs, installed, songs, reports, rtsan, engine, broken-files, tsan, vst3, instruments, login]
     description: Choose which release builds to run.
   CCACHE_DIR: $CI_PROJECT_DIR/.ccache
   CCACHE_BASEDIR: $CI_PROJECT_DIR
@@ -286,6 +298,86 @@ rtsan:
     expire_in: 14 days
     paths: [out-rt/*/check.txt, out-rt/*/rt.*]
 
+# The engine's and the login server's checks. They ran on GitHub, which starts nothing since 1 January 2027; the steps
+# are still the ones in .github/workflows (tools/release-watch/gh_job.py). conductor.py starts each one when the code it
+# looks at changed.
+.engine-check:
+  allow_failure: true
+  needs: []
+  tags: [saas-linux-medium-amd64]
+  image: ubuntu:24.04
+  timeout: 2h
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+    CMAKE_C_COMPILER_LAUNCHER: ccache
+    CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  cache:
+    - key: engine-$CI_JOB_NAME
+      when: always
+      paths: [.ccache/]
+  script:
+    - apt-get update -q > /dev/null
+    - >
+      apt-get install -y -q build-essential clang llvm lld libclang-rt-18-dev git curl ca-certificates unzip cmake ninja-build pkg-config ccache
+      python3 python3-numpy python3-yaml python3-pip nodejs libasound2-dev libx11-dev libxext-dev libfontconfig1-dev > /dev/null
+    - curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
+    - export PATH="$HOME/.cargo/bin:$PATH"
+    # ThreadSanitizer stops at start ("unexpected memory mapping") when addresses are spread as widely as on these machines
+    - echo 28 > /proc/sys/vm/mmap_rnd_bits || echo 'Address spread unchanged'
+    - python3 tools/release-watch/gh_job.py $GH_JOB
+  artifacts:
+    when: on_failure
+    expire_in: 14 days
+    paths: [out/*.txt, out*/**/*.txt, fuzz-work/, '*.txt']
+
+engine:
+  extends: .engine-check
+  rules:
+    - if: '$SYSTEM == "engine"'
+  variables:
+    GH_JOB: native-ci.yml linux
+
+broken-files:
+  extends: .engine-check
+  rules:
+    - if: '$SYSTEM == "broken-files"'
+  variables:
+    GH_JOB: native-ci.yml broken-files
+
+tsan:
+  extends: .engine-check
+  rules:
+    - if: '$SYSTEM == "tsan"'
+  variables:
+    GH_JOB: native-ci.yml tsan
+
+vst3:
+  extends: .engine-check
+  rules:
+    - if: '$SYSTEM == "vst3"'
+  variables:
+    GH_JOB: native-ci.yml vst3
+
+instruments:
+  extends: .engine-check
+  rules:
+    - if: '$SYSTEM == "instruments"'
+  variables:
+    GH_JOB: native-instruments.yml linux
+
+login:
+  allow_failure: true
+  needs: []
+  rules:
+    - if: '$SYSTEM == "login"'
+  tags: [saas-linux-small-amd64]
+  image: node:24-slim
+  timeout: 15m
+  cache: []
+  script:
+    - apt-get update -q > /dev/null; apt-get install -y -q ca-certificates > /dev/null   # workerd needs the system's list
+    - cd login && npm ci && npm test
+
 # The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.
 installed:
   stage: deploy   # it needs publish-linux, and a job may only need one of its own stage or an earlier one
@@ -412,7 +504,7 @@ msix:
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
-    - if: $CI_COMMIT_BRANCH =~ /^check-/ || $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "songs" || $SYSTEM == "tests" || $SYSTEM == "reports" || $SYSTEM == "rtsan" || $SYSTEM == "start"   # a check's run packs nothing
+    - if: $CI_COMMIT_BRANCH =~ /^check-/ || $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "songs" || $SYSTEM == "tests" || $SYSTEM == "reports" || $SYSTEM == "rtsan" || $SYSTEM == "engine" || $SYSTEM == "broken-files" || $SYSTEM == "tsan" || $SYSTEM == "vst3" || $SYSTEM == "instruments" || $SYSTEM == "login" || $SYSTEM == "start"   # a check's run packs nothing
       when: never
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "pipeline"
       when: always   # also when a job before it failed or was cancelled: it only packs what is already released

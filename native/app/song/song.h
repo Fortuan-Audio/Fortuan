@@ -227,6 +227,7 @@ struct FollowPlan {
   double slow = 0, fast = 0, average = 0;
 };
 
+struct SongShape;  // song/structure.h
 struct Section {
   std::string name, mix;  // mix: the snapshot it plays with (song/section_mix.h), "" = the song's own mix
   double start = 0, len = 4;
@@ -239,10 +240,15 @@ struct Section {
   double glide = 0;       // beats over which the values it brings along move there when it takes over
 };
 
-// Cut and Copy time: the parts of sections and chords, and the markers, of that time (beats from its start)
+// Cut and Copy time: song marks and inactive track versions (beats from the start of the range)
 struct TimeMarks {
   double len = 0;
+  long source = 0;
+  struct TrackState { std::string id, version; };
+  std::vector<TrackState> tracks;
   std::vector<fm::Value> sections, chords, markers, loops;
+  struct Version { std::string track, id; fm::Value clips, lanes; };
+  std::vector<Version> versions;
 };
 
 // a named place in the song (S.markers, task W1-C)
@@ -523,7 +529,7 @@ class Song {
     fm::pf::SaveInfo info;
     fm::pf::History history;
     bool withHistory = false;
-    bool pack(std::string& bytes, fm::pf::PieceCache& pieces, std::string& err);
+    bool pack(fm::pf::Song& written, fm::pf::PieceCache& pieces, std::string& err);  // written: the file, read back
   };
   CopyJob copyJob() const;
   bool saveCopyOf(const fm::Value& song, const std::string& path, std::string& err, bool history = false) const;  // another state of this song, with its sounds
@@ -739,6 +745,7 @@ class Song {
   bool editTime(int op, double a, double b);
   TimeMarks copyMarks(double a, double b) const;
   bool pasteMarks(const TimeMarks& m, double at);  // into the gap that editTime(0, ...) made
+  bool pasteTime(const std::vector<RangeData>& ranges, const TimeMarks& marks, double at, double len);
   // ---- song time, sections, markers (task W1-C, song/arrange_time.cpp), each one undo step. Clips, sections, chords,
   // markers, bar notes and every automation lane go where the pieces of time go.
   bool relayTime(const std::vector<TimeSeg>& segs, const char* label);
@@ -791,6 +798,8 @@ class Song {
   bool rangeFits(const RangeData& d, int dTracks) const;     // every clip lands on a track that holds clips
   int sectionAt(double beat) const;                          // -1 = none
   int addSection(const std::string& name, double start, double len, SkColor color = 0);  // returns its index
+  // a whole shape of sections (song/structure.h) behind the last one, from the next bar, one undo step. Its first beat, -1 = nothing
+  double addShape(const SongShape& shape);
   struct SectionEdit { int i = -1; double start = -1, len = 0; std::string name; SkColor color = 0; };  // unset = stays
   bool setSections(const std::vector<SectionEdit>& ed, const char* label, bool live = false);
   bool removeSection(int i);                                 // the label only, the music stays
@@ -1400,7 +1409,7 @@ class Song {
   // ---- warp (stage 7b): a warped audio clip plays from a render 421Thalamus makes (its 'ajob' warp / cx kinds).
   // warpJob: the job line for a clip (kind, mode, pts as seconds in the recording -> seconds of song time from the clip's
   // audio start), with key = what the render depends on; "" when the clip has nothing to render.
-  std::string warpJob(const Clip& c, const std::string& audioDir, const std::string& outRaw, std::string& key) const;
+  std::string warpJob(const Clip& c, const std::string& outRaw, std::string& key) const;
   // the render's raw parts (O0 [O1], float) as a WAV; false when the file is not a whole render
   static std::string warpName(const std::string& key);  // the name of its files, without the ending
   static bool warpRawToWav(const std::string& raw, const std::string& wav, double seconds, int sr);
@@ -1502,11 +1511,14 @@ class Song {
   std::string named(const char* own) { return fLabel.empty() ? std::string(own) : std::exchange(fLabel, {}); }  // label()'s name for the next step, else its own
   bool lineUpAgain(const std::string& clip, const LinedUp& k, const char* label, bool live);  // song/voice_lineup.cpp
   fm::Tx tx(const char* label, bool live);
+  bool relayTime(fm::Tx& t, const std::vector<TimeSeg>& segs) const;
+  static void pasteMarks(fm::Tx& t, const TimeMarks& m, double at);
   bool done(fm::Tx& t, bool live);
   std::unordered_map<std::string, std::string> fWav;  // buffer id -> wav file name in the audio dir (or an absolute path)
   std::string fAudioDir;
   mutable std::unordered_map<std::string, std::string> fCovers;  // cover pictures seen in this session (SHA-256 -> JPEG or PNG bytes)
-  void addCover(std::vector<fm::pf::SaveInfo::Part>& parts) const;
+  void addCovers(fm::pf::SaveInfo& info, const fm::Value& root) const;
+  void addAudioCuts(fm::pf::SaveInfo& info) const;
   void readEven();
   std::set<std::string> fRecorded;                    // the buffers addRecording made (this run)
   std::vector<fm::pf::SaveInfo::Part> fNewParts;      // audio added since the file was read (written at the next save)

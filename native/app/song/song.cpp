@@ -28,6 +28,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 #include "../../common/wav64.h"
 #include "devices/add_sketch.h"
@@ -196,6 +197,8 @@ bool decodePart(const std::string& bytes, const Audio& a, std::vector<float>& L,
   return true;
 }
 
+}  // namespace
+
 // The other way round: the bits of each sample as the difference to the one before, sorted into planes of bytes and deflated.
 // Quickly, because it runs when a recording ends.
 std::string floatBytes(const std::vector<float>& L, const std::vector<float>& R) {
@@ -216,6 +219,17 @@ std::string floatBytes(const std::vector<float>& L, const std::vector<float>& R)
   if (!fm::zip::deflateRaw(pl, z, 1)) return "";
   for (uint32_t v : {1u, (uint32_t)ch, (uint32_t)n}) for (int b = 0; b < 4; ++b) out += (char)(v >> (8 * b));
   return out + z;
+}
+
+namespace {
+
+// does this FLAC hold these samples bit for bit (they are on the steps of its 16 or 24 bits)
+bool onGrid(const std::vector<float>& L, const std::vector<float>& R, const std::string& flac) {
+  if (flac.size() < 42) return false;
+  const int bits = ((flac[20] & 1) << 4 | ((unsigned char)flac[21] >> 4)) + 1;
+  const float k = std::ldexp(1.f, bits - 1);
+  for (const auto* c : {&L, &R}) for (const float x : *c) if (!(x >= -1 && x < 1) || std::nearbyint(x * k) != x * k) return false;
+  return true;
 }
 
 // The short fades of a track's clips (Clip::ef), in seconds. Where the clip cuts into its recording a hard edge clicks. None where
@@ -295,6 +309,8 @@ bool Song::open(const std::string& p, std::string& err) {
   std::string n = fm::pf::baseOf(p);
   size_t dot = n.find_last_of('.');
   if (dot != std::string::npos && dot > 0) n = n.substr(0, dot);
+  // the name its tab was given; not when the file was renamed outside since
+  if (const std::string title = text(s.manifest.get("title")); !s.isAudiolab && !title.empty() && text(s.manifest.get("name")) == fm::pf::baseOf(p)) n = title;
   peaks.clear();
   audio.clear();
   fWav.clear();
@@ -320,7 +336,7 @@ bool Song::open(const std::string& p, std::string& err) {
         a.ch = (int)num(r.get("ch"), 1);
         a.len = (int64_t)num(r.get("len"), 0);
         const Value cuts = r.get("cuts");
-        for (size_t k = 0; k < cuts.size() && k < 1024; ++k) a.cuts.push_back(num(cuts.at(k)));
+        for (size_t k = 0; k < cuts.size(); ++k) a.cuts.push_back(num(cuts.at(k)));
         if (a.id.empty()) continue;
         audio[a.id] = a;
         std::string pk = text(r.get("peaks"));
@@ -483,14 +499,26 @@ std::string Song::cover(const std::string& id) const {
   fm::zip::Reader z;
   std::string err, out;
   if (fFile.bytes.empty() || fFile.isAudiolab || !z.open(fFile.bytes, err)) return "";
-  for (const char* n : {"cover/cover.jpg", "cover/cover.png"})
+  for (const std::string& n : {"history/covers/" + id, std::string("cover/cover.jpg"), std::string("cover/cover.png")})
     if (z.find(n) && z.get(n, 8u << 20, out, err) && fm::Sha256::hex(out) == id) return fCovers[id] = out;
   return "";
 }
 
-void Song::addCover(std::vector<fm::pf::SaveInfo::Part>& parts) const {
-  const std::string b = cover(text(value().get("info").get("coverId")));
+void Song::addCovers(fm::pf::SaveInfo& info, const Value& root) const {
+  const std::string id = text(root.get("info").get("coverId"));
+  const std::string b = cover(id);
+  auto& parts = info.parts;
   if (!b.empty()) parts.push_back({b.compare(0, 4, "\x89PNG") == 0 ? "cover/cover.png" : "cover/cover.jpg", b, Value()});
+  if (!info.history) return;
+  std::set<std::string> seen{id};
+  for (const auto* history : {&info.history->undo, &info.history->redo}) {
+    for (const auto& step : *history) {
+      const std::string old = text(step.root.get("info").get("coverId"));
+      if (old.empty() || !seen.insert(old).second) continue;
+      std::string bytes = cover(old);
+      if (!bytes.empty()) parts.push_back({"history/covers/" + old, std::move(bytes), Value()});
+    }
+  }
 }
 
 void Song::setViewValue(const char* key, Value v, bool unsaved) {
@@ -499,6 +527,15 @@ void Song::setViewValue(const char* key, Value v, bool unsaved) {
 }
 
 bool Song::nothing() const { return tracks.empty() && path.empty() && !(value().get("arch").isArr() && value().get("arch").size()); }
+
+void Song::addAudioCuts(fm::pf::SaveInfo& info) const {
+  for (const auto& [id, a] : audio) {
+    std::vector<Value> cuts;
+    cuts.reserve(a.cuts.size());
+    for (double at : a.cuts) cuts.push_back(Value::num(at));
+    info.audioCuts.emplace(id, fm::makeArr(std::move(cuts)));
+  }
+}
 
 bool Song::saveCopy(const std::string& p, std::string& err, bool history) const { return saveCopyOf(value(), p, err, history); }
 bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bool history) const {
@@ -512,11 +549,13 @@ bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bo
   }
   else info.noHistory = true;
   info.name = name;
+  info.title = std::string();
   info.version = "native";
   info.parts = fNewParts;
+  addAudioCuts(info);
   info.drop = standbyDropped();
   sealForSave(info);
-  addCover(info.parts);
+  addCovers(info, v);
   const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
   return fm::pf::save(p, v, fFile.view, old, info, fPieces, err, 0);
 }
@@ -533,13 +572,17 @@ Song::CopyJob Song::copyJob() const {
   j.info.parts = fNewParts;
   j.info.drop = standbyDropped();
   sealForSave(j.info);
-  addCover(j.info.parts);
+  j.info.title = std::string();
+  addAudioCuts(j.info);
+  if (j.withHistory) j.info.history = &j.history;  // (pack() sets it again: j moves)
+  addCovers(j.info, j.song);
+  j.info.history = nullptr;
   return j;
 }
 
-bool Song::CopyJob::pack(std::string& bytes, fm::pf::PieceCache& pieces, std::string& err) {
+bool Song::CopyJob::pack(fm::pf::Song& written, fm::pf::PieceCache& pieces, std::string& err) {
   if (withHistory) info.history = &history;
-  return fm::pf::pack(song, file.view, hasFile ? &file : nullptr, info, pieces, bytes, err);
+  return fm::pf::packRead(song, file.view, hasFile ? &file : nullptr, info, pieces, written, err);
 }
 
 bool Song::save(const std::string& to, std::string& err) {
@@ -561,28 +604,33 @@ bool Song::save(const std::string& to, std::string& err) {
   }
   else info.noHistory = true;
   info.name = fm::pf::baseOf(p);
+  info.title = p == path && name + ".421" != info.name ? name : std::string();
   info.version = "native";
-  const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
   info.parts = fNewParts;
+  addAudioCuts(info);
   info.drop = standbyDropped();
   sealForSave(info);
-  addCover(info.parts);
+  addCovers(info, value());
   if (previews)  // the song's pictures (stage 16), renewed at every save
     for (auto& [n, png] : previews(*this)) {
       if (!png.empty()) info.parts.push_back({n, png, Value()});
       else if (n.rfind("preview/", 0) == 0) info.noPictures = true;  // switched off: the old ones go too
     }
   if (beforeSave) beforeSave(p);
+  fm::pf::Song written;
+  if (!fm::pf::packRead(value(), fFile.view, !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr, info, fPieces, written, err)) return false;
   // (no backups by the file code: beforeSave keeps them in "song backups", as many as Settings says)
-  if (!fm::pf::save(p, value(), fFile.view, old, info, fPieces, err, 0)) return false;
+  if (!fm::pf::writeFile(p, written.bytes, 0, err)) return false;
   fSavedSeq = fStore.seq();
   fSavedRoot = fStore.root();
   fViewDirty = false;
   if (p != path || !fNewParts.empty() || again) {
+    written.song = Value();
+    written.view = fFile.view;
+    fFile = std::move(written);
     fNewParts.clear();  // now the .421 is the song's file (raw copies on the next save come from it)
-    fm::pf::Song s;
-    std::string e2;
-    if (fm::pf::open(p, s, e2)) { s.song = Value(); s.view = fFile.view; fFile = std::move(s); fFileIdsKnown = false; fVersions.clear(); }
+    fFileIdsKnown = false;
+    fVersions.clear();
     path = p;
   }
   if (afterSave) afterSave(*this);
@@ -1722,21 +1770,29 @@ std::string Song::addAudioAs(const std::string& id, const std::vector<float>& L,
   std::error_code ec;
   std::filesystem::create_directories(fAudioDir, ec);
   std::string fname = "a_" + id + ".wav";
-  if (!writeWav(fAudioDir + "/" + fname, L, R, (int)std::lround(sr))) { err = "cannot write " + fname; return ""; }
-  fWav[id] = fname;
-  peaksFrom(L, R, sr, peaks[id]);
+  if (flac.empty()) flac = flacBytes(L, R, sr);
+  if (flac.empty()) { err = "the audio cannot be kept"; return ""; }
+  const bool exact = flac.compare(0, 4, "FZ01") == 0;  // floating point (floatBytes)
   Audio a;
   a.id = id;
-  const bool exact = flac.compare(0, 4, "FZ01") == 0;  // floating point (floatBytes)
   a.part = "audio/" + id + (exact ? ".f32z" : ".flac");
   a.enc = exact ? "f32z" : "flac";
+  // what plays is what is saved: a sound that the file rounds plays rounded from now on, not only after it is opened again
+  std::vector<float> l, r;
+  double rate = sr;
+  std::string e;
+  const bool rounded = !exact && !onGrid(L, R, flac) && decodePart(flac, a, l, r, rate, e) && l.size() == L.size();
+  const std::vector<float>&pL = rounded ? l : L, &pR = rounded ? r : R;
+  if (!writeWav(fAudioDir + "/" + fname, pL, pR, (int)std::lround(sr))) { err = "cannot write " + fname; return ""; }
+  fWav[id] = fname;
+  peaksFrom(pL, pR, sr, peaks[id]);
   a.sr = sr;
   a.ch = R.empty() ? 1 : 2;
   a.len = (int64_t)L.size();
   audio[id] = a;
   fm::pf::SaveInfo::Part p;
   p.name = a.part;
-  p.bytes = flac.empty() ? flacBytes(L, R, sr) : std::move(flac);
+  p.bytes = std::move(flac);
   fm::ObjBuilder o;
   o.set(fm::key("id"), Value::str(id));
   o.set(fm::key("part"), Value::str(a.part));
@@ -1761,11 +1817,9 @@ std::string Song::soundBytes(const std::string& id) const {
 
 void Song::setAudioCuts(const std::string& buf, std::vector<double> cuts) {
   auto it = audio.find(buf);
-  if (it == audio.end()) return;
-  std::vector<Value> v;
-  for (double s : cuts) v.push_back(Value::num(s));
-  for (auto& p : fNewParts) if (text(p.audio.get("id")) == buf) p.audio = fm::objWith(p.audio, fm::key("cuts"), fm::makeArr(std::move(v)));
+  if (it == audio.end() || it->second.cuts == cuts) return;
   it->second.cuts = std::move(cuts);
+  setUnsaved();
 }
 
 Value Song::sceneFrom(const Value& from, double sr, const std::string& audioDir, const PlayClips* over, const BouncePart* part) const {
@@ -2075,9 +2129,10 @@ Value Song::sceneFrom(const Value& from, double sr, const std::string& audioDir,
   return withPadSlides(sc, song.get("tracks"));
 }
 
-std::string Song::warpJob(const Clip& c, const std::string& audioDir, const std::string& outRaw, std::string& key) const {
-  auto w = fWav.find(c.buf);
-  if (c.midi || !c.warpOn || w == fWav.end() || c.warp.size() < 2) return "";
+std::string Song::warpJob(const Clip& c, const std::string& outRaw, std::string& key) const {
+  if (c.midi || !c.warpOn || c.warp.size() < 2) return "";
+  const std::string source = wavPath(c.buf);
+  if (source.empty()) return "";
   auto au = audio.find(c.buf);
   const double len = au != audio.end() && au->second.sr > 0 ? (double)au->second.len / au->second.sr : 0;
   const double spb = 60.0 / bpm;
@@ -2114,9 +2169,9 @@ std::string Song::warpJob(const Clip& c, const std::string& audioDir, const std:
   }
   const std::string how = howJob(c.warpHow) + (kinds.empty() ? "" : ",\"kinds\":\"" + kinds + "\"");
   // Re-Pitch 2: read with the long sinc. e: a piece that is not stretched is the recording itself
-  key = c.buf + "|" + c.warpMode + (cx ? c.warpQ + "e" : "") + (c.warpMode == "pitch" ? "2" : "") + "|" + how + "|" + pts;
+  key = source + "|" + c.warpMode + (cx ? c.warpQ + "e" : "") + (c.warpMode == "pitch" ? "2" : "") + "|" + how + "|" + pts;
   std::string j = "{\"cmd\":\"ajob\",\"kind\":\"stretch\",\"mode\":" + fm::json::toText(Value::str(c.warpMode)) + ",\"q\":" + fm::json::toText(Value::str(cx ? c.warpQ : ""));
-  j += ",\"in\":" + fm::json::toText(Value::str(audioDir + "/" + w->second)) + ",\"out\":" + fm::json::toText(Value::str(outRaw)) + how +
+  j += ",\"in\":" + fm::json::toText(Value::str(source)) + ",\"out\":" + fm::json::toText(Value::str(outRaw)) + how +
        ",\"pts\":\"" + pts + "\"}";
   return j;
 }

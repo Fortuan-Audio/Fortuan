@@ -30,6 +30,7 @@ class ClipModel {
   virtual std::vector<fm::Value> plainWarp(const std::string& id) const { (void)id; return {}; }  // warp markers {s,b} that change nothing
   ClipJob job(const fm::Value& clip) const {
     ClipJob j = parseClip(clip, bpm(), tempo(), sigs());
+    if (j.cf.on) chordsUnder(j);
     const fm::Value L = clip.get("cd").get("sp").get("ly").get("list");
     for (size_t i = 0; i < L.size(); ++i)
       if (const fm::Value b = L.at(i).get("buf"); b.isStr()) j.layerFiles.push_back({std::string(b.str()), sourcePath(std::string(b.str()))});
@@ -38,6 +39,7 @@ class ClipModel {
   // the job as it is rendered: its effects know the song's key, chords and notes, as on a track
   ClipJob renderJob(const fm::Value& clip) const { ClipJob j = job(clip); if (j.fxOn()) songKnobs(j, clip); return j; }
   virtual void songKnobs(ClipJob&, const fm::Value&) const {}
+  virtual void chordsUnder(ClipJob&) const {}  // Chord Fit: the chord track's chords over this clip (j.chords)
   virtual std::vector<std::string> audioClips() const = 0;            // every audio clip id, track order
   virtual fm::Value clip(const std::string& id) const = 0;            // null when gone
   virtual std::string trackColor(const std::string& clipId) const { (void)clipId; return ""; }

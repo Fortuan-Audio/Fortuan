@@ -333,6 +333,7 @@ class Builder {
   void all() {
     clip();
     arrow(); pitch();
+    arrow(); chordFit();
     const Value rp = D.val().get("cd").get("sp").get("rp");
     for (auto& r : repairDevs()) if (rp.get(r.key).isObj()) { arrow(); repair(r); }
     if (D.val().get("cd").get("sp").get("edits").size()) { arrow(); spectrum(); }
@@ -618,6 +619,65 @@ class Builder {
     }
     D.end();
     say(mode == 3 ? "Gain and pitch reset on " + many(n, "clip") + "." : "Spread over " + many(n, "clip") + ".");
+  }
+
+  // ------------------------------------------------------------------------------------------- Chord Fit
+  static void setFit(ClipDock* d, const char* k, Value v, const char* label, bool live = false) {
+    d->cd({{"cf", with(objOf(d->val().get("cd").get("cf")), k, std::move(v))}}, label, live);
+  }
+  // the chords over the clip, as the chord track has them
+  static std::string chordsText(ClipDock* d) {
+    ClipJob j = d->job();
+    j.chords.clear();
+    d->M().chordsUnder(j);
+    if (j.chords.empty()) return "No chords under this clip. Write them in chord track.";
+    std::string t;
+    for (size_t i = 0; i < j.chords.size() && i < 8; ++i) t += "  " + j.chords[i].name;
+    return "Follows:" + t + (j.chords.size() > 8 ? "  \u2026" : "");
+  }
+  void chordFit() {
+    ClipDock* d = &D;
+    Label* st;
+    Card* c = card("Chord Fit", &st);
+    c->width(300);
+    sync([d, st] {
+      const ClipJob& j = d->job();
+      st->setText(!j.cf.on ? "Off" : d->rendering() ? "rendering\u2026" : j.chords.empty() ? "waiting for chords" : j.cf.delta ? "only change" : "fitted");
+    });
+    View* r = line(c);
+    Button* on_ = button(r, "Fit to Chords", "Move the notes inside this audio, chords too, onto the chords of the chord track", [d] {
+      setFit(d, "on", d->job().cf.on ? Value() : B(true), "Chord Fit on / off");
+    });
+    sync([d, on_] { on_->setOn(d->job().cf.on); });
+    button(r, "Chord Track", "Write or find the song's chords", [d] { if (d->hooks().chords) d->hooks().chords(); });
+    if (!J.cf.on) {
+      note(c, "Any sample follows your song's chords: single notes, chords and full loops. Drum hits and noise stay.");
+      return;
+    }
+    View* top = line(c, 6);
+    struct Pre { const char* name; double snap, glide; };
+    static const Pre kFit[] = {{"Keep Wobble", .35, 40}, {"Hard Snap", 1, 0}, {"Slow Glide", .5, 300}};
+    presets(top, [d] {
+      for (const Pre& p : kFit) if (std::fabs(d->job().cf.snap - p.snap) < .005 && std::fabs(d->job().cf.glide - p.glide) < .5) return std::string(p.name);
+      return std::string("Custom");
+    }, [d] {
+      std::vector<ui::MenuItem> M;
+      for (const Pre& p : kFit)
+        M.push_back(choice(p.name, std::fabs(d->job().cf.snap - p.snap) < .005 && std::fabs(d->job().cf.glide - p.glide) < .5, [d, p] {
+          d->cd({{"cf", with(with(objOf(d->val().get("cd").get("cf")), "snap", N(p.snap)), "glide", N(p.glide))}}, "Chord Fit preset");
+        }));
+      return M;
+    }, "Presets of Chord Fit");
+    View* k = line(c, 14);
+    dial(k, "Snap", 0, 1, .01, .35, [](double v) { return fmt("%.0f %%", v * 100); }, [d] { return d->job().cf.snap; },
+         [d](double v) { setFit(d, "snap", N(v), "Chord Fit snap", true); })->tip = "Snap: 0 % keeps the sample's own wobble around the chord note, 100 % holds the note flat";
+    dial(k, "Glide", 0, 500, 5, 40, unit("%.0f", "ms"), [d] { return d->job().cf.glide; },
+         [d](double v) { setFit(d, "glide", N(v), "Chord Fit glide", true); })->tip = "Glide: how long a note takes to reach the next chord";
+    Button* dl = button(k, "Only Change", "Hear only what Chord Fit changes", [d] { setFit(d, "delta", d->job().cf.delta ? Value() : B(true), "Chord Fit: only change"); });
+    sync([d, dl] { dl->setOn(d->job().cf.delta); });
+    Label* l = note(c, "");
+    l->lines(2);
+    sync([d, l] { l->setText(chordsText(d)); });
   }
 
   // ------------------------------------------------------------------------------------------- Pitch Editor
@@ -1424,7 +1484,7 @@ std::vector<size_t> ClipDock::cuts() const {
 
 std::string ClipDock::shape() const {
   const Value cd = fJob.clip.get("cd"), sp = cd.get("sp");
-  std::string s = fId + (fJob.warp.on ? "|w" : "|") + (fJob.clip.get("cdu").isObj() ? "u" : "") + (cd.get("pe").get("n").size() ? "p" : "") + (cd.get("sl").isObj() ? "S" : "");
+  std::string s = fId + (fJob.warp.on ? "|w" : "|") + (fJob.clip.get("cdu").isObj() ? "u" : "") + (cd.get("pe").get("n").size() ? "p" : "") + (cd.get("sl").isObj() ? "S" : "") + (fJob.cf.on ? "C" : "");
   s += fJob.sl.on ? "|" + fJob.sl.by : "|";
   for (const char* k : {"click", "hum", "noise", "verb", "ess"}) if (sp.get("rp").get(k).isObj()) s += std::string("|") + k + (sp.get("rp").get(k).get("p").get("np").size() ? "L" : "");
   if (sp.get("edits").size()) s += "|spec";

@@ -89,6 +89,7 @@
       "3D look: depth on buttons, dials, faders, fields",
       "Screen readers: VoiceOver, Narrator, NVDA",
       "Arrangement with cable bends per tab",
+      "Song structure: next part, shapes, score",
       "Clip launcher (Live)",
       "Clip dials beside Hold (Live)",
       "Piano roll",
@@ -486,6 +487,19 @@
      ],
      "now": "The chord under the playhead goes on sounding, and edits are heard in it. In 200 made-up moments the chord was right 189 times.",
      "next": "Sounds of plug-ins that play live."
+    },
+    {
+     "id": "chordfit",
+     "kind": "work",
+     "icon": "music",
+     "name": "Chord Fit",
+     "sub": "any audio onto your chords",
+     "about": false,
+     "code": [
+      "native/app/clipfx/chord_fit.cpp"
+     ],
+     "now": "Notes inside a recording, chords too, move onto the chords of the chord track. Harmonics follow their note. Rendered once.",
+     "next": "Listen on real loops; cleaner hits and dense mixes."
     },
     {
      "id": "sametake",

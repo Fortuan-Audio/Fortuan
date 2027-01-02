@@ -245,6 +245,7 @@ int main() {
             RenderContext c; c.sampleRate = SR; vox::Voice d(c); d.init(jv(set)); if (!name.empty()) d.named(name);
             std::vector<float> l((size_t)block), rr((size_t)block); const int n = (int)(.28 * SR); long bad = 0, all = 0; RenderContext::sung() = sung;
             for (size_t i = 0; i + (size_t)block <= S.x.size(); i += (size_t)block) {
+                c.currentFrame = (double)i;
                 d.process(&S.x[i], &S.x[i], l.data(), rr.data(), block); const size_t at = i + (size_t)block - 1; const int q = (int)(at / (size_t)n), in = (int)(at % (size_t)n);
                 double m = 0; for (auto& k : d.meters()) if (k.first == "m") m = k.second;
                 if (seen) seen->push_back(m);
@@ -253,6 +254,33 @@ int main() {
             RenderContext::sung() = false; return 100.0 * bad / std::max(1L, all);
         };
         const auto base = VP({{"corr", "100"}, {"spd", "0"}, {"live", "true"}}), on = base.substr(0, base.size() - 1) + ",\"sense\":true}";
+        {   // ---- sing it once follows the singer: early, late, or with the song standing still (part_follow.h) ----
+            const Sung S = take(4711, 4, .65);
+            auto part = [&](double by, int up) { std::string p; char z[64]; for (size_t q = 0; q < S.note.size(); q++) { snprintf(z, sizeof z, "%s%.4f,%.4f,%d", q ? ";" : "", 4 + ((double)q * .28 + by) * 2, .56, S.note[q] + up); p += z; } return base.substr(0, base.size() - 1) + ",\"part\":\"" + p + "\"}"; };
+            auto at = [&](const std::string& set, bool rolls, int block = 128, std::vector<double>* seen = nullptr, int from = 0) { RenderContext::rolling() = rolls; const double w = wrong(S, set, false, "", from, 4, block, seen); RenderContext::rolling() = true; return w; };
+            const double none = at(base, true);
+            auto early = [&](double by) { return part(by - 2, 0); };   // the song starts at beat 0, the part at beat 4: two seconds back
+            const double on0 = at(early(0), true), late = at(early(-.15), true), ahead = at(early(.15), true);
+            check("sing it once: on the beat (% wrong notes)", none > 3 && on0 < none / 3, on0);
+            check("sing it once: the singer is .15 s late (% wrong)", late < none / 2, late);
+            check("sing it once: the singer is .15 s early (% wrong)", ahead < none / 2, ahead);
+            const double stands = at(part(0, 0), false, 128, nullptr, 1);
+            check("sing it once: the song stands, by the voice alone (% wrong)", stands < none / 2, stands);
+            std::vector<double> x, y; at(base, false, 128, &x); at(part(0, 6), false, 128, &y);   // a part that has nothing to do with it
+            long other = 0; for (size_t i = 0; i < x.size(); i++) other += x[i] != y[i];
+            {   // a dial moved and a tempo that breathes (pads) while the song stands: it does not lose its place
+                RenderContext c; c.sampleRate = SR; c.bpm = 120; vox::Voice a(c), b(c); a.init(jv(part(0, 0))); b.init(jv(part(0, 0))); RenderContext::rolling() = false;
+                long apart = 0, all = 0; std::vector<float> l(128), rr(128);
+                auto note = [](vox::Voice& d) { for (auto& k : d.meters()) if (k.first == "m") return k.second; return 0.; };
+                for (size_t i = 0; i + 128 <= S.x.size(); i += 128) {
+                    c.currentFrame = (double)i; c.bpm = 120; a.process(&S.x[i], &S.x[i], l.data(), rr.data(), 128);
+                    if (i % 4096 == 0) b.set(jv("{\"width\":" + std::to_string(50 + i / 4096 % 9) + "}"));
+                    c.bpm = 118 + (double)(i / 128 % 5); b.process(&S.x[i], &S.x[i], l.data(), rr.data(), 128); all++; apart += note(a) != note(b);
+                }
+                RenderContext::rolling() = true; check("sing it once: a dial and a breathing tempo leave it its place (% apart)", 100. * apart / all < 3, 100. * apart / all);
+            }
+            check("sing it once: the song stands, something else is sung: as without (% changed)", 100. * other / x.size() < 3, 100. * other / x.size());
+        }
         double plain = 0, first = 0, later = 0;
         for (uint32_t seed : {11u, 222u, 3333u, 44444u}) {
             const Sung S = take(seed * 7919, ROUNDS, .65);
@@ -278,6 +306,44 @@ int main() {
             for (int n = 0; n < 6; n++) { for (int i = 0; i < 60; i++) j.at(q, 64.1, 5, 64, 65, 60, near1, any); j.end(q, near1, any); } check("learns your notes: a habit that takes notes away is no longer used", !q.helps, q.gain);
             for (int n = 0; n < 12; n++) { for (int i = 0; i < 60; i++) j.at(q, 64.1, 5, i % 2 ? 63 : 64, 64, 60, near1, any); j.end(q, near1, any); } check("learns your notes: one that holds them is used again", q.helps, q.gain); }
         {   NoteSense q; for (int i = 0; i < 1000; i++) q.heard(60, 62); check("learns your notes: counts stay small", q.at(60, 62) <= 15, q.at(60, 62)); double f[12], sum = 0; q.shares(60, f); for (double x : f) sum += x; check("learns your notes: what came after a note is likely there, and the shares are 1 in all", f[2] > .5 && std::fabs(sum - 1) < 1e-9, f[2]); q.take("zzz"); check("learns your notes: a damaged text is nothing", q.empty(), 0); }
+    }
+    // ---- notes you play: the choir sings the keys that are held, the voice is tuned to them ----
+    {
+        auto keys = [](std::vector<int> p) { Processor::HeldKeys h; for (int q : p) h.add(q); return h; };
+        auto hz = [](double m) { return 440 * std::exp2((m - 69) / 12); };
+        const size_t K0 = 48000, K1 = 96000;   // the keys go down after 1 s and up after 2 s
+        for (const char* live : {"true", "false"}) {
+            const std::string w = std::string("played voices, ") + (live[0] == 't' ? "low delay" : "usual") + ": ";
+            const int64_t late = live[0] == 't' ? 192 : D;
+            auto hook = [&](std::vector<int> p) { return [&, p](vox::Voice& d, size_t i) { d.keysHeld = i >= K0 && i < K1 ? keys(p) : Processor::HeldKeys(); }; };
+            const std::string P = VP({{"harm", "\"played\""}, {"live", live}, {"wd", "0"}});
+            run(P, L, R, v, 128, hook({60, 64, 67}));
+            double md = 0; for (size_t i = (size_t)late + 480; i < K0; i++) md = std::max(md, (double)std::fabs(L[i] - v[i - late])); check(w + "no key held, the singer untouched (max diff)", md < 1e-6, md);
+            md = 0; for (size_t i = 139000; i < v.size(); i++) md = std::max(md, (double)std::fabs(L[i] - v[i - late])); check(w + "keys let go, the singer alone again (max diff)", md < 1e-6, md);
+            double lo = 1e9, own = harm(v, 227, 60000, 90000), pmax = 0;
+            for (int q : {60, 64, 67}) { const double f = strongest(L, hz(q) * .97, hz(q) * 1.03, 60000, 90000), a = harm(L, f, 60000, 90000); pmax = std::max(pmax, std::fabs(1200 * std::log2(f / hz(q)))); lo = std::min(lo, a / own); }
+            check(w + "C4 E4 G4 are sung, in tune (cents off)", pmax < 12, pmax); check(w + "each of them is heard (against the singer)", lo > (live[0] == 't' ? .2 : .08), lo);  // the usual grains lose a note moved up this far, in Pitch too
+            check(w + "the singer goes on beside them (level of 227 Hz)", std::fabs(db(harm(L, 227, 60000, 90000) / own)) < 1, db(harm(L, 227, 60000, 90000) / own));
+            check(w + "finite, no step at the keys", finite(L) && peak(L) < 1.5 && maxStep(L, K0 - 100, K0 + 9000) < 2.2 * maxStep(v, 60000, 90000), maxStep(L, K0 - 100, K0 + 9000) / maxStep(v, 60000, 90000));
+            // how soon a key is heard: from the key to a tenth of its level, by what differs from the singer alone
+            size_t at = K0; for (; at < K1; at++) if (std::fabs(L[at] - v[at - late]) > .02) break;
+            check(w + "a key is heard at once (ms after the voice's own delay)", at - K0 < (size_t)late + 480, (at - K0 - (live[0] == 't' ? 0. : (double)late)) / 48.);
+            run(P, L2, R2, v, 32, hook({60, 64, 67})); check(w + "blocks of 32 as 128", diffSum(L, L2) == 0, diffSum(L, L2));
+            run(VP({{"harm", "\"played\""}, {"live", live}, {"wd", "0"}, {"plev", "100"}}), L, R, v, 128, hook({60}));
+            check(w + "Played voices all the way up: silent without a key", rms(L, 20000, K0) < 1e-6, rms(L, 20000, K0)); { const double a = harm(L, 227, 60000, 90000) / own; check(w + "and with one only that key (227 Hz left)", a < .05, a); }
+            run(P, L, R, v, 128, hook({36})); { const double f = strongest(L, 125, 140, 60000, 90000); check(w + "a key two octaves down comes an octave nearer (Hz)", std::fabs(f - hz(48)) < 1.5, f); }
+            run(P, L, R, v, 128, hook({48, 50, 52, 53, 55, 57, 59, 60, 62, 64})); check(w + "ten keys at once: level (dB)", finite(L) && peak(L) < 1.5 && db(rms(L, 60000, 90000) / rms(v, 60000, 90000)) < 6, db(rms(L, 60000, 90000) / rms(v, 60000, 90000)));
+            const std::string U = VP({{"scaleN", "\"played\""}, {"corr", "100"}, {"spd", "0"}, {"live", live}});
+            run(U, L, R, v, 128, hook({64, 79})); { const double f = strongest(L, 180, 270, 60000, 90000); check(w + "tuned to the keys: 227 Hz goes to the nearer of E and G, G3 (Hz)", std::fabs(f - hz(55)) < 1.5, f); }
+            { const double f = strongest(L, 180, 270, 20000, K0); check(w + "no key held: nothing is pulled (Hz)", std::fabs(f - 227) < .8, f); }
+        }
+        // a voice that swings 6 times a second by 50 cents: the played voice swings with it, and not when Correct is full
+        std::vector<float> u(v.size()); { double ph = 0; for (size_t i = 0; i < u.size(); i++) { ph += 227 * std::exp2(.5 * std::sin(2 * M_PI * 6 * i / SR) / 12) / SR; double b = 0; for (int h = 1; h <= 12; h++) b += std::sin(2 * M_PI * h * ph) / h; u[i] = (float)(.15 * b); } }
+        auto swing = [&](const char* corr) {
+            run(VP({{"harm", "\"played\""}, {"live", "true"}, {"plev", "100"}, {"corr", corr}, {"spd", "0"}}), L, R, u, 128, [&](vox::Voice& d, size_t) { d.keysHeld = keys({60}); });
+            return harm(L, hz(60), 60000, 108000) / (rms(L, 60000, 108000) + 1e-9);   // a steady tone keeps its strength in one place
+        };
+        const double soft = swing("0"), hard = swing("100"); check("played voices: the singer's vibrato is in them, Correct takes it out (steadiness, full against none)", hard > 1.15 * soft, hard / soft);
     }
     // ---- cost ----
     {

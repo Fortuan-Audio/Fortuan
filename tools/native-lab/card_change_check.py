@@ -45,8 +45,8 @@ check(min(seen) >= 7.9 and max(seen) <= 16.1 and max(seen) > 15.5, "the loop is 
 E.cmd(cmd="loop", on=False); E.cmd(cmd="stop"); time.sleep(0.3); b0 = beat(); E.cmd(cmd="open", uid=A, rate=48000, buffer=128); check(abs(beat() - b0) < 0.01, "stopped: the playhead stays", [b0, beat()])
 
 # the rate while a take records
-def wav(p):
-    b = open(p, "rb").read(); i = b.index(b"data"); return struct.unpack("<I", b[24:28])[0], struct.unpack("<I", b[i + 4:i + 8])[0] // 8
+def wav(p):  # a take keeps room before "fmt " for the sizes of a file over 4 GB (common/wav64.h)
+    b = open(p, "rb").read(); i = b.index(b"data"); f = b.index(b"fmt "); return struct.unpack("<I", b[f + 12:f + 16])[0], struct.unpack("<I", b[i + 4:i + 8])[0] // 8
 E.cmd(cmd="record", dir=takes, tracks=rec, uid=A); E.cmd(cmd="play", beat=0); time.sleep(1); a = E.cmd(cmd="open", uid=A, rate=96000, buffer=128)
 check(E.cmd(cmd="status")["rate"] == 48000 and "recording" in a.get("notes", ""), "the app leaves the rate alone while a take records", a.get("notes")); E.cmd(cmd="stop"); time.sleep(0.2); E.cmd(cmd="record", off=True)
 E.cmd(cmd="record", dir=takes, tracks=rec, uid=A); E.cmd(cmd="play", beat=0); time.sleep(1.5); E.cmd(cmd="null", change="rate", value=96000, id=1); time.sleep(1.5); E.cmd(cmd="stop"); time.sleep(0.2); a = E.cmd(cmd="record", off=True)
