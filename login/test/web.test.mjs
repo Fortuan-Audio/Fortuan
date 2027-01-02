@@ -82,7 +82,7 @@ test('community: closed until invited; post, reply, share, report, block, judge'
   const file = /\/community\/file\/([\w-]+)/.exec(await text(owner('/community/music')))[1];
   const got = await owner('/community/file/' + file); assert.equal(got.headers.get('content-type'), 'audio/wav'); assert.match(got.headers.get('content-disposition'), /attachment/); assert.equal(await got.text(), 'RIFFdata');
   const piece = await owner('/community/file/' + file, undefined, { range: 'bytes=4-' }); assert.equal(piece.status, 206); assert.equal(await piece.text(), 'data'); assert.equal(piece.headers.get('content-range'), 'bytes 4-7/8');
-  assert.equal((await browser()('/community/file/' + file)).status, 303);
+  assert.equal((await browser()('/community/file/' + file)).status, 200);  // on a public artist page
   const bad = new FormData(); bad.set('title', 'x'); bad.set('file', new File(['<script>'], 'x.html'));
   assert.match((await friend('/community/share', bad)).headers.get('location'), /error=kind/);
 
@@ -134,6 +134,30 @@ test('community: direct sending passes only the handshake, between members only'
   await post(friend, '/community/send/done', { id: made.id });
   assert.equal((await owner('/community/send/state?id=' + made.id)).status, 410);
   assert.match(await text(owner('/community/send')), /Send a file to a person/);
+});
+
+test('artist page: everyone sees it unless members only or hidden; the forum stays closed', async () => {
+  const owner = await signIn('owner@x.co'), nobody = browser();
+  await owner('/account/profile', { bio: 'Producer', skills: 'Mixing', credits: 'Night Drive', studio: 'Push 1', visible: '3' });
+  const form = new FormData(); form.set('title', 'Kick'); form.set('file', new File(['RIFFdata'], 'kick.wav'));
+  await owner('/community/share', form);
+  const id = /\/community\/artist\/([\w-]+)/.exec(await text(owner('/account')))[1];
+  let page = await text(nobody('/community/artist/' + id));
+  for (const word of ['Producer', 'Mixing', 'Night Drive', 'Push 1', 'Kick']) assert.match(page, new RegExp(word));
+  assert.doesNotMatch(page, /Delete|Report|owner@x\.co|\/community\/post/);
+  const file = /\/community\/file\/([\w-]+)/.exec(page)[1];
+  assert.equal((await nobody('/community/file/' + file)).status, 200);
+  assert.equal((await nobody('/community')).status, 303);
+  for (const visible of ['2', '1']) {
+    await owner('/account/profile', { bio: 'Producer', visible });
+    assert.equal((await nobody('/community/artist/' + id)).status, 303);
+    assert.equal((await nobody('/community/file/' + file)).status, 303);
+  }
+  // Somebody who signed in only in the app has no page to show.
+  const outsider = await signIn('s@x.co'), other = (await (await outsider('/account/data')).json()).account;
+  assert.equal(other.visible, null);
+  const sid = (await env.DB.prepare('SELECT id FROM accounts WHERE email = ?').bind('s@x.co').first()).id;
+  assert.equal((await nobody('/community/artist/' + sid)).status, 303);
 });
 
 test('community: the app uses the same community with its own key', async () => {

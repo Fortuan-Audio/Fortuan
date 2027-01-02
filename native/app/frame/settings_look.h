@@ -52,7 +52,7 @@ class Card : public ui::View {
 bool sideBySide(const SettingRow& r, const std::vector<std::pair<std::string, std::string>>& opts);
 class SegRow : public ui::View {
  public:
-  SegRow(std::vector<std::pair<std::string, std::string>> opts, std::string said, std::function<void(const std::string&)> pick, float h = 22);
+  SegRow(std::vector<std::pair<std::string, std::string>> opts, std::string said, std::function<void(const std::string&)> pick, float h = 22, std::string signAt = {});
   void setValue(const std::string& v);
   const std::string& value() const { return fValue; }
   std::function<void(const std::string& value)> onPoint;  // the pointer came onto that option ("" = it left)
@@ -63,11 +63,15 @@ class SegRow : public ui::View {
   static float widthOf(const std::vector<std::pair<std::string, std::string>>& opts);
   void paint(SkCanvas* c, const ui::Ctx& x) override;
   std::string describe() const override { return "choice " + fSaid; }
+  const std::string signAt;  // the option with a sign: an empty ring, or a green tick while it works. Its room is always there
+  bool works() const { return fWorks; }
+  void setWorks(bool on) { if (on != fWorks) { fWorks = on; invalidate(); } }
   void pick(const std::string& v) { if (fPick) fPick(v); }
   const std::string& said() const { return fSaid; }
 
  private:
   std::string fSaid, fValue;
+  bool fWorks = false;
   std::function<void(const std::string&)> fPick;
 };
 

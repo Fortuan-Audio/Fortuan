@@ -1,9 +1,26 @@
-v1.880 [new Help] Ask by voice. Press Speak in assistant, say your question, then Send. Speech model downloads once; your voice stays on your computer.
-v1.880 [new Help] Warm-up next day. Words I've Met, pauses and Quiet view too, in Tutorials list.
-v1.880 [new Playing] One song swing. Right-click tempo: arpeggiator and drums assistant writes follow it.
-v1.880 [new! Notes] Find chords in your song. One button in Chord window reads every instrument and writes chord track; ? marks a guess.
-v1.880 [better Notes] Generate starts in your song's style. Tempo, kick and bass choose it, and it says why.
-v1.880 [better Clips] Keep Going Into Drop. Your song stays as it is; hear Echo, Comes back, Thinner or All the way.
+v1.879 [new Help] Ask by voice. Press Speak in assistant, say your question, then Send. Speech model downloads once; your voice stays on your computer.
+v1.879 [new Help] Warm-up next day. Words I've Met, pauses and Quiet view too, in Tutorials list.
+v1.879 [better Speed] One performance test. One window: pick a quick or full test, see live numbers, send what was collected.
+v1.879 [better Speed] Quiet performance reports. Nothing pops up over the Mixer. Tick the box to send them together, at most every 3 days.
+v1.879 [fixed Controllers] MPE strikes keep bend, pressure and slide. Live playing lost them, and a panic right after a strike left the note held.
+v1.879 [better Look] Calmer transport bar. Its light outline is now the same quiet line as on other panels.
+v1.879 [new! Sound] Stand Still. The chord under the playhead goes on sounding while you edit. Right-click Play.
+v1.879 [new Tracks] Compare With Old Take. Sing a line and Fortuan says what differs: louder, duller, more noise. Right-click the record button.
+v1.879 [new Sound] Blind spots. The EQ shades what your room hides at your seat, once Room correction has measured it.
+v1.879 [new! Live] Live follows what you play. Play the chorus and the band goes to the chorus, at the bar you are in. Switch it on in the Live menu.
+v1.879 [better Sound] Straight to DAC is On or Off. A green tick shows that it works. Rest is in Details, and no row moves.
+v1.879 [better Sound] Your DAC follows the record. While you only listen it takes the file's own rate; while you work it stays still.
+v1.879 [fixed Mixer] Throw stays free. No notice comes over it while you throw.
+v1.879 [better Files] FL Studio songs bring more. Plug-in settings, automation, EQ and buses; FL 2025 opens right.
+v1.879 [new Playing] One song swing. Right-click tempo: arpeggiator and drums assistant writes follow it.
+v1.879 [new Controllers] Grow drop moves. Echo, Returns, Thinner, Goes On: the fourth upper button in Grow.
+v1.879 [new! Notes] Find chords in your song. One button in Chord window reads every instrument and writes chord track; ? marks a guess.
+v1.879 [better Notes] Generate starts in your song's style. Tempo, kick and bass choose it, and it says why.
+v1.879 [better Clips] Keep Going Into Drop. Your song stays as it is; hear Echo, Comes back, Thinner or All the way.
+v1.879 [better Clips] Cleaner Unmix. High takes vocals, drums and bass out with Stem Fission, a new model from Meta. Slow, and a big download once.
+v1.879 [new Clips] More parts in Unmix. Press More for kick, snare, toms, strings and synth. How clean they are depends on your song.
+v1.879 [new Clips] Unmix in your order. Drag a part up to take it out first, then switch between new and last result while it plays.
+v1.879 [better Files] Ableton songs sound more like themselves. Live's synths play a near sound of ours, and older filters, reverbs and drives come along.
 v1.879 [fixed Look] Devices arrow stands on its panel. It no longer floats above Key Magnet or over transport bar.
 v1.879 [better Instruments] Volumes read in dB. Levels that showed 0.5 or 50 % now say dB. Songs sound exactly as before.
 v1.879 [better Effects] Calmer device cards. A box another choice switches off leaves its place empty, and long answers are short on buttons.

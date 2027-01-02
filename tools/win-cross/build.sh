@@ -16,12 +16,14 @@ cmake -S native/app -B build -G "Ninja Multi-Config" -DCMAKE_TOOLCHAIN_FILE="$PW
 for f in Inter-Regular Inter-SemiBold Inter-Bold JetBrainsMono-Regular; do
   grep -qF "fonts/$f.ttf" build/fn_resources.cpp || { echo "The app would miss its font $f"; exit 1; }
 done
-cmake --build build --config Release --target fortuan_native fortuan_native_update_test moduleinfotool
+cmake --build build --config Release --target fortuan_native fortuan_native_update_test fortuan_native_play_test moduleinfotool
 # What the Windows check job needs beside the app, none of it part of the package:
 #   moduleinfotool.exe  writes the VST3 bridge's moduleinfo.json (a Windows program, so it runs there)
+#   fortuan_native_play_test.exe  plays through the engine there, on the silent device
 #   avrt.dll            the stand-in GitLab's Server Core needs, from server_core_libs.ps1's own C source
 mkdir -p build/Release/check
 tool=$(find build -name moduleinfotool.exe | head -n1); cp "$tool" build/Release/check/
+play=$(find build -name fortuan_native_play_test.exe | head -n1); cp "$play" build/Release/check/
 sed -n "/^  @'$/,/^'@ /p" tools/native-app/windows/server_core_libs.ps1 | sed '1d;$d' > build/avrt.c
 "$LLVM/clang-cl" --target=x86_64-pc-windows-msvc /nologo /c /O2 /GS- /Fobuild/avrt.obj -- build/avrt.c
 "$LLVM/lld-link" /dll /noentry /nodefaultlib /out:build/Release/check/avrt.dll build/avrt.obj

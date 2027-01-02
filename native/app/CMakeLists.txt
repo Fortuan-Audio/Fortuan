@@ -99,6 +99,8 @@ list(APPEND _embed "sound/start.wav" "${CMAKE_CURRENT_SOURCE_DIR}/res/sound/star
 # the wireframe axolotl of the Settings card, the About window and the assistant (frame/axolotl.cpp; tools/native-app/axolotl/pack_axolotl.py)
 list(APPEND _embed "ai/bsr53-trunk.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/bsr53-trunk.onnx.gz")  # Unmix, Sax & Brass: graphs without weights (ai/unmix.h)
 list(APPEND _embed "ai/bsr53-head.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/bsr53-head.onnx.gz")
+list(APPEND _embed "ai/fission-encoder.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/fission-encoder.onnx.gz")  # Unmix, vocals, drums and bass
+list(APPEND _embed "ai/fission-separator.onnx.gz" "${CMAKE_CURRENT_SOURCE_DIR}/ai/graphs/fission-separator.onnx.gz")
 list(APPEND _embed "art/axolotl.mesh" "${CMAKE_CURRENT_SOURCE_DIR}/res/axolotl.mesh")
 foreach(_n earth.jpg night.jpg clouds.jpg sun.jpg moon.jpg moonh.jpg mercury.jpg venus.jpg mars.jpg jupiter.jpg saturn.jpg rings.png uranus.jpg neptune.jpg pluto.jpg bennu.rock oumua.rock)  # what Gaia shows (devices/gaia_bodies.h)
   list(APPEND _embed "bodies/${_n}" "${CMAKE_CURRENT_SOURCE_DIR}/res/bodies/${_n}")
@@ -119,6 +121,24 @@ if(NOT MSVC AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
 endif()
 
 # ---- the platform-free core --------------------------------------------------------------------------------
+# ---- Monocypher (CC0 / BSD-2): checks our Ed25519 signature on the update lists, pinned by commit ------------------
+set(FN_MONOCYPHER_DIR "" CACHE PATH "A Monocypher checkout to use instead of fetching (offline builds)")
+if(FN_MONOCYPHER_DIR)
+  set(_mono "${FN_MONOCYPHER_DIR}")
+else()
+  FetchContent_Declare(monocypher GIT_REPOSITORY https://github.com/LoupVaillant/Monocypher.git
+    GIT_TAG ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f   # 4.0.3
+    GIT_SHALLOW FALSE SOURCE_SUBDIR _none_)
+  FetchContent_MakeAvailable(monocypher)
+  set(_mono "${monocypher_SOURCE_DIR}")
+endif()
+enable_language(C)
+add_library(fn_monocypher STATIC "${_mono}/src/monocypher.c" "${_mono}/src/optional/monocypher-ed25519.c")
+target_include_directories(fn_monocypher PUBLIC "${_mono}/src" "${_mono}/src/optional")
+
+# the public half of the signing key (empty = not sealed yet); tools/native-app/sign_manifest.py holds releases to it
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/res/update-key.txt" _update_key REGEX "^[A-Za-z0-9+/]+=*$")
+
 add_library(fn_core STATIC
   core/app_core.cpp core/menu_bar.cpp core/ready_check.cpp core/project_page.cpp core/app_settings.cpp core/shader_cache.cpp core/comfort.cpp core/energy.cpp core/energy_app.cpp core/hdr_app.cpp core/song_keep.cpp core/save_ask.cpp core/plug_keep.cpp core/load_feed.cpp core/ara_keep.cpp core/song_tabs.cpp core/set_list.cpp core/set_window.cpp core/room_fix.cpp core/phone_mic.cpp core/room_window.cpp core/head_fix.cpp core/head_window.cpp core/sound_cards.cpp core/live_setup.cpp core/live_takes.cpp core/no_song.cpp core/window_top.cpp platform/window_place.cpp core/song_versions.cpp core/song_windows.cpp core/templates.cpp core/track_presets.cpp core/library.cpp core/hud.cpp core/test_scene.cpp core/text.cpp core/screen_find.cpp platform/fontmgr.cpp core/desktops.cpp core/desktops_all.cpp core/keep_beside.cpp
   core/sound_page.cpp core/sound_rank.cpp core/sound_own.cpp core/sound_use.cpp
@@ -135,9 +155,9 @@ add_library(fn_core STATIC
   frame/screens.cpp frame/lab_record.cpp
   core/ui/materials.cpp
   song/song.cpp song/tempo.cpp song/edit.cpp song/env_layers.cpp song/auto_colours.cpp song/notes.cpp song/clip_versions.cpp song/ses.cpp song/launcher.cpp song/engine.cpp song/measure.cpp arrange/arrange.cpp arrange/arrange_edit.cpp arrange/knob_turn.cpp arrange/lane_hand.cpp arrange/lane_box.cpp arrange/lane_trim.cpp arrange/lane_list.cpp arrange/auto_menus.cpp arrange/arrange_clips.cpp arrange/map_box.cpp arrange/hands.cpp arrange/clip_tabs.cpp arrange/aim.cpp arrange/clip_name.cpp arrange/clip_info.cpp arrange/clip_groove.cpp arrange/track_drag.cpp arrange/many_tracks.cpp clips/clips.cpp arrange/auto_editor.cpp arrange/auto_room.cpp arrange/auto_tile.cpp arrange/auto_bend.cpp arrange/auto_shapes.cpp arrange/shapes_window.cpp arrange/silence.cpp arrange/clip_bar.cpp arrange/tempo_row.cpp arrange/warp_bar.cpp arrange/warp_bar_draw.cpp arrange/warp_view.cpp arrange/frame_bars.cpp arrange/live_icons.cpp arrange/animals.cpp arrange/live_moves.cpp arrange/settings_mark.cpp arrange/fortuan_logo.cpp arrange/loudness.cpp arrange/float_glass.cpp arrange/bar_menus.cpp mixer/mixer.cpp mixer/mixer_tools.cpp mixer/vca_strip.cpp
-  arrange/tools.cpp arrange/mouse_tools.cpp arrange/quick.cpp
+  arrange/tools.cpp arrange/mouse_tools.cpp arrange/quick.cpp arrange/stand_still.cpp
   arrange/master_pop.cpp arrange/metro_pop.cpp arrange/tutorial.cpp
-  song/live.cpp song/parts.cpp song/live_play.cpp song/live_log.cpp song/live_take.cpp song/env_loop.cpp arrange/song_edge.cpp arrange/clip_look.cpp arrange/live_page.cpp arrange/takes.cpp arrange/take_lanes.cpp arrange/note_art.cpp clips/slot_rec.cpp clips/slot_menu.cpp
+  song/live.cpp song/parts.cpp song/live_play.cpp song/play_goes.cpp song/live_log.cpp song/live_take.cpp song/env_loop.cpp arrange/song_edge.cpp arrange/clip_look.cpp arrange/live_page.cpp arrange/takes.cpp arrange/take_lanes.cpp arrange/note_art.cpp clips/slot_rec.cpp clips/slot_menu.cpp
   song/track_ops.cpp song/split_pan.cpp arrange/split_pan.cpp arrange/master_map.cpp arrange/map_peek.cpp arrange/map_docks.cpp arrange/song_overview.cpp arrange/hdr_layout.cpp arrange/hdr_window.cpp arrange/spoken_song.cpp pianoroll/spoken_notes.cpp
   mixer/fader_looks.cpp mixer/levels.cpp mixer/impact.cpp mixer/device_load.cpp mixer/console.cpp mixer/cables.cpp mixer/mixer_look.cpp mixer/mixer_menu.cpp
   arrange/song_grid.cpp arrange/measure.cpp
@@ -152,7 +172,7 @@ add_library(fn_core STATIC
   arrange/mixer_skyline.cpp arrange/channels_rise.cpp arrange/bar_buttons.cpp arrange/bar_extras.cpp arrange/bar_parts.cpp arrange/bar_place.cpp
   song/song.cpp song/edit.cpp song/engine.cpp arrange/arrange.cpp arrange/arrange_edit.cpp arrange/knob_turn.cpp
   ctl/hub.cpp ctl/maps.cpp ctl/follow.cpp ctl/templates.cpp ctl/mackie.cpp ctl/osc.cpp ctl/osc_remote.cpp ctl/grid.cpp ctl/learn_view.cpp ctl/ctl_panel.cpp ctl/push1.cpp ctl/arp.cpp ctl/push_view.cpp ctl/controllers.cpp ctl/connected.cpp ctl/playable.cpp ctl/song_model.cpp ctl/song_model_grow.cpp
-  files/early.cpp arrange/early_sound.cpp devices/difference.cpp devices/sound_view.cpp devices/listen_keys.cpp devices/limiter_song.cpp devices/corner.cpp devices/load_meter.cpp devices/catalog.cpp devices/main_dials.cpp devices/dice.cpp devices/dice_window.cpp devices/melt_places.cpp devices/pictures.cpp devices/emblems.cpp devices/fx_cards.cpp devices/panel.cpp devices/add_sketch.cpp devices/preset_wheel.cpp devices/eq.cpp devices/eq_match.cpp devices/eq_panel.cpp devices/remotes.cpp devices/easy_view.cpp devices/dev_mods.cpp devices/duck.cpp devices/browser.cpp devices/browser_list.cpp devices/browse_look.cpp devices/browser_columns.cpp devices/browser_preview.cpp devices/browse_part.cpp devices/overview_plan.cpp devices/tags.cpp
+  files/early.cpp files/same_take.cpp arrange/early_sound.cpp devices/difference.cpp devices/sound_view.cpp devices/listen_keys.cpp devices/limiter_song.cpp devices/corner.cpp devices/load_meter.cpp devices/catalog.cpp devices/main_dials.cpp devices/dice.cpp devices/dice_window.cpp devices/melt_places.cpp devices/pictures.cpp devices/emblems.cpp devices/fx_cards.cpp devices/panel.cpp devices/add_sketch.cpp devices/preset_wheel.cpp devices/eq.cpp devices/eq_match.cpp devices/eq_panel.cpp devices/remotes.cpp devices/easy_view.cpp devices/dev_mods.cpp devices/duck.cpp devices/browser.cpp devices/browser_list.cpp devices/browse_look.cpp devices/browser_columns.cpp devices/browser_preview.cpp devices/browse_part.cpp devices/overview_plan.cpp devices/tags.cpp
   song/devices_edit.cpp song/fx_groups.cpp song/double_clip.cpp song/join.cpp song/knobs.cpp song/pad_slide.cpp song/plugs.cpp song/standby.cpp song/seal_part.cpp song/finished.cpp devices/song_link.cpp devices/note_lengths.cpp devices/own_presets.cpp devices/macros.cpp arrange/macro_turn.cpp devices/track_pick.cpp devices/dock.cpp devices/dock_groups.cpp devices/mods.cpp devices/track_strip.cpp  # stage 9 part 2
   devices/family.cpp devices/drag.cpp devices/quick_add.cpp devices/sketch_picker.cpp  # task W2-A
   ctl/ump.cpp  # MIDI 2.0
@@ -201,7 +221,7 @@ add_library(fn_core STATIC
   ai/gen_maker.cpp ai/generate_window.cpp vocal/window.cpp vocal/parts.cpp vocal/roll.cpp vocal/flow.cpp
   ai/gen_maker.cpp ai/generate_window.cpp
   ai/skills.cpp ai/screens.cpp ai/chat_parts.cpp ai/ai.cpp
-  ai/rx.cpp ai/song_edit.cpp ai/studio.cpp ai/measure.cpp ai/ear.cpp ai/moves.cpp ai/ears.cpp ai/skills_hear.cpp ai/skills_listen.cpp ai/skills_checks.cpp ai/skills_fixit.cpp ai/skills_mix.cpp ai/skills_arrange.cpp ai/skills_write.cpp
+  ai/rx.cpp ai/song_edit.cpp ai/studio.cpp ai/measure.cpp ai/take_compare.cpp ai/ear.cpp ai/moves.cpp ai/ears.cpp ai/skills_hear.cpp ai/skills_listen.cpp ai/skills_checks.cpp ai/skills_fixit.cpp ai/skills_mix.cpp ai/skills_arrange.cpp ai/skills_write.cpp
   rebuild/rebuild.cpp rebuild/rebuild_cmd.cpp
   "${CMAKE_BINARY_DIR}/fn_resources.cpp")
 # stage 15 (ai/): the platform's network + key store, ONNX Runtime's C API header (the library itself is downloaded on first
@@ -220,6 +240,8 @@ endif()
 target_include_directories(fn_core PRIVATE ../third_party ../third_party/llvm-libc ../third_party/llvm-libc/include)
 target_compile_definitions(fn_core PRIVATE LIBC_NAMESPACE=__llvm_libc_al)
 target_link_libraries(fn_core PUBLIC ${CMAKE_DL_LIBS})
+target_link_libraries(fn_core PUBLIC fn_monocypher)
+target_compile_definitions(fn_core PRIVATE FN_UPDATE_KEY="${_update_key}")
 # task NGP spectral: repair devices + spectral editor of audio clips (native/app/spectral/)
 target_sources(fn_core PRIVATE spectral/dsp.cpp spectral/repair.cpp spectral/edits.cpp spectral/layers.cpp spectral/view.cpp spectral/song_model.cpp)
 # task NGP (midiwin): Capture and Chord Match
@@ -1193,6 +1215,9 @@ if(NOT EMSCRIPTEN)
   add_test(NAME tempo COMMAND fortuan_native_tempo_test --out ${CMAKE_BINARY_DIR}/tempo-out)
   add_test(NAME section_mix COMMAND fortuan_native_section_mix_test --out ${CMAKE_BINARY_DIR}/section-mix-out)
   add_test(NAME parts COMMAND fortuan_native_parts_test --out ${CMAKE_BINARY_DIR}/parts-out)
+  if(TARGET fn_engine_check)
+    add_test(NAME parts_inside COMMAND fortuan_native_parts_test --out ${CMAKE_BINARY_DIR}/parts-inside-out --engine inside)
+  endif()
   add_test(NAME liverec COMMAND fortuan_native_liverec_test --out ${CMAKE_BINARY_DIR}/liverec-out)
   add_test(NAME play_style COMMAND fortuan_native_play_style_test)
   add_test(NAME arrtime COMMAND fortuan_native_arrtime_test --out ${CMAKE_BINARY_DIR}/arrtime-out)

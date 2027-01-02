@@ -51,6 +51,7 @@ struct Made {
   std::vector<Link> links;
   std::vector<Sound> sounds;
   std::map<int, int> keys;               // a kit: the file's key -> the key that plays that pad here
+  int shift = 0;                         // semitones its notes move by (a synth's octave, Live's Pitch)
   std::string plugKey, plugState;        // a plug-in: its settings for Song::setPlugState (raw bytes)
 };
 

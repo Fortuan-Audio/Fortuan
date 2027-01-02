@@ -44,7 +44,7 @@ struct PartCfg {
     uint32_t turn = 0;                              // rises each time Live goes on: the app may count its parts from 1 again
     bool on = false; long long to = -1;             // leaving: on to this place (-1: from where it is)
     uint32_t id = 0; long long a = 0, b = 0;
-    struct Next { uint32_t id = 0; long long a = 0, b = 0, glide = 0; bool now = false, stop = false; int pass = 0, n = 0; long long at[PTS]; } next;
+    struct Next { uint32_t id = 0; long long a = 0, b = 0, glide = 0; bool now = false, stop = false, mid = false; int pass = 0, n = 0; long long at[PTS]; } next;
     struct Hold { int node = -1; long long a = 0, b = 0; } hold[HOLDS]; int holds = 0;
     const Hold* held(int node) const { for (int i = 0; i < holds; i++) if (hold[i].node == node) return &hold[i]; return nullptr; }
 };
@@ -90,7 +90,7 @@ inline void partClock(PartNow& s, const PartCfg& c, int Q, long long la = -1, lo
     auto jump = [&](long long at) {
         if (x.stop) { seam(at, s.b); s.pos = s.b; s.rest = true; s.id = x.id; return; }
         s.pa = s.a; s.pb = s.b; s.poff = s.tick - (s.pos - s.a); s.pid = s.id; s.ppass = s.pass;
-        seam(at, x.a);
+        seam(at, x.a); s.chase = x.mid;
         s.a = x.a; s.b = x.b; s.id = x.id; s.pass = 1; s.since = s.tick + s.cut; s.glide = x.glide; s.rest = false;
     };
     if (s.rest) { if (waits && !x.stop) { jump(s.pos); s.cut = 0; } return; }

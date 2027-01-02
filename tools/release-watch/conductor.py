@@ -118,6 +118,27 @@ def read(tight=False):
     return start, work + unnamed(latest['tag_name'], files) + reminders((latest['tag_name'], out_at, commit), head, now)
 
 
+def sync(wait=time.sleep, tries=30):
+    """GitLab's copy lags GitHub. A check branch made from an old main may have no rule for its job, and then a whole
+    release build of every system starts instead (2 January). So: ask for a fresh copy, and wait for GitHub's main."""
+    want = call(f'{LATEST.rsplit("/releases", 1)[0]}/commits/main')['sha']
+    for i in range(tries):
+        try:
+            refs = call(f'{GITLAB}/repository/commits/{want}/refs?type=branch&per_page=100')
+            if any(r['name'] == 'main' for r in refs):
+                return True
+        except urllib.error.HTTPError as e:
+            if e.code != 404:   # 404: the commit is not there yet
+                raise
+        if i % 10 == 0:
+            try:
+                call(f'{GITLAB}/mirror/pull', method='POST')
+            except urllib.error.HTTPError:
+                pass            # asked too soon after the last time: it comes by itself
+        wait(30)
+    return False
+
+
 def run_check(name):
     """GitLab lets this key set no variables, so the branch's name says which job runs (.gitlab-ci.yml, workflow)."""
     branch = 'check-' + name   # no slash: the way to GitLab turns %2F back into one, and the branch is not found
@@ -167,8 +188,13 @@ def look():
 def main(args):
     start, work = read('--tight' in args)
     print('\n'.join(work) or 'Nothing failing, nothing unchecked.')
+    fresh = None
     for name, why in start:
         if '--start' in args:
+            fresh = sync() if fresh is None else fresh
+            if not fresh:
+                print(f'not started {name}: GitLab has not copied GitHub\'s main yet; the next run starts it')
+                continue
             run = run_check(name)
             print(f'started {name}, because {why}: {run["web_url"]}')
             if name == 'reports':

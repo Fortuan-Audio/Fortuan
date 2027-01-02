@@ -194,7 +194,11 @@ void LivePlay::send(bool again) {
     s.next.b = fNext.b;
     s.next.stop = fStopNext;
     if (fWait.empty() && !fSongWait) { const int i = fS->partById(fMade.part); s.next.pass = i >= 0 ? std::max(1, fS->sections[(size_t)i].times) : 1; }
-    else if (when() == "now") s.next.now = true;
+    else if (fIn > 0 && fNext.part == fWait) {
+      s.next.a = fNext.a + fIn;
+      s.next.mid = true;
+      if (fInAt < fMade.b - 1e-6) s.next.at = {fInAt};
+    } else if (when() == "now") s.next.now = true;
     else s.next.at = points(fMade);
     if (const int i = fS->partById(fNext.part); i >= 0) s.next.glide = fS->sections[(size_t)i].glide;
   }
@@ -272,7 +276,22 @@ bool LivePlay::launch(const std::string& id, double beat) {
     return true;
   }
   fWait = id == fWait || id == fMade.part ? "" : id;
+  fIn = 0;
   fSongWait = false;
+  plan();
+  send();
+  changed();
+  return true;
+}
+
+bool LivePlay::launchInside(const std::string& id, double in, double at) {
+  if (!fOn || !fS || !transport || !fWait.empty() || fSongWait || id == fMade.part) return false;
+  Place p;
+  p.part = id;
+  if (id.empty() || !find(p) || in < 0 || in >= p.b - p.a - 0.5) return false;
+  fWait = id;
+  fIn = in;
+  fInAt = at;
   plan();
   send();
   changed();

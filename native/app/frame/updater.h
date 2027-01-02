@@ -34,6 +34,7 @@ struct Manifest {
   std::string changes;  // the notes with their signs (docs/design/change-notes.md); "" = an older manifest
   double size = 0;
   int build = 0;
+  std::string sig;  // our signature of this entry (signedText)
   bool valid = false;
   std::string label() const { return version + (build ? " (build " + std::to_string(build) + ")" : ""); }
   // platform = "mac-arm64" | "mac-x64" | "win-x64" | "linux-x64": picks the matching block of the manifest (like forPlat in native-update.js)
@@ -60,19 +61,26 @@ struct UpdateIO {
   std::function<void(const std::string& payload, const Manifest& m)> keep;  // the computer shuts down: no time for the swap, the next run takes it over
 };
 
+// what our signature covers: one file for one platform
+std::string signedText(const Manifest& m, const std::string& platform);
+bool signedBy(const std::string& keyBase64, const Manifest& m, const std::string& platform);
+
 class Updater {
  public:
   enum State { Idle, Checking, UpToDate, Available, Downloading, Preparing, Ready, Failed };
   Updater(std::string current, std::string platform, std::string dir, UpdateIO io);
   void setIO(UpdateIO io) { fIO = std::move(io); }
   bool hasIO() const { return bool(fIO.fetch); }
-  void setFeeds(std::vector<std::string> urls) { fFeeds = std::move(urls); }  // tried in order (the repo's old names)
+  void setFeeds(std::vector<std::string> urls) { fFeeds = std::move(urls); }  // all are asked, the newest good answer wins
   void setOrigin(std::string prefix, std::string other = {}, std::string third = {}, std::string server = {}) {
     fOrigin = std::move(prefix);
     fOtherOrigin = std::move(other);
     fThirdOrigin = std::move(third);
     fServer = std::move(server);
   }
+  // our own seal (Ed25519 public key, base64): with one set, a list entry counts only when it carries a good signature
+  void setKey(std::string base64) { fKey = std::move(base64); }
+  void addOrigin(std::string prefix) { fMoreOrigins.push_back(std::move(prefix)); }
   void setBuild(int n) { fBuild = n; }
   bool fromCI() const { return fBuild > 0; }  // a copy built by hand does not look by itself
   // quiet = the app looks by itself: a failure says nothing, and onFound runs when there is something new
@@ -154,19 +162,25 @@ class Updater {
     set(Failed);
     if (asked && onFail) onFail();
   }
-  void tryFeed(size_t i, Manifest candidate = {});
+  void tryFeed(size_t i, Manifest best = {});
   void acceptFeed(const Manifest& m);
   void tryOlder(bool fallback);
   void start();
   void downloadFrom(const std::string& url);
   bool retryDownload();
   void verify();
+  std::vector<std::string> fMoreOrigins;
   bool fromOrigin(const std::string& url) const {
+    for (const auto& p : fMoreOrigins)
+      if (url.rfind(p, 0) == 0) return true;
     return url.rfind(fOrigin, 0) == 0 || (!fOtherOrigin.empty() && url.rfind(fOtherOrigin, 0) == 0) ||
            (!fThirdOrigin.empty() && url.rfind(fThirdOrigin, 0) == 0) || (!fServer.empty() && url.rfind(fServer, 0) == 0);
   }
+  std::vector<Manifest> fSeen;             // every good answer of the last check: other places for the same file
+  std::vector<std::string> fMore;          // still to try if this download fails
+  std::string fKey;
   std::string fCur, fPlat, fDir, fError, fFile, fPayload, fWait, fOrigin, fOtherOrigin, fThirdOrigin, fOlderFeed, fNewest;
-  std::string fServer, fOlderFallback, fRetryUrl;
+  std::string fServer, fOlderFallback;
   UpdateIO fIO;
   std::vector<std::string> fFeeds;
   Manifest fMan, fTop;

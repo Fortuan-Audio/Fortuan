@@ -111,15 +111,16 @@ std::vector<std::pair<std::string, std::string>> optionsOf(const SettingRow& r) 
 }
 
 // ---- one option of a SegRow
+constexpr float kSignW = 16;  // the room of an option's sign, always there
 class Seg : public View {
  public:
   Seg(SegRow* row, std::string value, std::string label) : fRow(row), fValue(std::move(value)), fLabel(std::move(label)) {
-    width(segW(fLabel));
+    width(segW(fLabel) + (fRow->signAt == fValue ? kSignW : 0));
     alignSelf(3);
     cursor = Cursor::Point;
   }
   bool canFocus() const override { return true; }
-  std::string describe() const override { return fRow->said() + ": " + fLabel; }
+  std::string describe() const override { return fRow->said() + ": " + fLabel + (fRow->signAt == fValue && fRow->works() ? ", works now" : ""); }
   void speak(Spoken& s) const override { s.role = Role::Button; s.chosen = fRow->value() == fValue; }
   void hoverChanged() override {
     invalidate();
@@ -132,7 +133,27 @@ class Seg : public View {
     // every choice of the app looks the same (Ilja, 28 Dec 2026): a mark under each option, the chosen one tinted. A row with
     // a colour of its own (the pages of a tab) is tinted in that one
     drawChoiceCell(c, t, r, !enabled() ? t.dis : fRow->color ? fRow->color(t) : t.accent, on, hot);
-    lookText(c, x, fLabel, r.centerX(), r.centerY() + 3.8f - kChoiceLift, 10.5f, !enabled() ? t.dis : on || hot ? t.ink : t.lab, r.width() - 6, true, on);
+    const float room = fRow->signAt == fValue ? kSignW : 0;
+    lookText(c, x, fLabel, r.centerX() - room / 2, r.centerY() + 3.8f - kChoiceLift, 10.5f, !enabled() ? t.dis : on || hot ? t.ink : t.lab, r.width() - 6 - room, true, on);
+    if (room > 0) {  // it works: a green tick; else an empty ring in the same place
+      const float cx = r.right() - 13, cy = r.centerY() - kChoiceLift;
+      SkPaint p;
+      p.setAntiAlias(true);
+      if (fRow->works()) {
+        p.setColor(t.ok);
+        c->drawCircle(cx, cy, 5, p);
+        p.setColor(t.bg);
+        p.setStyle(SkPaint::kStroke_Style);
+        p.setStrokeWidth(1.5f);
+        c->drawLine(cx - 2.4f, cy + 0.2f, cx - 0.6f, cy + 2, p);
+        c->drawLine(cx - 0.6f, cy + 2, cx + 2.6f, cy - 1.8f, p);
+      } else {
+        p.setColor(t.dis);
+        p.setStyle(SkPaint::kStroke_Style);
+        p.setStrokeWidth(1);
+        c->drawCircle(cx, cy, 4.5f, p);
+      }
+    }
   }
   bool pointer(const PointerEvent& e, SkPoint p) override {
     if (e.kind == PointerEvent::Down) { fDown = true; return true; }
@@ -281,7 +302,7 @@ const std::vector<SubDef>& subDefs() {
       {"arrange", "Arrangement", {"Grid", "Loop", "Zoom and scroll", "Time clock"}},
       {"arrange", "Playing and clips", {"Stop, solo and record", "New clips"}},
       {"arrange", "Playhead", {"Following playhead", "Playhead marker", "Playhead line", "Playhead shows", "Playhead and mouse"}, true},
-      {"audio", "Sound card", {"Sound card", "Recording input", "Recording delay", "Running now"}},
+      {"audio", "Sound card", {"Sound card", "Details", "Recording input", "Recording delay", "Running now"}},
       {"audio", "Setups", {"Listening and Recording", "Interface and DAC"}},
       {"audio", "Listening and test", {"Listening", "Safe volume", "Test tone"}},
       {"live", "", {"Live", "How Live shows", "Before going live"}},
@@ -699,8 +720,8 @@ NameLabel* nameOfRow(View* row) {
 }
 
 // ---- SegRow
-SegRow::SegRow(std::vector<std::pair<std::string, std::string>> opts, std::string said, std::function<void(const std::string&)> pick, float h)
-    : fSaid(std::move(said)), fPick(std::move(pick)) {
+SegRow::SegRow(std::vector<std::pair<std::string, std::string>> opts, std::string said, std::function<void(const std::string&)> pick, float h, std::string signed_)
+    : signAt(std::move(signed_)), fSaid(std::move(said)), fPick(std::move(pick)) {
   row().padding(2);
   height(h);
   shrink(0);
