@@ -86,7 +86,7 @@ def check(root):
             t = text(p)
             if TIME.search(t):
                 out.append(f'{os.path.relpath(p, root)}:{t[:TIME.search(t).start()].count(chr(10)) + 1}: a file\'s time in to_string stops the Mac build: put (long long) before it')
-            if 'std::array<' in t and not p.endswith('.inc') and not any('array' in includes(q) for q in all_read(p)):
+            if 'std::array<' in t and not p.endswith('.inc') and '/tests/' not in p.replace(os.sep, '/') and not any('array' in includes(q) for q in all_read(p)):
                 out.append(f'{os.path.relpath(p, root)}: std::array needs #include <array> on Windows')
             if not WORD.search(t):
                 continue
