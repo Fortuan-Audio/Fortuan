@@ -67,14 +67,15 @@ CGrow SongModel::growRead(int track, const std::string& clipId) {
     const auto all = tracks();
     for (size_t k = 0; k < s->tracks.size() && k < all.size(); ++k) {
       if ((int)k == track || !all[k].drum) continue;
-      int kick = 128;
+      int kick = 128;  // General MIDI's kick, else the lowest drum the track plays
       for (const song::Clip& x : s->tracks[k].clips)
-        if (x.midi) kick = std::min(kick, x.lo);
+        if (x.midi)
+          for (const auto& n : x.notes) kick = std::min(kick, n.p == 35 || n.p == 36 ? 0 : (int)n.p);
       for (const song::Clip& x : s->tracks[k].clips) {
         if (!x.midi || x.mute || x.start >= end || x.start + x.len <= c.start) continue;
         for (const auto& n : x.notes) {
-          const double at = x.start + n.s - x.off - c.start;
-          if (n.p == kick && n.s >= x.off - 1e-6 && n.s < x.off + x.len - 1e-6 && at >= -.05 && at < c.len) g.ties.push_back(std::max(0.0, at));
+          const double at = x.start + n.s - c.start;  // a drawn clip's notes count from its start
+          if ((kick == 0 ? n.p == 35 || n.p == 36 : n.p == kick) && n.s >= -1e-6 && n.s < x.len - 1e-6 && at >= -.05 && at < c.len) g.ties.push_back(std::max(0.0, at));
         }
       }
     }
