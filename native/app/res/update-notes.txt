@@ -1,3 +1,4 @@
+v1.881 [new Live] Sing a written melody. Without a take, Sing it once learns the melody of another track, and Correct leads you along it.
 v1.881 [better Live] Sing it once follows you. Sing early, late or with the song stopped, and Correct still finds your learned note.
 v1.881 [better Playing] Pads count in the mix. Meters show Shapeshift, Capture keeps it, and your listening settings reach it. No later than before.
 v1.881 [better Playing] Echoes follow the pads. While Shapeshift plays alone, echoes, Looper and plug-ins on your voice take its tempo.

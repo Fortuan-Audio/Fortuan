@@ -197,7 +197,8 @@ DevicesDock::DevicesDock() {
   fHost.tablesEditor = [this] { if (tablesEditor && fTrack >= 0) tablesEditor(trackId()); };
   fHost.vocal = [this] { if (vocal) vocal(); };
   fHost.forgetNotes = [this](const std::string& id) { if (const auto s = al::noteSense(trackId() + ":" + id, false)) s->clear(); };
-  fHost.learnPart = [this] { return learnPart && fTrack >= 0 ? learnPart(trackId()) : std::string(); };
+  fHost.learnPart = [this](const std::string& from) { return learnPart && fTrack >= 0 ? learnPart(trackId(), from) : std::string(); };
+  fHost.partSources = [this] { return partSources && fTrack >= 0 ? partSources(trackId()) : std::vector<std::pair<std::string, std::string>>(); };
   fHost.rackWindow = [this](const std::string& id) { if (rackWindow && fTrack >= 0) { flush(); rackWindow(trackId(), id); } };
   fHost.tables = [this] { return tables ? tables() : std::vector<std::pair<std::string, std::string>>(); };
   fHost.casts = [this] { return casts ? casts() : std::vector<std::pair<std::string, std::string>>(); };
@@ -3333,6 +3334,8 @@ DeviceHost* DevicesDock::floatHost(const std::string& tid) {
   h->noteTracks = within(tid, fHost.noteTracks);
   h->triggerTrack = within(tid, fHost.triggerTrack);
   h->keysTrack = within(tid, fHost.keysTrack);
+  h->learnPart = within(tid, fHost.learnPart);
+  h->partSources = within(tid, fHost.partSources);
   h->touch = within(tid, fHost.touch);
   h->trainAsk = within(tid, fHost.trainAsk);
   h->useModel = within(tid, fHost.useModel);
