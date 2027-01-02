@@ -829,9 +829,11 @@ void AppCore::wireSettings() {
   };
   headroom();
   fArr->engine().reducedLatency(p.flag("audio.lowMonitor"));
+  const auto even = [this] { fArr->engine().send(std::string("{\"cmd\":\"played\",\"even\":") + (fFrame->prefs.flag("audio.evenKeys") ? "true}" : "false}"), [](const std::string&) {}); };
+  if (p.flag("audio.evenKeys")) even();
   fArr->engine().guardOn(p.flag("audio.guard"));
   fArr->engine().skipSlow(std::atof(p.text("audio.skipSlow").c_str()));
-  p.observe([this, wheel, undoFile, inputs, arming, headroom, apart](const std::string& id) {
+  p.observe([this, wheel, undoFile, inputs, arming, headroom, apart, even](const std::string& id) {
     auto& p = fFrame->prefs;
     if (id == "plugins.apart" || id == "plugins.standby") { apart(); if (id == "plugins.standby") fStandby->changed(); }
     if (id == "project.seal") fSealer->look();
@@ -846,6 +848,7 @@ void AppCore::wireSettings() {
       fRoom->send();
       if (p.flag(id) && !fRoom->applied()) openRoomWindow(*this);  // nothing measured yet
     }
+    if (id == "audio.evenKeys") even();
     if (id == "audio.lowMonitor") fArr->engine().reducedLatency(p.flag(id));
     if (id == "audio.guard") fArr->engine().guardOn(p.flag(id));
     if (id == "audio.skipSlow") fArr->engine().skipSlow(std::atof(p.text(id).c_str()));

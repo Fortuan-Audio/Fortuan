@@ -5,12 +5,12 @@ include:
 # that branch has the 6-hourly schedule, so merging main in there starts new builds without anyone pressing a button.
 workflow:
   rules:
-    # one check alone: tools/release-watch/conductor.py makes the branch check/<job> from main and starts it
-    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check/installed"'
+    # one check alone: tools/release-watch/conductor.py makes the branch check-<job> from main and starts it
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-installed"'
       variables: { SYSTEM: installed }
-    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check/tests"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-tests"'
       variables: { SYSTEM: tests }
-    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check/bugs"'
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "check-bugs"'
       variables: { SYSTEM: bugs }
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "schedule"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"'
@@ -212,6 +212,7 @@ bugs:
 
 # The download people really get starts (tools/release-watch/installed.py): after a Linux release, and on its own.
 installed:
+  stage: deploy   # it needs publish-linux, and a job may only need one of its own stage or an earlier one
   allow_failure: true
   needs: [{ job: publish-linux, optional: true }]
   rules:
@@ -277,18 +278,23 @@ mac:
 # The Microsoft Store package of the newest published release (unsigned .msix; the Store signs it). Builds nothing:
 # it packs the released Windows app. The Mac mini fetches the artifact, compares every file with the release and submits it.
 msix:
+  stage: deploy
+  needs: [{job: publish-windows, optional: true}]   # so the package is of the version this run just published
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
     - if: $SYSTEM == "bugs" || $SYSTEM == "installed" || $SYSTEM == "tests"   # a check's run packs nothing
       when: never
     - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api" || $CI_PIPELINE_SOURCE == "trigger"
+      when: always   # also when a job before it failed or was cancelled: it only packs what is already released
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "claude/store-msix"
+      when: always
   script:
     - |
       $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-      $m = Invoke-RestMethod 'https://downloads.fortuan421.com/latest/fortuan-native-manifest.json'
-      if (-not $m.win) { Write-Host 'The newest release has no Windows build yet: nothing to package'; exit 0 }
+      # the Windows list: the newest released Windows app, also while a newer version is out for other systems only
+      $m = Invoke-RestMethod 'https://github.com/Fortuan421/Fortuan/releases/download/update-lists/fortuan-native-manifest-win.json'
+      if (-not $m.win) { Write-Host 'No Windows release in the list'; exit 1 }
       if ("$($m.version)" -notmatch '^[1-9][0-9]*\.[0-9]+$' -or "$($m.build)" -notmatch '^[1-9][0-9]*$') { throw 'Unexpected release' }
       if ($m.win.url -notmatch '^https://github\.com/[^/]+/[^/]+/releases/download/([^/]+/[^/]+)$') { throw 'Unexpected address' }
       try {

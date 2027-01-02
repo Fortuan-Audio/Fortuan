@@ -12,7 +12,7 @@ CHECKS = [
     'tools/native-app/check_notes.py', 'tools/native-app/check_icon.py', 'tools/native-app/check_clear.py',
     'tools/native-app/check_colours.py', 'tools/native-app/check_capitals.py',
     'tools/checks/check_dial_tips.py', 'tools/checks/check_commit_messages.py',
-    'tools/checks/check_better.py',
+    'tools/checks/check_better.py', 'tools/checks/check_ci_needs.py',
 ]
 TESTS = ['tools/checks/test_*.py', 'tools/release-watch/test_*.py', 'tools/native-app/test_*.py']
 

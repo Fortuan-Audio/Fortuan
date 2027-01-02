@@ -3,6 +3,7 @@
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NGP samples): the sample library (see library.h).
 #include "samples/library.h"
+#include "song/song_key.h"
 
 #include "loops/rex.h"
 
@@ -36,8 +37,6 @@ namespace fn::smp {
 
 namespace {
 const char* kNote[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-const double kMaj[12] = {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88};
-const double kMin[12] = {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
 
 std::string lower(std::string s) {
   for (auto& c : s) c = (char)std::tolower((unsigned char)c);
@@ -456,20 +455,8 @@ SongInfo songKeyFromNotes(const std::vector<std::pair<int, double>>& notes, doub
   SongInfo s;
   s.bpm = bpm;
   if (notes.size() < 8) return s;
-  double ch[12] = {};
-  for (auto& [p, l] : notes) ch[((p % 12) + 12) % 12] += std::max(0.05, l);
-  double best = -2;
-  for (int r = 0; r < 12; ++r)
-    for (int m = 0; m < 2; ++m) {
-      const double* P = m ? kMin : kMaj;
-      double mp = 0, mc = 0, a = 0, b = 0, c = 0;
-      for (int i = 0; i < 12; ++i) { mp += P[i]; mc += ch[(i + r) % 12]; }
-      mp /= 12; mc /= 12;
-      for (int i = 0; i < 12; ++i) { double u = P[i] - mp, v = ch[(i + r) % 12] - mc; a += u * v; b += u * u; c += v * v; }
-      double cor = b * c > 0 ? a / std::sqrt(b * c) : 0;
-      if (cor > best) { best = cor; s.keyRoot = r; s.keyMode = m; }
-    }
-  if (best < .55) s.keyRoot = -1;
+  const song::HeardKey h = song::keyFromNotes(notes);
+  if (h.fit >= .55) { s.keyRoot = h.root; s.keyMode = h.minor ? 1 : 0; }
   return s;
 }
 

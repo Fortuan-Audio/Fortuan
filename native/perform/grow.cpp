@@ -266,6 +266,24 @@ void steered(const Clip& c, Child& v, const Steer& s, Dice& r) {
   }
 }
 
+// a note Grow gave a new pitch or place, on a beat, goes to the chord that sounds there. Your own notes are left as you wrote them
+void fit(const Clip& c, std::vector<Note>& n) {
+  if (c.drums || c.harmony.empty()) return;
+  for (auto& x : n) {
+    if (!onBeat(x.s)) continue;
+    if (std::any_of(c.notes.begin(), c.notes.end(), [&](const Note& a) { return a.p == x.p && std::fabs(a.s - x.s) < .05; })) continue;
+    unsigned mask = 0;
+    for (const Chord& h : c.harmony)
+      if (x.s >= h.from - kEps && x.s < h.to - kEps) { mask = h.mask; break; }
+    if (!mask) continue;
+    auto good = [&](int p) { return p >= 0 && p <= 127 && ((mask >> (p % 12)) & 1) && allowed(c, p); };
+    for (int d = 0; d <= 6; ++d) {
+      if (good(x.p - d)) { x.p -= d; break; }
+      if (good(x.p + d)) { x.p += d; break; }
+    }
+  }
+}
+
 // Identity: the notes that carry the clip (first of a bar, on a beat, accented, a pitch that comes back) come back if they went
 void keepSelf(const Clip& c, std::vector<Note>& n, float identity) {
   std::vector<std::pair<double, size_t>> rank;
@@ -370,6 +388,7 @@ Child grow(const Clip& c, Grower g, int row, const Steer& s, const std::vector<O
     // Less takes notes away on purpose and a thinner Busy too: Identity gives back less of those
     if (g != Grower::Sound) keepSelf(c, v.notes, g == Grower::Less || s.busy < .45f ? s.identity * .35f : s.identity);
     steered(c, v, s, r);
+    if (!s.keepNotes) fit(c, v.notes);
     for (auto& k : v.knobs) k = std::clamp(k, 0.f, 1.f);
     tidy(c, v.notes);
     if (s.live) tame(c, v);

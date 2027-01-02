@@ -37,6 +37,7 @@
 #include "lessons/help_ways.h"
 #include "lessons/lessons.h"
 #include "lessons/path.h"
+#include "lessons/report.h"
 #include "lessons/pics.h"
 #include "lessons/runner.h"
 #include "mixer/mixer.h"
@@ -629,6 +630,34 @@ int main(int argc, char** argv) {
     lessons::end();
     app->frame().prefs.set("lessons.done", frame::Json("{}"));
     lessons::quick = false;
+  }
+
+  // the friend-test report and teach mode (report.h)
+  if (part("rounds")) {
+    lessons::clearReport(*app);
+    app->frame().prefs.set("lessons.done", frame::Json("{}"));
+    app->frame().prefs.set("developer.teach", frame::Json(true));
+    clean(lessonSong());
+    check(lessons::reportText(*app) == "Nothing noted yet.", "an empty report says so");
+    check(lessons::start("lm.firstSound"), "round 1 for the report");
+    settle(1);
+    press({700, 40});
+    settle(.2);
+    check(button("Explain another way") && button("Like"), "teach mode: a way can be marked");
+    lessons::setWay(0);
+    button("Close tutorial");
+    settle(.3);
+    const std::string r = lessons::reportText(*app);
+    check(r.find("wrong press") != std::string::npos && r.find("gave up") != std::string::npos && r.find("liked Steps") != std::string::npos, "the report has the wrong press, the giving up and the mark: " + r);
+    app->frame().cmds.run("help.lessons");
+    lessons::openReport(*app);
+    settle(.4);
+    check(layer("help.report") != nullptr, "the report opens");
+    shot("report");
+    if (ui::View* l = layer("help.report")) app->ui().closeLayer(l);
+    if (ui::View* l = layer("help.lessons")) app->ui().closeLayer(l);
+    app->frame().prefs.set("developer.teach", frame::Json(false));
+    lessons::end();
   }
 
   // going on: inside a step by itself, at its end only by the arrow, never while the mouse is down

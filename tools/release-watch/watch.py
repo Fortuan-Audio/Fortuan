@@ -73,7 +73,8 @@ def look_at_release(res, world):
         res.problems.append(f'{tag} has no {MANIFEST}: no installed copy hears of this update')
     else:
         man = world.manifest(names[MANIFEST])
-        if (man.get('version'), man.get('build')) != (version, build):
+        # one list for systems published one by one carries the LOWEST of their builds (hand_publish.py)
+        if man.get('version') != version or int(man.get('build') or 0) > int(build):
             res.problems.append(f'{tag}: the update list says {man.get("version")} build {man.get("build")}')
         # a release may go out for one system first: its list then has only that system's part
         for entry in [e for e in (man if 'url' in man else None, man.get('win')) if e] or [man]:

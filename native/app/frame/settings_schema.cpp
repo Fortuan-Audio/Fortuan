@@ -222,6 +222,7 @@ std::vector<SettingTab> build() {
     C("audio.upsample", "Upsample to sound card", "off", {"off|Off", "2|2 × the rate", "4|4 × the rate", "8|8 × the rate", "max|Sound card's highest"}, "Higher sample rate to your DAC. 1.5 to 4 dB quieter, so peaks fit", "upsampling oversampling dac converter hi-res 192 384 khz delay"),
     C("audio.upsampleFilter", "Upsampling filter", "reference", {"reference|Reference: flat, safe choice", "apodizing|Apodizing: softens converter ringing", "intermediate|Intermediate phase: little pre-ringing", "minimum|Minimum phase: no pre-ringing, punchy", "gentle|Gentle: short and soft"}, "Live playing: Gentle or Minimum phase add least delay", "upsampling dac ringing linear phase apodising"),
     A("audio.filterTest", "Compare two filters blind", "On your own song, equally loud. Tells you if you can hear it", "Open…", "abx upsampling filter listening test difference"),
+    T("audio.evenKeys", "Even timing when playing", false, "Notes keep the exact spacing you played, but sound half a buffer later on average", "steady timing jitter latency delay live play keys pads soonest"),
     T("audio.lowMonitor", "Reduced latency when monitoring", true, "The track you play or sing on answers at once, without waiting for slower tracks. With the buffer on Automatic, the sound card takes 128 samples meanwhile", "low delay live play record dual path compensation"),
     T("audio.guard", "Output guard", true, "Mutes output on a very loud blast, a feedback howl or a stuck signal", "safety protect ears speakers feedback blast limiter"),
     C("audio.skipSlow", "Skip slow effects while you play", "off", {"off|Off", "3|Over 3 ms", "6|Over 6 ms", "12|Over 12 ms"}, "The track you play or sing on leaves them out, so you hear yourself sooner. Exports and other tracks keep them", "low latency monitoring record plugin delay compensation constrain bypass"),
@@ -632,6 +633,7 @@ std::vector<SettingTab> build() {
     A("song.rebuildSwap", "Swap Drum Kit", "In a rebuilt song: hear drums from the kit or as split", "Swap"),
     H("Help and repair"),
     T("developer.useLog", "Record what I do", false, "Every press, key and edit, to find bugs. Stays on this computer, 40 MB at most. No typed text, no names", "log recorder history trace privacy"),
+    T("developer.teach", "Teach mode", false, "For a friend trying tutorials: mark what you like, say a step in your words. Nothing is sent", "tutorial friend test report lessons"),
     A("help.safeMode", "Restart in safe mode"),
     A("help.showFolder", "Show settings folder"),
   }});

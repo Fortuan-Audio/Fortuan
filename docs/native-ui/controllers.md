@@ -271,7 +271,8 @@ Code: `ctl/mackie.*`. Checks: `meterChecks` in ctl_test, surfaces_app_test. Noth
 Shift + Double, or the command "Grow: variations of this clip on Push pads", opens it on the selected track's MIDI clip (`ctl/grow_pads.*`,
 `ctl/push1_grow.cpp`). The bottom row is the clip as it was. Each column is a grower (Near, Less, Answer, Rhythm, Melody, Sound, Yours,
 Wild), each row up a step further away. A pad writes its notes and knobs into the clip, at the next bar while the song plays. Nothing
-regrows by itself. Select + pad keeps it, Shift + pad grows all pads out of it, Left (or the sixth upper button) goes back. Upper row: lock
+regrows by itself. A pad held for half a second or more, past its start, plays only while held: letting go brings back
+what played before. Select + pad keeps it, Shift + pad grows all pads out of it, Left (or the sixth upper button) goes back. Upper row: lock
 Rhythm, Notes, Sound, then Back, Build, Live. Dials: Far, Identity, Busy, Loose, Bright, Space. What you change by hand while a pad plays
 stays with that pad; on the bottom row it becomes the clip. The clip keeps all of it (its key `grow`).
 
@@ -283,4 +284,7 @@ those are offered. It promises no surprises, not that every pad sounds good. Kno
 It hears the song around the clip (`ctl/song_model_grow.cpp`). A bass line (half its notes below E3) keeps its notes on the kick hits
 of the drum tracks, in every variation. Phrases are four bars counted from the section's start: changes gather toward each phrase's end,
 and the Answer and Wild columns add a kit fill there, four hits where a section ends (never in Live). A clip that stops inside a phrase,
-or a short one that repeats, gets no fill. Not yet: launcher loops, several tracks at once, audio clips.
+or a short one that repeats, gets no fill.
+
+It also hears the harmony, half a bar at a time: the chord lane, else three or more notes the other instruments play together. A note
+Grow gave a new pitch or place on a beat goes to that chord. Your own notes are left as you wrote them. Not yet: launcher loops, several tracks at once, audio clips.

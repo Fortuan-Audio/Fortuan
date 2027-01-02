@@ -612,7 +612,7 @@ and an older one differ, this one counts.
   where it was a moment ago, longer when it moves faster (`paintGhost`; white at 4.2 %).
 - **The Master** stands on a lighter panel with a bright line where it begins; channels that go on under it lie in a light
   shadow (`StripsArea::paintOver`: black, 20 % over 12 points), only while there are more.
-- **The top row**: one **Show** button holds Picture, Level meters, Cables, Output volume and History (`MixerPanel::showItems`).
+- **The top row**: Pictures, Level meters, Cables, Output volume and History stand in the title as small pictures (`MixerPanel::showButton(i)`; Ilja, 28 Dec: "we want it all to show up there"); in a narrow Mixer they go into its "…" menu.
 - **Settings > Mixer**: what the level shows (peak and average, peak, average, VU, PPM, K-14, LUFS fast,
   LUFS slow, True peak), the dB numbers (faint, small, with marks, only three), the pan control, the ghost. The engine measures the
   LUFS (momentary, short-term) and the true peak of every channel only while the Mixer is open and shows them
