@@ -28,7 +28,7 @@ const LINK = {
   store: 'https://get.microsoft.com/installer/download/9P05V47HX6KB', storepage: 'https://apps.microsoft.com/detail/9P05V47HX6KB', exe: GH + 'Fortuan-Windows-Setup.exe', mac: GH + 'Fortuan-macOS.pkg',
   snap: 'https://snapcraft.io/fortuan', deb: GH + 'Fortuan-Linux.deb', rpm: GH + 'Fortuan-Linux.rpm', appimage: GH + 'Fortuan-Linux.AppImage', os: GH + 'Fortuan-OS-MacBook.pkg', osimg: GH + 'Fortuan-OS-MacBook.img.xz', oshow: 'https://github.com/Fortuan421/Fortuan/blob/main/tools/own-system/README.md',
   all: 'https://github.com/Fortuan421/Fortuan/releases', code: 'https://github.com/Fortuan421/Fortuan', privacy: 'https://github.com/Fortuan421/Fortuan/blob/main/PRIVACY.md', signing: 'https://github.com/Fortuan421/Fortuan/blob/main/docs/code-signing-policy.md',
-  licence: 'https://github.com/Fortuan421/Fortuan/blob/main/LICENSE', manual: 'https://github.com/Fortuan421/Fortuan/blob/main/docs/manual/index.md', wishes: 'https://fortuan-feedback.fortuan421.workers.dev/wishes'
+  account: 'https://login.fortuan421.com/account', licence: 'https://github.com/Fortuan421/Fortuan/blob/main/LICENSE', manual: 'https://github.com/Fortuan421/Fortuan/blob/main/docs/manual/index.md', wishes: 'https://fortuan-feedback.fortuan421.workers.dev/wishes'
 };
 
 // parts of the page: id, name in the builder, kind, ground, picture(s)
@@ -70,7 +70,7 @@ const MORE = [
   ['Record and edit', ['Audio and MIDI tracks', 'Time stretching and pitch editing', 'Marquee: stretch, tilt or bend many tracks at once', 'Piano roll with quantize and swing']],
   ['Plug-ins and projects', ['VST3, CLAP and LV2', 'ARA, for Melodyne and others', 'Opens Ableton sets and DAWproject']],
   ['Sound', ['421Thalamus, our own engine', 'LUFS, true peak and mix check', 'Split a song into parts, on your computer', 'MPE controllers and modulators on any dial']],
-  ['Yours', ['GPL source code, all of it', 'No account, no ads, no tracking', 'Songs are files on your own disk']]
+  ['Yours', ['GPL source code, all of it', 'No account needed, no ads, no tracking', 'Songs are files on your own disk']]
 ];
 // Fortuan OS. Only what is built (tools/own-system/README.md), and OSTRIED only what Ilja saw on a real MacBook: change it when that changes
 const OSWHY = [
@@ -181,7 +181,7 @@ function page(S0, D, only) {
   };
   const parts = S.order.filter(i => !S.off[i]).map(i => P[i]);
   const on = i => !S.off[i];
-  const nav = `<header class="top"><a class="brand" href="#hero" aria-label="Fortuan, top of page">${logo}<b>Fortuan</b></a>${v.HD == 1 ? `<nav>${['room', 'inst', 'fx', 'mixer', 'push'].filter(on).slice(0, 1).map(i => `<a href="#${i}">Features</a>`).join('')}<a href="#os">Fortuan OS</a>${on('news') ? '<a href="#news">What’s new</a>' : ''}<a href="${LINK.manual}">Manual</a></nav>` : ''}<a class="go small" href="#get">${icon('down')}<span>Download</span></a></header>`;
+  const nav = `<header class="top"><a class="brand" href="#hero" aria-label="Fortuan, top of page">${logo}<b>Fortuan</b></a>${v.HD == 1 ? `<nav>${['room', 'inst', 'fx', 'mixer', 'push'].filter(on).slice(0, 1).map(i => `<a href="#${i}">Features</a>`).join('')}<a href="#os">Fortuan OS</a>${on('news') ? '<a href="#news">What’s new</a>' : ''}<a href="${LINK.manual}">Manual</a></nav>` : ''}<a class="signin" href="${LINK.account}">Sign in</a><a class="go small" href="#get">${icon('down')}<span>Download</span></a></header>`;
   const foot = `<footer><div class="in"><a class="brand" href="#hero" aria-label="Fortuan, top of page">${logo}<b>Fortuan</b></a><nav><a href="${LINK.code}">Source code</a><a href="${LINK.manual}">Manual</a><a href="${LINK.wishes}">Wish list</a><a href="${LINK.all}">All versions</a><a href="${LINK.privacy}">Privacy</a><a href="${LINK.signing}">Code signing</a><a href="${LINK.licence}">Licence</a><a href="mailto:hello@fortuan421.com">hello@fortuan421.com</a></nav><p>© 2026–2027 Ilja V. Jakovliev. GNU GPL, version 3 or later. This page sets no cookies. Ableton, Push, Stream Deck, Loupedeck and other names belong to their owners.</p></div></footer>`;
   const cls = CHOICES.map(c => c.c + v[c.c]).join(' ');
   return { cls, html: only ? (only == 'page' ? nav + K.hero(P.hero) + K.feat(P.room) : (P[only].kind == 'hero' ? nav : '') + K[P[only].kind](P[only])) : nav + '<main>' + parts.map(p => K[p.kind](p)).join('') + '</main>' + foot };

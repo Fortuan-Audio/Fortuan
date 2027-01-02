@@ -42,3 +42,5 @@ test('the lines for the terminal lead to scripts this site serves, as text', asy
     for (const u of lines) { const r = await go(u); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), 'https://github.com/Fortuan421/Fortuan/releases/latest/download' + new URL(u).pathname); }
   } finally { globalThis.fetch = was; }
 });
+
+test('Sign in stands in the top bar, whatever bar is chosen', () => { for (const n of [1, 2]) { const S = Site.clean(start.site); S.pick.HD = n; const h = Site.page(S, start.downloads).html; assert.ok(h.slice(0, h.indexOf('</header>')).includes('href="https://login.fortuan421.com/account">Sign in<')); } });
