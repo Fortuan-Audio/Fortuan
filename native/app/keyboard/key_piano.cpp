@@ -810,6 +810,33 @@ void KeyPiano::keyboardChanged(bool names) {
   fBody->invalidate();
 }
 
+namespace {
+std::string songName(const kp::ScaleDef& s) {  // "Minor blues" is the song's "blues"
+  if (std::string_view(s.id) == "blues") return "blues";
+  std::string n = s.name;
+  for (char& c : n) c = (char)std::tolower((unsigned char)c);
+  return n;
+}
+}  // namespace
+
+void KeyPiano::followKey(int root, const std::string& songScale) {
+  for (int i = 0; i < (int)kp::scales().size(); ++i)
+    if (songName(kp::scales()[(size_t)i]) == songScale) {
+      const int r = ((root % 12) + 12) % 12;
+      if (cfg.scale == i && cfg.root == r) return;
+      releaseAll();
+      cfg.scale = i;
+      cfg.root = r;
+      refresh();
+      save();
+      return;
+    }
+}
+
+void KeyPiano::keyPicked() {
+  if (onKey) onKey(cfg.root, songName(kp::scales()[(size_t)cfg.scale]));
+}
+
 void KeyPiano::changed() {
   if (!fHeld.empty()) releaseAll();
   refresh();
@@ -1019,8 +1046,8 @@ std::vector<MenuItem> KeyPiano::scaleMenu() {
   m.push_back(sep());
   MenuItem r = item("Root", nullptr), s = item("Scale", nullptr), k = item("Key rows", nullptr);
   static const int fifths[] = {0, 7, 2, 9, 4, 11, 5, 10, 3, 8, 1, 6};
-  for (int n : fifths) r.kids.push_back(tickd(kNN[n], cfg.root == n, [this, n] { cfg.root = n; cfg.lock = true; changed(); }));
-  for (int i = 0; i < (int)kp::scales().size(); ++i) s.kids.push_back(tickd(kp::scales()[i].name, cfg.scale == i, [this, i] { cfg.scale = i; cfg.lock = true; changed(); }));
+  for (int n : fifths) r.kids.push_back(tickd(kNN[n], cfg.root == n, [this, n] { cfg.root = n; cfg.lock = true; changed(); keyPicked(); }));
+  for (int i = 0; i < (int)kp::scales().size(); ++i) s.kids.push_back(tickd(kp::scales()[i].name, cfg.scale == i, [this, i] { cfg.scale = i; cfg.lock = true; changed(); keyPicked(); }));
   int& lay = keys() == 0 ? cfg.layPiano : cfg.layQwerty;
   for (int i = 0; i < kp::kLayouts; ++i) k.kids.push_back(tickd(kp::kLayoutNames[i], lay == i, [this, &lay, i] { lay = i; changed(); }));
   m.push_back(r); m.push_back(s); m.push_back(k);
