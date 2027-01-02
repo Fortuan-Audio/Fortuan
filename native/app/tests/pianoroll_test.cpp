@@ -2082,6 +2082,7 @@ int main(int argc, char** argv) {
         check(!R->sing(), "Sing closes");
         if (A->playing()) A->stop();
         R->openSing();
+        frame();  // lay the window out, or press1 finds no button in it
         press1("Listen");
         w.x.clear(); w.sing(60, .5, 0);
         hearFor(w.x);
@@ -2097,6 +2098,7 @@ int main(int argc, char** argv) {
         check(R->openClips({cid, other}) && R->several(), "record with two clips open");
         R->singOpts.replace = true;
         R->openSing();
+        frame();
         press1("● Record");
         press1("■ Stop");
         const auto preserved = S->clipNotes(other);
@@ -2633,8 +2635,8 @@ int main(int argc, char** argv) {
       for (double t : {0., .25, .5, .8, 1.}) ok = ok && approx(pr::glideAt(pr::glideOf(noteOf(0)), t), pr::glideAt(pr::glideOf(en[0]), t), .15) && approx(pr::padAt(pr::pressOf(noteOf(0)), t), .45 + .55 * t, .04) && approx(pr::padAt(pr::padOf(noteOf(1)), t), t, .04);
       check(ok && pr::padOf(noteOf(0)).empty() && pr::glideOf(noteOf(1)).empty(), "Export MIDI: one note's bend, pressure and slide come back from the file, a plain note stays plain" + (back.size() == 3 ? " " + fm::json::toText(back[0].raw) + fm::json::toText(back[1].raw) : std::string()));
     }
-    {
-      song::Song T = *S;
+    {  // on the song itself, taken back after: a copied Song still listens for the one it was copied from
+      song::Song& T = *S;
       T.editClip(cid, "Trim clip", [](fm::Value& clip) {
         clip = fm::objWith(clip, fm::key("off"), fm::Value::num(1));
         clip = fm::objWith(clip, fm::key("len"), fm::Value::num(1));
@@ -2648,16 +2650,18 @@ int main(int argc, char** argv) {
       if (back.size() == 1) n.raw = back[0].raw;
       check(back.size() == 1 && approx(pr::glideAt(pr::glideOf(n), 0), 6, .05) &&
             approx(pr::padAt(pr::padOf(n), 0), .5, .02), "MIDI export begins bend and pad slide at the trimmed clip edge");
+      T.undo(), T.undo();  // both edits (a count, not the history's size: it drops old steps)
     }
     auto one = pr::readMidi(pr::midiFile(*S, {cid}));
     {
-      song::Song T = *S;
+      song::Song& T = *S;
       constexpr double start = 600000;
       const auto distant = T.addMidiClip(pad, start, 1);
       T.setClipNotes(distant, {mk(0, .5, 60)}, false);
       const auto back = pr::readMidi(pr::midiFile(T, {distant}));
       check(!distant.empty() && back.size() == 1 && approx(back[0].beat, start) && approx(back[0].len, .5),
             "MIDI export round-trips a note after a gap longer than one MIDI delta");
+      T.undo(), T.undo();  // both edits (a count, not the history's size: it drops old steps)
     }
     auto cn = S->clipNotes(cid);
     size_t w1 = 0;
