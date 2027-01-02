@@ -1537,6 +1537,23 @@ void live(const std::string& out) {
   D->closeBrowser();
   a.settle();
   check(text(last()) == comp && !D->changing(), "closing the Browser keeps it");
+
+  a.app->showBrowserTab(BrowserDrawer::Effects);
+  B->setQuery("Voice Effects");
+  a.settle();
+  dev::DeviceCard* voice = card("voice");
+  check(voice && voice->def().name == "Voice Effects", "Browser finds Voice Effects by its new name");
+  if (!voice) return;
+  const SkRect voiceRow = voice->winRect();
+  a.click({voiceRow.left() + 30, voiceRow.centerY()}, 0, 2);
+  check(last().get("type").str() == "voice", "Voice Effects adds the existing voice effect type");
+  if (last().get("type").str() != "voice") return;
+  ui::View* menu = ui::openMenu(a.app->ui(), D->effectMenu(std::string(last().get("id").str())), {200, 200});
+  a.settle();
+  for (const char* label : {"XY Pad", "Vocal Patterns"})
+    check(a.pick(label) && a.app->ui().hasLayer(menu), std::string(label) + " is visible and cannot be chosen");
+  check(a.pick("Sing with Another Voice…") && a.find("voices") && a.find("Low blend"),
+        "Voice Effects opens offline conversion with an included voice");
 }
 
 // the look Ilja picked on 26 Dec 2026 (docs/native-ui/design-language.md, "The Browser"), by its colours and places

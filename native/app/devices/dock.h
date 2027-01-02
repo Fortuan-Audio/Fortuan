@@ -326,6 +326,7 @@ class DevicesDock : public ui::View {
   std::function<void(const std::string& trackId)> zones, tablesEditor;         // the Sampler's Zones, Wavetable's and Ballistic's Tables
   std::function<void()> vocal;                                                  // the Vocal window (vocal/window.cpp)
   std::function<std::string(const std::string& track)> learnPart;                // Voice Effects: sing it once (rest/clip_windows.cpp)
+  std::function<void()> convertVoice;                                           // offline conversion of a recording
   std::function<void(const std::string& trackId, const std::string& fxId)> rackWindow;  // a Rack's chains, devices and macros (rest/racks.cpp)
   std::function<std::vector<std::pair<std::string, std::string>>()> tables;    // the song's own wavetables (number, name)
   void tablesChanged();  // a table has another name or shape, or a cast is being made: the instrument on show says so

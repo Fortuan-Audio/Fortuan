@@ -1335,6 +1335,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
   // the assistant's tabs and cards follow the selection and the song
   fArr->onTrackShown = [this, was = fArr->onTrackShown] { if (was) was(); if (fAi) fAi->songMoved(); };
   fArr->onNumbers = [this, was = fArr->onNumbers] { if (was) was(); if (fAi) fAi->songMoved(); };
+  if (dev::DevicesDock* d = devicesDock()) d->convertVoice = [this] { fFrame->cmds.tap("audio.voiceAi"); };
   fAi->assistant.moved = [this] {
     if (fArr && fArr->askButton()) fArr->askButton()->think(fAi->assistant.busy());
   };

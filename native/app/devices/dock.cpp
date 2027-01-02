@@ -850,6 +850,21 @@ std::vector<ui::MenuItem> DevicesDock::effectMenu(const std::string& id) {
     items.push_back(std::move(m));
   }
   if (f.get("type").str() == "duck") items.push_back({"Open sidechain window", [this, id] { openDuck(trackId(), id); }});
+  if (f.get("type").str() == "voice") {
+    if (convertVoice) {
+      ui::MenuItem convert{"Sing with Another Voice…", [this] { convertVoice(); }};
+      convert.sub = "Convert a recording offline";
+      items.push_back(std::move(convert));
+    }
+    ui::MenuItem pad{"XY Pad"};
+    pad.sub = "Pitch correction across, new voice up";
+    pad.soon = true;
+    items.push_back(std::move(pad));
+    ui::MenuItem patterns{"Vocal Patterns"};
+    patterns.sub = "Learn pitch and timing by singing";
+    patterns.soon = true;
+    items.push_back(std::move(patterns));
+  }
   ui::MenuItem copy{"Copy device", [this, id] {
     flush();
     const fm::Value v = deviceValue(id);
