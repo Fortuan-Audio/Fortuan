@@ -2,6 +2,7 @@ v1.877 [fixed Playing] Takes stay in place. If the disk or the input hangs while
 v1.877 [fixed Live] Spare computer stays silent. Editing a very long song no longer makes it start beside the main one.
 v1.877 [fixed Playing] One song key on every keyboard. Push and computer keyboard piano now set and follow key of song.
 v1.877 [better Look] Calmer top row. Undo, Redo, Time Machine stand beside song tabs; Help and Notifications keep the corner. Feedback opens from Help; menu marks show under pointer.
+v1.877 [new! Help] All 30 engineers. Each animal has its own job. Ask, and the right one answers; All, at the end of the row, shows every one.
 v1.877 [better Effects] Tighter doubles. With Double on Voice Effects, s and t land with your voice, vowels stay wide.
 v1.877 [new Sound] Best sound or Playing live. One choice on top of Settings, Audio sets the rest for your sound card, and brings your own back.
 v1.877 [new Sound] Compare two filters blind. Your own song, equally loud. It tells you if you really hear a difference.
