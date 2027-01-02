@@ -442,6 +442,30 @@ test('Users requires a verified owner browser with no public or cross-origin act
   assert.equal((await browser('GET', '/users', null, owner)).status, 401);
 });
 
+test('a sent code keeps its field on reload, and passkey shows only when there is one', async () => {
+  const first = await (await browser('GET', '/users')).text();
+  assert(!first.includes('Use passkey'));
+  const before = mails.length;
+  const res = await browser('POST', '/users/mail', {});
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/users?code=sent');
+  const proof = cookieOf(res, '__Host-fortuan-owner-proof');
+  for (let i = 0; i < 2; i++) {
+    const text = await (await browser('GET', '/users?code=sent', null, proof)).text();
+    assert.match(text, /Code sent to o…@example\.test/);
+    assert.match(text, /name="code"/);
+    assert(!text.includes(OWNER));
+  }
+  assert.equal(mails.length, before + 1);
+  const inside = await (await browser('GET', '/users', null, await ownerBrowser())).text();
+  const ticket = /data-t="([\w-]{43})"/.exec(inside)[1];
+  const challenge = await (await call('POST', '/passkey/challenge', { t: ticket })).json();
+  assert(challenge.challenge && challenge.user);
+  await q("INSERT INTO passkeys SELECT ?, id, -7, 'key', at FROM accounts WHERE email = ?", 'p'.repeat(32), OWNER).run();
+  assert((await (await browser('GET', '/users')).text()).includes('Use passkey'));
+  assert(!(await (await browser('GET', '/users', null, await ownerBrowser())).text()).includes('Add passkey'));
+});
+
 test('owner passkey requires the owner credential and local user verification', async () => {
   await signIn(OWNER);
   await signIn(MEMBER);

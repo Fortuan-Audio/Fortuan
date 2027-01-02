@@ -22,12 +22,17 @@ const redirect = (to, cookies = []) => {
   return response;
 };
 
-const signIn = (message = '', { code = false, status = 200, headers } = {}) => {
+// Enough to know which inbox to open, not enough to learn the address.
+const masked = email => email[0] + '…' + email.slice(email.indexOf('@'));
+const hasPasskey = async (env, email) => !!await sql(env, 'SELECT 1 FROM passkeys p JOIN accounts a ON a.id = p.account WHERE a.email = ?', email).first();
+
+// The passkey button shows only when the owner has one, so nobody is sent to a phone that holds nothing.
+const signIn = (message = '', { code = false, status = 200, headers, passkey = false } = {}) => {
   const body = `${message ? `<p role="status">${esc(message)}</p>` : ''}
     <form method="post" action="/users/mail"><button>Send owner code</button></form>
     ${code ? '<form method="post" action="/users/code"><label for="code">Six-digit code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus><button class="main">Sign in</button></form>' : ''}
-    <button id="pk">Use passkey</button><p id="said" class="q" role="status"></p>`;
-  const script = PASSKEY_SCRIPT.replace('/passkey/challenge', '/users/challenge').replace('/passkey/use', '/users/passkey')
+    ${passkey ? '<button id="pk">Use passkey</button><p id="said" class="q" role="status"></p>' : ''}`;
+  const script = !passkey ? '' : PASSKEY_SCRIPT.replace('/passkey/challenge', '/users/challenge').replace('/passkey/use', '/users/passkey')
     .replace("userVerification:'preferred'}});", "userVerification:'required'}});");
   return view('Owner Sign-in', body, status, { script, headers });
 };
@@ -38,9 +43,10 @@ async function active(env, req, email) {
 }
 
 async function begin(env, req, email, mail) {
+  const known = await hasPasskey(env, email);
   // Rate-limit by purpose and owner, with no network address in owner proof storage.
   if (!await allow(env, `owner-${mail ? 'code' : 'passkey'}:${email}`, mail ? 4 : 30, HOUR))
-    return mail ? signIn('Too many codes sent. Use a passkey or wait an hour.', { code: !!readCookie(req, PROOF), status: 429 }) : api({ error: 'Too many passkey attempts. Try again later.' }, 429);
+    return mail ? signIn(known ? 'Too many codes sent. Use a passkey or wait an hour.' : 'Too many codes sent. Wait an hour.', { code: !!readCookie(req, PROOF), status: 429, passkey: known }) : api({ error: 'Too many passkey attempts. Try again later.' }, 429);
   const token = random(), key = await sha(token), challenge = mail ? null : random();
   const code = mail ? String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0') : null;
   await sql(env, 'INSERT INTO owner_proofs (key, email, challenge, code, until) VALUES (?,?,?,?,?)',
@@ -53,13 +59,15 @@ async function begin(env, req, email, mail) {
   }
   const text = `Owner sign-in code: ${code}\n\nIt expires in 10 minutes.`;
   const sent = await send(env, { to: email, subject: 'Fortuan owner sign-in', text, html: `<p>${esc(text)}</p>` });
-  if (!sent) return signIn('Code did not go out. Try again or use a passkey.', { status: 503 });
-  return signIn('Check owner inbox for your code.', { code: true, headers });
+  if (!sent) return signIn(known ? 'Code did not go out. Try again or use a passkey.' : 'Code did not go out. Try again.', { status: 503, passkey: known });
+  // A page of its own: a reload or a way back shows the code field again and sends no second mail.
+  return redirect('/users?code=sent', [headers['set-cookie']]);
 }
 
 async function finish(env, req, email, body, origin, mail) {
   const token = readCookie(req, PROOF), now = Date.now(), key = token && await sha(token);
-  const fail = (message, status = 401) => mail ? signIn(message, { code: !!token, status }) : api({ error: message }, status);
+  const known = await hasPasskey(env, email);
+  const fail = (message, status = 401) => mail ? signIn(message, { code: !!token, status, passkey: known }) : api({ error: message }, status);
   if (!key) return fail('Start owner sign-in again.');
   if (mail && !/^\d{6}$/.test(String(body.code || ''))) return fail('Enter all six digits.', 400);
   const proof = await sql(env, `UPDATE owner_proofs SET tries = tries + 1
@@ -213,9 +221,21 @@ async function action(env, req, b, ops, owner) {
   return sent ? redirect(back + '&sent=1') : answer('News mail did not go out.', 503, { subject, body });
 }
 
+// A ticket to save the owner's first passkey. The owner has just proved the address, so it gets an account.
+async function ownerEnrol(env, email) {
+  const now = Date.now();
+  await sql(env, 'INSERT INTO accounts (id, email, at, joined_by, last_seen) VALUES (?,?,?,?,?) ON CONFLICT(email) DO NOTHING', crypto.randomUUID(), email, now, 'mail', now).run();
+  const { id } = await sql(env, 'SELECT id FROM accounts WHERE email = ?', email).first();
+  const ticket = random();
+  await sql(env, "INSERT INTO tickets (key, request, kind, subject, until) VALUES (?,?,'enrol',?,?)", await sha(ticket), 'owner-' + id, id, now + signedFor).run();
+  return ticket;
+}
+
 async function showUsers(env, id, options = {}) {
+  const owner = address(env.OWNER_EMAIL);
+  const enrol = await hasPasskey(env, owner) ? '' : await ownerEnrol(env, owner);
   const data = await overview(env);
-  return dashboard(data, id, { ...options, owner: address(env.OWNER_EMAIL), headers: PRIVATE });
+  return dashboard(data, id, { ...options, owner, enrol, headers: PRIVATE });
 }
 
 export async function users(env, req, url, ops) {
@@ -231,7 +251,11 @@ export async function users(env, req, url, ops) {
       return finish(env, req, owner, await ops.input(req), ops.origin, path.endsWith('/code'));
   }
   const session = await active(env, req, owner);
-  if (!session) return signIn('', { code: !!readCookie(req, PROOF), status: 401 });
+  if (!session) {
+    const code = !!readCookie(req, PROOF);
+    const sent = code && url.searchParams.get('code') === 'sent';
+    return signIn(sent ? `Code sent to ${masked(owner)}. It works for 10 minutes.` : '', { code, status: 401, passkey: await hasPasskey(env, owner) });
+  }
   if (req.method === 'GET' && path === '/users')
     return showUsers(env, str(url.searchParams.get('person'), 64), { message: url.searchParams.get('sent') === '1' ? 'News mail sent.' : '' });
   if (req.method === 'POST' && path === '/users/logout') {
