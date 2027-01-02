@@ -292,7 +292,7 @@ int main(int argc, char** argv) {
   auto told = [&] { return FS.takeSaid; };
   const size_t uc = steps();
   FS.compareTake(S->trackIndex(kept));
-  for (int i = 0; i < 300 && told().empty(); ++i) { settle(0.05); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+  for (int i = 0; i < 300 && told().empty(); ++i) { app->engineReady(); settle(0.05); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
   check((told().find("old take") != std::string::npos || told().find("Old take") != std::string::npos || told().rfind("Now: ", 0) == 0) && steps() == uc && clips(kept).size() == 1, "compared with the old take, only words: " + told());
   A->undo();
   settle(0.1);
