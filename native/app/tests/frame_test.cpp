@@ -385,8 +385,8 @@ void testUpdater(const std::string& out) {
 
   const auto mac = updateFeeds("mac-x64"), pc = updateFeeds("win-x64"), tux = updateFeeds("linux-x64");
   auto has = [](const std::string& s, const char* part) { return s.find(part) != std::string::npos; };
-  check(mac.size() == 4 && has(mac[0], "downloads.fortuan421.com/latest/") && has(mac[1], "update-lists/fortuan-native-manifest-mac.json") && has(mac[2], "github.com/Fortuan421/Fortuan/releases/latest/download/"),
-        "Update lists: a Mac reads our address, then the Mac's own list, then the combined one");
+  check(mac.size() == 4 && has(mac[3], "gitlab.com/api/v4/projects/90964595/packages/generic/updates/latest/fortuan-native-manifest-mac.json") && has(mac[0], "downloads.fortuan421.com/latest/") && has(mac[1], "update-lists/fortuan-native-manifest-mac.json") && has(mac[2], "github.com/Fortuan421/Fortuan/releases/latest/download/"),
+        "Update lists: a Mac asks our address, the Mac's own list, the combined one and GitLab");
   check(pc.size() == 4 && has(pc[1], "update-lists/fortuan-native-manifest-win.json") && tux.size() == 4 && has(tux[1], "update-lists/fortuan-native-manifest-linux.json"),
         "Update lists: Windows and Linux read their own");
 
