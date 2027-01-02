@@ -972,6 +972,9 @@ if(NOT EMSCRIPTEN)
     # Rebuild Song from Audio: scores against a known song, and bit-exact on the real engine
     add_executable(fortuan_native_rebuild_test tests/rebuild_test.cpp)
     target_link_libraries(fortuan_native_rebuild_test PRIVATE fn_engine_check)
+    # real songs rendered in the whole app, compared release to release (tools/release-watch/songs.py)
+    add_executable(fortuan_native_real_songs tests/real_songs.cpp)
+    target_link_libraries(fortuan_native_real_songs PRIVATE fn_engine_check)
     # the Sound seal: made after a save, compared after opening somewhere else
     add_executable(fortuan_native_seal_test tests/seal_test.cpp)
     target_link_libraries(fortuan_native_seal_test PRIVATE fn_engine_check)

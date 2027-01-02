@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # job name and SYSTEM=: what it protects, shortest pause in hours, what makes it due, whether it also runs when usage is tight
 CHECKS = {
     'installed': ('whether the released app starts', 168, 'release', True),
+    'songs': ('whether real songs sound as before, and the scoreboard', 168, 'release', True),
     'tests': ('the whole test suite', 24, 'commit', True),
     'bugs': ('random clicks and pictures (bug watch)', 44, 'commit', False),
     'reports': ('crash reports people sent', 5, 'time', True),
