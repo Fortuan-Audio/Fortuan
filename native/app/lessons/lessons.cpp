@@ -375,6 +375,15 @@ int resumeAt(const std::string& id) {
 int doneCount() { int n = 0; for (auto& l : all()) if (progress(l.id) == (int)l.steps.size()) ++n; return n; }
 
 Runner* install(AppCore& app) {
+  // Settings has a button for it, so every app gets it, not only the first (tests make several)
+  if (!app.frame().cmds.find("help.learningData")) {
+    frame::CommandDef data;
+    data.id = "help.learningData";
+    data.title = "Tutorial learning data…";
+    data.group = "Developer";
+    data.run = [a = &app] { openLearningData(*a); };
+    app.frame().cmds.add(std::move(data));
+  }
   if (gRun) return gRun;
   gRun = new Runner(app);  // lives with the app (one per process; tests make one app)
   frame::AppFrame& F = app.frame();
@@ -391,12 +400,6 @@ Runner* install(AppCore& app) {
     R.add(std::move(d));
   };
   AppCore* ap = &app;
-  frame::CommandDef data;
-  data.id = "help.learningData";
-  data.title = "Tutorial learning data…";
-  data.group = "Developer";
-  data.run = [ap] { openLearningData(*ap); };
-  R.add(std::move(data));
   C("help.lessons", "Tutorials…", "learn lesson tutorial course", [ap] { openList(*ap); });
   C("help.tour", "Look around", "tour tutorial start help welcome guided", [] { start("lm.lookAround"); });
   C("help.menu", "Help menu", "question mark search help", [ap] { openHelpMenu(*ap); });

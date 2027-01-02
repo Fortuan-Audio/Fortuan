@@ -29,8 +29,8 @@ F O R T U A N   -   A L P H A
 - Piano roll with quantize and swing
 
 **Sound**
-- 54 built-in instruments
-- 111 built-in effects and MIDI tools
+- 55 built-in instruments
+- 114 built-in effects and MIDI tools
 - Modulators that move any dial
 - Your own VST3, CLAP and LV2 plug-ins, with ARA
 

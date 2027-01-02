@@ -521,14 +521,14 @@ Button* WinTab::addEndTool(TabTool t) {
 }
 
 Button* WinTab::addGearTool(TabTool t) {
-  Button* b = fBtnSeg->add<Piece>(Piece::Tool, t);
-  hold(b, fBtnSeg, std::move(t));
+  Button* b = fEndSeg->add<Piece>(Piece::Tool, t);  // the gear stands in fEndSeg
+  hold(b, fEndSeg, std::move(t));
   std::vector<View*> order;
-  for (const auto& k : fBtnSeg->children()) {
+  for (const auto& k : fEndSeg->children()) {
     if (k.get() == gear) order.push_back(b);
     if (k.get() != b) order.push_back(k.get());
   }
-  fBtnSeg->orderChildren(order);
+  fEndSeg->orderChildren(order);
   relayout();
   return b;
 }

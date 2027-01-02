@@ -67,6 +67,16 @@ class Body : public Box {
  public:
   Body() : Box(Box::Panel2, kWindowCorner, false) {}
   void paint(SkCanvas*, const Ctx&) override {}
+  std::function<void()> sized;  // its words or buttons made it another size: it is stood again, so its foot stays on the screen
+  void laidOut() override {
+    Box::laidOut();
+    const SkSize s{frame().width(), frame().height()};
+    if (s == fLast) return;
+    fLast = s;
+    if (sized) sized();
+  }
+ private:
+  SkSize fLast{0, 0};
 };
 
 SkPaint fillOf(SkColor c) { SkPaint p; p.setAntiAlias(true); p.setColor(c); return p; }
@@ -383,7 +393,9 @@ Guide::Guide(Runner& r) : R(r) {
   dimsUnder = false;
   outset = 0;
   winId = "tutorial";
-  fBox = add<Body>();
+  auto* body = add<Body>();
+  body->sized = [this] { if (window()) { fFresh = window()->now(); animate(); } };
+  fBox = body;
   fBox->width(kBox).row().alignItems(3);
   YGNodeStyleSetPositionType(fBox->node(), YGPositionTypeAbsolute);
   fBox->alpha = 0;  // until it has its place
@@ -613,7 +625,7 @@ void Guide::words() {
   fPicker->setEnabled(!busy);
   fExplanation->setText(std::string(explanation.label) + "  " + std::to_string(R.explanationIndex + 1) + "/" + std::to_string(R.variants.size()));
   fHelp->setHidden(end || busy);
-  fChat->setHidden(end);
+  fChat->setHidden(end || (!R.lostHelp && !R.localReady()));  // four rows of it would leave the box no room beside the thing
   const bool local = R.localReady();
   fLocalSoon->setHidden(local);
   fQuestion->setHidden(!local);
@@ -644,7 +656,8 @@ void Guide::words() {
     fConfused->setEnabled(!R.confused.count(vote));
     fConfused->setText(R.confused.count(vote) ? "Marked unclear" : "I didn't get it");
   }
-  const bool pictures = !end && !trying && R.explanationIndex == 0 && !R.whyOpen && fAnswerBox->hidden() && fFit.height() >= 620;
+  const bool pictures = !end && !trying && R.explanationIndex == 0 && !R.whyOpen && fAnswerBox->hidden() && fFit.height() >= 620
+      && (part.end - part.from <= 2 || fFit.height() >= 1000);  // a second row of pictures would leave no room beside the thing
   fCards->setHidden(!pictures);
   if (!end) {
     if (fCardsOf != at) {
@@ -816,7 +829,8 @@ void Guide::aim(bool jump) {
   if (fSeen && to == fTo) return;
   auto way = [](SkPoint a, SkPoint b) { return SkPoint::Distance(a, b); };
   const float d = std::max(way({to.box.centerX(), to.box.centerY()}, {fTo.box.centerX(), fTo.box.centerY()}), way(to.tip, fTo.tip));
-  if (!fSeen || jump || Tween::instant || (!fSlides && d < (fStep == R.i ? 30 : 2))) {  // the thing itself moved a little (the song scrolls): it stays at it
+  // the thing itself moved a little (the song scrolls) or the box grew: it stays at it, at once
+  if (!fSeen || jump || Tween::instant || (!fSlides && d < 30)) {
     fStep = R.i;
     fSeen = true;
     fSlides = false;
