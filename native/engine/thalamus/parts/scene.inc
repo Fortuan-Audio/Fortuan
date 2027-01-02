@@ -231,7 +231,7 @@ static StKept stCarry(BusGraph* old, BusGraph* g, const std::vector<StPlan>& pla
         if (p.inst || p.chain || devs) k.tracks++;
     }
     stConns(old, g, old->masterIn, g->masterIn, again); ears(g->masterEars, old->masterEars);
-    g->eachLine([](DelayRing&, int) {});   // the key lines that came along get their blocks
+    g->eachLine([](DelayRing& r, int most, int) { r.grow(most); });   // the key lines that came along get their blocks
     g->masterNow = old->masterNow; g->fresh = old->fresh; if (again) g->master = old->master;
     if (!again && (rolling || live)) stMasterSeams(old, g, old->masterChain && g->masterChain && stAll(master, old->masterChain->size()));
     if (rolling && !again) {

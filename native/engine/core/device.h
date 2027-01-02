@@ -186,6 +186,11 @@ struct Processor {
     // the settings it holds now: the old app's fxLat. The bus graph's delay compensation counts it on every track, group and
     // return.
     virtual int lookAhead() const { return 0; }
+    // the part of lookAhead() in which the sound only waits for its detector, in a device that listens to a key alone. On a track that is
+    // played live the bus graph sets `sees` where the key is there that much earlier by itself (BusGraph::sees): the sound then
+    // does not wait, and the device still opens or closes in time
+    virtual int ahead() const { return 0; }
+    bool sees = false;
     // The Stage's room (dev_stage.h): how much of this device's output the room's ring gets, 0 or more; -1: not such a device.
     // Read by the bus graph for a scene input with "sp": true, from the thread that sums that input (so: an atomic behind it).
     virtual float stageSend() const { return -1.f; }
