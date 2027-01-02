@@ -1067,18 +1067,25 @@ void testLogoDots() {
   int dark = 0;
   for (int x = 60; x < 300; ++x) dark += !bright(x, 150);
   check(bright(30, 150) && dark > 20, "Logo: the wave is cut out of the pill");
-  // one line width (Ilja, 30 Dec 2026): the end line, and the wave measured across its tallest top, are equally thick
+  // one line width when large (Ilja, 30 Dec 2026): the end line, and the wave measured across its tallest top
   k.unit = 0.4f;
   bm.eraseColor(0xff17191c);
   ui::drawFortuanLogo(&c, SkRect::MakeWH(400, 300), k);
   auto part = [&](int x, int y) { return (SkColorGetR(bm.getColor(x, y)) - 0x17) / (double)(0xf4 - 0x17); };
-  const auto at = [&](float x) { return (int)std::lround(200 + (x - k.mid) * k.unit); };
+  const auto at = [&](float x) { return (int)std::lround(200 + (x - 474) * k.unit); };
   double line = 0, top = 0;
-  for (int x = at(800); x < at(890); ++x) line += std::min(1.0, part(x, 150));
-  for (int y = 150 - 70; y < 150; ++y) top += 1 - std::clamp(part(at(268), y), 0.0, 1.0);
-  check(std::fabs(line - 13) < 0.6 && std::fabs(top - line) < 0.8, "Logo: the wave and the end line are equally thick");
-  const SkColor gold = bm.getColor(at(845), 150);
+  for (int x = at(776); x < at(840); ++x) line += std::min(1.0, part(x, 150));
+  for (int y = 150 - 70; y < 150; ++y) top += 1 - std::clamp(part(at(280), y), 0.0, 1.0);
+  check(std::fabs(line - 14.9) < 0.6 && std::fabs(top - line) < 0.8, "Logo: the wave and the end line are equally thick");
+  const SkColor gold = bm.getColor(at(801), 150);
   check(SkColorGetR(gold) > 200 && SkColorGetB(gold) < 140 && ui::logoGold(0xffffffff) != ui::logoGold(0xff000000), "Logo: the end line is gold, deeper on a light surface");
+  // it adapts to its size (Ilja, 2 Jan 2027): a small one has a wider gap and a fatter end line, in the same pill
+  auto measures = [](float pill, float gap, float bar) {
+    const ui::LogoSize z = ui::logoSize(pill);
+    return std::fabs((z.bar - z.right) * pill / 390 - gap) < 0.02f && std::fabs(z.barWide * pill / 390 - bar) < 0.02f;
+  };
+  check(measures(128, 3.67f, 12.22f) && measures(64, 5.91f, 7.74f) && measures(32, 4.99f, 4.69f) && measures(16, 3.51f, 2.75f) && measures(12, 2.64f, 2.06f),
+        "Logo: small, its gap is wider and its end line fatter");
 }
 
 void testSettingsMark(Rig& r) {

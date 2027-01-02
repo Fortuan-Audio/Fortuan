@@ -215,7 +215,7 @@ class AskButton : public WebButton {
   void hoverChanged() override;
   bool tick(double now) override;
   void stilled() override { fHover.end(); fMove = fDrawn = -1; fMoves = false; }
-  // the main animal (a fennec) moves its ears while the assistant thinks, and only then (Ilja's pick, 31 Dec 2026)
+  // the main animal (the axolotl) moves its gills while the assistant thinks, and only then (Ilja's pick, 31 Dec 2026)
   void think(bool on);
   bool stirs() const { return fMoves; }
   std::string describe() const override { return "Ask assistant"; }

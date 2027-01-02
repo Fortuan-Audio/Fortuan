@@ -283,7 +283,7 @@ static std::string freezeCmd(const Msg& m, const std::string& re) {
         long end = 0; for (auto& e : G->nodes[0].notes) end = std::max(end, e.frame + std::max(0L, e.len)); for (auto& c : G->nodes[0].aclips) end = std::max(end, c.at + c.len);
         if ((size_t)end > room) { E.frzNo.insert(S.sig); continue; }
         if (E.bounceThread.joinable()) E.bounceThread.join();
-        E.bounceShares = false; E.bounceBg = true; E.bounceCancel = false; E.frzMaking = true; E.bouncing = true;
+        E.bounceAlone = false; E.bounceShares = false; E.bounceBg = true; E.bounceCancel = false; E.frzMaking = true; E.bouncing = true;
         auto take = std::make_shared<FrzTake>(); take->sig = S.sig; take->autoSig = S.autoSig; take->wrapA = la; take->wrapB = lb; const double sr = g->sr;
         E.bounceThread = std::thread([=]() mutable {
             al::aj::lowPriority();

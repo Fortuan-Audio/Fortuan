@@ -30,7 +30,9 @@
 #include "mixer/mixer.h"
 #include "platform/fontmgr.h"
 #include "../engine/core/mod_graph.h"
+#include "../engine/core/note_sense.h"
 #include "song/engine.h"
+#include "song/hands.h"
 #include "song/auto_random.h"
 #include "song/knobs.h"
 #include "song/mod_dials.h"
@@ -517,6 +519,73 @@ void testWeb() {
   check(after < -.15 && last < .02 && jump < .05, "let go, it swings through to the other side and rests, without a jump (" + std::to_string(after) + ", " + std::to_string(last) + ", " + std::to_string(jump) + ")");
 }
 
+// Your playing: what the hand teaches, kept in the song, and what the engine makes of it
+void testHands() {
+  using MG = al::ModGraph;
+  song::Song s;
+  s.openValue(parse(R"({"bpm":120,"tracks":[{"id":"ta","name":"A","kind":"inst","vol":0.5,"pan":0,"fx":[],"sends":{},"lanes":[],"clips":[],"inst":{"preset":"saw"},"mods":[
+    {"id":"h1","type":"hands","p":{"sm":90,"amt":1,"learn":true},"routes":[{"pid":"t:ta:vol","d":0.4},{"pid":"m:ta:l1:amt","d":0.5}]},
+    {"id":"l1","type":"lfo","p":{"sync":4,"syn":true,"sh":0,"amt":0.5},"routes":[{"pid":"t:ta:pan","d":0.3}]}]}]})"), "Hands");
+  auto T = [&] { return s.value().get("tracks"); };
+  auto M = [&] { return T().at(0).get("mods").at(0); };
+  const std::string VOL = "t:ta:vol", AMT = "m:ta:l1:amt";
+  check(song::findKnob(T(), "m:ta:h1:sm").name() == "Your playing 1 \xC2\xB7 Smooth", "its Smooth is a knob");
+  check(song::handsAsk(s, VOL, .7).empty(), "no engine, no lesson");
+  auto plays = [&](const std::string& pid, std::initializer_list<double> f, double adds, double rest) {
+    auto w = al::modWatch(song::handsWatch(pid, "h1"), true);
+    std::vector<double> v(f);
+    v.push_back(adds); v.push_back(rest);
+    w->put(v.data(), (int)v.size());
+    return w;
+  };
+  { auto w = plays(VOL, {.7, .8, .5, .3, 0}, .1, 5000); check(song::handsAsk(s, VOL, .6).empty(), "nobody plays: the knob only moves"); }
+  const double stands = song::findKnob(T(), VOL).base();
+  {
+    auto w = plays(VOL, {.7, .8, .5, .3, 0}, .1, 20), q = plays(AMT, {.7, .8, .5, .3, 0}, 0, 20);
+    auto L = song::handsAsk(s, VOL, .6);
+    check(L.size() == 1 && std::fabs(L[0].m.v - .7) < 1e-9, "playing: the place that was heard is the lesson");
+    s.setKnob(VOL, song::findKnob(T(), VOL).real(.6), true);
+    s.endGesture();
+    const size_t steps = s.history().undoSteps().size();
+    check(song::handsWrite(s, L) && s.history().undoSteps().size() == steps && song::handsLearned(M()) == 1, "it joins the knob's own undo step");
+    s.undo();
+    check(song::handsLearned(M()) == 0 && std::fabs(song::findKnob(T(), VOL).base() - stands) < 1e-6, "one Undo takes both back");
+    s.redo();
+    check(song::handsLearned(M()) == 1, "and Redo brings both again");
+    L = song::handsAsk(s, AMT, .9);
+    check(L.size() == 1 && song::handsWrite(s, L) && song::handsLearned(M()) == 2, "a dial of another modulator learns too, so a Morph pad's finger does");
+  }
+  Heard h(s.autoListJson(), "vol");
+  check(h.at.size() == 1 && h.at[0] >= 0 && h.G.src[(size_t)h.at[0]].type == MG::HANDS && h.G.src[(size_t)h.at[0]].ex.size() == 1, "the engine gets what it learned");
+  if (h.at.size() == 1 && h.at[0] >= 0) {
+    auto& e = *h.G.src[(size_t)h.at[0]].ear;
+    const double f[] = {.7, .8, .5, .3, 0};
+    std::copy(f, f + 5, e.f);
+    const double b = song::findKnob(T(), VOL).base();
+    check(std::fabs(b + h.value(0) - .7) < .01, "played that way again the knob stands there (" + std::to_string(b + h.value(0)) + ")");
+  }
+  Heard pan(s.autoListJson(), "pan");
+  bool inner = false;
+  for (auto& q : pan.G.src) inner = inner || (q.type == MG::HANDS && q.ex.size() == 1);
+  check(inner, "also where it moves another modulator's dial");
+  const song::ModReach R = song::modReach(T().at(0), VOL, 0);
+  check(R.any && R.hi > .05, "the dial shows how far it goes");
+  const Value none = song::handsForget(M());
+  check(song::handsLearned(none) == 0 && none.get("routes").size() == 2, "Forget keeps its knobs");
+  s.editTrack(0, "x", [](Value& t) { const Value m = t.get("mods"), a = m.at(0); t = fm::objWith(t, fm::key("mods"), fm::makeArr({fm::objWith(a, fm::key("p"), fm::objWith(a.get("p"), fm::key("learn"), Value::boolean(false))), m.at(1)})); return true; });
+  { auto w = plays(VOL, {.1, .1, .1, .1, 0}, 0, 20); check(song::handsAsk(s, VOL, .3).empty(), "switched to Learned it learns no more"); }
+
+  // Voice Effects: what it learned of the singer goes into the song with the take
+  s.openValue(parse(R"({"bpm":120,"tracks":[{"id":"tv","name":"V","kind":"audio","vol":0.5,"pan":0,"fx":[{"id":"v1","type":"voice","on":true,"p":{"sense":true}},{"id":"v2","type":"voice","on":true,"p":{}}],"sends":{},"lanes":[],"clips":[]}]})"), "Voice");
+  check(!song::keepSungNotes(s, 0), "nothing sung, nothing kept");
+  auto n = al::noteSense("tv:v1", true), n2 = al::noteSense("tv:v2", true);
+  n->heard(60, 62); n2->heard(60, 62);
+  const Value F0 = s.value();
+  check(song::keepSungNotes(s, 0) && T().at(0).get("fx").at(0).get("p").get("mem").str().size() == 144 && !T().at(0).get("fx").at(1).get("p").get("mem").isStr(), "what was sung is kept, only where it learns");
+  check(!song::keepSungNotes(s, 0) && !song::keepSungNotes(s, 7), "once is enough, and no track is no fault");
+  check(has(s.sceneJson(48000, ""), "\"mem\":\""), "the engine gets it with the song");
+}
+
 // Morph pad: how the dots count, a device's settings as dots, and what the engine makes of them
 void testMorph() {
   namespace mp = al::morph;
@@ -629,6 +698,7 @@ int main(int argc, char** argv) {
   testWeather();
   testPressure();
   testWeb();
+  testHands();
   testMorph();
   check(song::playsAsKit("drums", "Bass") && song::playsAsKit("vst3", "Live Drums") && song::playsAsKit("", "My KIT 2"), "a kit is a kit, a plug-in when its name says so");
   check(!song::playsAsKit("keys", "Instrument") && !song::playsAsKit("vst3", "Instrument") && !song::playsAsKit("", "Kitchen") && !song::playsAsKit("saw", "Drums"), "an Instrument is no drum");
@@ -725,9 +795,48 @@ int main(int argc, char** argv) {
   up({c.x(), c.y() - 15});
   settle(0.6);
   check(freq() > 900 && A->lastKnob() == FQ, "and is in the song (" + std::to_string((int)freq()) + " Hz)");
-  const int loads0 = A->stats.loads;
+  int loads0 = A->stats.loads;
   app->key({true, false, Key::A, kShift});
   settle();
+  {  // a dial that Your playing moves, turned while somebody plays: one undo step, learned
+    const fm::Value was = S->value().get("tracks").at(1).get("mods");
+    S->setTrackDevices(1, "mods", parse("[{\"id\":\"h1\",\"type\":\"hands\",\"p\":{\"learn\":true},\"routes\":[{\"pid\":\"" + FQ + "\",\"d\":0.3}]}]"), false);
+    A->edited(false);
+    A->autoChanged();
+    settle();
+    check(has(E.lastAuto, "\"hands\""), "Your playing goes to the engine");
+    auto known = [&] { return song::handsLearned(S->value().get("tracks").at(1).get("mods").at(0)); };
+    auto w = al::modWatch(song::handsWatch(FQ, "h1"), true);
+    const double now5[] = {.5, .6, .5, .2, 0, .05, 10};
+    const double f0 = freq();
+    const size_t steps = S->history().undoSteps().size();
+    const int loads = A->stats.loads;
+    w->put(now5, 7);
+    down(c); move({c.x(), c.y() - 12}); frame();
+    w->put(now5, 7);
+    up({c.x(), c.y() - 12});
+    settle(0.4);
+    check(known() == 1 && std::fabs(freq() - f0) > 1, "let go while playing: learned (" + std::to_string(known()) + ")");
+    check(S->history().undoSteps().size() == steps + 1 && A->stats.loads == loads, "one undo step, and nothing loads again");
+    check(has(E.lastAuto, "\"ex\":[0.5"), "the engine knows it at once");
+    D->openModulators("f1");
+    settle(0.3);
+    png("your-playing.png");
+    D->closeModulators();
+    settle(0.1);
+    A->undo();
+    settle();
+    check(known() == 0 && std::fabs(freq() - f0) < 1, "Undo takes the turn and the lesson back (" + std::to_string(known()) + ", " + std::to_string(freq()) + " was " + std::to_string(f0) + ", " + std::to_string(S->history().undoSteps().size()) + " steps were " + std::to_string(steps) + ")");
+    w->put(now5, 7);
+    down(c); up(c);
+    settle(0.3);
+    check(known() == 0, "a click teaches nothing");
+    S->setTrackDevices(1, "mods", was.isArr() ? was : fm::emptyArr(), false);
+    A->edited(false);
+    A->autoChanged();
+    settle();
+    loads0 = A->stats.loads;  // (the devices of a track written whole load the scene)
+  }
   auto lanes = [&] { std::string o; for (auto& l : S->tracks[1].lanes) o += l.key + ";"; return o; };
   check(has(lanes(), "p:" + FQ), "Shift+A opens the lane of the last knob touched (" + S->tracks[1].lanes.back().label + ")");
 
@@ -1191,6 +1300,21 @@ int main(int argc, char** argv) {
       e->load(s.sceneJson(48000, ""), dir, [&](bool o, std::string) { done = true; ok = o; });
       wait(done);
       check(ok, "421Thalamus loads the song");
+    }
+    {  // Your playing, from a clip's notes: calm for a bar, then many hard ones
+      std::string notes = "{\"s\":0,\"l\":1.8,\"p\":48,\"v\":0.3},{\"s\":2,\"l\":1.8,\"p\":48,\"v\":0.3}";
+      for (int k = 0; k < 16; ++k) notes += ",{\"s\":" + std::to_string(4 + k * .25) + ",\"l\":0.2,\"p\":60,\"v\":1}";
+      auto song = [&](song::Song& s, const std::string& mods) { return s.openValue(parse("{\"bpm\":120,\"master\":0,\"tracks\":[{\"id\":\"ts\",\"name\":\"Saw\",\"kind\":\"inst\",\"vol\":0.5,\"pan\":0,\"inst\":{\"preset\":\"saw\"},\"fx\":[],\"sends\":{},\"lanes\":[],\"clips\":[{\"id\":\"c\",\"name\":\"c\",\"start\":0,\"len\":8,\"off\":0,\"notes\":[" + notes + "]}],\"mods\":[" + mods + "]}]}"), "Playing"); };
+      song::Song s;
+      song(s, "");
+      const auto plain = render(s);
+      const auto L = song::handsMoments(parse("{\"ex\":[0.15,0.3,0.2857,0.9,0,0.5, 0.62,1,0.4286,0.75,0,0.05]}"));
+      check(L.size() == 2, "two moments are read");
+      song(s, "{\"id\":\"h\",\"type\":\"hands\",\"p\":{\"sm\":90},\"routes\":[{\"pid\":\"t:ts:vol\",\"d\":0.2,\"ex\":[0.15,0.3,0.2857,0.9,0,0.5, 0.62,1,0.4286,0.75,0,0.05]}]}");
+      const auto A = render(s), B = render(s);
+      const double calm = rms(A, 1, 3.5) / std::max(1e-9, rms(plain, 1, 3.5)), wild = rms(A, 6.5, 7.9) / std::max(1e-9, rms(plain, 6.5, 7.9));
+      check(!A.empty() && wild < calm * .5, "a taught volume goes down when the playing gets wild (" + std::to_string(calm) + " to " + std::to_string(wild) + ")");
+      check(!A.empty() && A == B, "two exports are the same, sample for sample");
     }
     {  // Fold, Spring and a copy, exported from the start and from the middle; an instrument's pitch in key
       auto part = [&](song::Song& s, double from) {

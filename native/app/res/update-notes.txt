@@ -1,8 +1,20 @@
-v1.874 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers in its Spectrum view: hide one, or move a sound to another.
-v1.874 [fixed Clips] Spectral edits. They stay on their sound after a trim or a tempo change; Extract takes only what you marked.
-v1.874 [better Effects] One Limiter. It opens as Standard. Its switch in the lower corner has Light and Classic. Old songs sound as before.
-v1.874 [fixed Look] Even icons. Greyed Undo and Redo arrows no longer have a bright point; no icon gets brighter where its lines cross.
-v1.874 [better Look] Sign in brings Fortuan forward. After the mail's button, Fortuan comes to the front by itself.
+v1.876 [new! Clips] Unmix inside a clip. Keep vocals, drums and bass as layers in its Spectrum view: hide one, or move a sound to another.
+v1.876 [fixed Clips] Spectral edits. They stay on their sound after a trim or a tempo change; Extract takes only what you marked.
+v1.876 [new Sound] Look ahead. Loudness window and Map show clipped bars before you play. Waits while you play. Settings, Performance.
+v1.876 [new Sound] Howl guard. It watches live mics on speakers and warns of ringing. It cuts only once you let it. Settings, Audio.
+v1.876 [new! Sound] Spare computer. A second computer plays along silently and is heard if this one stops. Helper Computer.
+v1.876 [better Files] Ableton songs sound closer. Nine more of its effects come along, matched against recordings from Live.
+v1.875 [better Sound] Start-up sound. A soft tick, then Arrival in glass.
+v1.875 [better Help] Axolotl is back in Assistant. One gear, Undo names what it takes back, Clear at the right. Commands follow the helper you pick.
+v1.875 [better Effects] Shorter effect lists. Joined effects show once, such as Echo or Filter; their switch or search has the rest.
+v1.875 [better Effects] One Limiter. It opens as Standard. Its switch in the lower corner has Light and Classic. Old songs sound as before.
+v1.875 [fixed Look] Even icons. Greyed Undo and Redo arrows no longer have a bright point; no icon gets brighter where its lines cross.
+v1.875 [better Look] Sign in brings Fortuan forward. After the mail's button, Fortuan comes to the front by itself.
+v1.875 [new Help] Made for first-timers. A new app asks three things, you play a sound, and your first tutorial starts.
+v1.875 [fixed Clips] Keep Going Into Drop and held sounds. A drone is held on, and a riser is no longer lost.
+v1.875 [better Look] New logo. Its gap and gold line adapt to its size, and every colour is flat, in the app icon too.
+v1.875 [new! Playing] Your playing moves the knobs. Turn a knob while you play and it learns that place for that way of playing.
+v1.875 [new Effects] Voice Effects learns you live. New ones start at 4 ms and learn which notes you go to as you sing.
 v1.874 [new Sound] Output guard. A very loud blast, a feedback howl or a stuck signal is muted; one button brings sound back.
 v1.874 [new Help] Why No Sound. It names what is in the way and fixes it, from Help or the No sound button on Master.
 v1.874 [new Effects] Blind test. Right-click an effect's Compare: on and off at the same loudness, in random order.

@@ -23,6 +23,7 @@
 #include "arrange/rename_many.h"
 #include "arrange/song_overview.h"
 #include "core/app_core.h"
+#include "core/sound_page.h"
 #include "devices/catalog.h"
 #include "devices/dock.h"
 #include "devices/song_link.h"
@@ -1002,7 +1003,13 @@ void installMoreCommands(AppCore& app) {
     for (const std::string& id : p.changedIds())
       if ((id.rfind("midi.click", 0) == 0 && id != "midi.clickAdvanced") || id == "midi.countWhen" || id == "midi.tapWhole") p.reset(id);
   };
-  ap->fileServices().onRecording = [sendClick, ap] { ap->arrangement()->recordingAudio = ap->fileServices().recording(); ap->arrangement()->frameStateChanged(); sendClick(true); };
+  ap->fileServices().onRecording = [sendClick, ap] {
+    const bool recording = ap->fileServices().recording();
+    ap->arrangement()->recordingAudio = recording;
+    if (ap->sound()) ap->sound()->howlRecording(recording);
+    ap->arrangement()->frameStateChanged();
+    sendClick(true);
+  };
   auto prevSong = A->onSongChanged;
   A->onSongChanged = [prevSong, sendClick] { if (prevSong) prevSong(); sendClick(false); };
   if (F.prefs.flag("midi.metronome")) sendClick(true);

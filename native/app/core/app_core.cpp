@@ -80,6 +80,7 @@
 #include "cmds/more_commands.h"
 #include "rest/song_listen.h"
 #include "rest/device_maker.h"
+#include "rest/foresight.h"
 #include "rest/seal.h"
 #include "rest/clip_menu.h"
 #include "rebuild/rebuild_cmd.h"
@@ -1290,7 +1291,7 @@ AppCore::AppCore(Host& host, int shapes, bool startup) : fHost(host), fText(host
     return m;
   };
   if (auto* cpu = fArr->cpuMeter()) {
-    cpu->read = [this] { return fArr->engine().engineLoad(); };
+    cpu->read = [this] { const double v = fArr->engine().engineLoad(); if (fForesight) fForesight->reading(v); return v; };
     cpu->playing = [this] { return fArr->playing(); };
     cpu->falls = [this] { return fEnergy.engineRests() && !fArr->engine().resting(); };
     fFrame->engineLoad = [cpu] { return cpu->value(); };
@@ -2157,6 +2158,7 @@ void AppCore::timeUp() {
   keepTimeUp();
   outputTimeUp();
   if (fSealer) fSealer->timeUp();
+  if (fForesight) fForesight->timeUp();
   cloudTimeUp();
 }
 

@@ -4216,6 +4216,7 @@ ArrangeScreen::Touched ArrangeScreen::touchKnob(const std::string& id, double v,
   if (!k) return Touched::Free;
   v = std::clamp(v, 0.0, 1.0);
   macroTouched(k, v, phase);
+  handsMove(id, k.base(), v, phase);
   noteKnob(id);
   if (fPartPlay.on() && playing()) liveLog.turned(id, v, phase);
   const std::string lane = "p:" + id;

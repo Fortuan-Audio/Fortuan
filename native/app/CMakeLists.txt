@@ -178,7 +178,7 @@ add_library(fn_core STATIC
   arrange/map_wave.cpp arrange/map_panel.cpp arrange/map_looks.cpp arrange/map_song.cpp
   arrange/playhead.cpp arrange/playhead_live.cpp frame/settings_playhead.cpp frame/settings_mouse.cpp frame/settings_keys.cpp platform/logi_receiver.cpp decks/models.cpp decks/proto.cpp decks/link.cpp decks/actions.cpp decks/draw.cpp decks/decks.cpp frame/settings_decks.cpp frame/settings_picker.cpp frame/keyboard_pic.cpp frame/pick_list.cpp mice/mice.cpp mice/mice_data.cpp mice/hands.cpp frame/settings_theme.cpp frame/settings_glass.cpp
   song/vector_map.cpp devices/vector_map.cpp
-  song/sigil.cpp song/weather.cpp song/web.cpp song/morph.cpp song/mod_dials.cpp devices/sigil.cpp devices/weather.cpp devices/web.cpp devices/morph.cpp devices/mods_move.cpp song/tide_mod.cpp devices/tide_mod.cpp devices/mods_tide.cpp
+  song/sigil.cpp song/weather.cpp song/web.cpp song/morph.cpp song/mod_dials.cpp song/hands.cpp devices/sigil.cpp devices/weather.cpp devices/web.cpp devices/morph.cpp devices/mods_move.cpp song/tide_mod.cpp devices/tide_mod.cpp devices/mods_tide.cpp
   devices/pic_controls.cpp
   devices/wave_table.cpp devices/cast.cpp devices/cast_sounds.cpp devices/train_box.cpp core/app_train.cpp core/app_sing.cpp
   devices/heard.cpp
@@ -469,7 +469,7 @@ elseif(NOT EMSCRIPTEN)
 endif()
 target_sources(fn_core PRIVATE ${FN_VIDEO} video/fit.cpp video/score.cpp video/mix_in.cpp video/scorer.cpp video/film_row.cpp video/picture.cpp video/steps.cpp video/icons.cpp)
 target_link_libraries(fn_core PUBLIC ${FN_VIDEO_LIBS})
-target_sources(fn_core PRIVATE rest/why_silent.cpp rest/blind_fx.cpp rest/rec_computer.cpp rest/song_listen.cpp rest/mixfind.cpp rest/mixcalc.cpp rest/mixwin.cpp rest/fair.cpp rest/hardware_notes.cpp rest/match_tone.cpp rest/limiter_scan.cpp rest/mixstore.cpp rest/autofreeze.cpp rest/detail_run.cpp rest/standby.cpp rest/seal.cpp rest/mixcheck.cpp rest/startmix.cpp rest/startmix_sums.cpp rest/references.cpp)
+target_sources(fn_core PRIVATE rest/why_silent.cpp rest/blind_fx.cpp rest/rec_computer.cpp rest/song_listen.cpp rest/foresight.cpp rest/mixfind.cpp rest/mixcalc.cpp rest/mixwin.cpp rest/fair.cpp rest/hardware_notes.cpp rest/match_tone.cpp rest/limiter_scan.cpp rest/mixstore.cpp rest/autofreeze.cpp rest/detail_run.cpp rest/standby.cpp rest/seal.cpp rest/mixcheck.cpp rest/startmix.cpp rest/startmix_sums.cpp rest/references.cpp)
 target_sources(fn_core PRIVATE rest/pitch_bar.cpp rest/inst_windows.cpp rest/casts.cpp rest/cast_windows.cpp)
 if(WIN32)
   target_link_libraries(fn_core PRIVATE ws2_32)  # OSC over UDP (ctl/osc.cpp)
@@ -972,6 +972,9 @@ if(NOT EMSCRIPTEN)
     # the Sound seal: made after a save, compared after opening somewhere else
     add_executable(fortuan_native_seal_test tests/seal_test.cpp)
     target_link_libraries(fortuan_native_seal_test PRIVATE fn_engine_check)
+    # Foresight: what it says without playing, against the whole song measured the long way
+    add_executable(fortuan_native_foresight_test tests/foresight_test.cpp)
+    target_link_libraries(fortuan_native_foresight_test PRIVATE fn_engine_check)
     if(UNIX AND NOT APPLE)
       add_executable(fortuan_native_standby_test tests/standby_test.cpp)  # recordings of plug-in tracks in the whole app
       target_link_libraries(fortuan_native_standby_test PRIVATE fn_engine_check)

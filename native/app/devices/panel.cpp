@@ -2981,11 +2981,16 @@ void DevicePanel::act(const ChoiceDef& ch) {
       if (notes.empty()) return;
     }
     fS.s["part"] = notes;
+    if (what == "@forget") {
+      fS.s["mem"].clear();
+      if (fHost && fHost->forgetNotes) fHost->forgetNotes(fS.id);
+    }
     const bool tuneToo = !notes.empty() && fS.get(fD, "corr") <= 0;  // without correction the part would do nothing
     if (tuneToo) { fS.v["corr"] = 100; fS.v["spd"] = 25; }
     fS.preset.clear();
     sync();
     emit("c:part");
+    if (what == "@forget") emit("c:mem");
     if (tuneToo) { emit("corr"); emit("spd"); }
   } else if (what == "@vocal") {  // the Vocal window
     if (fHost && fHost->vocal) fHost->vocal();

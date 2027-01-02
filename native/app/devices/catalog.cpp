@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Credit must be kept: ADDITIONAL-TERMS.md (GPLv3 section 7).
 // Fortuan Native (task NUI stage 9): the device catalog (see catalog.h).
+#include "devices/family.h"
 #include "devices/catalog.h"
 #include "devices/copy_def.h"
 #include "devices/design.h"
@@ -645,7 +646,17 @@ void Catalog::setShared(std::function<bool(const DeviceDef&)> has) {
   ++plugs().version;  // the lists are made again
 }
 
-bool Catalog::inner(const DeviceDef& d) { return !d.inst && (d.type == "slim" || d.type == "limit"); }
+bool Catalog::inner(const DeviceDef& d) {
+  const DeviceFamily* f = d.inst ? nullptr : familyOfType(d.type, false);  // (the instruments' families are ready sounds: each stays)
+  return f && f->modes[0].type != d.type;
+}
+
+bool Catalog::listed(const DeviceDef& d, const std::string& words) {
+  if (!inner(d)) return true;
+  auto low = [](std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; };
+  const DeviceDef* head = get().find(familyOfType(d.type, false)->modes[0].type, false);
+  return !words.empty() && low(d.name).find(words) != std::string::npos && !(head && low(head->name).find(words) != std::string::npos);
+}
 
 std::vector<Catalog::Group> Catalog::groups(bool inst, bool all, bool soon, bool inside) const {
   std::vector<Group> g;

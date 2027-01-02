@@ -197,7 +197,7 @@ int bassOf(const std::vector<TrackInfo>& tr) { return named(tr, {"bass", "sub", 
 
 const char* kindName(const std::string& k) {
   static const std::map<std::string, const char*> n = {{"headroom", "Headroom"}, {"clipped", "Clipped"}, {"hot", "Too hot"}, {"clash", "Clashes"},
-      {"mono", "Mono loss"}, {"highpass", "Low cuts"}, {"tune", "Kick and bass"}, {"balance", "Balance"}, {"quiet", "Quiet"}};
+      {"mono", "Mono loss"}, {"highpass", "Low cuts"}, {"tune", "Kick and bass"}, {"load", "Too heavy"}, {"balance", "Balance"}, {"quiet", "Quiet"}};
   auto it = n.find(k);
   return it == n.end() ? "" : it->second;
 }

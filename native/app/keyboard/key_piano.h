@@ -99,8 +99,10 @@ class KeyPiano : public View {
   std::function<void()> onSettings, onState;  // save; the transport button's light
   SkSize sizedFor() const { return fSizedFor; }  // the window's size at the last refresh()
   void refresh();                    // the head's texts, the size and the picture
+  int presses = 0;  // notes started by hand since the app began (the first tutorial looks for one)
   void press(int id, int pitch, float vel, bool chord = true);
   void release(int id);
+  SkPoint aKey() const;  // the middle of a plain key near the middle, window points
   void setUnit(float u);
   void moveTo(float x, float y, bool snap);
   int pitchOf(int off) const { return octave * 12 + off; }

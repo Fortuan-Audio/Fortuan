@@ -30,11 +30,13 @@ static std::string playAt(double beat, double inMs) {
     { const long long wf = (long long)std::llround(inMs * E.rate.load() / 1000.0); NPC.play(wf, E.rate.load()); E.waitFrames = wf; }   // task NP 29: the count-in set first, then the head start
     E.seekReq = (long long)std::llround(beat * framesPerBeat());   // last: the device's thread, which may take it at once, sets the wait itself when it follows Ableton Link
     E.playing = true;
+    twinSayPlay(beat, inMs);
     if (E.source.load() != 4) { stopSocket(); quiesce(); E.source = 4; }
     if (E.devGone.load()) standIn();
     return "\"ok\":true,\"beat\":" + jnum(beat);
 }
 static void stopNow(bool hush) {   // task VKS: hush ends every sound now
+    twinSayStop(hush);
     if (E.devGone.load() && E.playing.load() && !E.standing.load()) {   // the device is unplugged: its thread never runs the fade, so the transport stops here
         const int was = E.source.load(); quiesce(); E.playing = false; E.stopReq = false; E.fade = 0; E.source = was; E.outPub = -1;
         return;
@@ -43,6 +45,7 @@ static void stopNow(bool hush) {   // task VKS: hush ends every sound now
 }
 // beats; a < b when on (the command checks its numbers first)
 static void loopSet(bool on, double a, double b) {
+    twinSayLoop(on, a, b);
     const double fpb = framesPerBeat();
     if (on) { E.loopB = -1; E.loopA = std::llround(a * fpb); E.loopB = std::llround(b * fpb); } else { E.loopA = -1; E.loopB = -1; }
 }
@@ -271,6 +274,7 @@ static bool commandLine(const std::string& line) {
     else if (c == "input") say(re + inputCmd(m) + "}");   // task NB, recording
     else if (c == "record") say(re + recordCmd(m) + "}");
     else if (c == "hear") say(re + hearCmd(m) + "}");   // task NTE, Sing to notes
+    else if (c == "howlguard") say(re + howlCommand(m) + "}");
     else if (c == "monitor") say(re + monitorCmd(m) + "}");   // alengine 0.17, input monitoring
     else if (c == "vxin") say(re + monitorCmd(m, true) + "}");   // task NP 25 (alengine 0.89): monitoring with mode "add"
     else if (c == "early") say(re + earlyCmd(m) + "}");   // sound from before Record (parts/early.inc)
@@ -349,7 +353,7 @@ static bool commandLine(const std::string& line) {
     else if (c == "outpair") {   // which two of the device's outputs play (0 = 1 and 2)
         const double p = m.num("pair", 0);
         if (!(p >= 0 && p <= 31)) say(re + "\"ok\":false,\"error\":\"pair is 0 to 31\"}");
-        else { al::outPair() = (int)p; const int n = E.dev ? deviceInfo(E.dev).outChannels : 0; say(re + "\"ok\":true,\"pair\":" + std::to_string((int)p) + ",\"there\":" + tf(((int)p + 1) * 2 <= n || p == 0) + ",\"channels\":" + std::to_string(n) + "}"); } }
+        else { if (al::outPair().load() != (int)p) HG.disconnect(); al::outPair() = (int)p; const int n = E.dev ? deviceInfo(E.dev).outChannels : 0; say(re + "\"ok\":true,\"pair\":" + std::to_string((int)p) + ",\"there\":" + tf(((int)p + 1) * 2 <= n || p == 0) + ",\"channels\":" + std::to_string(n) + "}"); } }
     else if (c == "listenstate") say(re + "\"ok\":true,\"word\":" + std::to_string(NPL.want.load()) + ",\"ceil\":" + std::to_string(NPL.ceilWant.load()) + ",\"trim\":" + std::to_string(NPL.trimWant.load()) + "}");   // what the listening stage was told last (checks)
     else if (c == "running") {   // Settings > Audio, "Running now": the device part of 'status' only, cheap enough for twice a second
         std::lock_guard<std::mutex> g(E.devLock); const DeviceInfo d = outInfo(); const int f = al::outFirst(d.outChannels);

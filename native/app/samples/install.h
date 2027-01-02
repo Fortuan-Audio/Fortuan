@@ -74,6 +74,8 @@ class SamplesFeature : public ui::View {
   ui::View* openBrowser(SampleBrowser** out = nullptr);
   std::function<void(const std::string& dir, bool open)> onFolder;  // a folder joined the library: the Browser shows it; open: its Samples tab comes up
   void marks();
+  void foresee(std::vector<double> beats);  // where the Master will clip (rest/foresight.h): the Map shows it with what was heard
+  std::vector<double> fForeseen;
   void hold(bool on);  // Energy saver: listening to new samples and a download nobody asked for just now wait
   void wake(double) override;
   ui::View* openClips();

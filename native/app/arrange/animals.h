@@ -10,7 +10,7 @@ class SkCanvas;
 
 namespace fn::ui {
 
-enum class Animal { Fennec, Bat, Owl, Cat, Ibis, Jackal, Octopus };
+enum class Animal { Fennec, Bat, Owl, Cat, Ibis, Jackal, Octopus, Axolotl };
 
 struct AnimalLook {
   SkColor ink = SK_ColorWHITE;

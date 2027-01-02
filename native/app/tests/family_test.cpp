@@ -152,6 +152,18 @@ void pure() {
     for (auto& g : dev::Catalog::get().groups(false)) for (auto* d : g.items) if (d->type == "mlim" || d->type == "slim" || d->type == "limit") listed += d->type + " ";
     for (auto& g : dev::Catalog::get().groups(false, false, false, true)) for (auto* d : g.items) if (d->type == "mlim" || d->type == "slim" || d->type == "limit") all += d->type + " ";
     check(listed == "mlim " && all == "mlim slim limit ", "the lists have one Limiter: " + listed + "of " + all);
+    int heads = 0, folded = 0;
+    for (auto& f : dev::families())
+      if (!f.inst) {
+        std::set<std::string> types;
+        for (auto& m : f.modes) types.insert(m.type);
+        for (auto& t : types)
+          if (const dev::DeviceDef* d = dev::Catalog::get().fx(t)) (dev::Catalog::inner(*d) ? folded : heads) += 1;
+      }
+    const auto named = [](const char* type, const char* words) { return dev::Catalog::listed(*dev::Catalog::get().fx(type), words); };
+    check(heads == 10 && folded > 15, "every joined effect has one entry: " + std::to_string(heads) + " stand for " + std::to_string(heads + folded));
+    check(named("duck", "ducker") && !named("duck", "") && !named("limit", "limiter") && named("limit", "classic") && named("etape", "tape") && named("mlim", ""),
+          "a search for a mode by its own name finds it; the joined name finds the one entry");
     const dev::Catalog& c = dev::Catalog::get();
     dev::DeviceState s = dev::stateOf(dev::newFx(*c.fx("mlim"), "x1"), false);
     s.s["tp"] = "0";
@@ -411,7 +423,7 @@ void inApp(const std::string& out) {
   check(nine, "\"analog\" finds its nine sounds, each is still found by its name");
   a.dock()->openBrowser(false);
   n = names("duck");
-  check(n.count("Sidechain") && n.count("Ducker") && n.count("Volume Shaper"), "\"duck\" finds the three ways to duck");
+  check(n.count("Sidechain") && n.count("Ducker"), "\"duck\" finds the joined entry and the Ducker by its name");
   names("");
 }
 // an effect dragged by its name: along the chain, onto another track's header, the Master row and a Mixer strip
@@ -495,7 +507,7 @@ void marks(const std::string& out) {
     a.settle(.6);
     const size_t all = a.dock()->browser()->visibleCards().size();
     const size_t had = T(a, 0).get("fx").size();
-    for (const char* n : {"Ducker", "Hall"}) {
+    for (const char* n : {"Sidechain", "Space reverb"}) {
       dev::DeviceCard* c = card(a, n);
       if (!c) { check(false, std::string(n) + " is in the browser"); return; }
       const SkRect r = c->winRect(), s = c->star();
@@ -505,10 +517,10 @@ void marks(const std::string& out) {
     check(T(a, 0).get("fx").size() == had, "the star adds nothing");
     a.png("marks-1-all.png");
     const bool only = button(a, "Favourites");
-    check(only && starred(a).find("Ducker") != std::string::npos && a.dock()->browser()->list()->count() == 2, "Favourites shows the two with a star: " + starred(a));
+    check(only && starred(a).find("Sidechain") != std::string::npos && a.dock()->browser()->list()->count() == 2, "Favourites shows the two with a star: " + starred(a));
     a.png("marks-2-favourites.png");
     check(button(a, "Effects") && a.dock()->browser()->visibleCards().size() == all, "Effects shows everything again");
-    for (const char* n : {"Drive", "Hall", "Drive"}) {
+    for (const char* n : {"Drive", "Space reverb", "Drive"}) {
       if (!a.dock()->browserOpen()) { a.dock()->openBrowser(false); a.settle(.6); }  // a double-click closed it
       const SkRect r = card(a, n)->winRect();
       const SkPoint p{r.left() + 60, r.centerY()};
@@ -518,7 +530,7 @@ void marks(const std::string& out) {
     a.dock()->openBrowser(false);
     a.settle(.6);
     const bool recent = button(a, "Recent");
-    check(T(a, 0).get("fx").size() == had + 3 && recent && names(a) == "Drive, Hall", "Recent shows what was added, the newest first: " + names(a));
+    check(T(a, 0).get("fx").size() == had + 3 && recent && names(a) == "Drive, Space reverb", "Recent shows what was added, the newest first: " + names(a));
   }
   App b(out, out + "/merge.421");
   b.dock()->openBrowser(false);
@@ -527,7 +539,7 @@ void marks(const std::string& out) {
   const std::string f = starred(b);
   b.dock()->browser()->setMode(false);
   b.dock()->browser()->setOnly(dev::BrowserDrawer::Recents);
-  check(f.find("Ducker") != std::string::npos && f.find("Hall") != std::string::npos && names(b) == "Drive, Hall", "both are there after a new start");
+  check(f.find("Sidechain") != std::string::npos && f.find("Space reverb") != std::string::npos && names(b) == "Drive, Space reverb", "both are there after a new start");
   std::set<std::string> l;
   const dev::DeviceDef* v = dev::Catalog::get().inst("venom");
   for (auto& p : v->params) l.insert(p.label);

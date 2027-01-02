@@ -331,7 +331,7 @@ void installFinders(AppCore& app) {
   // devices to add
   R.finders.push_back([ap](const std::string& q, std::vector<Found>& out) {
     for (bool inst : {false, true})
-      for (auto& g : dev::Catalog::get().groups(inst))
+      for (auto& g : dev::Catalog::get().groups(inst, false, false, true))
         for (const dev::DeviceDef* d : g.items) {
           const int sc = scoreOf(q, d->name);
           if (sc < 0) continue;

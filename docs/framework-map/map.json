@@ -235,7 +235,7 @@
      "kind": "notes",
      "icon": "mod",
      "name": "Modulation",
-     "sub": "moves any dial"
+     "sub": "moves any dial, and learns from your hand as you play"
     },
     {
      "id": "record",
@@ -273,6 +273,25 @@
      "step": 2
     },
     {
+     "id": "howl",
+     "kind": "sound",
+     "icon": "mic",
+     "name": "Howl guard",
+     "sub": "live mic monitoring",
+     "list": [
+      "Warns about a ringing tone",
+      "Watch only at start, counts false alarms and misses",
+      "Cuts only when you let it",
+      "Freeze, undo and change log"
+     ],
+     "code": [
+      "native/engine/mix/howl_guard.h",
+      "native/engine/thalamus/parts/howl.inc",
+      "native/app/core/sound_page.cpp"
+     ],
+     "next": "Try it with a real speaker and microphone."
+    },
+    {
      "id": "gear",
      "kind": "sound",
      "icon": "plug",
@@ -282,6 +301,21 @@
       "native/engine/mix",
       "native/app/rest/ltc_sync.cpp"
      ]
+    },
+    {
+     "id": "spare",
+     "kind": "sound",
+     "icon": "out",
+     "name": "Spare computer",
+     "sub": "takes over",
+     "code": [
+      "native/engine/thalamus"
+     ],
+     "note": "A second computer plays the same song silently and is heard when the first one stops making sound (View, Helper Computer).",
+     "now": "Proven with two programs on one computer. Not yet tried on two computers.",
+     "goal": "A show that a dead computer cannot stop.",
+     "next": "Try it on two Macs.",
+     "step": 2
     },
     {
      "id": "asio",
@@ -388,6 +422,20 @@
      "sub": "levels, clashes, Start my mix"
     },
     {
+     "id": "foresight",
+     "kind": "work",
+     "icon": "check",
+     "name": "Look ahead",
+     "sub": "the whole song, before Play",
+     "about": false,
+     "code": [
+      "native/app/rest/foresight.cpp",
+      "native/engine/thalamus/parts/bounce.inc"
+     ],
+     "now": "While nothing plays, the song is rendered quietly. It finds where the Master clips, how loud the song is and which bars are too heavy. An edit renders only the parts it is heard in.",
+     "next": "Use the same quiet render to have an export ready at once."
+    },
+    {
      "id": "seal",
      "kind": "work",
      "icon": "check",
@@ -462,12 +510,13 @@
      "kind": "net",
      "icon": "chat",
      "name": "Assistant",
-     "sub": "a team of animals",
+     "sub": "the axolotl and its team",
      "code": [
       "native/app/ai/team.cpp",
+      "native/app/ai/screens.cpp",
       "native/app/arrange/animals.cpp"
      ],
-     "note": "One engine, a helper per job; runs on the service you choose."
+     "note": "One engine, a helper per job, the axolotl for everything; runs on the service you choose."
     },
     {
      "id": "updates",
