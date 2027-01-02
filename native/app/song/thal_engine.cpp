@@ -5,8 +5,8 @@
 // One engine per process. Its lines (answers, meters) arrive on the engine's writer thread and are kept for the UI;
 // a song loads on a worker thread (scene file in the work folder, then thal::loadProject), so the UI never waits.
 // Task NUI13 (plug-ins): the app's main thread is the plug-ins' UI thread (thal::attachWindows), and plug-in calls inside
-// the engine wait for it. So the UI thread never calls into the engine's command lock itself: loads, transport and
-// protocol lines all run in order on one engine thread (fJobs); answers and events come back through poll().
+// the engine wait for it. The command queue keeps loads and setup in order. Play can reach the audio callback
+// while a scene loads. Answers and events come back through poll().
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -124,7 +124,7 @@ class ThalEngine : public Engine {
         done(ok, res);
       });
       fLoading = false;
-    });
+    }, Job::Scene);
   }
   void setOutput(const std::string& uid, double rate, int buffer, std::function<void(bool, std::string)> done) override {
     outputUid = uid; outputRate = rate; outputBuffer = buffer;
@@ -308,10 +308,16 @@ class ThalEngine : public Engine {
     return r;
   }
   void linkTempo(double bpm) override { thal::linkTempo(bpm); }
-  void play(double beat) override { if (beforePlay) beforePlay(); postOf([beat = fMap.line(beat)] { thal::play(std::max(0.0, beat)); }); restartPass(); }
+  void play(double beat) override {
+    if (beforePlay) beforePlay();
+    const double line = std::max(0.0, fMap.line(beat));
+    if (fShown != fPlays || fMap != fHeard || fOrdered.load() || !thal::playAtOnce(line, fSong, fComing.load() > 0))
+      postOf([line] { thal::play(line); });
+    restartPass();
+  }
   void playIn(double beat, double inMs) override { if (beforePlay) beforePlay(); lastCountInMs = inMs; postOf([beat = fMap.line(beat), inMs] { thal::play(std::max(0.0, beat), std::max(0.0, inMs)); }); restartPass(); }
-  void stop() override { thal::stopAtOnce(); post([] { thal::stop(); }); }  // now, and again behind a play that may still wait in the queue
-  void hush() override { ++hushes; thal::stopAtOnce(true); post([] { thal::stop(); }); }
+  void stop() override { stopPlaying(false); }
+  void hush() override { ++hushes; stopPlaying(true); }
   void setLoop(bool on, double a, double b) override { fLoop = on && b > a; fLoopA = a; fLoopB = b; postOf([on = on && b > a, a = fMap.line(a), b = fMap.line(b)] { thal::loop(on && b > a, a, b); }); }
   void setParts(const LiveSet& s) override {
     fParts = s.on;
@@ -946,6 +952,10 @@ class ThalEngine : public Engine {
   }
 
  private:
+  void stopPlaying(bool hush) {
+    const bool queued = fOrdered.load() != 0;
+    if (!thal::stopAtOnce(hush) || queued) post([] { thal::stop(); });
+  }
   // engine thread: the chosen card, else the default (fCardError says why)
   std::string openChosen() {
     fBeen = true;
@@ -1020,8 +1030,13 @@ class ThalEngine : public Engine {
     d.head = std::make_shared<const al::JValue>(jOf(h));
     return d;
   }
-  void post(std::function<void()> f) {
-    { std::lock_guard<std::mutex> g(fQM); fQ.push_back(std::move(f)); }
+  enum class Job { Ordered, Scene };
+  void post(std::function<void()> f, Job kind = Job::Ordered) {
+    {
+      std::lock_guard<std::mutex> g(fQM);
+      fQ.emplace_back(std::move(f), kind);
+      if (kind == Job::Ordered) ++fOrdered;
+    }
     fQC.notify_one();
   }
   void postOf(std::function<void()> f) {  // about the song the app shows: left out when another one took its place meanwhile
@@ -1030,17 +1045,20 @@ class ThalEngine : public Engine {
   void run() {
     for (;;) {
       std::function<void()> f;
+      Job kind;
       {
         std::unique_lock<std::mutex> g(fQM);
         const auto due = [this] { return fQuit || !fQ.empty(); };
         if (!fNextId) fQC.wait(g, due);
         else if (!fQC.wait_for(g, std::chrono::milliseconds(4), due)) { g.unlock(); watchNext(); continue; }
         if (fQ.empty()) return;
-        f = std::move(fQ.front());
+        f = std::move(fQ.front().first);
+        kind = fQ.front().second;
         fQ.pop_front();
         fWorking = true;
       }
       f();
+      if (kind == Job::Ordered) --fOrdered;
       { std::lock_guard<std::mutex> g(fQM); fWorking = false; }
       if (fNextId) watchNext();
     }
@@ -1206,7 +1224,8 @@ class ThalEngine : public Engine {
   std::thread fThread;  // the engine thread: every call into the engine's command lock runs here, in order
   std::mutex fQM;
   std::condition_variable fQC;
-  std::deque<std::function<void()>> fQ;
+  std::deque<std::pair<std::function<void()>, Job>> fQ;
+  std::atomic<int> fOrdered{0};  // Play may pass scene jobs. Setup such as loop, parts and count-in stays in order.
   std::map<std::string, int> fLiveWaits;  // under fQM: notes in fQ, by track
   bool fWorking = false;  // under fQM: the engine thread is in a job
   bool fQuit = false;

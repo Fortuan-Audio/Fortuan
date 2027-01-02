@@ -156,6 +156,7 @@
      "name": "Playback",
      "sub": "clips, tempo, warping by kind and piece",
      "list": [
+      "Play starts while an edit loads",
       "Dropout shield: a late block is carried over"
      ],
      "code": [

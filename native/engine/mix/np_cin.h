@@ -47,15 +47,16 @@ inline bool cinBefore(const std::string& s, CinSet& c, std::string& err) {
 struct CountIn {
     std::atomic<CinSet*> next{nullptr}, old{nullptr};
     std::atomic<uint64_t> fired{0}, missed{0}, sets{0}, taken{0};
-    CinSet* pending = nullptr;   // the command thread only: sent by 'cin', not yet taken by a 'play'
+    std::atomic<CinSet*> pending{nullptr};   // command thread owns the set; Play can check whether one is armed
     // the device's thread only
     CinSet* cur = nullptr; size_t idx = 0; int lead = 0; al::pw::ClickVoices v;
 
     // command thread: 'cin'
-    void put(CinSet* s) { delete pending; pending = s; if (s) sets++; }
+    void put(CinSet* s) { delete pending.exchange(s); if (s) sets++; }
     // command thread: 'play' with a head start of wait frames at rate: the set (or an empty one) goes to the device's thread
     void play(long long wait, double rate) {
-        CinSet* s = pending ? pending : new CinSet(); pending = nullptr;
+        CinSet* s = pending.exchange(nullptr);
+        if (!s) s = new CinSet();
         for (double x : s->sec) { const long long f = (long long)std::llround(x * rate); s->fr.push_back(f); if (f > wait) missed++; }
         if (!s->sec.empty()) taken++;
         delete old.exchange(nullptr); delete next.exchange(s);
@@ -65,6 +66,8 @@ struct CountIn {
         lead = songLead;
         if (CinSet* nx = next.exchange(nullptr)) { CinSet* o = old.exchange(cur); (void)o; cur = nx; idx = 0; v = {}; }   // o is null: 'play' cleared it first (nothing freed here)
     }
+    // Device thread: a Play without a count-in ends any clicks left from the previous start.
+    void skip() { if (cur) idx = cur->fr.size(); v = {}; }
     // device thread: sample i of this callback is in the head start, w frames before the song's first sound
     inline void at(int i, long long w) {
         const CinSet* c = cur; if (!c) return;
