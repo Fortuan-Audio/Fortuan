@@ -197,6 +197,8 @@ mac:
 # The Microsoft Store package of the newest published release (unsigned .msix; the Store signs it). Builds nothing:
 # it packs the released Windows app. The Mac mini fetches the artifact, compares every file with the release and submits it.
 msix:
+  stage: deploy
+  needs: [{job: publish-windows, optional: true}]   # so the package is of the version this run just published
   tags: [saas-windows-medium-amd64]
   timeout: 20m
   rules:
@@ -205,8 +207,9 @@ msix:
   script:
     - |
       $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-      $m = Invoke-RestMethod 'https://downloads.fortuan421.com/latest/fortuan-native-manifest.json'
-      if (-not $m.win) { Write-Host 'The newest release has no Windows build yet: nothing to package'; exit 0 }
+      # the Windows list: the newest released Windows app, also while a newer version is out for other systems only
+      $m = Invoke-RestMethod 'https://github.com/Fortuan421/Fortuan/releases/download/update-lists/fortuan-native-manifest-win.json'
+      if (-not $m.win) { Write-Host 'No Windows release in the list'; exit 1 }
       if ("$($m.version)" -notmatch '^[1-9][0-9]*\.[0-9]+$' -or "$($m.build)" -notmatch '^[1-9][0-9]*$') { throw 'Unexpected release' }
       if ($m.win.url -notmatch '^https://github\.com/[^/]+/[^/]+/releases/download/([^/]+/[^/]+)$') { throw 'Unexpected address' }
       try {
@@ -316,10 +319,20 @@ windows:
       if ($LASTEXITCODE) { Write-Host 'Windows package check failed'; exit 1 }
       pwsh -NoProfile -File tools/native-app/windows/make_installer.ps1 -Zip Fortuan-Native-windows-x64.zip -Out .
       if ($LASTEXITCODE) { Write-Host 'Windows installer failed'; exit 1 }
+      # it plays (the engine on the silent device: this machine has no sound card), and the installed app starts
+      $bad = $null
+      & .\build\Release\check\fortuan_native_play_test.exe --pads new
+      if ($LASTEXITCODE) { $bad = 'The engine did not play' }
+      if (!$bad) {
+        pwsh -NoProfile -File tools/native-app/windows/test_installer.ps1 -Installer Fortuan-Windows-Setup.exe -Out installer-test
+        if ($LASTEXITCODE) { $bad = 'The installed app failed its check' }
+      }
+      # a failed check leaves nothing to publish: the publish job runs even after a job that is allowed to fail
+      if ($bad) { Remove-Item Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe -Force; Write-Host $bad; exit 1 }
   artifacts:
     when: always
     expire_in: 7 days
-    paths: [Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe, build-info.txt, nui-out/gpu/summary.json]
+    paths: [Fortuan-Native-windows-x64.zip, Fortuan-Windows-Setup.exe, build-info.txt, nui-out/gpu/summary.json, installer-test/]
 
 # Each system publishes itself the moment its build passes; none waits for another. Needs the CI/CD variable
 # RELEASE_GITHUB_TOKEN (a GitHub token with Contents read and write on Fortuan421/Fortuan). resource_group: one at a time.
