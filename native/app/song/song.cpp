@@ -1134,7 +1134,7 @@ void Song::setSongKey(const char* key, Value v, const char* label) {
 }
 void Song::setMixValue(int t, const char* key, Value v) { if (t >= 0) mixSet("Mixer", t, key, v); }
 void Song::setNote(int t, const std::string& note) { if (t >= 0) mixSet("Channel note", t, "note", note.empty() ? Value() : Value::str(note)); }
-void Song::recallMix(const Value& byId, const Value& master, bool lv, bool pn, bool ms, bool sd, bool fx, const char* alsoKey, Value alsoV) {
+void Song::recallMix(const Value& byId, const Value& master, bool lv, bool pn, bool mute, bool solo, bool sd, bool fx, const char* alsoKey, Value alsoV) {
   fm::Tx x = tx(named("Recall snapshot").c_str(), false);
   const Value S = shown(), tl = S.get("tracks");
   for (size_t i = 0; i < tl.size(); ++i) {
@@ -1148,7 +1148,8 @@ void Song::recallMix(const Value& byId, const Value& master, bool lv, bool pn, b
       else if (fm::scene::truthy(split.get("on"))) put("split", fm::objWith(split, fm::key("on"), Value::boolean(false)));  // the snapshot was taken without a split
       put("pan", r.get("pan"));
     }
-    if (ms) { put("mute", r.get("mute")); put("solo", r.get("solo")); }
+    if (mute) put("mute", r.get("mute"));
+    if (solo) put("solo", r.get("solo"));
     if (sd) { put("sends", r.get("sends")); put("sendPre", r.get("pre")); }
     if (fx) {
       const Value F = t.get("fx"), R = r.get("fx");
@@ -1537,7 +1538,16 @@ Value Song::sceneLive(double sr, const std::string& audioDir) const {
     }
     now = fm::objWith(now, fm::key("tracks"), fm::makeArr(std::move(ts)));
   }
+  const bool ear = !chainEar.held.expired();
+  if (ear && !chainEar.off.empty()) {
+    const Value F = now.get("mfx");
+    std::vector<Value> xs;
+    for (size_t k = 0; k < F.size(); ++k)
+      xs.push_back(chainEar.off.count(std::string(F.at(k).get("id").str())) ? fm::objWith(F.at(k), fm::key("on"), Value::boolean(false)) : F.at(k));
+    now = fm::objWith(now, fm::key("mfx"), fm::makeArr(std::move(xs)));
+  }
   Value sc = listenInScene(sceneFrom(playSides ? now : withoutSides(now), sr, audioDir, playOnly || !playClips.empty() ? &playClips : nullptr));
+  if (ear && chainEar.gain != 1 && sc.get("master").isNum()) sc = fm::objWith(sc, fm::key("master"), Value::num(sc.get("master").num() * chainEar.gain));
   if (fair.empty() && even.empty() && mpeTracks.empty()) return sc;
   Value N = sc.get("nodes");
   std::vector<Value> out;

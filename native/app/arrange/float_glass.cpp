@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "core/ui/materials.h"
+#include "core/ui/relief.h"
 #include "include/core/SkBitmap.h"
 #include "include/core/SkBlurTypes.h"
 #include "include/core/SkCanvas.h"
@@ -129,6 +130,7 @@ sk_sp<SkImage> shadeOf(bool light) {
   const SkRRect card = SkRRect::MakeRectXY(SkRect::MakeWH(kShadeSide, kShadeSide).makeInset(kShade, kShade), 10, 10);
   auto soft = [&](float sigma, float off, float alpha) {
     SkPaint p = fillOf(SkColorSetARGB((int)std::lround(255 * alpha), 0, 0, 0));
+    // no glow: the dark shadow under a device
     p.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma));
     c.drawRRect(card.makeOffset(off, off), p);
   };
@@ -427,7 +429,7 @@ void FloatHolder::paint(SkCanvas* c, const Ctx& x) {
   if (const SkRect g = all(); !glassLook() || g.isEmpty()) fPic.reset();
   // only a frame that has painted everything under the panels can be their picture
   else if (!window()->paintingAside() && (fStale || !fPic || window()->drawingAll()) && c->getLocalClipBounds().makeOutset(0.5f, 0.5f).contains(g)) {
-    SkSurface* from = c->getSurface();
+    SkSurface* from = surfaceOf(c);
     const SkMatrix m = c->getLocalToDeviceAs3x3();
     SkIRect px = reads(m);
     if (!from) fPic.reset();

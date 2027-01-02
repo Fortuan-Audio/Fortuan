@@ -1088,14 +1088,14 @@ int main(int argc, char** argv) {
     ready();
     check(!D->gridWindow(), "the window closes when its Grid is gone");
   }
-  // ---- the Device Workshop: every kind from one window, note steps inside an instrument, files of any kind, My Devices
+  // ---- the Device Builder: every kind from one window, note steps inside an instrument, files of any kind, My Devices
   {
     namespace gr = dev::grid;
     auto* A = app->arrangement();
     auto tracks = [&] { return S->value().get("tracks"); };
     auto lastFx = [&](size_t t) { const Value F = tracks().at(t).get("fx"); return F.size() ? F.at(F.size() - 1) : Value(); };
     auto shut = [&] { if (D->gridWindow()) D->gridWindow()->close(); ready(); };
-    auto open = [&] { check(app->frame().cmds.run("device.workshop"), "the Device Workshop is a command"); ready(); };
+    auto open = [&] { check(app->frame().cmds.run("device.workshop"), "the Device Builder is a command"); ready(); };
     auto gone = [&] { if (auto* w = rest::findSheet("workshop")) w->close(); ready(); };
     shut();
     A->selectTrack(0);

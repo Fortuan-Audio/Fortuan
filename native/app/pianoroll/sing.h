@@ -97,7 +97,7 @@ class Sing {
   int write(int p, double v, double t);
   double beatAt(double t) const { return fBeat - (fT - t) * bpm / 60; }
   double local(double b) const { return b - clipStart + clipOff; }
-  std::vector<int> pitches(int p) const;
+  std::vector<int> pitches(int p, int mode) const;
   void settings();
   bool canWrite() const { return fTake && fBeat == fBeat; }
   struct Ears;                                        // the engine's resampler, pitch tracker and note finder
@@ -117,7 +117,9 @@ class Sing {
   std::vector<double> fCal;
   int fTeach = -1;
   std::vector<SingFeat> fTaught;
-  std::vector<std::vector<SingFrame>> fParts;         // the take, a new part each time the song loops back
+  struct TakePart { int mode; std::vector<SingFrame> frames; };
+  std::vector<TakePart> fParts;                      // split at a loop, mode change or microphone restart
+  std::vector<Note> fDrums;                         // live hits to keep alongside decoded melody
 };
 
 }  // namespace fn::pr

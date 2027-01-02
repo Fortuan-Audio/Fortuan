@@ -634,6 +634,21 @@ void testWindow(const std::string& out) {
     drag({at(1.2, 2500), at(1.7, 3600)});
     settle(.1);
     shot("spectrum-layers-selected");
+    {  // Find Instrument: in Other, or in the layer the tools work on
+      FindAsk got;
+      findHook() = [&](const FindAsk& q) { got = q; };
+      app->ui().root()->invalidate();
+      check(editorFind(ed) && got.layerName == "Other" && got.sound && got.t1 > got.t0 && got.f0 > 2000 && got.f1 < 4500, "Find Instrument asks about the marked sound, in what no other part explains");
+      editorSetLayer(ed, "drums");
+      check(editorFind(ed) && got.layer == "drums" && got.sound && !got.sound->empty() && got.f0 > 2000, "or in the chosen layer");
+      editorSetLayer(ed, "");
+      settle(.2);
+      const bool there = press("Find Instrument");
+      shot("spectrum-find");
+      check(there, "its button stands under the selection");
+      findHook() = nullptr;
+      settle(.1);
+    }
     check(press("Move to \u25be"), "Move to stands under the selection");
     settle(.2);
     shot("spectrum-layers-menu");

@@ -14,6 +14,7 @@
 #pragma once
 #include <array>
 #include <future>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -48,6 +49,7 @@ class ClipTabs;
 
 class PianoRoll : public View {
  public:
+  ~PianoRoll() override;
   explicit PianoRoll(ArrangeScreen* s);
   std::string spokenNow() const override;  // spoken_notes.cpp
   // ---- host
@@ -419,8 +421,8 @@ class PianoRoll : public View {
   void stepsToNormal();                    // keeps the notes, drops the pattern
   StepGrid* stepGrid() const { return fSteps; }
   // the chord lane changed (here, in the arrangement's chord row): follow tracks rebuild
-  void chordLaneChanged();
-  int followAll(bool force = false);       // rebuilds every follow track's clip; returns how many were written
+  void chordLaneChanged(bool amend = false);
+  int followAll(bool force = false, bool amend = false);       // rebuilds every follow track's clip; returns how many were written
   // where notes open (Settings, "notes.place"): "clip", "window", or "last" = where they were the last time
   void opensIn(const std::string& where) { fOpens = where; }
   // the piano roll's settings (Prefs "pianoroll.state"): tools, snap, key, quantize, capture, host...
@@ -432,7 +434,7 @@ class PianoRoll : public View {
   std::function<void(std::vector<MenuItem>& to)> moreKey;  // rows at the end of the key menu: the song's tuning (rest/tuning_menu.cpp)
   std::string scaleKey() const;
   void setKey(int root, const std::string& scale);  // from the song; tells nobody
-  void keyPicked() { if (onKey) onKey(root, scaleKey()); }
+  void keyPicked() { if (onKey) onKey(root, scaleKey()); if (fWinRefresh[WFeel]) fWinRefresh[WFeel](); }
   void settingsChanged() { if (onSettings) onSettings(settingsJson()); }
   // the arrangement's track / clip menu entries this stage adds (step clips, follow, takes)
   void trackMenuMore(int track, std::vector<MenuItem>& items, double beat = -1);  // beat: where new clips go (-1 = the play position)
@@ -500,6 +502,8 @@ class PianoRoll : public View {
   void followLoop(bool round);
   bool loopRound() const;                    // it stands around what is open, on or off
 
+  std::vector<std::string> partIds() const;
+
  private:
   std::vector<double> hitsOf(const std::string& trackId) const;
   void stepNote(int p, float v, bool on);
@@ -511,7 +515,6 @@ class PianoRoll : public View {
   std::set<int> fStepDown;                              // the keys of this step that are still held
   double fStepAt = 0;
   void loadParts(const std::vector<std::string>& ids);  // the clips and their notes
-  std::vector<std::string> partIds() const;
   bool fits(const std::string& id) const;               // a MIDI clip of the song, no step clip
   std::vector<std::string> joinable(const std::vector<std::string>& ids, bool say) const;  // without repeats and linked copies of each other
   bool writeParts(const char* label, bool live);
@@ -572,10 +575,11 @@ class PianoRoll : public View {
   float fPlacedH = 0;  // the clip's height at the last place() (task WLP5c)
   StepGrid* fSteps = nullptr;
   void write(const char* label, bool live);
+  void singNotesWritten(song::Song& song, const fm::Value& before);
   struct WavePeaks {
     std::vector<float> pk, lin;  // 192 a beat from clip beat `off`; lin = straight, pk = with a gentle curve
     std::string key, clip;
-    double off = 0;
+    double off = 0, cells = 192;
   };
   struct WaveGhost : WavePeaks {
     bool want = false, busy = false, plugin = false;
@@ -583,6 +587,7 @@ class PianoRoll : public View {
     int runs = 0, fails = 0;
     std::future<WavePeaks> done;
   } fWave;
+  std::shared_ptr<bool> fWaveAlive = std::make_shared<bool>(true);
   void waveTouch();
   void waveRun();
   void loadLane();
@@ -725,6 +730,7 @@ class PrCanvas : public View {
   std::string emptyHint;  // the line an editor without notes shows now
   float fitRow = -1, fitY = -1, fitRoom = -1;  // the rows as they were fitted, and in how much room
   int notesDrawn = 0, namesDrawn = 0, keyNames = 0, ghostsDrawn = 0, wavesBehind = 0, chordsDrawn = 0, paints = 0, waveDrawn = 0;
+  size_t ccPointsDrawn = 0;         // interior controller points submitted to the last lane path
   // ---- the lane (canvas_lane.cpp): its names stand in the key column. A click on another name shows that lane, on the lit
   // one closes it; its arrow or a right-click = how it is shown; "" = More, the list of every lane
   struct LaneName { std::string key; SkRect r; };
@@ -812,6 +818,7 @@ class PrCanvas : public View {
   void drawGlideRows(SkCanvas* c, const Ctx& x);        // the rows a glide in hand lands on
   void drawGlideDots(SkCanvas* c, const Ctx& x);
   bool overNote(const pr::Note& n, SkPoint p) const;
+  bool overNote(int pitch, const SkRect& r, const pr::Glide& g, SkPoint p) const;
   int glidePitch(float y, bool free, double* v) const;  // the row (or, free, the exact pitch) a glide goes to
   bool glideDown(const PointerEvent& e, SkPoint p, int hit);
   void dotTo(SkPoint p, uint32_t mods);
@@ -834,6 +841,7 @@ class PrCanvas : public View {
   LoopHand fLoop;
   LoopGlow fGlow;
   double fGlowT = -1;
+  // no glow: the loop's line itself gets lighter
   void glowAt(int at);
   void loopOverlay(SkCanvas* c, const Ctx& x);
   void loopMove(SkPoint p, uint32_t mods);

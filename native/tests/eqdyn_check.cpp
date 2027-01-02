@@ -5,7 +5,7 @@
 // The Pro EQ's dynamic bands (dev_eq.h, task NB FX run 53, lane L's SND-5a): a loud tone in a dynamic bell's band is turned
 // down by about its range (up for a positive range), a quiet one is left alone; the same on a shelf, a tilt and on the side
 // of a mid/side EQ; the sidechain key (lane K's row) drives the band instead of the input; the move is click free and
-// blocks of 32 and 512 sound the same within a fraction of a dB; a static band is untouched; the 'Tight bass' preset
+// a spectral band turns down only what sticks out; blocks of 32 and 512 sound the same within a fraction of a dB; a static band is untouched; the 'Tight bass' preset
 // works; finite under a hot input. Also the sidechain key of the Compressor and the Gate (lane K's row, run 53): a loud key
 // compresses a quiet input, a silent key shuts the gate, a loud one opens it. Run under ASan+UBSan too.   build/aleqdyncheck
 #include "../engine/core/dev_eq.h"
@@ -101,6 +101,33 @@ int main() {
     const auto hot = sine(220, 2, 4);
     run(EQ(bell + ",\"dyn\":1,\"dr\":12,\"th\":-60}"), hot, hot, L, R, 64);
     check("eqdyn_hot_input_stays_finite", finite(L) && finite(R), db(harm(L, 220, a, b)));
+    // spectral: only what sticks out inside the band is turned down (2 Jan 2027)
+    {
+        const std::string sp = bell + ",\"q\":0.5,\"dyn\":1,\"spec\":1,\"dr\":-9,\"th\":-40}";
+        const size_t late = 2048;
+        auto tone = sine(220, 2, .3), soft = sine(262, 2, .004);   // a resonance and, beside it, something quiet
+        std::vector<float> in(tone.size()); for (size_t i = 0; i < in.size(); i++) in[i] = tone[i] + sine(330, 2, .004)[i];
+        run(EQ(sp), in, in, L, R, 128);
+        const double peak = db(harm(L, 220, a, b)) - db(harm(in, 220, a, b)), rest = db(harm(L, 330, a, b)) - db(harm(in, 330, a, b));
+        check("eqspec_the_resonance_is_turned_down (dB)", finite(L) && peak < -5 && peak > -10, peak);
+        check("eqspec_what_does_not_stick_out_beside_it_is_less_touched (dB)", rest > peak + 3, rest);
+        run(EQ(bell + ",\"dyn\":1,\"spec\":1,\"dr\":-9,\"th\":0}"), tone, tone, L, R, 128);
+        double err = 0; for (size_t i = a; i < b; i++) err = std::max(err, (double)std::fabs(L[i] - tone[i - late]));
+        check("eqspec_under_the_threshold_it_is_the_input_one_window_late (peak difference)", err < 1e-4, err);
+        std::vector<float> ntone(tone.size()); for (size_t i = 0; i < tone.size(); i++) ntone[i] = -tone[i];
+        run(EQ(sp.substr(0, sp.size() - 1) + ",\"pl\":\"m\"}"), tone, ntone, L, R, 128);
+        const double side = db(harm(L, 220, a, b)) - db(harm(tone, 220, a, b));
+        check("eqspec_a_middle_band_leaves_the_sides (dB)", std::fabs(side) < .2, side);
+        run(EQ(sp), quiet, quiet, L, R, 128, &tone);
+        const double keyed = db(harm(L, 220, a, b)) - db(harm(quiet, 220, a, b));
+        check("eqspec_the_key_drives_it (dB)", keyed < -5, keyed);
+        run(EQ(sp), in, in, L2, R2, 32);
+        run(EQ(sp), in, in, L, R, 512);
+        const double bs = db(harm(L, 220, a, b)) - db(harm(L2, 220, a, b));
+        check("eqspec_blocks_32_and_512_sound_the_same (dB)", std::fabs(bs) < .3, bs);
+        RenderContext c; c.sampleRate = SR; eq::ProEQ d(c); d.init(jv(EQ(sp))); d.ready();
+        check("eqspec_tells_its_delay (frames)", d.addedLatency() == (int)late, d.addedLatency());
+    }
     // the Compressor and the Gate with a key
     auto dev = [&](Processor& d, const std::string& pj, const std::vector<float>& in, const std::vector<float>* key, std::vector<float>& o) {
         d.init(jv(pj)); d.ready(); o.assign(in.size(), 0); std::vector<float> oR(in.size());

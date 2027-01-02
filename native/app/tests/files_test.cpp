@@ -659,6 +659,30 @@ int main(int argc, char** argv) {
     fr.prefs.set("export.midi", frame::Json(false));
     fr.prefs.set("export.preset", frame::Json("custom"));
 
+    // two masters from one render: Club as shown in the rows, Streaming beside it; the asked name itself is not written
+    fr.cmds.run("file.export");
+    settle(0.3);
+    if (ui::View* both = findAny("Both")) click(both);
+    check(fr.prefs.text("export.preset") == "both" && fr.prefs.text("export.loudness") == "-9", "Both picks two masters, its rows show the Club one");
+    fr.prefs.set("export.range", frame::Json("loop"));
+    settle(0.3);
+    shot("export-both");
+    host.nextSave = out + "/Two masters.wav";
+    if (ui::View* go = findAny("Export…")) click(go);
+    ex = FS.exporter();
+    check(ex && until([&] { return !ex->busy(); }, 40) && ex->ok(), "both are written (" + (ex ? ex->summary() : std::string()) + ")");
+    {
+      files::Pcm club, stream;
+      std::string e;
+      check(files::readAudio(out + "/Two masters Club.wav", club, e) && files::readAudio(out + "/Two masters Streaming.wav", stream, e) && !fs::exists(out + "/Two masters.wav"),
+            "a Club file and a Streaming file");
+      check(std::lround(club.sr) == 48000 && std::lround(stream.sr) == 44100 && std::fabs(club.frames() / 48000.0 - stream.frames() / 44100.0) < 0.01, "48 and 44.1 kHz, as long as each other");
+      check(ex && ex->summary().find("Streaming:") != std::string::npos && ex->written().size() >= 2, "and the report names both");
+    }
+    if (ui::View* c = findAny("Close")) click(c);
+    settle(0.3);
+    fr.prefs.set("export.preset", frame::Json("custom"));
+
     const auto previousRate = fr.prefs.get("export.rate"), previousBits = fr.prefs.get("export.bitDepth");
     fr.prefs.set("export.format", frame::Json("iamf"));
     fr.prefs.set("export.rate", frame::Json("96000"));

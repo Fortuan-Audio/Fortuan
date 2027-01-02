@@ -11,6 +11,7 @@
 #include "devices/main_dials.h"
 #include "devices/note_lengths.h"
 #include "devices/dock.h"
+#include "devices/fold_strip.h"
 #include "devices/limiter_song.h"
 #include "devices/quick_add.h"
 #include "devices/sketch_picker.h"
@@ -599,19 +600,37 @@ DevicesDock::DevicesDock() {
       if (setMacro) setMacro(t, fm::Value(), false);
     });
   };
+  struct Row : View { bool hitSelf(SkPoint) const override { return false; } };
+  fFoldRow = add<Row>();
+  fFoldRow->row().setHidden(true);
+  fFold = fFoldRow->add<FoldStrip>([this] { setFolded(false); });
+  YGNodeStyleSetMargin(fFoldRow->node(), YGEdgeBottom, 2);  // as the devices themselves
+  fFold->trackPicture = [this](SkCanvas* c, const SkRect& r, SkColor col) { if (trackPicture && fTrack >= 0) trackPicture(c, trackId(), r, col); };
+  fFold->onDevice = [this](const std::string& id) {
+    if (fClipOn) showClip(false);
+    setFolded(false);
+    if (!id.empty()) showDevice(id);
+  };
+  fFold->onPower = [this](const std::string& id) { switchDevices({id}); };
+  fFold->onMenu = [this](const std::string& id, SkPoint at) { if (id.empty()) devicesMenu(at); else if (fHost.deviceMenu) fHost.deviceMenu(id, at); };
+  fFold->onAdd = [this](SkPoint at) {
+    if (fTrack < 0) return;
+    if (!onMaster() && trackValue().get("kind").str() == "inst" && shownDevices(trackValue()).empty()) quickInstrument(at, {}); else quickAdd(at);
+  };
   sideRoom();
 }
 
 // everything but the rows of devices keeps free of the window's edges, like the transport bar; those rows run to the edges and
 // begin and end at the same distance (DeviceChain::kSide)
 void DevicesDock::sideRoom() {
-  for (View* v : {(View*)fBar, (View*)fBrowser, (View*)fDrawerBox, (View*)fMods, fMagnetRow}) YGNodeStyleSetMargin(v->node(), YGEdgeHorizontal, v == fBrowser && fBrowser->parent() != this ? 0 : DeviceChain::kSide);
+  for (View* v : {(View*)fBar, (View*)fBrowser, (View*)fDrawerBox, (View*)fMods, fMagnetRow, fFoldRow}) YGNodeStyleSetMargin(v->node(), YGEdgeHorizontal, v == fBrowser && fBrowser->parent() != this ? 0 : DeviceChain::kSide);
 }
 
 static float kPanelR() { return windowCorner(); }  // an open browser's or drawer's corners
 
 void DevicesDock::eachCard(const std::function<void(const SkRect& r, float radius, bool paintsItself)>& f) const {
   for (const View* v : {(const View*)fBrowser, (const View*)fDrawerBox, (const View*)fMods}) if (v && !v->hidden() && v->parent() == this) f(v->frame(), kPanelR(), false);
+  if (stripShows()) f(fFold->frame().makeOffset(fFoldRow->frame().left(), fFoldRow->frame().top()), cardCorner(fFold->card), true);
   if (!fMain || fMain->hidden()) return;
   const std::function<void(const View*, SkRect)> in = [&](const View* v, SkRect clip) {  // clip: window points
     if (v->clips && !clip.intersect(v->winRect())) return;
@@ -719,13 +738,84 @@ void DevicesDock::setFolded(bool on) {
   syncEar();
   fMain->setHidden(on);
   // folded, the arrow stands on the transport bar: over the 4 points it keeps free above itself (FloatRow in frame_bars.cpp)
-  YGNodeStyleSetMargin(node(), YGEdgeBottom, on ? -4.f : 0.f);
+  // (the strip of the closed panel keeps them free, as the devices do)
+  syncFold();
   static_cast<ui::PillButton*>(fTrackBtn)->setOpen(!on);  // its arrow: down = open, up = folded away
   relayout();
   if (window()) window()->invalidateAll();  // the arrangement takes the room, or gives it back
 }
 
+// ---- the closed panel
+bool DevicesDock::stripShows() const { return fFolded && fFold->look() != FoldStrip::ArrowOnly && fTrack >= 0 && (size_t)fTrack < fTracks.size(); }
+
+ui::Button* DevicesDock::foldButton() const { return stripShows() ? fFold->openButton() : fTrackBtn; }
+
+void DevicesDock::syncFold() {
+  const bool on = stripShows();
+  fFoldRow->setHidden(!on);
+  fBar->setHidden(on);
+  YGNodeStyleSetMargin(node(), YGEdgeBottom, fFolded && !on ? -4.f : 0.f);
+  if (!on) return;
+  const fm::Value t = fTracks.at((size_t)fTrack);
+  const std::string tid(t.get("id").str());
+  const bool off = fxOff();
+  std::vector<FoldStrip::Item> items;
+  for (DeviceState& s : shownDevices(t)) {
+    if (s.pad >= 0) continue;  // a part of the drum kit beside it
+    FoldStrip::Item it;
+    it.def = defOf(s);
+    if (!it.def) continue;
+    const DevicePanel* p = fChain->panel(s.id);
+    if (p && p->state().type == s.type && !p->state().preset.empty()) s.preset = p->state().preset;
+    else if (!s.inst && s.preset.empty()) s.preset = presetLike(*it.def, s);
+    if (s.preset.rfind(kOwnPreset, 0) == 0) it.sub = s.preset.substr(kOwnPreset.size());
+    else for (auto& q : it.def->presets) if (!s.preset.empty() && q.id == s.preset) { it.sub = q.name; break; }
+    if (it.sub.empty() && !s.bands.empty()) it.sub = std::to_string(s.bands.size()) + (s.bands.size() == 1 ? " band" : " bands");
+    if (it.sub.empty())
+      if (const ParamDef* q = it.def->param(mainDials(*it.def).a)) it.sub = q->label + " " + q->format(s.get(*it.def, q->k));
+    it.on = s.on && (s.inst || !off);
+    it.st = std::move(s);
+    items.push_back(std::move(it));
+  }
+  const auto [name, col] = trackLook(tid);
+  fFold->set({tid, name, col, t.get("kind").str() == "inst"}, std::move(items));
+}
+
+void DevicesDock::setStripLook(int look, int open) {
+  fFold->setLook(look, open);
+  syncFold();
+  relayout();
+  if (window()) window()->invalidateAll();
+}
+
+ui::MenuItem DevicesDock::stripMenu() {
+  ui::MenuItem m{"Closed Panel"};
+  m.tip = "What stays on the screen while the devices are closed";
+  auto put = [this](int look, int open) { setStripLook(look, open); if (saveStripLook) saveStripLook(look, open); };
+  for (int i = FoldStrip::kLooks - 1; i >= 0; --i) {
+    ui::MenuItem k{FoldStrip::lookName(i), [this, put, i] { put(i, fFold->open()); }};
+    k.check = true;
+    k.checked = fFold->look() == i;
+    m.kids.push_back(std::move(k));
+  }
+  ui::MenuItem b{"Open Button"};
+  for (int i = 0; i < FoldStrip::kOpens; ++i) {
+    ui::MenuItem k{FoldStrip::openName(i), [this, put, i] { put(fFold->look(), i); }};
+    k.check = true;
+    k.checked = fFold->open() == i;
+    b.kids.push_back(std::move(k));
+  }
+  m.kids.push_back({"-"});
+  m.kids.push_back(std::move(b));
+  return m;
+}
+
 void DevicesDock::devicesMenu() {
+  const SkRect r = foldButton()->winRect();
+  devicesMenu({r.left(), r.bottom() + 2});
+}
+
+void DevicesDock::devicesMenu(SkPoint at) {
   if (!window()) return;
   std::vector<ui::MenuItem> items;
   auto tab = [&](const char* name, BrowserDrawer::Tab t) {
@@ -765,8 +855,8 @@ void DevicesDock::devicesMenu() {
     tr.kids.push_back(m);
   }
   if (!tr.kids.empty()) items.push_back(tr);
-  SkRect r = fTrackBtn->winRect();
-  openMenu(*window(), items, {r.left(), r.bottom() + 2});
+  items.push_back(stripMenu());
+  openMenu(*window(), items, at);
 }
 
 void DevicesDock::syncMacros() {
@@ -1141,6 +1231,7 @@ void DevicesDock::setTracks(const fm::Value& tracks) {
   syncEar();
   syncMagnet();
   if (shape() != fShape) { later(); return; }
+  if (fFolded) syncFold();
   syncSketch();
   if (fTrack >= 0) stripTrack();
   if (fTrack < 0) return;
@@ -1944,6 +2035,7 @@ void DevicesDock::rebuild() {
     fGroups.clear();
     fPicks.clear();
     fChain->setDevices({});
+    syncFold();
     return;
   }
   fShape = shape();
@@ -1971,6 +2063,7 @@ void DevicesDock::rebuild() {
   fChain->setDevices(list, trackId(), fGroups);
   showPicks();
   looks();
+  if (fFolded) syncFold();
 }
 
 void DevicesDock::pickTrack() {
@@ -3108,7 +3201,7 @@ bool DevicesDock::wantsLive() const {
 CornerCard* DevicesDock::cornerCard() const { return fCornerCard && window() && window()->hasLayer(fCornerCard) ? fCornerCard : nullptr; }
 
 std::string DevicesDock::levelsOf() const {
-  if (shows() && fTrack >= 0 && (size_t)fTrack < fTracks.size()) return std::string(fTracks.at((size_t)fTrack).get("id").str());
+  if ((shows() || (!hidden() && stripShows())) && fTrack >= 0 && (size_t)fTrack < fTracks.size()) return std::string(fTracks.at((size_t)fTrack).get("id").str());
   std::string of;
   eachFloat([&](int t, DevicePanel&) { if (of.empty() && t >= 0 && (size_t)t < fTracks.size()) of = fTracks.at((size_t)t).get("id").str(); });
   return of;
@@ -3117,6 +3210,7 @@ std::string DevicesDock::levelsOf() const {
 void DevicesDock::setLevel(const std::string& track, const std::string& id, const LevelNow& l) {
   if (shows() && fTrack >= 0 && (size_t)fTrack < fTracks.size() && fTracks.at((size_t)fTrack).get("id").str() == track)
     for (DevicePanel* p : fChain->panels()) if (p->state().id == id) p->setLevel(l);
+  if (stripShows() && trackId() == track) fFold->setLevel(id, l.peak);
   eachFloat([&](int t, DevicePanel& p) { if (p.state().id == id && t >= 0 && (size_t)t < fTracks.size() && fTracks.at((size_t)t).get("id").str() == track) p.setLevel(l); });
   if (CornerCard* c = cornerCard(); c && c->deviceId() == id && fCornerTrack == track) c->setLevel(l);
 }
@@ -3124,6 +3218,7 @@ void DevicesDock::setLevel(const std::string& track, const std::string& id, cons
 void DevicesDock::setLoads(const std::function<DeviceLoad(const std::string&, const std::string&)>& of) {
   auto idOf = [this](int t) { return t >= 0 && (size_t)t < fTracks.size() ? std::string(fTracks.at((size_t)t).get("id").str()) : std::string(); };
   if (shows()) if (const std::string t = idOf(fTrack); !t.empty()) for (DevicePanel* p : fChain->panels()) if (p->corner()) p->setLoad(of(t, p->state().inst ? "inst" : p->state().id));
+  if (stripShows()) if (const std::string t = idOf(fTrack); !t.empty()) fFold->setLoads([&](const std::string& id) { return of(t, id); });
   eachFloat([&](int t, DevicePanel& p) { if (p.corner()) p.setLoad(of(idOf(t), p.state().inst ? "inst" : p.state().id)); });
 }
 
@@ -3131,6 +3226,7 @@ size_t DevicesDock::loadsKey() const {
   size_t k = (size_t)fTrack + 7;
   auto one = [&k](const DevicePanel* p) { k = (k * 31 + (size_t)p) * 2 + (p->state().on ? 1 : 0); };
   if (shows()) for (DevicePanel* p : fChain->panels()) one(p);
+  if (stripShows()) k = k * 31 + fFold->loadsKey();
   eachFloat([&](int, DevicePanel& p) { one(&p); });
   return k;
 }

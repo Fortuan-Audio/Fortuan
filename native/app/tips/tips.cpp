@@ -92,7 +92,7 @@ const std::vector<song::Pt>& curveOf(Screen& A, int t) { return A.song()->pauto[
 At onLane(int t, double beat, double v) {
   return [=](Screen& A) {
     const float top = A.laneTop(t, 0) - A.view().y0;
-    return inWin(A.timeline(), float((beat - A.view().x0) * A.view().ppb), ui::LaneHand::yOf(v, top, A.view().laneH, true));
+    return inWin(A.timeline(), float((beat - A.view().x0) * A.view().ppb), ui::LaneHand::yOf(v, top, A.laneHeight(t, 0), true));
   };
 }
 // the Automation editor: a part of its range on the bar over the lane, and of its Bend band
@@ -108,7 +108,7 @@ At onTrimLine(int t, double beat) {
   return [=](Screen& A) {
     const std::string pid = "t:" + A.song()->tracks[(size_t)t].id + ":vol";
     const float top = A.laneTop(t, 0) - A.view().y0;
-    return inWin(A.timeline(), float((beat - A.view().x0) * A.view().ppb), A.timeline()->hand().trimY(A.timeline()->hand().trimAt(pid).at(beat), pid, top, A.view().laneH));
+    return inWin(A.timeline(), float((beat - A.view().x0) * A.view().ppb), A.timeline()->hand().trimY(A.timeline()->hand().trimAt(pid).at(beat), pid, top, A.laneHeight(t, 0)));
   };
 }
 double trimOf(Screen& A, int t) { return A.timeline()->hand().trimAt("t:" + A.song()->tracks[(size_t)t].id + ":vol").level; }

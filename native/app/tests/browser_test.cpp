@@ -826,15 +826,21 @@ void side(const std::string& out) {
   check(std::fabs(B->winRect().width() - p.width() - 80) < 3 && std::fabs(head().left() - B->winRect().right()) < 12 + head0.left(), "its right edge makes it wider, the tracks follow: " + std::to_string((int)B->winRect().width()));
   a.png("42-side-wider.png");
   {  // the tabs' names come with the room (Ilja, 26 Dec 2026)
+    auto bar = [&]() -> const ui::View* {
+      for (auto& k : B->children())
+        for (auto& t : k->children())
+          if (t->describe() == "Samples") return k.get();
+      return B;
+    };
     auto names = [&] {
       std::string v;
-      for (auto& k : B->children()[0]->children())  // the tabs' row: a picture alone is 23 points wide
+      for (auto& k : bar()->children())  // the tabs' row: a picture alone is 23 points wide
         for (const char* n : {"All", "Instruments", "Effects", "Presets", "Library", "Samples", "Files", "Splice", "Stash", "Snapshots"})
           if (!k->hidden() && k->describe() == n && k->winRect().width() / k->winScale() > 24) v += (v.empty() ? "" : " ") + std::string(n);
       return v;
     };
     auto at = [&](float w) { const SkRect r = B->winRect(); drag({r.right() - 1, r.centerY()}, {r.left() + w - 1, r.centerY()}); inside = true;
-      for (auto& k : B->children()[0]->children())  // nothing of the tabs' row past the panel's edge
+      for (auto& k : bar()->children())  // nothing of the tabs' row past the panel's edge
         if (!k->hidden() && !k->winRect().isEmpty() && k->winRect().right() > B->winRect().right() + 1) inside = false, std::printf("     sticks out: %s %g\n", k->describe().c_str(), k->winRect().right());
     };
     B->showTab(BrowserDrawer::Samples);

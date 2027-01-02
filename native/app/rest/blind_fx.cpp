@@ -6,6 +6,8 @@
 // keeps saying the effect is on, so no panel gives it away, and nothing is saved.
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <optional>
 #include <random>
 
 #include "arrange/arrange.h"
@@ -17,10 +19,9 @@ namespace {
 
 class BlindSheet : public Sheet {
  public:
-  BlindSheet(AppCore& app, std::string track, std::string fx, std::string name, double db)
-      : Sheet("Blind test: " + name, 360), fApp(app), fSong(songOf(app)), fTrack(std::move(track)), fFx(std::move(fx)), fName(std::move(name)), fDb(db) {
-    const auto before = fSong->fair.find(fTrack);
-    if (before != fSong->fair.end()) { fHad = true; fBefore = before->second; }
+  // side(off): what plays is with the effect, or without it; back: as it was before the test
+  BlindSheet(AppCore& app, std::string name, std::function<void(bool)> side, std::function<void()> back)
+      : Sheet("Blind test: " + name, 360), fApp(app), fSong(songOf(app)), fName(std::move(name)), fSide(std::move(side)), fBack(std::move(back)) {
     View* hear = body->add<View>();
     hear->row().gap(8);
     for (int k = 0; k < 2; ++k) fPlay[k] = hear->add<ui::Button>(k ? "Play 2" : "Play 1", [this, k] { play(k); });
@@ -34,8 +35,7 @@ class BlindSheet : public Sheet {
   }
   ~BlindSheet() override {
     if (!fApp.ui().root() || songOf(fApp) != fSong) return;
-    fSong->fair.erase(fTrack);
-    if (fHad) fSong->fair[fTrack] = fBefore;
+    fBack();
     fApp.arrangement()->sendAgain();
   }
 
@@ -48,8 +48,7 @@ class BlindSheet : public Sheet {
   }
   void play(int k) {
     if (songOf(fApp) != fSong) return;
-    if (k == fOn) fSong->fair.erase(fTrack);
-    else fSong->fair[fTrack] = {fFx, std::pow(10, fDb / 20), true};
+    fSide(k != fOn);
     for (int i = 0; i < 2; ++i) fPlay[i]->setOn(i == k);
     fHeard[k] = true;  // "Play both, then pick": the pick buttons are grey until both have been on
     for (ui::Button* b : fPick) if (b) b->setEnabled(fHeard[0] && fHeard[1]);
@@ -65,11 +64,10 @@ class BlindSheet : public Sheet {
 
   AppCore& fApp;
   song::Song* fSong;
-  std::string fTrack, fFx, fName;
-  double fDb;
+  std::string fName;
+  std::function<void(bool)> fSide;
+  std::function<void()> fBack;
   int fOn = 0, fRounds = 0, fWith = 0;
-  bool fHad = false;
-  song::Song::Fair fBefore;
   ui::Button* fPlay[2] = {};
   ui::Button* fPick[2] = {};
   bool fHeard[2] = {};
@@ -79,7 +77,32 @@ class BlindSheet : public Sheet {
 }  // namespace
 
 void openBlind(AppCore& app, int track, const std::string& fx, const std::string& name, double db) {
-  openSheet(app, "blindfx", std::make_unique<BlindSheet>(app, track < 0 ? std::string() : songOf(app)->tracks[track].id, fx, name, db));
+  song::Song* S = songOf(app);
+  const std::string id = track < 0 ? std::string() : S->tracks[track].id;
+  std::optional<song::Song::Fair> had;
+  if (const auto q = S->fair.find(id); q != S->fair.end()) had = q->second;
+  auto side = [S, id, fx, db](bool off) {
+    if (off) S->fair[id] = {fx, std::pow(10, db / 20), true};
+    else S->fair.erase(id);
+  };
+  auto back = [S, id, had] {
+    S->fair.erase(id);
+    if (had) S->fair[id] = *had;
+  };
+  openSheet(app, "blindfx", std::make_unique<BlindSheet>(app, name, side, back));
+}
+
+void openBlindMaster(AppCore& app, const std::string& fx, const std::string& name, double db) {
+  song::Song* S = songOf(app);
+  if (Sheet* old = findSheet("blindfx")) old->close();
+  const song::Song::ChainEar had = S->chainEar;
+  auto token = std::make_shared<int>(0);
+  auto side = [S, fx, db, token](bool off) {
+    if (off) S->chainEar = {{fx}, std::pow(10, db / 20), token};
+    else S->chainEar = {};
+  };
+  auto back = [S, had] { S->chainEar = had; };
+  openSheet(app, "blindfx", std::make_unique<BlindSheet>(app, name, side, back));
 }
 
 void blindCompare(AppCore& app, int track, const std::string& fx) {

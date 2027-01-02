@@ -64,6 +64,18 @@ first press on such a sound waits for the listening.
 
 Library samples use the print the sample library already made (`smp::Library`); nothing is analysed twice.
 
+## Rebuild a loop from your samples ("Mosaic", 2 Jan 2027)
+
+Clip menu, "Swap for a similar sample", then "Rebuild loop from my samples": Close to the loop, Looser, Wild. The clip is
+rendered as it sounds (warp and clip edits, without the track's effects), cut at its hits (`mosaicCuts`: the hit finder,
+only real rises, and every beat of a longer stretch), each piece is matched with the one-shots of the sample folders, and
+those are laid down from their own start, cut off at the next hit, as loud as the piece was (`mosaic.cpp`). The result is
+one recording on a new track "Mosaic" below, and the loop is muted: one undo step. Close takes the closest sound for each
+piece, Looser one of the 6 closest, Wild one of the 24 closest; asking again gives another choice.
+
+First version: one-shots only (no grains cut out of longer samples), clips up to a minute, no dial, and the pieces are not
+pitched to the loop.
+
 ## Where a swap is kept
 
 `similar/swap.*`. The swapping of one target (a pad, an instrument, a clip) is a **session**: the first sound (its value, name,

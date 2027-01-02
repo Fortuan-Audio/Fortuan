@@ -1,8 +1,9 @@
-# The Device Workshop
+# The Device Builder
 
-One place where users build their own instruments, sound effects and note effects (Ilja, 2 Jan 2027). Window menu > Device Workshop
-(`device.workshop`, native/app/rest/device_workshop.cpp). The name is not decided: it stands once as `kWorkshop` in
-devices/grid_patch.cpp, and once in the command and the menu entry.
+One place where users build their own instruments, sound effects and note effects (Ilja, 2 Jan 2027). Window menu > Device Builder
+(`device.workshop`, native/app/rest/device_workshop.cpp). Ilja picked the name on
+2 Jan 2027; up to 1.879 it was Device Workshop, and the command id and file names still say so. It is shown from `kBuilder` in
+devices/grid_patch.cpp, and from the command and the menu entry.
 
 - **Window**: what to make, what to start with, My Devices, a file of any kind. A click puts the device into the song (an instrument on
   a new track, effects on the selected one) and opens its editor.

@@ -17,6 +17,7 @@
 #include "core/app_core.h"
 #include "core/ui/widgets.h"
 #include "frame/frame.h"
+#include "ai/ai.h"
 #include "frame/settings.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkSurface.h"
@@ -196,6 +197,13 @@ int main(int argc, char** argv) {
     r.settle(.3);
     r.look("Blind test");
     r.closeAll();
+    {  // opens from a marked area of a clip's spectrum
+      auto ch = std::make_shared<const std::vector<float>>(48000, .1f);
+      r.app->ai()->openFind({"", "", "", {"", 0, ch, ch, 48000}, {.2, .6, 400, 2400}});
+      r.settle(.3);
+      r.look("Find Instrument");
+      r.closeAll();
+    }
     settingsPages(r);
     std::vector<std::string> ids;
     for (const auto& c : r.app->frame().cmds.all())

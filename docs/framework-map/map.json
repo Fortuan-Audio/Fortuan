@@ -86,6 +86,7 @@
      "list": [
       "Knows its screen, fits size and lines to it",
       "HDR light on HDR screens (Mac, Windows)",
+      "3D look: depth on buttons, dials, faders, fields",
       "Screen readers: VoiceOver, Narrator, NVDA",
       "Arrangement with cable bends per tab",
       "Clip launcher (Live)",
@@ -402,7 +403,7 @@
      "name": "Your own devices",
      "sub": "patch, front, device file",
      "list": [
-      "Device Workshop: build instrument, effect, note effect",
+      "Device Builder: build instrument, effect, note effect",
       "Note steps, sound and effects in one device",
       "Steps or cables, own formulas and sounds",
       "Whole devices as modules",
@@ -428,6 +429,20 @@
      "icon": "check",
      "name": "Mix check",
      "sub": "levels, clashes, Start my mix"
+    },
+    {
+     "id": "chain",
+     "kind": "work",
+     "icon": "check",
+     "name": "Master chain",
+     "sub": "hear each effect, see the cuts",
+     "about": false,
+     "code": [
+      "native/app/rest/chain_win.cpp",
+      "native/engine/core/dev_md.h"
+     ],
+     "now": "Hear the Master without its effects, then one at a time, at the same loudness. One list of what every clipper and limiter takes off, how long the Clipper's cuts last, and a blind test of each. One export writes a Club and a Streaming master.",
+     "next": "Measure how long a limiter's cuts last too."
     },
     {
      "id": "foresight",
@@ -673,9 +688,10 @@
      "status": "building",
      "code": [
       "login",
-      "native/app/account"
+      "native/app/account",
+      "native/app/community"
      ],
-     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys. The website has the account page and a community closed to invited people: forum, shared presets and previews."
+     "note": "Server online at login.fortuan421.com with one-button mail. The app has its page in Settings > Account. Google, Microsoft, Discord and passkeys come with their keys. The website has the account page and a community closed to invited people: forum, shared presets and previews. The app has the same community in its own window (File > Community)."
     },
     {
      "id": "daily-run",

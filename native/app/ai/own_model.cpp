@@ -53,8 +53,9 @@ bool Brain::start() {
   if (run.empty()) run = {folder() + "/llama-server"};
   run.insert(run.end(), {"-m", folder() + "/fortuan-4b.gguf", "--host", "127.0.0.1", "--port", std::to_string(port),
                          "--api-key", fKey, "-c", "8192", "-t", std::to_string(threads), "--jinja", "--no-webui"});
-  // a shell stands between: when the app goes, also by a crash, its pipe closes and the server is ended
-  std::vector<std::string> args = {"/bin/sh", "-c", "\"$0\" \"$@\" >/dev/null & p=$!; read x; kill $p 2>/dev/null; wait $p"};
+  // a shell stands between: when the app goes, also by a crash, its pipe closes and the server is ended. And when the server
+  // ends by itself (no memory, a broken file, its port taken) so does the shell, and the app hears of it
+  std::vector<std::string> args = {"/bin/sh", "-c", "exec 3<&0; \"$0\" \"$@\" >/dev/null 3<&- & p=$!; (read x <&3; kill $p) >/dev/null 2>&1 & r=$!; wait $p; kill $r 2>/dev/null"};
   args.insert(args.end(), run.begin(), run.end());
   auto ended = std::make_shared<std::atomic<bool>>(false);
   fServer = std::make_unique<Child>();

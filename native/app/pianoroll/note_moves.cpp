@@ -169,8 +169,7 @@ void warp(std::vector<Note>& ns, const std::vector<char>& sel, const Warp& w) {
     const double e = to(endOf(n)), s = to(n.s), l0 = n.l;
     n.s = s;
     if (w.lengths) n.l = std::max(kLeastLen, e - s);
-    n.qo *= n.l / l0;
-    n.ql *= n.l / l0;
+    if (l0 > 0) { n.qo *= n.l / l0; n.ql *= n.l / l0; }
   }
 }
 

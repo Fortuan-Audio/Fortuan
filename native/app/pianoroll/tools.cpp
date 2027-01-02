@@ -88,7 +88,8 @@ void PianoRoll::nudgeNotes(pr::Nudge how, int dir, bool fine) {
   std::vector<int> s = selected();
   if (s.empty()) for (int i = 0; i < (int)notes.size(); ++i) s.push_back(i);
   if (s.empty()) return;
-  pr::nudgeBy(notes, s, how, dir, fine ? fineStep() : snapStep(), snapStep());
+  pr::nudgeBy(notes, s, how, dir, fine ? fineStep() : snapStep(), snapStep(),
+              [this](const pr::Note& n) { return partAt(n.part).shift; });
   commit(how == pr::Nudge::Length ? "Note length" : "Move notes");
 }
 
@@ -439,14 +440,31 @@ std::vector<pr::Cut> PrCanvas::cutsOf(SkPoint a, SkPoint b, bool flip) const {
     const bool bent = this->bent(n);
     const float top = yOf(n.p), bot = top + rowH, l = xOf(n.s), r = l + std::max(3.f, float(n.l * ppb));
     float xa, xb;  // the part of the line inside the note's row
-    if (bent) {  // where the line runs over its body
-      int in = 0;
-      float sum = 0;
-      const int steps = click ? 0 : std::max(1, (int)std::ceil(std::hypot(dx, dy)));
-      for (int k = 0; k <= steps; ++k)
-        if (const SkPoint q{a.x() + dx * k / std::max(1, steps), a.y() + dy * k / std::max(1, steps)}; overNote(n, q)) { sum += q.x(); ++in; }
-      if (!in) continue;
-      xa = xb = sum / in;
+    if (bent) {
+      const SkRect body = noteBox(n).makeOutset(0, 1);
+      const SkPoint end = click ? a : b;
+      if (std::max(a.x(), end.x()) < body.left() || std::min(a.x(), end.x()) >= body.right() ||
+          std::max(a.y(), end.y()) < body.top() || std::min(a.y(), end.y()) > body.bottom()) continue;
+      const int steps = click ? 1 : std::max(1, (int)std::ceil(std::hypot(dx, dy)));
+      int first = 0, last = click ? 0 : steps;
+      if (!click && dx != 0) {
+        const float u = (body.left() - a.x()) / dx, v = (body.right() - a.x()) / dx;
+        first = (int)std::floor(std::clamp(std::min(u, v), 0.f, 1.f) * steps);
+        last = (int)std::ceil(std::clamp(std::max(u, v), 0.f, 1.f) * steps);
+      }
+      const SkRect rect = noteRect(n);
+      const pr::Glide glide = pr::glideOf(n);
+      // A slice cuts a note once, in the first continuous crossing along the drag.
+      int entered = -1, left = -1;
+      for (int k = first; k <= last; ++k) {
+        const SkPoint q{a.x() + dx * k / steps, a.y() + dy * k / steps};
+        if (overNote(n.p, rect, glide, q)) {
+          if (entered < 0) entered = k;
+          left = k;
+        } else if (entered >= 0) break;
+      }
+      if (entered < 0) continue;
+      xa = xb = a.x() + dx * (entered + (left - entered) / 2.f) / steps;
     } else if (click || std::fabs(dy) < 0.5f) {
       if (a.y() < top || a.y() >= bot) continue;
       xa = click ? a.x() : std::min(a.x(), b.x());
@@ -493,6 +511,7 @@ void PrCanvas::stampAt(double beat, int pitch, bool paint) {
   int to = fR->into;  // the window with several clips: into the one clicked last, or the one that plays there
   if (auto in = [&](int i) { const auto& q = fR->partAt(i); return beat >= q.from() - 1e-6 && beat < q.from() + q.len; }; part < 0 && fR->several() && !in(to))
     for (int i = 0; i < (int)fR->parts.size(); ++i) if (in(i)) { to = i; break; }
+  if (beat < fR->partAt(to).shift) return;
   if (paint && o.paintReplace)
     for (int i = (int)N.size() - 1; i >= 0; --i)
       if (N[i].part == to && N[i].s < beat + len - 1e-6 && N[i].s + N[i].l > beat + 1e-6) { N.erase(N.begin() + i); S.erase(S.begin() + i); }

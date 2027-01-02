@@ -18,8 +18,8 @@ def names(start):
 class Conductor(unittest.TestCase):
     def test_what_never_ran_starts_and_is_named(self):
         start, work = c.judge([], 'new', OLD, NOW)
-        self.assertEqual(names(start), ['installed', 'songs', 'tests', 'bugs', 'reports'])
-        self.assertEqual(len(work), 5)
+        self.assertEqual(names(start), ['installed', 'songs', 'tests', 'bugs', 'rtsan', 'reports'])
+        self.assertEqual(len(work), len(c.CHECKS))
 
     def test_nothing_changed_nothing_runs(self):
         jobs = [job(n, 'success', 500, 'head') for n in c.CHECKS if n != 'reports'] + [job('reports', 'success', 1, 'head')]
@@ -72,7 +72,7 @@ class Conductor(unittest.TestCase):
             c.call = old
 
     def test_tight_usage_keeps_only_the_protecting_ones(self):
-        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests', 'reports'])
+        self.assertEqual(names(c.judge([], 'new', OLD, NOW, tight=True)[0]), ['installed', 'songs', 'tests', 'rtsan', 'reports'])
 
     def test_a_running_one_is_not_started_twice(self):
         self.assertNotIn('tests', names(c.judge([job('tests', 'running', 1)], 'new', OLD, NOW)[0]))

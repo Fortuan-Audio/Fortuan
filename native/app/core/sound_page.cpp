@@ -14,6 +14,7 @@
 
 #include "arrange/arrange.h"
 #include "clips/clips.h"
+#include "core/safe_text.h"
 #include "frame/frame.h"
 #include "frame/settings.h"
 #include "json.h"
@@ -260,7 +261,7 @@ void SoundPage::startHowl() {
       if (button != 1 || fHowlOn || fHowlStarting || song != fArr.song() ||
           output != outputNow() || pair != fFrame.prefs.text("audio.outPair")) return;
       using frame::Json;
-      const std::string place = name.substr(0, 120);
+      const std::string place = utf8::cut(name, 120);
       Json placeKey = Json::array();
       placeKey.push(place); placeKey.push(output); placeKey.push(pair);
       const std::string key = placeKey.dump();

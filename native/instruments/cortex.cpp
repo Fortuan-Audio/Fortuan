@@ -113,21 +113,23 @@ public:
         return P;
     }
     void prepare(double sampleRate) override {   // control side
+        for (std::string* s : {&nameA_, &nameB_, &nameC_, &nameD_, &fileA_, &fileB_, &fileC_, &fileD_, &errA_}) s->reserve(1024);   // setText takes no memory while it plays
         ns_.make(sampleRate); grain_.assign((size_t)ns_.N, 0.f);
         room_.make(sampleRate);   // task CX-E4: every buffer for the longest impulse at this rate
         Instrument::prepare(sampleRate);
         setupAudio();
     }
+    static bool isModel(const std::string& key) { return key.size() >= 2 && key[0] == 'm' && key[1] >= 'a' && key[1] <= 'd' && (key.size() == 2 || key.compare(2, std::string::npos, "path") == 0); }
+    void bringText(const std::string& key, const std::string& v) override { if (isModel(key)) { std::string e; model(v, e); } }
     void setText(const std::string& key, const std::string& v) override {
-        if (key == "ma") { nameA_ = v; loadA(); }
-        else if (key == "mb") { nameB_ = v; loadB(); }
-        else if (key == "mapath") { fileA_ = v; loadA(); }   // a project's own model: scene_load turns "mafile" (next to the scene) into a path
-        else if (key == "mbpath") { fileB_ = v; loadB(); }
-        else if (key == "mc") { nameC_ = v; loadX(2); }   // task CX-E3: the map's models C and D
-        else if (key == "md") { nameD_ = v; loadX(3); }
-        else if (key == "mcpath") { fileC_ = v; loadX(2); }
-        else if (key == "mdpath") { fileD_ = v; loadX(3); }
-        else if (key == "src") { src_ = v; audA_ = v == "Audio" || v == "Sidechain"; }
+        if (isModel(key)) {   // "ma" to "md": by name. "mapath" to "mdpath": a project's own, scene_load turns "mafile" (next to the scene) into a path. C and D: task CX-E3, the map
+            const int i = key[1] - 'a'; const bool file = key.size() > 2;
+            std::string* const names[] = {&nameA_, &nameB_, &nameC_, &nameD_}; std::string* const files[] = {&fileA_, &fileB_, &fileC_, &fileD_};
+            std::string& s = *(file ? files : names)[i];
+            if (asked_[i] && s == v) return;   // a dial of the effect sends every setting again
+            s = v; asked_[i] = true; if (i) loadX(i); else loadA();
+        }
+        else if (key == "src") { if (src_ != "Track") { src_ = v; audA_ = v == "Audio" || v == "Sidechain" || v == "Track"; } }   // Track: the effect, for good
         else if (key == "lat") studioA_ = v == "Studio";
         else if (key == "low") lowA_ = v == "On";
         else if (key == "btype") btype_ = phy::bodyOfName(v.c_str());   // task CX-E4
@@ -164,9 +166,10 @@ protected:
     }
     void changed(const std::string&) override { dirty_ = true; }
     void settle() override {
-        readPar(); setupAudio();
+        readPar();
+        if (lowA_ != lowMade_ || studioA_ != studioMade_ || audA_ != audMade_) setupAudio();   // only then: it empties what the track's sound is heard through, and a dial of the effect comes by here
         const Model* A = mx_[0].load(std::memory_order_acquire);   // task CX-E4: the room's impulse made here, not while playing
-        if (par_.room > 0) room_.request(A, par_.rsize, A && A->light, true);
+        if (par_.room > 0) room_.request(A, par_.rsize, A && A->light, now_ == 0);   // while it plays: a piece a block (roomKeep)
     }
     void onNoteOn(int pitch, double vel) override {
         readPar();
@@ -244,12 +247,17 @@ private:
         return true;
     }
     // ---- models (control side) ----
-    void loadA() { std::string e; auto m = model(fileA_.empty() ? nameA_ : fileA_, e); hold_[0] = m; mx_[0].store(m.get(), std::memory_order_release);
-        statusA_ = m ? 1 : (e.empty() ? 0 : -1); errA_ = e; publishStatus(); }
+    // bringText has read it: taken as it is, on the sound thread too. Else it is read here. The store keeps every model, so letting go of one frees nothing
+    void take(int i, const std::string& name, std::string* err) {
+        if (const Known* k = known(name)) { hold_[i] = k->m; if (err) *err = k->err; }
+        else { std::string e; hold_[i] = model(name, e); if (err) *err = e; }
+        mx_[i].store(hold_[i].get(), std::memory_order_release);
+    }
+    void loadA() { take(0, fileA_.empty() ? nameA_ : fileA_, &errA_); statusA_ = hold_[0] ? 1 : (errA_.empty() ? 0 : -1); publishStatus(); }
     void loadB() { loadX(1); }
     void loadX(int i) {
         const std::string& f = i == 1 ? fileB_ : i == 2 ? fileC_ : fileD_; const std::string& nm = i == 1 ? nameB_ : i == 2 ? nameC_ : nameD_;
-        std::string e; auto m = model(f.empty() ? nm : f, e); hold_[i] = m; mx_[i].store(m.get(), std::memory_order_release);
+        take(i, f.empty() ? nm : f, nullptr);
     }
 
     void readPar() {
@@ -316,6 +324,7 @@ private:
     // control side: the pipeline for the current rate and modes; L_ = the fixed delay from input to output (reported to delay
     // compensation): one frame (the decoder runs one frame ahead) + the resampler + Studio's look-ahead (10 frames)
     void setupAudio() {
+        lowMade_ = lowA_; studioMade_ = studioA_; audMade_ = audA_;
         rs_.make(sr_); tr_.make(lowA_ || live_, studioA_);
         if (dry_.size() != (size_t)kDry) { dry_.assign((size_t)kDry, 0.f); late_.assign((size_t)kDry, 0.f); }
         const double hop = sr_ / kFrameRate;
@@ -652,6 +661,7 @@ private:
     // task CX-E2: audio in
     static constexpr int kDry = 32768, kFq = 64;
     bool audA_ = false, studioA_ = false, lowA_ = false, pipeOn_ = false;
+    bool audMade_ = false, studioMade_ = false, lowMade_ = false;   // what setupAudio() was last made for
     Voice aud_; Resampler16 rs_; Tracker tr_; Feat fq_[kFq]; long long fqTop_ = 0;
     std::vector<float> dry_; long long inCnt_ = 0, outCnt_ = 0, zeroRun_ = 0; int L_ = 0; double stG_ = -1; int gateClosed_ = 0;
     MicLevel mic_; bool live_ = false; bool open_[kFq] = {}; float duck_ = 1;
@@ -659,7 +669,7 @@ private:
     Par par_; bool dirty_ = true;
     std::string nameA_ = "proxima-beam", nameB_ = "none", fileA_, fileB_, src_ = "MIDI", errA_;
     std::shared_ptr<const Model> hold_[kMaxModels];
-    std::atomic<const Model*> mx_[kMaxModels]{};
+    std::atomic<const Model*> mx_[kMaxModels]{}; bool asked_[kMaxModels] = {};
     std::string nameC_ = "none", nameD_ = "none", fileC_, fileD_;
     int statusA_ = 0;
     NoiseShared ns_; std::vector<float> grain_;

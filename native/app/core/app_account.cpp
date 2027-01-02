@@ -3,6 +3,7 @@
 #include "account/client.h"
 #include "account/page.h"
 #include "arrange/arrange.h"
+#include "community/window.h"
 #include "core/app_core.h"
 #include "fn_version.h"
 #include "frame/frame.h"
@@ -23,7 +24,9 @@ void AppCore::wireAccount() {
   s.system = account::systemName();
   s.country = account::region();
   fAccount = std::make_shared<account::Client>(std::move(s));
-  frame::settingsExtra()["account"] = [c = fAccount](ui::View* page) { page->add<account::Page>(c); };
+  frame::settingsExtra()["account"] = [c = fAccount, this](ui::View* page) {
+    page->add<account::Page>(c, [this] { fFrame->cmds.run("community.open"); });
+  };
   fArr->onAccount = [this] { fFrame->cmds.run("settings.account"); };
   // the sign in the top bar: there while somebody is signed in, or a sign-in is on its way
   fAccount->watch[fAccount->watchId()] = [this] {
@@ -40,10 +43,12 @@ void AppCore::wireAccount() {
   d.keywords = "sign in out login mail email";
   d.run = [this] { frame::openSettings(fUi, fFrame->prefs, [this](const std::string& id) { fFrame->cmds.run(id); }, "account"); };
   fFrame->cmds.add(std::move(d));
+  fCommunityPump = community::install(*this, fAccount);
   fAccount->look(true);
 }
 
 void AppCore::dropAccount() {
+  fCommunityPump = nullptr;
   frame::settingsExtra().erase("account");
   if (fArr) fArr->onAccount = nullptr;
   if (fAccount) fAccount->watch.clear();
@@ -52,6 +57,7 @@ void AppCore::dropAccount() {
 
 void AppCore::accountPump() {
   if (fAccount) fAccount->pump();
+  if (fCommunityPump) fCommunityPump();
 }
 
 }  // namespace fn

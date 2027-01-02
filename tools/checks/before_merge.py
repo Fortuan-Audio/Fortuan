@@ -10,9 +10,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 CHECKS = [
     'tools/checks/check_windows_names.py', 'tools/checks/check_files.py', 'tools/bugs/check_threads.py',
     'tools/native-app/check_notes.py', 'tools/native-app/check_icon.py', 'tools/native-app/check_clear.py',
-    'tools/native-app/check_colours.py', 'tools/native-app/check_capitals.py',
+    'tools/native-app/check_colours.py', 'tools/native-app/check_glow.py', 'tools/native-app/check_capitals.py',
     'tools/checks/check_dial_tips.py', 'tools/checks/check_commit_messages.py',
-    'tools/checks/check_better.py', 'tools/checks/check_ci_needs.py',
+    'tools/checks/check_better.py', 'tools/checks/check_ci_needs.py', 'tools/checks/check_lessons.py',
 ]
 TESTS = ['tools/checks/test_*.py', 'tools/release-watch/test_*.py', 'tools/native-app/test_*.py']
 
@@ -35,6 +35,8 @@ def main():
     for path, _, said, _ in bad:
         print(f'FAILED {path}\n' + '\n'.join('  ' + line for line in said.split('\n')[-25:]))
     print(f'{len(done) - len(bad)} of {len(done)} quick checks passed')
+    # not a check: lessons from other parts that may fit the files this branch changes (docs/lessons/README.md)
+    print(subprocess.run([sys.executable, os.path.join(ROOT, 'tools/lessons/match.py')], cwd=ROOT, capture_output=True, text=True).stdout.rstrip())
     return 1 if bad else 0
 
 
