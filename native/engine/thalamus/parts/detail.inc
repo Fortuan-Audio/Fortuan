@@ -277,7 +277,7 @@ static std::string detailCmd(const Msg& m, const std::string& re) {
     auto G = std::make_shared<BusGraph>(); size_t frames = 0; std::string err, miss2; std::vector<std::string> skipped;
     SceneOpts o; o.lenient = true; o.sr = g->sr; o.quantum = g->quantum; o.skipped = &skipped; o.cache = &E.audioCache;
     if (!loadScene(E.doc, *G, frames, {}, err, o)) return "\"ok\":false,\"error\":" + jstr(err);
-    std::shared_ptr<Eng::AutoSet> AS(resolveAuto(E.autoText, G.get(), miss2, err, nullptr)); if (!AS) return "\"ok\":false,\"error\":" + jstr(err);
+    std::shared_ptr<Eng::AutoSet> AS(resolveAuto(E.autoText, G.get(), miss2, err, nullptr)); if (!AS) return "\"ok\":false,\"error\":" + jstr(err); AS->offline = true;
     const auto w2 = dtlAll(G.get()); std::vector<DtlAt> w(v.size());   // the same devices there; one that is off is missing
     for (size_t i = 0; i < v.size(); i++) for (auto& x : w2) if (x.id == v[i].id && x.node == v[i].node) w[i] = x;
     for (size_t i : now) if (!w[i].dev) return idle;
