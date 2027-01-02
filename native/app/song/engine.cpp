@@ -24,7 +24,7 @@ EngineFactory gFactory = nullptr;
 bool gSimMeters = false;
 std::string gSimNext;
 std::function<void(double, Meter&)> gSimMaster;
-double gSimTake = 1, gSimEarly = 0;
+double gSimTake = 1, gSimEarly = 0, gSimInputDelay = 0;
 std::function<void(const std::string&)> gSimLines;
 std::function<void(const std::string&, double, al::mm::Result&)> gSimMeasure;
 
@@ -510,7 +510,9 @@ class SimEngine : public Engine {
     fRecBeat = fPlaying ? fLast : -1;  // else where play starts
     fRecTick = fPlaying && fLiveCfg.on ? fLive.tick : -1;
     fRecording = true;
-    fLater.push_back([done] { done(true, "\"ok\":true"); });
+    fLater.push_back([done, frames = std::lround(48000 * gSimInputDelay)] {
+      done(true, "\"ok\":true,\"rate\":48000,\"inputLatencyFrames\":" + std::to_string(frames));
+    });
   }
   void recordNow(std::function<void(bool, std::string)> done) override {
     if (!fRecording) { done(false, "not recording"); return; }
@@ -567,6 +569,7 @@ void setSimMeters(bool on) { gSimMeters = on; }
 void setSimMaster(std::function<void(double, Meter&)> f) { gSimMaster = std::move(f); }
 void setSimNext(const std::string& how) { gSimNext = how; }
 void setSimTakeSeconds(double s) { gSimTake = s; }
+void setSimInputDelay(double seconds) { gSimInputDelay = seconds; }
 void setSimEarly(double s, std::function<void(const std::string&)> lines) { gSimEarly = s; gSimLines = std::move(lines); }
 void setSimMeasure(std::function<void(const std::string&, double, al::mm::Result&)> f) { gSimMeasure = std::move(f); }
 void setEngineFactory(EngineFactory f) { gFactory = f; }

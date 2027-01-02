@@ -22,6 +22,7 @@
 #include <ctime>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <unordered_map>
@@ -46,7 +47,10 @@ constexpr int kFormat = 2, kSongSchema = 1;
 constexpr const char* kMime = "application/x-fortuan-song";
 constexpr size_t kMaxTracks = 20000;   // more than any song: pack() and the readers keep to the same number
 inline const std::vector<std::string>& known() { static const std::vector<std::string> k = {"flac", "links"}; return k; }
-constexpr size_t kMaxJson = 64u << 20, kMaxManifest = 16u << 20;
+// What a reader takes and a writer refuses to go over, so that no song is ever written that cannot be opened again. A track of a
+// million notes is about 60 MB, and had passed the 64 MB there were until 1.876: saved, and gone at the next opening
+constexpr size_t kMaxJson = 256u << 20, kMaxManifest = 16u << 20;
+inline std::string tooBig(const std::string& what, size_t most) { return what + " is over " + std::to_string(most >> 20) + " MB"; }
 
 // the bytes of a file or a part: written once, then shared, so a song that is being kept beside the sound (app/core/keep_beside.h) costs no
 // second copy of its recordings
@@ -350,10 +354,12 @@ struct PieceCache {
 
 struct SaveInfo {
     std::string name, platform, version = "native"; int64_t nowMs = 0;
+    std::optional<std::string> title;  // a song tab's title when it differs from the filename
     // new parts (task NUI16: recorded / imported audio as audio/<id>.flac, previews): written stored; an `audio` object
     // (id, part, enc, sr, ch, len) is added to the manifest's audio list when its id is not there yet
     struct Part { std::string name; Bytes bytes; Value audio; };
     std::vector<Part> parts;
+    std::unordered_map<std::string, Value> audioCuts;  // the latest slice markers, including for parts copied from the old file
     std::vector<std::string> drop;   // parts of the old file that are not wanted any more
     // the undo history: null = the old file's history stays as it is; with noHistory the file gets none
     const History* history = nullptr;
@@ -400,21 +406,21 @@ inline bool pack(const Value& song, const Value& view, const Song* old, const Sa
     Value meta = cache.meta(song);
     std::vector<std::string> hs;
     std::string mh; const std::string& mtext = cache.put(meta, mh); hs.push_back(mh);
-    if (mtext.size() > kMaxJson) { err = "song settings exceed 64 MB"; return false; }
+    if (mtext.size() > kMaxJson) { err = tooBig("the song without its tracks", kMaxJson); return false; }
     std::vector<std::pair<std::string, const std::string*>> pieces{{mh, &mtext}};
     std::vector<Value> th, tn;
     Value tracks = song.get("tracks");
     if (tracks.size() > kMaxTracks) { err = "a song file holds " + std::to_string(kMaxTracks) + " tracks at most"; return false; }   // never a file that open() turns down
     for (uint32_t i = 0; i < tracks.size(); i++) {
         Value t = tracks.at(i); std::string h; const std::string& tx = cache.put(t, h);
-        if (tx.size() > kMaxJson) { err = "track " + std::to_string(i + 1) + " exceeds 64 MB"; return false; }
+        if (tx.size() > kMaxJson) { err = tooBig("track " + std::to_string(i + 1), kMaxJson); return false; }
         hs.push_back(h); pieces.push_back({h, &tx}); th.push_back(Value::str(h));
         Value nm = t.get("name"); tn.push_back(nm.isStr() ? nm : Value::str(""));
     }
     std::string vh; const std::string* vtext = nullptr;
     if (!view.isNull()) {
         vtext = &cache.put(view, vh);
-        if (vtext->size() > kMaxJson) { err = "saved view exceeds 64 MB"; return false; }
+        if (vtext->size() > kMaxJson) { err = tooBig("the saved view", kMaxJson); return false; }
         hs.push_back(vh);
         pieces.push_back({vh, vtext});
     }
@@ -682,11 +688,18 @@ inline bool pack(const Value& song, const Value& view, const Song* old, const Sa
             for (auto& a : al) if (std::string(a.get("id").str()) == id) have = true;
             if (!have) { al.push_back(p.audio); grew = true; }
         }
+        for (auto& a : al) {
+            const auto cuts = info.audioCuts.find(std::string(a.get("id").str()));
+            if (cuts == info.audioCuts.end() || (!cuts->second.size() && !a.find("cuts"))) continue;
+            a = objWith(a, key("cuts"), cuts->second);
+            grew = true;
+        }
         if (grew) M = objWith(M, key("audio"), makeArr(std::move(al)));
     }
     M = objWith(M, key("saveSeq"), Value::num(M.get("saveSeq").num() + 1));
     M = objWith(M, key("saved"), Value::str(isoTime(now)));
     M = objWith(M, key("name"), Value::str(info.name));
+    if (info.title) M = info.title->empty() ? objWithout(M, key("title")) : objWith(M, key("title"), Value::str(*info.title));
     M = objWith(M, key("root"), rootV);
     M = objWith(M, key("view"), vtext ? Value::str(vh) : Value());
     if (ownHistory) M = objWith(M, key("head"), headId.empty() ? Value() : Value::str(headId));
@@ -694,8 +707,8 @@ inline bool pack(const Value& song, const Value& view, const Song* old, const Sa
     counts = objWith(counts, kTracks, Value::num((double)tracks.size()));
     M = objWith(M, key("counts"), counts);
     const std::string manifest = json::toText(M);
-    if (manifest.size() > kMaxManifest) { err = "song file index exceeds 16 MB"; return false; }
-    if (w.entryCount() >= zip::Reader::kMaxEntries) { err = "song file has too many parts"; return false; }
+    if (manifest.size() > kMaxManifest) { err = tooBig("the song's list of parts", kMaxManifest); return false; }
+    if (w.entryCount() >= zip::Reader::kMaxEntries) { err = "the song has too many sounds and undo steps for one file"; return false; }
     if (!w.add("manifest.json", manifest, true)) { err = "cannot write the song file index"; return false; }
     w.finish();
     cache.keepOnly(hs);
@@ -781,10 +794,19 @@ inline bool writeFile(const std::string& path, const std::string& bytes, int kee
     return true;
 }
 
-inline bool save(const std::string& path, const Value& song, const Value& view, const Song* old, const SaveInfo& info, PieceCache& cache, std::string& err, int keepBackups = 3) {
+// pack(), then the file is read as opening it does, before it takes the place of a good one. Every save goes through here
+inline bool packRead(const Value& song, const Value& view, const Song* old, const SaveInfo& info, PieceCache& cache, Song& written, std::string& err) {
     std::string bytes;
     if (!pack(song, view, old, info, cache, bytes, err)) { cache.keepOnly({}); return false; }
-    return writeFile(path, bytes, keepBackups, err);
+    if (!open421(std::move(bytes), written, err)) { err = "the new file cannot be read back: " + err; return false; }
+    if (!written.lost.empty()) { err = "track \"" + written.lost.front() + "\" cannot be read back"; return false; }
+    if (!view.isNull() && written.view.isNull()) { err = "the saved view cannot be read back"; return false; }
+    return true;
+}
+
+inline bool save(const std::string& path, const Value& song, const Value& view, const Song* old, const SaveInfo& info, PieceCache& cache, std::string& err, int keepBackups = 3) {
+    Song written;
+    return packRead(song, view, old, info, cache, written, err) && writeFile(path, written.bytes, keepBackups, err);
 }
 
 inline std::string keepDamaged(const std::string& path, const Song& s) {

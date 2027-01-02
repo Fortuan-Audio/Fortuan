@@ -296,6 +296,8 @@ bool Song::open(const std::string& p, std::string& err) {
   std::string n = fm::pf::baseOf(p);
   size_t dot = n.find_last_of('.');
   if (dot != std::string::npos && dot > 0) n = n.substr(0, dot);
+  // the name its tab was given; not when the file was renamed outside since
+  if (const std::string title = text(s.manifest.get("title")); !s.isAudiolab && !title.empty() && text(s.manifest.get("name")) == fm::pf::baseOf(p)) n = title;
   peaks.clear();
   audio.clear();
   fWav.clear();
@@ -321,7 +323,7 @@ bool Song::open(const std::string& p, std::string& err) {
         a.ch = (int)num(r.get("ch"), 1);
         a.len = (int64_t)num(r.get("len"), 0);
         const Value cuts = r.get("cuts");
-        for (size_t k = 0; k < cuts.size() && k < 1024; ++k) a.cuts.push_back(num(cuts.at(k)));
+        for (size_t k = 0; k < cuts.size(); ++k) a.cuts.push_back(num(cuts.at(k)));
         if (a.id.empty()) continue;
         audio[a.id] = a;
         std::string pk = text(r.get("peaks"));
@@ -513,6 +515,15 @@ void Song::setViewValue(const char* key, Value v, bool unsaved) {
 
 bool Song::nothing() const { return tracks.empty() && path.empty() && !(value().get("arch").isArr() && value().get("arch").size()); }
 
+void Song::addAudioCuts(fm::pf::SaveInfo& info) const {
+  for (const auto& [id, a] : audio) {
+    std::vector<Value> cuts;
+    cuts.reserve(a.cuts.size());
+    for (double at : a.cuts) cuts.push_back(Value::num(at));
+    info.audioCuts.emplace(id, fm::makeArr(std::move(cuts)));
+  }
+}
+
 bool Song::saveCopy(const std::string& p, std::string& err, bool history) const { return saveCopyOf(value(), p, err, history); }
 bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bool history) const {
   if (beforeWrite) beforeWrite(*this);
@@ -525,8 +536,10 @@ bool Song::saveCopyOf(const Value& v, const std::string& p, std::string& err, bo
   }
   else info.noHistory = true;
   info.name = name;
+  info.title = std::string();
   info.version = "native";
   info.parts = fNewParts;
+  addAudioCuts(info);
   info.drop = standbyDropped();
   sealForSave(info);
   addCovers(info, v);
@@ -546,13 +559,17 @@ Song::CopyJob Song::copyJob() const {
   j.info.parts = fNewParts;
   j.info.drop = standbyDropped();
   sealForSave(j.info);
-  addCover(j.info.parts);
+  j.info.title = std::string();
+  addAudioCuts(j.info);
+  if (j.withHistory) j.info.history = &j.history;  // (pack() sets it again: j moves)
+  addCovers(j.info, j.song);
+  j.info.history = nullptr;
   return j;
 }
 
-bool Song::CopyJob::pack(std::string& bytes, fm::pf::PieceCache& pieces, std::string& err) {
+bool Song::CopyJob::pack(fm::pf::Song& written, fm::pf::PieceCache& pieces, std::string& err) {
   if (withHistory) info.history = &history;
-  return fm::pf::pack(song, file.view, hasFile ? &file : nullptr, info, pieces, bytes, err);
+  return fm::pf::packRead(song, file.view, hasFile ? &file : nullptr, info, pieces, written, err);
 }
 
 bool Song::save(const std::string& to, std::string& err) {
@@ -574,9 +591,10 @@ bool Song::save(const std::string& to, std::string& err) {
   }
   else info.noHistory = true;
   info.name = fm::pf::baseOf(p);
+  info.title = p == path && name + ".421" != info.name ? name : std::string();
   info.version = "native";
-  const fm::pf::Song* old = !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr;
   info.parts = fNewParts;
+  addAudioCuts(info);
   info.drop = standbyDropped();
   sealForSave(info);
   addCovers(info, value());
@@ -586,16 +604,20 @@ bool Song::save(const std::string& to, std::string& err) {
       else if (n.rfind("preview/", 0) == 0) info.noPictures = true;  // switched off: the old ones go too
     }
   if (beforeSave) beforeSave(p);
+  fm::pf::Song written;
+  if (!fm::pf::packRead(value(), fFile.view, !fFile.bytes.empty() && !fFile.isAudiolab ? &fFile : nullptr, info, fPieces, written, err)) return false;
   // (no backups by the file code: beforeSave keeps them in "song backups", as many as Settings says)
-  if (!fm::pf::save(p, value(), fFile.view, old, info, fPieces, err, 0)) return false;
+  if (!fm::pf::writeFile(p, written.bytes, 0, err)) return false;
   fSavedSeq = fStore.seq();
   fSavedRoot = fStore.root();
   fViewDirty = false;
   if (p != path || !fNewParts.empty() || again) {
+    written.song = Value();
+    written.view = fFile.view;
+    fFile = std::move(written);
     fNewParts.clear();  // now the .421 is the song's file (raw copies on the next save come from it)
-    fm::pf::Song s;
-    std::string e2;
-    if (fm::pf::open(p, s, e2)) { s.song = Value(); s.view = fFile.view; fFile = std::move(s); fFileIdsKnown = false; fVersions.clear(); }
+    fFileIdsKnown = false;
+    fVersions.clear();
     path = p;
   }
   if (afterSave) afterSave(*this);
@@ -1756,11 +1778,9 @@ std::string Song::soundBytes(const std::string& id) const {
 
 void Song::setAudioCuts(const std::string& buf, std::vector<double> cuts) {
   auto it = audio.find(buf);
-  if (it == audio.end()) return;
-  std::vector<Value> v;
-  for (double s : cuts) v.push_back(Value::num(s));
-  for (auto& p : fNewParts) if (text(p.audio.get("id")) == buf) p.audio = fm::objWith(p.audio, fm::key("cuts"), fm::makeArr(std::move(v)));
+  if (it == audio.end() || it->second.cuts == cuts) return;
   it->second.cuts = std::move(cuts);
+  setUnsaved();
 }
 
 Value Song::sceneFrom(const Value& from, double sr, const std::string& audioDir, const PlayClips* over, const BouncePart* part) const {

@@ -288,6 +288,24 @@ int main(int argc, char** argv) {
     check(fm::json::read(text.c_str(), O, perr) && s.openValue(O, "old") && s.laneOff("t:t2:vol") && s.tracks[1].lanes[0].off && !s.laneOff("t:t1:vol"), "a lane switched off in the old app is off here");
   }
   auto lane = [](const song::Song& s, double b) { return song::ptsAt(s.pauto.at("t:t2:vol"), b, -1); };
+  {
+    fm::Value root;
+    check(fm::json::read(R"({"bpm":120,"tempo":[{"b":2,"bpm":60}],"tracks":[{"id":"rec","kind":"audio","clips":[
+      {"id":"take","buf":"recording","start":2,"len":4,"off":1,"fi":1,"fo":1,
+       "env":{"vol":[{"b":0,"v":0.2},{"b":4,"v":0.6}]}}]}]})", root, perr), "read the crop fixture");
+    song::Song s;
+    check(s.openValue(root, "Crop"), "open a recording across a tempo change");
+    const auto was = s.value();
+    check(!s.cropClips({"take"}, 5.995, 7) && s.value().sameNode(was), "a tiny overlap cannot erase the selected recording");
+    check(s.cropClips({"take"}, 4, 5), "crop to the middle of the recording");
+    const auto cropped = s.clipValue("take");
+    const auto envelope = cropped.get("env").get("vol");
+    check(eq(cropped.get("off").num(), 1 + s.tempo.line(4) - s.tempo.line(2)) && s.tempo.line(4) - s.tempo.line(2) > 3.9,
+          "crop keeps the original sample position in a slower tempo");
+    check(eq(cropped.get("fi").num(), 0) && eq(cropped.get("fo").num(), 0) && eq(envelope.at(0).get("b").num(), 0)
+          && eq(envelope.at(0).get("v").num(), 0.4) && eq(envelope.at(envelope.size() - 1).get("b").num(), 1),
+          "crop cuts the fades and automation with the clip");
+  }
   // ---- the song's side
   {
     song::Song s;
@@ -1316,6 +1334,20 @@ int main(int argc, char** argv) {
     while (names(*A->song()) != n0 || heard(*A->song()) != h0) if (!A->song()->undo()) break;
     A->edited(true);
     settle();
+    menu();
+    press("Copy time");
+    int lost = (int)A->song()->tracks.size() - 1;
+    while (lost >= 0 && !A->song()->tracks[lost].sound()) --lost;
+    check(A->song()->deleteTrack(lost), "delete a track after copying time");
+    A->edited(true);
+    A->locate(0);
+    const auto beforeFailedPaste = A->song()->value();
+    const auto undoBeforeFailedPaste = A->song()->history().undoSteps().size();
+    app.frame().cmds.run("time.paste");
+    check(A->song()->value().sameNode(beforeFailedPaste) && A->song()->history().undoSteps().size() == undoBeforeFailedPaste,
+          "paste after track deletion leaves the timeline and undo history intact");
+    A->undo();
+    settle();
   }
   // ---- loops kept by name in the ruler, and the list of every named place
   {
@@ -1526,6 +1558,43 @@ int main(int argc, char** argv) {
   shot("7-scenes");
 
   magnetTrackChecks(app, out);
+
+  {
+    auto versions = std::make_unique<song::Song>();
+    check(versions->openValue(V, "Versions") && versions->addVersion(1, false, "Alternate") && A->openSong(std::move(versions)),
+          "keep the recording and automation in an inactive version");
+    settle();
+    song::Song& song = *A->song();
+    const auto marks = song.copyMarks(8, 24);
+    const auto range = song.copyRange({8, 24, {0, 1}, {}});
+    for (bool matchingVersions : {false, true}) {
+      song::Song other;
+      check(other.openValue(matchingVersions ? song.value() : V, "Other song"), "open a separate destination song");
+      check(other.pasteTime({range}, marks, 64, 16) && heard(other).count({74000, 62}) && other.sectionAt(65) >= 0,
+            "paste clips and sections across songs even when the copied range has inactive versions");
+      if (matchingVersions)
+        check(other.useVersion(1, 0) && heard(other).count({8000, 50}) && !heard(other).count({64000, 50}) &&
+                  other.pauto.count("t:t2:vol") && eq(lane(other, 68), 0.4),
+              "matching version IDs in another song keep their own clips and automation");
+    }
+    A->copyTime(8, 24);
+    check(A->pasteTime(24), "copy time beside the original in an inactive version");
+    check(song.useVersion(1, 0), "open the copied inactive version");
+    const auto copied = song.trackValue(1).get("clips");
+    std::set<std::string> ids;
+    for (size_t i = 0; i < copied.size(); ++i) ids.emplace(copied.at(i).get("id").str());
+    check(heard(song).count({8000, 50}) && heard(song).count({24000, 50}) && ids.size() == copied.size(),
+          "the original and copied clips in an inactive version have distinct IDs");
+    A->undo();  // switch back to the alternate
+    A->undo();  // remove the copy
+    A->setRange({8, 24, "t1|", "t1|"});
+    app.frame().cmds.run("time.cut");
+    app.frame().cmds.run("time.paste");
+    check(song.useVersion(1, 0), "open the inactive version after Cut Time and Paste Time");
+    check(heard(song).count({8000, 50}) && heard(song).count({18000, 52}) && song.pauto.count("t:t2:vol") && eq(lane(song, 20), 0.35, 2e-3),
+          "the inactive version gets its clips and automation back");
+  }
+
   std::printf("%d of %d checks passed\n", gChecks - gFails, gChecks);
   return gFails ? 1 : 0;
 }

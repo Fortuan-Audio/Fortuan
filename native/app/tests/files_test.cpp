@@ -1621,6 +1621,18 @@ int main(int argc, char** argv) {
       S = A->song();
       const auto T = takes::of(*S, S->trackIndex(pn));
       check(T.size() == 1 && T[0].P.size() == 2 && T[0].a == 202 && T[0].L == 2 && pitches(pn) == "67 " && takes::of(*S, S->trackIndex(pa)).size() == 1, "a second punch over the same range makes takes: " + pitches(pn));
+      S->setLoop(false, 206, 208);
+      A->edited(true);
+      A->locate(206);
+      song::setSimInputDelay(0.9);
+      fr.cmds.run("transport.record");
+      check(until([&] { return FS.recording() && A->playing(); }, 2), "punch starts with a 900 ms input delay");
+      const auto secondsPastPunch = [&] { return S->tempo.span(208, A->engine().heardBeat(0, nullptr)); };
+      check(until([&] { return secondsPastPunch() > 0.6; }, 3) && FS.recording(), "punch waits for input still in flight at 600 ms");
+      check(until([&] { return !FS.recording(); }, 2) && A->playing(), "delayed punch ends while playback continues");
+      A->stop();
+      settle(0.2);
+      song::setSimInputDelay(0);
       fr.cmds.run("rec.menu");
       shot("record-settings");
       app->key({true, false, Key::Escape, 0});

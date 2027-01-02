@@ -143,6 +143,13 @@ int editUntilKilled(const std::string& dir, bool saved) {
   }
   A->song()->endGesture();
   A->edited();
+  if (fs::exists(dir + "/undone")) {  // all the way back to what the file has, then forward again: every sound must be written once more
+    while (A->song()->dirty() && !A->song()->undoLabel().empty()) { A->song()->undo(); A->edited(); }
+    if (A->song()->dirty()) return 12;
+    r.app->noteEditsNow();
+    if (!r.app->fileServices().edits.settle(5) || filesIn(dir + "/edits", "edits.log")) return 13;
+    while (!A->song()->redoLabel().empty()) { A->song()->redo(); A->edited(); }
+  }
   const bool slow = fs::exists(dir + "/slow");  // the last edit is made while a whole copy is being written beside the song
   if (slow) {
     r.app->beside().slowS = 1;
@@ -165,9 +172,9 @@ int editUntilKilled(const std::string& dir, bool saved) {
 void killed(const std::string& exe, const std::string& out, const std::string& kind) {
   const bool saved = kind != "new";
   const std::string dir = out + "/killed-" + kind;
-  const std::string what = kind == "saved" ? "A saved song: " : kind == "new" ? "A song that was never saved: " : kind == "torn" ? "The last entry half written: " : kind == "slow" ? "An edit while a copy is written: " : kind == "beside" ? "A copy that landed after the last edits: " : "Its file saved elsewhere since: ";
+  const std::string what = kind == "saved" ? "A saved song: " : kind == "new" ? "A song that was never saved: " : kind == "torn" ? "The last entry half written: " : kind == "undone" ? "Undone to the saved song and redone: " : kind == "slow" ? "An edit while a copy is written: " : kind == "beside" ? "A copy that landed after the last edits: " : "Its file saved elsewhere since: ";
   fs::create_directories(dir);
-  if (kind == "slow") std::ofstream(dir + "/slow") << "1";
+  if (kind == "slow" || kind == "undone") std::ofstream(dir + "/" + kind) << "1";
   Other app;
 #ifndef _WIN32
   app.exe = exe;
@@ -291,7 +298,7 @@ int main(int argc, char** argv) {
   out = fs::absolute(out).string();
   fs::remove_all(out);
   fs::create_directories(out);
-  for (const char* k : {"saved", "new", "torn", "elsewhere", "beside", "slow"}) killed(argv[0], out, k);
+  for (const char* k : {"saved", "new", "torn", "elsewhere", "beside", "slow", "undone"}) killed(argv[0], out, k);
   std::printf("%d failed\n", gFails);
   return gFails ? 1 : 0;
 }

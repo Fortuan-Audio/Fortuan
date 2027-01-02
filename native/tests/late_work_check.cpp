@@ -13,6 +13,7 @@
 #include <thread>
 #include "../engine/mix/scene_load.h"
 #include "../host/lv2_parts.h"
+#include "../host/lv2_ttl.h"
 using namespace al;
 static int n = 0, bad = 0;
 static void check(bool ok, const char* what, double v = 0) { n++; bad += !ok; printf("%s %s  %g\n", ok ? "ok  " : "FAIL", what, v); }
@@ -43,6 +44,15 @@ static double play(BusGraph& g, long from, long to, std::vector<float>* out = nu
     return worst;
 }
 int main() {
+    {
+        ttl::Graph good, badType;
+        good.read(R"(@prefix types: <urn:types:> . <urn:plug> <urn:key> "gain"^^types:text, "level"^^<urn:types:text> .)", "descriptor.ttl");
+        const auto values = good.get("urn:plug", "urn:key");
+        check(good.wrong.empty() && values.size() == 2 && values[0].type == "urn:types:text" && values[1].type == "urn:types:text",
+              "LV2 descriptor accepts prefixed and full datatype URIs");
+        badType.read(R"(<urn:plug> <urn:key> "gain"^^"text" .)", "descriptor.ttl");
+        check(!badType.wrong.empty(), "LV2 descriptor rejects a literal as a datatype");
+    }
     const bool slow = std::getenv("AL_TEST_SLOW") != nullptr;
     dir = (std::filesystem::temp_directory_path() / "allatework").string(); std::filesystem::create_directories(dir);
     inst::instrumentRegistry()["nrec"] = [] { return std::unique_ptr<inst::Instrument>(new Notes()); };

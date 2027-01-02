@@ -389,11 +389,26 @@ void inApp(const std::string& dir) {
   check(!R.on() && A->playing() && !A->liveRec.take && r.app->tabCount() == tabs + 1 && A->song() == S, "Record again: a new tab, and Live plays on in this one");
   check(r.app->tabName(tabs) == "set live take 1", "its name: " + r.app->tabName(tabs));
   check(S->value().sameNode(was), "the song played from was not touched");
+  const auto onDisk = [&](const std::string& name) {
+    std::error_code ec;
+    fs::directory_iterator file(dir + "/home/autosave", ec), end;
+    for (; !ec && file != end; file.increment(ec)) {
+      if (file->path().extension() == ".421" && file->path().stem().string().rfind(name + " ~", 0) == 0) return file->path().string();
+    }
+    return std::string();
+  };
+  song::Song captured;
+  std::string takeError;
+  r.until(3, [&] { return !onDisk("set live take 1").empty(); });
+  check(A->playing() && captured.open(onDisk("set live take 1"), takeError) &&
+        partsOf(captured).rfind("A0.000+4.000 B4.000+", 0) == 0, "a completed take can reopen from disk while Live is still playing");
   shot(r, dir + "/take-done.png");
   r.run(1);
   r.cmd("live.keep");
   r.run(0.2);
   check(r.app->tabCount() == tabs + 2 && r.app->tabName(tabs + 1) == "set live take 2", "live.keep: what was just played, without Record");
+  r.until(3, [&] { return !onDisk("set live take 2").empty(); });
+  check(A->playing() && captured.open(onDisk("set live take 2"), takeError), "Keep Live is recoverable before stopping playback");
   A->stop();
   r.run(0.5);
   int files = 0;

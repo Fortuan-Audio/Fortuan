@@ -13,6 +13,7 @@
 #include "../../engine/plug/plug_ui.h"
 #include "../../engine/plug/vst3_nodes.h"
 #include "../../host/live_tools.h"
+#include "../../host/lv2_parts.h"
 #include "../../host/plugin_api.h"
 #include "../../common/json.h"
 #include "../../common/coreaudio.h"
@@ -37,6 +38,29 @@ bool need(bool ok, const std::string& w) { std::printf("%s %s\n", ok ? "ok  " : 
 void rest(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 double ms(int64_t from) { return (double)((int64_t)nowNs() - from) / 1e6; }
 constexpr int kN = 128;
+void lv2StateDepth() {
+    const auto& ids = lv2::Ids::get();
+    const auto stateWithTuples = [&](unsigned depth) {
+        std::vector<uint32_t> body;
+        for (unsigned i = depth; i > 0; --i) {
+            body.push_back((i - 1) * 8);
+            body.push_back(ids.Tuple);
+        }
+        lv2::Value value;
+        value.key = lv2::mapUri("urn:fortuan:test:tuples");
+        value.type = ids.Tuple;
+        lv2::setBody(value, body.data(), body.size() * sizeof(uint32_t));
+        lv2::Settings result;
+        result.values.push_back(std::move(value));
+        return result;
+    };
+    const auto normal = stateWithTuples(3).pack();
+    lv2::Settings reopened;
+    need(!normal.empty() && reopened.unpack(normal.data(), normal.size()) && reopened.values.size() == 1,
+         "nested LV2 state round-trips");
+    need(stateWithTuples(201).pack().empty(), "LV2 state beyond the nesting limit is refused");
+}
+
 struct Sound {
     std::vector<float> l, r, a, b; float *out[2]; const float* in[2]; ProcessContext c;
     explicit Sound(int n) : l(n, .25f), r(n, .25f), a(n), b(n) { out[0] = a.data(); out[1] = b.data(); in[0] = l.data(); in[1] = r.data(); }
@@ -466,7 +490,7 @@ int main(int argc, char** argv) {
         const ScanResult r = formatOf(path)->scanInProcess(path);
         if (!need(r.ok && !r.plugins.empty(), "found " + path + " " + r.error)) return 1;
         const PluginInfo info = r.plugins[0];
-        if (net) helper(info); else if (withAra) ara(info); else if (all) real(self, 100); else if (!time) { trouble(info, !quick); engineRecovery(info, !bare); early(info, self);   // (last: a file that ended once gets one room for all of its own)
+        if (net) helper(info); else if (withAra) ara(info); else if (all) real(self, 100); else if (!time) { lv2StateDepth(); trouble(info, !quick); engineRecovery(info, !bare); early(info, self);   // (last: a file that ended once gets one room for all of its own)
             if (!bare) windows(info); } else { timing(info, quick, false); if (sys::kOwnWindows) for (int i = 0; i < 6; i++) timing(info, quick, i % 2, !(i % 2)); }
         std::printf("%s\n", bad ? "NOT OK" : "all good");
         std::fflush(stdout);
