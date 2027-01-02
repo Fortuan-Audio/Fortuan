@@ -7,7 +7,8 @@ unplugged card, recording files or any code that reads a file.
 - Rule: nothing between a call for sound and its answer takes or gives back memory, waits for a lock, opens a file or sleeps.
 - `native/common/rt_check.h` marks the stretches (`AL_RT_SCOPE`): `render()`, the input, the thread that plays ahead, the workers.
   `AL_RT_REST` marks a place that may wait, with its reason beside it.
-- Check: `tools/native-lab/rt_check.py` on a build with `-DAL_RTSAN=ON` (clang 20). native-ci.yml, job `rtsan`, fails with the place.
+- Check: `tools/native-lab/rt_check.py` on a build with `-DAL_RTSAN=ON` (clang 20). GitLab's job `rtsan` runs it when the code changed, at most once
+  a day (`CHECKS` in tools/release-watch/conductor.py), and fails with the place. native-ci.yml has the same job for when GitHub starts again.
 - What helps: `Params::Give` (a list that arrives changes places with the old one), `Processor::bring` (big things are made on the
   sending thread), `Instrument::places` (room for every number).
 - What was made elsewhere is handed over with `native/engine/core/shelf.h`: `Shelf` (the newest table counts), `Brought` (a part only one
