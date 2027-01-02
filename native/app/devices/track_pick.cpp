@@ -162,6 +162,19 @@ std::string triggerFor(const Value& tracks, const std::string& self, const std::
   return s.empty() && notes && own ? self : s;
 }
 
+std::string keysFor(const Value& tracks, const std::string& self) {
+  int me = 0, far = 1 << 30;
+  for (size_t i = 0; i < tracks.size(); ++i) if (text(tracks.at(i).get("id")) == self) me = (int)i;
+  std::string best;
+  for (size_t i = 0; i < tracks.size(); ++i) {
+    const Value t = tracks.at(i);
+    const std::string id = text(t.get("id")), type = text(t.get("inst").get("preset"));
+    if (id.empty() || id == self || id == "@master" || !playsNotes(t) || type == "drums" || type == "vxkit" || type == "kick") continue;
+    if (const int d = std::abs((int)i - me); d < far) { far = d; best = id; }
+  }
+  return best;
+}
+
 std::vector<std::pair<int, std::string>> notesOf(const Value& tracks, const std::string& id) {
   std::vector<std::pair<int, std::string>> out;
   for (size_t i = 0; i < tracks.size(); ++i) {

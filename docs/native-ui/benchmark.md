@@ -142,7 +142,9 @@ Found in it, each checked on Linux as the Mac ran it (see the options above), an
   4.8 ms became 0.4 ms per frame on the GPU backend on Linux. **Pro EQ's picture** the same (its spectrum, band curves
   and sum curve with their shapes: `ui::areaUnder` for a shape between a curve and a level line): 4.7 ms became 0.5.
   Rule: in a view that redraws while sound runs, a curve through many points is `ui::polyline` and the shape under it
-  `ui::areaUnder`, never `drawPath` with antialiasing. The bench test compares both with the path they stand for.
+  `ui::areaUnder`, never `drawPath` with antialiasing. The bench test compares both with the path they stand for. Many short
+  pieces, or a line that needs a pen's round ends and corners, go into one `ui::LineMesh` (one draw): the singer's pitch
+  took 7.8 ms with a draw for each piece, 3.5 as paths, 1.7 as one mesh (melody grid at 200 %, Linux, 2 Jan 2027).
 - **The Mixer button asked for its whole area 30 times a second** for its two level lines, with the room over it for
   the sheet that peeks out. Now the two lines only.
 - Not found here: in Heavy the frames of the bottom strip took the transport bar with them 18 times a second

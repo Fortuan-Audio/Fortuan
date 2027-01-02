@@ -105,3 +105,12 @@ itself after a pause. Whisper base reads the sound on this computer (about 85 MB
 - Words I've met: in the Tutorials list. A word shows its place in the app.
 - Pause after 1, 3 or 5 actions, and Quiet view (all but the step is dimmed, everything can still be pressed): in the
   Tutorials list. Both off as standard.
+
+## Say it back, and the door from another program (lessons/report.cpp, lessons/coming.cpp)
+
+- In teach mode a friend writes the step in their own words at the end of a tutorial. The report lists each sentence with
+  **Make card**. A kept card (`lessons.cards`) stands at that tutorial's start as "A beginner said: ...", on that computer.
+  To put a good one into the app for everyone, send the report text and it is added by hand.
+- **Coming From Another Program** (`help.coming`, also in the Tutorials list): one page for the program somebody knows:
+  their words, the keys now, a press to take that program's keys (`keys.set`), and opening its projects. Setup opens it at
+  its end for "Yes, I use a DAW".

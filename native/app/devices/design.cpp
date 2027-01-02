@@ -97,7 +97,7 @@ const Line kLines[] = {
      " || Space > Place: c:place / c:shold c:smute | Room: sp! + curve exp | Light delay: c:pdsync / c:pdnote / pdel | Tone: lo= hi= res= | Drift: drift drate"},
     {"voice", false,
      "Voice > Character: c:ch / c:rg / c:live | Tune: c:key / c:scaleN / corr! + spd* | One note: c:one / note* | Shift: c:keep / pitch* fm* amt* | Vocal Patterns: c:sense / c:learn / c:forget | ~Output: mix*"
-     " || Choir > Choir: c:harm / nv* dbl* | Detail: tune= spr= det= fsp= wd="},
+     " || Choir > Choir: c:harm / c:ksrcT / nv* plev* dbl* | Detail: tune= spr= det= fsp= wd="},
     {"crk", false,
      "Steps > Pattern: c:md / spd! + ns* len* | Levels: l1 l2 l3 l4 / l5 l6 l7 l8 | Feel: shp= sm= sw= | Chance: rl= rt= seed= | ~Output: mix*"
      " || Space > 3D: spr* dep | Phaser: pha* phr phf"},

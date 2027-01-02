@@ -4,6 +4,8 @@
 // Fortuan Native: see habits.h.
 #include "lessons/habits.h"
 
+#include "lessons/coming.h"
+
 #include <ctime>
 #include <memory>
 #include <set>
@@ -271,6 +273,7 @@ void defineHabits(AppCore& app) {
   F.prefs.define("lessons.recall", frame::Json("{}"));
   F.prefs.define("lessons.pause", frame::Json(0));
   F.prefs.define("lessons.quiet", frame::Json(false));
+  F.prefs.define("lessons.cards", frame::Json("{}"));  // sentences kept as cards (report.h)
   AppCore* ap = &app;
   auto C = [&](const char* id, const char* title, const char* words, std::function<void()> run) {
     if (F.cmds.find(id)) return;
@@ -282,6 +285,7 @@ void defineHabits(AppCore& app) {
     d.run = std::move(run);
     F.cmds.add(std::move(d));
   };
+  C("help.coming", "Coming From Another Program…", "daw switch ableton live fl studio logic cubase pro tools bitwig reaper reason studio one keys words", [ap] { openComing(*ap); });
   C("help.words", "Words I've Met", "terms glossary dictionary meaning learned", [ap] { openWords(*ap); });
   C("help.warmUp", "Warm-Up", "recall practice yesterday again remember", [ap] {
     frame::Json j = recallOf(*ap);  // asked for by hand: today's "not now" does not count
