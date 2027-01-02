@@ -24,6 +24,7 @@ CHECKS = {
     'songs': ('whether real songs sound as before, and the scoreboard', 168, 'release', True),
     'tests': ('the whole test suite', 24, 'commit', True),
     'bugs': ('random clicks and pictures (bug watch)', 44, 'commit', False),
+    'rtsan': ('whether the sound thread ever waits', 24, 'commit', True),
     'reports': ('crash reports people sent', 5, 'time', True),
 }
 DONE = ('success', 'failed')
