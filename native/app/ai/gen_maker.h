@@ -143,6 +143,12 @@ Heard hearNotes(const std::vector<pr::Note>& notes, double start, double off, do
 Heard hearAudio(const Audio& a, double start, double len, const std::function<double(double)>& beatAt);
 Found find(const Heard& h, double barsPerChord, bool sevenths);
 std::string keyText(const Found& f);    // "Bars 1–4: A minor · Bars 5–8: D major"
+// The whole song's chords, one per bar (the same finder as Follow): from the notes of every track that is not a drum kit,
+// muted, or written from the chord lane itself. Bars without notes get none; a chord marked u is a guess. Empty = no notes
+std::vector<LaneChord> songChords(const song::Song& s);
+// the style a song asks for, from its tempo, its track names and how kick and bass move; why = "145 BPM, psy bass"
+struct StyleGuess { std::string genre, why; };
+StyleGuess styleFor(const song::Song& s);
 
 // ---- making
 std::vector<GNote> make(const State& s, const Target& t, const Heard* heard = nullptr);

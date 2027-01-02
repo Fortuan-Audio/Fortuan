@@ -1493,6 +1493,29 @@ void testFloating(const std::string& out) {
 
 // the row of devices never opens scrolled into the middle of a device
 // folding devices to their side strips: double-click, Alt, the menus; the song keeps it (Ilja, 26 Dec 2026)
+// The devices arrow stands on what is under it: Key Magnet's row, the devices, or folded the transport bar (Ilja, 2 Jan 2027)
+void testArrowJoined(const std::string& out, const std::string& file) {
+  App a(out, file);
+  a.app->arrangement()->selectTrack(0);
+  a.settle(0.4);
+  auto gap = [&](float under) { return std::fabs(under - a.dock()->foldButton()->winRect().bottom()); };
+  auto top = [&] {  // the highest thing under the arrow: Key Magnet's row or the devices
+    float y = 1e9f;
+    const auto& kids = a.dock()->children();
+    for (size_t i = 1; i < kids.size(); ++i)  // 0 is the arrow's own row
+      if (!kids[i]->hidden() && kids[i]->winRect().height() > 10) y = std::min(y, kids[i]->winRect().top());
+    return y;
+  };
+  check(gap(top()) < 0.5f, "arrow: stands on the panel (" + std::to_string(gap(top())) + " apart)");
+  const float floor = a.dock()->winRect().bottom();
+  a.dock()->setFolded(true);
+  a.settle(0.4);
+  check(std::fabs(a.dock()->winRect().bottom() - floor - 4) < 0.5f, "arrow: folded, it reaches down to the transport bar");
+  a.dock()->setFolded(false);
+  a.settle(0.4);
+  check(gap(top()) < 0.5f && std::fabs(a.dock()->winRect().bottom() - floor) < 0.5f, "arrow: and stands on the panel again");
+}
+
 void testFold(const std::string& out) {
   auto track = [](const std::string& id) {
     std::string fx;
@@ -3052,6 +3075,7 @@ int main(int argc, char** argv) {
   }
   if (floating || (gEngine <= 0 && !chain)) testFloating(out);
   if (chain || (gEngine <= 0 && !floating)) testChainScroll(out);
+  if (gEngine <= 0) testArrowJoined(out, file);
   if (chain || (gEngine <= 0 && !floating)) { testChainPlus(out); testCloseRow(out); testBounce(out); testFold(out); }
   if (floating || chain) {
     std::printf("%d checks, %d failed\n", gChecks, gFails);

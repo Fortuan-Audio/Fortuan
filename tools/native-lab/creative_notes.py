@@ -96,7 +96,7 @@ CANON = device(
 # ---------------------------------------------------------------------------------------------- what the makers of notes share
 PLAY = pick('play', 'Plays', [('song', 'With the song'), ('keys', 'While a key is held')])
 RATE = pick('rate', 'Rate', [(x, x) for x in ('1/32', '1/16', '1/16 dotted', '1/8 triplet', '1/8', '1/8 dotted', '1/4', '1/2')], '1/16')
-def common(gate=80, hi=400): return [dial('gate', 'Note length', 5, hi, gate, '%'), dial('vel', 'Level', 1, 100, 80, '%'), dial('oct', 'Octave', -3, 3, 0, 'n')]
+def common(gate=80, hi=400): return [dial('gate', 'Note length', 5, hi, gate, '%'), dial('vel', 'Velocity', 1, 100, 80, '%'), dial('oct', 'Octave', -3, 3, 0, 'n')]
 ACC = dial('acc', 'Accents', 0, 100, 0, '%')
 SWING = dial('swing', 'Swing', 0, 75, 0, '%')
 def seed(d=1): return dial('seed', 'Other dice', 1, 999, d, 'n')
@@ -352,7 +352,7 @@ METRO = device(
 FLIES = device(
     'nffl', 'Fireflies', 'A loose crowd that finds one rhythm. Every firefly blinks at its own speed and every blink is a hit, until they hear each other',
     [dial('tog', 'Together', 0, 100, 85, '%'), dial('diff', 'Difference', 0, 100, 40, '%'), dial('num', 'Fireflies', 2, 16, 8, 'n')] + common(80) + [seed()],
-    [pick('rate', 'Speed', [(x, 'Once a ' + n) for x, n in (('1 bar', 'bar'), ('1/2', 'half note'), ('1/4', 'beat'), ('1/4 triplet', 'quarter triplet'), ('1/8', 'eighth'), ('1/8 triplet', 'eighth triplet'), ('1/16', 'sixteenth'))], '1/4'),
+    [pick('rate', 'Speed', [('1 bar', '1 bar'), ('1/2', '1/2'), ('1/4', '1/4'), ('1/4 triplet', '1/4T'), ('1/8', '1/8'), ('1/8 triplet', '1/8T'), ('1/16', '1/16')], '1/4'),
      pick('kit', 'Sound', [('drums', 'A drum kit'), ('notes', 'Notes of the key')]), pick('place', 'Their rhythm', [('beat', 'Each its own place in the beat'), ('back', 'A beat: kick, then snare'), ('one', 'All at once')]), PLAY] + KEY,
     [('band', 'Together|A small band', {}),
      ('beat', 'A beat|Kick, snare, hats', {'tog': 100, 'num': 7, 'place': 'back', 'rate': '1/2'}),
@@ -371,7 +371,7 @@ FLIES = device(
 # ---------------------------------------------------------------------------------------------- Answer
 ANSWER = device(
     'nans', 'Answer', 'A partner to jam with: you play a bar, it answers the next one, close to your phrase or freer. It can answer another track too',
-    [dial('free', 'Freedom', 0, 100, 40, '%'), dial('more', 'Fewer / more notes', -100, 100, 0, '%'), dial('up', 'Height', -36, 36, 0, 'st'), dial('gate', 'Note length', 5, 200, 80, '%'), dial('vel', 'Level', 1, 100, 80, '%'), seed()],
+    [dial('free', 'Freedom', 0, 100, 40, '%'), dial('more', 'Fewer / more notes', -100, 100, 0, '%'), dial('up', 'Height', -36, 36, 0, 'st'), dial('gate', 'Note length', 5, 200, 80, '%'), dial('vel', 'Velocity', 1, 100, 80, '%'), seed()],
     [pick('turn', 'A turn is', [('1/2', 'Half a bar'), ('1 bar', '1 bar'), ('2 bars', '2 bars'), ('4 bars', '4 bars')], '1 bar'), pick('when', 'It answers', [('turns', 'In turns'), ('pause', 'When I pause')]),
      pick('from', 'Listens to', [('own', 'This track'), ('track', 'Another track')]), pick('srcM', 'Melody track', [('', 'Pick a track')]), check('thru', 'Play what I play', True)] + KEY,
     [('chime', 'Close|Echo that knows the chord', {'free': 0, 'up': 12, 'vel': 60, 'turn': '1/2', 'gate': 60, 'src': 'fit'}),

@@ -217,6 +217,9 @@ struct LiveSource {
     // somebody is about to play it: the card then takes its small buffer, as for an armed track (parts/low_buffer.inc)
     virtual bool wanted() const { return active(); }
     virtual void mix(float* l, float* r, int frames, double rate, int64_t ns) = 0;
+    // how it is played, for "Your playing" (core/hands.h): the hits so far, how hard the newest was and where (0 low .. 1 high). Any sound thread
+    struct Played { uint32_t hits = 0; float vel = 0, high = 0; };
+    virtual Played played() const { return {}; }
 };
 void liveSource(std::shared_ptr<LiveSource> s);
 bool previewPlaying();       // also lets go of the samples of finished previews

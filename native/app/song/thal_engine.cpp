@@ -234,6 +234,7 @@ class ThalEngine : public Engine {
       bool active() const override { return d->active(); }
       bool wanted() const override { return d->shown(); }
       void mix(float* l, float* r, int frames, double rate, int64_t ns) override { d->mix(l, r, frames, rate, ns); }
+      Played played() const override { Played p; p.hits = d->played(p.vel, p.high); return p; }
     };
     auto s = std::make_shared<Source>();
     s->d = std::move(d);

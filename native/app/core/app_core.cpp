@@ -1498,6 +1498,13 @@ ai::SongBridge AppCore::songBridge() {
     if (t == (int)s->tracks.size()) fArr->selectMaster(); else fArr->selectTrack(t);
   };
   b.selectedClips = [this] { return fArr->selected(); };
+  fArr->onCarryVersions = [this] {
+    ai::AiServices* A = ai();
+    if (!A || A->assistant.busy()) return false;
+    A->openAssistant();
+    A->assistant.send("Keep going into the drop");
+    return true;
+  };
   b.markedRange = [this](song::RangeSel& r) {
     double a, z;
     if (!fArr->song() || !fArr->timeRange(a, z)) return false;
@@ -2738,6 +2745,7 @@ void AppCore::pointer(const PointerEvent& e) {
   if (fDesktops && fDesktops->sliding() && !fUi.captured() && (e.kind == PointerEvent::Down || e.kind == PointerEvent::Move)) return;
   touched();
   if (fArr) fArr->acted(fUi.now());
+  if (watchPress && e.kind == PointerEvent::Down) watchPress({e.x, e.y});
   if (fArr && e.kind == PointerEvent::Down) fArr->picLand();  // the zoom into a clip gives way at once
   if (fPicker && fPicker->pointer(e)) return;  // the Tool Picker: its button, and everything while it is open
   if (heldPointer) heldPointer(e, false);
